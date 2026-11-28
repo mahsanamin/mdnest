@@ -35,6 +35,7 @@ type contentRoutes struct {
 	restart     *handlers.RestartHandler
 	approvals   *handlers.ApprovalHandler // nil unless ENABLE_AGENT_APPROVALS
 	pages       *handlers.PagesHandler    // nil unless ENABLE_PAGES
+	agents      *handlers.AgentsHandler   // nil unless ENABLE_AGENTS
 }
 
 func registerContentRoutes(mux *http.ServeMux, c contentRoutes) {
@@ -46,6 +47,12 @@ func registerContentRoutes(mux *http.ServeMux, c contentRoutes) {
 		// namespace can filter per item (middleware.ReadFilterFor). Without it
 		// a multi-mode listing serves nothing.
 		auth = func(next http.Handler) http.Handler { return c.auth(perms.Attach(next)) }
+	}
+
+	if c.agents != nil {
+		attachedAuth := auth
+		auth = func(next http.Handler) http.Handler { return attachedAuth(c.agents.Guard(next)) }
+		mux.Handle("/api/agents", auth(invalidateSearch(http.HandlerFunc(c.agents.Handle))))
 	}
 
 	// Deleting a page handle (or a folder of them) also deletes the page,

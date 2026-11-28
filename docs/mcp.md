@@ -5,6 +5,13 @@ that lets AI agents (Claude Desktop, Cursor, custom scripts, hosted assistants)
 read, write, search, and organize your notes. It talks to the normal mdnest REST
 API, so every action is authenticated and attributed exactly like a human user.
 
+With optional Agents enabled, `list_agents(namespace)` lists named agents,
+their prompt, memory, run mode and availability. `server_features` includes
+`agents` and `agent_modes`. Prompt and memory are visible to every namespace
+reader, so do not put secrets there. Normal MCP note, move and copy tools
+cannot bypass admin-only definition editing. See [Named workspace
+agents](agents-global.md).
+
 The server lives in [`mcp-server/`](../mcp-server/) and supports **two
 transports**:
 

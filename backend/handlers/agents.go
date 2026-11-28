@@ -1,0 +1,573 @@
+package handlers
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"path"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+
+	"github.com/mdnest/mdnest/backend/store"
+
+	"github.com/mdnest/mdnest/backend/middleware"
+	"github.com/mdnest/mdnest/backend/storage"
+)
+
+// Agents are ordinary notes. No database or provider is initialized for manual mode.
+type Agent struct {
+	Path      string `json:"path"`
+	Handle    string `json:"handle"`
+	Title     string `json:"title"`
+	Mascot    string `json:"mascot"`
+	Mode      string `json:"mode"`
+	CLI       string `json:"cli"`
+	Model     string `json:"model"`
+	Knowledge string `json:"knowledge"`
+	CanWrite  bool   `json:"canWrite"`
+	Prompt    string `json:"prompt"`
+	Memory    string `json:"memory"`
+	Runnable  bool   `json:"runnable"`
+	WhyNot    string `json:"whyNot"`
+	ETag      string `json:"etag"`
+}
+
+var agentHandleRE = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9-]{1,31}$`)
+
+type AgentsHandler struct {
+	store      storage.Storage
+	note       *NoteHandler
+	users      store.UserStore
+	singleUser string
+	mutation   sync.Mutex // serializes definition changes with folder moves and secondary writers
+}
+
+func (h *AgentsHandler) SetIdentityLookup(users store.UserStore, singleUser string) {
+	h.users, h.singleUser = users, singleUser
+}
+
+func NewAgentsHandler(st storage.Storage, note *NoteHandler) *AgentsHandler {
+	return &AgentsHandler{store: st, note: note}
+}
+
+func agentFolder(p string) bool {
+	p = strings.TrimPrefix(path.Clean("/"+p), "/")
+	return strings.EqualFold(strings.SplitN(p, "/", 2)[0], "Agents")
+}
+
+func IsAgentNote(p, content string) bool {
+	if !agentFolder(p) {
+		return false
+	}
+	fm, _, ok := splitFrontMatter(content)
+	if !ok {
+		return false
+	}
+	v, _ := frontMatterValue(fm, "mdnest-agent")
+	return strings.EqualFold(v, "true")
+}
+
+func agentSection(body, name string) string {
+	lines := strings.Split(body, "\n")
+	var out []string
+	inside := false
+	for _, line := range lines {
+		heading := strings.TrimRight(line, " \t\r")
+		if strings.EqualFold(heading, "## Prompt") || strings.EqualFold(heading, "## Memory") {
+			if inside {
+				break
+			}
+			inside = strings.EqualFold(strings.TrimPrefix(heading, "## "), name)
+			continue
+		}
+		if inside {
+			plain := strings.TrimLeft(line, "\\")
+			if plain != line && (strings.EqualFold(strings.TrimSpace(plain), "## Prompt") || strings.EqualFold(strings.TrimSpace(plain), "## Memory")) {
+				line = line[1:]
+			}
+			out = append(out, line)
+		}
+	}
+	return strings.Trim(strings.Join(out, "\n"), "\r\n")
+}
+
+// The editor uses JSON-quoted scalars, a subset of YAML. Keep the chat reader
+// unchanged and decode those scalars here so quotes and backslashes round-trip.
+func agentFrontMatterValue(fm, key string) string {
+	for _, line := range strings.Split(fm, "\n") {
+		k, raw, ok := strings.Cut(line, ":")
+		if !ok || strings.HasPrefix(line, " ") || strings.TrimSpace(k) != key {
+			continue
+		}
+		raw = strings.TrimSpace(raw)
+		var decoded string
+		if strings.HasPrefix(raw, `"`) && json.Unmarshal([]byte(raw), &decoded) == nil {
+			return decoded
+		}
+		break
+	}
+	value, _ := frontMatterValue(fm, key)
+	return value
+}
+
+func parseAgent(p, content string) (Agent, bool) {
+	if !IsAgentNote(p, content) {
+		return Agent{}, false
+	}
+	_, cleanContent := ExtractNoteID(content)
+	fm, body, _ := splitFrontMatter(cleanContent)
+	value := func(key string) string { return agentFrontMatterValue(fm, key) }
+	a := Agent{Path: p, Handle: value("handle"), Title: value("title"), Mascot: value("mascot"), Mode: value("mode"), CLI: value("cli"), Model: value("model"), Knowledge: value("knowledge"), CanWrite: value("can-write") == "true", Prompt: agentSection(body, "Prompt"), Memory: agentSection(body, "Memory")}
+	if a.Title == "" {
+		a.Title = a.Handle
+	}
+	if a.Mascot == "" {
+		a.Mascot = "owl"
+	}
+	switch a.Mode {
+	case "manual":
+		a.Runnable = true
+	case "login":
+		a.WhyNot = "no runner connected"
+	case "openrouter":
+		a.WhyNot = "OpenRouter is not configured"
+	case "":
+		a.WhyNot = "disabled by an admin"
+	default:
+		a.WhyNot = "unknown run mode"
+	}
+	if !agentHandleRE.MatchString(a.Handle) {
+		a.Runnable = false
+		a.WhyNot = "invalid handle"
+	}
+	if _, ok := SafeRelPath(a.Knowledge); a.Knowledge != "" && !ok {
+		a.Runnable = false
+		a.WhyNot = "invalid knowledge folder"
+	}
+	_, clean := ExtractNoteID(content)
+	a.ETag = contentETag([]byte(canonicalForETag(clean)))
+	return a, true
+}
+
+func agentAdmin(r *http.Request, ns string) bool {
+	uc := middleware.UserFromContext(r.Context())
+	pc := middleware.CheckerFrom(r.Context())
+	if uc == nil {
+		return pc == nil
+	}
+	return uc.Role == "superadmin" || (pc != nil && pc.HasAdminScope(uc, ns))
+}
+
+func (h *AgentsHandler) list(r *http.Request, ns string) []Agent {
+	if state := agentRequest(r); state == nil || !state.locked {
+		h.mutation.Lock()
+		defer h.mutation.Unlock()
+	}
+	out := []Agent{}
+	_ = h.store.Walk(r.Context(), ns, "", func(p string, info storage.FileInfo) error {
+		if info.IsSymlink {
+			if info.IsDir {
+				return storage.SkipDir
+			}
+			return nil
+		}
+		if info.IsDir {
+			if p != "" && p != "." && !agentFolder(p) {
+				return storage.SkipDir
+			}
+			return nil
+		}
+		if !agentFolder(p) || !strings.HasSuffix(strings.ToLower(p), ".md") || info.Size > maxNoteSize {
+			return nil
+		}
+		data, err := h.store.ReadFile(r.Context(), ns, p)
+		if err == nil {
+			if a, ok := parseAgent(p, string(data)); ok {
+				out = append(out, a)
+			}
+		}
+		return nil
+	})
+	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Handle) < strings.ToLower(out[j].Handle) })
+	return out
+}
+
+func (h *AgentsHandler) Modes() []string { return []string{"manual"} }
+
+func (h *AgentsHandler) Handle(w http.ResponseWriter, r *http.Request) {
+	ns := RequireNamespaceStore(r.Context(), h.store, w, r)
+	if ns == "" {
+		return
+	}
+	if r.Method != http.MethodGet {
+		if !agentAdmin(r, ns) {
+			middleware.DenyJSON(w)
+			return
+		}
+		if r.Method != http.MethodPost && r.Method != http.MethodPut && r.Method != http.MethodDelete {
+			chatJSONError(w, 405, "method not allowed")
+			return
+		}
+		p, ok := SafeRelPath(r.URL.Query().Get("path"))
+		if !ok || !agentFolder(p) || !strings.HasSuffix(strings.ToLower(p), ".md") {
+			chatJSONError(w, 400, "agent path must be a Markdown note under Agents/")
+			return
+		}
+		before, readErr := h.store.ReadFile(r.Context(), ns, p)
+		if readErr == nil && !IsAgentNote(p, string(before)) {
+			chatJSONError(w, 409, "this path holds an ordinary note")
+			return
+		}
+		if r.Method != http.MethodDelete {
+			body, err := io.ReadAll(io.LimitReader(r.Body, maxNoteSize+1))
+			if err != nil || len(body) > maxNoteSize || !IsAgentNote(p, string(body)) {
+				chatJSONError(w, 400, "expected an agent definition")
+				return
+			}
+			r.Body = io.NopCloser(strings.NewReader(string(body)))
+		}
+		if h.note == nil {
+			chatJSONError(w, 503, "agent note management is not configured")
+			return
+		}
+		h.note.Handle(w, r)
+		return
+	}
+	pc := middleware.CheckerFrom(r.Context())
+	if !agentAdmin(r, ns) && ((pc == nil && middleware.UserFromContext(r.Context()) != nil) || (pc != nil && len(pc.FilterNamespaces(r, []string{ns})) == 0)) {
+		middleware.DenyJSON(w)
+		return
+	}
+	agents := h.list(r, ns)
+	if handle := r.URL.Query().Get("handle"); handle != "" {
+		var found *Agent
+		for i := range agents {
+			if strings.EqualFold(agents[i].Handle, handle) {
+				found = &agents[i]
+				break
+			}
+		}
+		if found == nil {
+			chatJSONError(w, 404, "agent not found")
+			return
+		}
+		if r.URL.Query().Get("format") == "text" {
+			data, err := h.store.ReadFile(r.Context(), ns, found.Path)
+			if err != nil {
+				chatJSONError(w, 500, "could not read agent")
+				return
+			}
+			_, clean := ExtractNoteID(string(data))
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			io.WriteString(w, terminalSafe(clean))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(found)
+		return
+	}
+	if r.URL.Query().Get("format") == "text" {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		for _, a := range agents {
+			state := a.WhyNot
+			if a.Runnable {
+				state = "ready"
+			}
+			io.WriteString(w, terminalSafe("@"+a.Handle+"  "+a.Title+"  ("+a.Mode+")  "+state)+"\n")
+		}
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{"agents": agents, "canManage": agentAdmin(r, ns)})
+}
+
+type agentsContextKey struct{}
+type agentRequestState struct {
+	handler *AgentsHandler
+	locked  bool
+}
+
+func agentRequest(r *http.Request) *agentRequestState {
+	state, _ := r.Context().Value(agentsContextKey{}).(*agentRequestState)
+	return state
+}
+
+// Acquire only for a definition mutation, after request parsing where possible.
+// Guard releases it after the checked write, including failed writes.
+func (h *AgentsHandler) lockDefinitions(r *http.Request) {
+	if state := agentRequest(r); state != nil && !state.locked {
+		h.mutation.Lock()
+		state.locked = true
+	}
+}
+
+// Guard also covers secondary writers (tasks, chat, pages). Note/upload/move/transfer
+// validate their incoming bytes below, so removing a marker cannot bypass the rule.
+func (h *AgentsHandler) Guard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		state := &agentRequestState{handler: h}
+		r = r.WithContext(context.WithValue(r.Context(), agentsContextKey{}, state))
+		defer func() {
+			if state.locked {
+				h.mutation.Unlock()
+			}
+		}()
+		// These handlers inspect the actual target and incoming bytes after
+		// reading their body. A slow ordinary upload must not lock definitions.
+		bodyChecked := (r.URL.Path == "/api/note" && r.Method != http.MethodDelete) || r.URL.Path == "/api/upload" || (r.URL.Path == "/api/tasks" && r.Method == http.MethodPost) || (r.URL.Path == "/api/agents" && r.Method != http.MethodDelete)
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && !bodyChecked {
+			ns := r.URL.Query().Get("ns")
+			pc := middleware.CheckerFrom(r.Context())
+			if p, ok := SafeRelPath(r.URL.Query().Get("path")); ok && ValidNamespaceName(ns) && (pc == nil || pc.CheckRead(r, ns, "/"+p)) {
+				if !h.checkTree(w, r, ns, p, ns, p, false) {
+					return
+				}
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func agentHandler(r *http.Request) *AgentsHandler {
+	if state := agentRequest(r); state != nil {
+		return state.handler
+	}
+	return nil
+}
+
+func agentEditAllowed(w http.ResponseWriter, r *http.Request, ns, p, before, after string, ignorePaths ...string) bool {
+	h := agentHandler(r)
+	if h == nil {
+		return true
+	}
+	if lr, ok := h.store.(storage.LinkResolver); ok {
+		resolved, err := lr.ResolveLinks(r.Context(), ns, p)
+		if err != nil {
+			chatJSONError(w, 400, "invalid agent path")
+			return false
+		}
+		p = resolved
+	}
+	if !IsAgentNote(p, before) && !IsAgentNote(p, after) {
+		return true
+	}
+	h.lockDefinitions(r)
+	if !agentAdmin(r, ns) {
+		chatJSONError(w, 403, "only workspace admins can change agent notes")
+		return false
+	}
+	if IsAgentNote(p, after) {
+		a, _ := parseAgent(p, after)
+		if !agentHandleRE.MatchString(a.Handle) {
+			chatJSONError(w, 400, "agent handle must be 2 to 32 letters, digits or hyphens")
+			return false
+		}
+		if _, ok := SafeRelPath(a.Knowledge); a.Knowledge != "" && !ok {
+			chatJSONError(w, 400, "invalid knowledge folder")
+			return false
+		}
+		// Uniqueness must include definitions the admin cannot read. Only the
+		// generic conflict is returned, never the other definition's content.
+		conflict := false
+		_ = h.store.Walk(r.Context(), ns, "", func(other string, info storage.FileInfo) error {
+			if info.IsDir && other != "." && other != "" && !agentFolder(other) {
+				return storage.SkipDir
+			}
+			for _, ignore := range ignorePaths {
+				if ignore == other {
+					return nil
+				}
+			}
+			if info.IsSymlink || info.IsDir || other == p || !agentFolder(other) {
+				return nil
+			}
+			b, err := h.store.ReadFile(r.Context(), ns, other)
+			if err == nil {
+				if x, ok := parseAgent(other, string(b)); ok && strings.EqualFold(x.Handle, a.Handle) {
+					conflict = true
+				}
+			}
+			return nil
+		})
+		if conflict {
+			chatJSONError(w, 409, "agent handle is already in use")
+			return false
+		}
+		old, wasAgent := parseAgent(p, before)
+		preserved := wasAgent && strings.EqualFold(old.Handle, a.Handle)
+		for _, ignored := range ignorePaths {
+			if b, err := h.store.ReadFile(r.Context(), ns, ignored); err == nil {
+				if old, ok := parseAgent(ignored, string(b)); ok && strings.EqualFold(old.Handle, a.Handle) {
+					preserved = true
+				}
+			}
+		}
+		if !preserved {
+			used, err := h.handleUsedInChat(r, ns, a.Handle)
+			if err != nil {
+				chatJSONError(w, 503, "could not check chat handles")
+				return false
+			}
+			if used {
+				chatJSONError(w, 409, "agent handle is already used in a chat")
+				return false
+			}
+		}
+		taken := strings.EqualFold(h.singleUser, a.Handle)
+		if h.users != nil {
+			users, err := h.users.ListUsers()
+			if err != nil {
+				chatJSONError(w, 503, "could not check agent handle")
+				return false
+			}
+			for _, user := range users {
+				if strings.EqualFold(user.Username, a.Handle) {
+					taken = true
+				}
+			}
+		}
+		if taken {
+			chatJSONError(w, 409, "agent handle is used by a person")
+			return false
+		}
+	}
+	return true
+}
+
+// An existing person's display handle is reserved even when it differs from
+// the account name. The check reads no chat content back to the requester.
+func (h *AgentsHandler) handleUsedInChat(r *http.Request, ns, handle string) (bool, error) {
+	found := errors.New("chat handle found")
+	err := h.store.Walk(r.Context(), ns, "", func(p string, info storage.FileInfo) error {
+		if info.IsSymlink {
+			return nil
+		}
+		if info.IsDir {
+			if p != "." && p != "" && strings.HasPrefix(info.Name, ".") {
+				return storage.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(strings.ToLower(p), ".md") || info.Size > maxNoteSize {
+			return nil
+		}
+		data, err := h.store.ReadFile(r.Context(), ns, p)
+		if err != nil {
+			return err
+		}
+		if IsChatNote(string(data)) {
+			for _, message := range ParseChat(string(data)).Messages {
+				if strings.EqualFold(message.Author, handle) {
+					return found
+				}
+			}
+		}
+		return nil
+	})
+	if errors.Is(err, found) {
+		return true, nil
+	}
+	return false, err
+}
+
+// checkTree checks both source definitions being removed and definitions entering
+// Agents/ through a folder rename or a cross-namespace copy. It fails closed.
+func (h *AgentsHandler) checkTree(w http.ResponseWriter, r *http.Request, ns, p, destNS, dest string, copyOnly bool) bool {
+	if lr, ok := h.store.(storage.LinkResolver); ok {
+		resolved, err := lr.ResolveLinks(r.Context(), ns, p)
+		if err != nil {
+			return true
+		} // the normal path validator reports it
+		p = resolved
+		destResolved, err := lr.ResolveLinks(r.Context(), destNS, dest)
+		if err != nil {
+			chatJSONError(w, 400, "invalid destination")
+			return false
+		}
+		dest = destResolved
+	}
+	if !agentFolder(p) && !agentFolder(dest) {
+		return true
+	}
+	h.lockDefinitions(r)
+	info, err := h.store.Stat(r.Context(), ns, p)
+	if errors.Is(err, storage.ErrNotExist) {
+		return true
+	}
+	if err != nil {
+		chatJSONError(w, 500, "failed to check agent notes")
+		return false
+	}
+	allowed := true
+	responded := false
+	handles := map[string]bool{}
+	check := func(file string, info storage.FileInfo) error {
+		if info.IsDir || info.IsSymlink {
+			return nil
+		}
+		data, err := h.store.ReadFile(r.Context(), ns, file)
+		if err != nil {
+			allowed = false
+			return err
+		}
+		target := dest
+		if file != p {
+			target = path.Join(dest, strings.TrimPrefix(strings.TrimPrefix(file, p), "/"))
+		}
+		if (!copyOnly && IsAgentNote(file, string(data)) && !agentAdmin(r, ns)) || (IsAgentNote(target, string(data)) && !agentAdmin(r, destNS)) {
+			allowed = false
+			return errors.New("agent protected")
+		}
+		if IsAgentNote(target, string(data)) && (destNS != ns || target != file) {
+			a, _ := parseAgent(target, string(data))
+			key := strings.ToLower(a.Handle)
+			if handles[key] {
+				chatJSONError(w, 409, "agent handle is already in use")
+				responded = true
+				return errors.New("duplicate agent")
+			}
+			handles[key] = true
+			ignore := ""
+			if !copyOnly && destNS == ns {
+				ignore = file
+			}
+			if !agentEditAllowed(w, r, destNS, target, "", string(data), ignore) {
+				responded = true
+				return errors.New("invalid agent")
+			}
+		}
+		return nil
+	}
+	if info.IsDir {
+		err = h.store.Walk(r.Context(), ns, p, check)
+	} else {
+		err = check(p, info)
+	}
+	if responded {
+		return false
+	}
+	if err != nil || !allowed {
+		chatJSONError(w, 403, "only workspace admins can move, copy or delete agent definitions")
+		return false
+	}
+	return true
+}
+
+// CheckAgentTransfer is called before a transfer starts writing any destination.
+func checkAgentTransfer(w http.ResponseWriter, r *http.Request, ns, p, destNS, dest string, copyOnly bool) bool {
+	h := agentHandler(r)
+	return h == nil || (h.checkTree(w, r, destNS, dest, destNS, dest, false) && h.checkTree(w, r, ns, p, destNS, dest, copyOnly))
+}
+
+// readAgentUpload bounds the inspected upload and puts its reader back at the start.
+func readAgentUpload(file io.ReadSeeker) ([]byte, error) {
+	b, err := io.ReadAll(io.LimitReader(file, maxNoteSize+1))
+	if err == nil {
+		_, err = file.Seek(0, io.SeekStart)
+	}
+	return b, err
+}

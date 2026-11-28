@@ -10,6 +10,40 @@ All three share the same engine and the same authorization model; their threat m
 
 ---
 
+## Named workspace agents (optional)
+
+`ENABLE_AGENTS=false` is the default. No agent routes are registered and no
+agent UI code or provider calls are started when it is off.
+
+Agent definitions are notes under `Agents/` with `mdnest-agent: true` in their
+front matter. Only namespace admins and the superadmin may create, change,
+remove or move those definitions. Uploads, task writes, copies into `Agents/`
+and marker removal use the same rule. Namespace and path validation still
+apply, including paths reached through symbolic links.
+
+The catalogue, prompt and memory are service configuration visible to every
+namespace reader, including people whose note grants cover only a subfolder.
+**Everyone who can use an agent can see its prompt and memory. Do not put
+secrets there.** This exception covers definitions only, not knowledge notes or
+chat content. The superadmin can manage definitions without receiving general
+note access.
+
+In this development preview, Manual mode copies a prompt to an external AI
+session. It makes no provider request from the mdnest server. That external
+session controls its own credentials, tools and provider. A copied prompt
+cannot sandbox it, revoke its existing write rights or enforce `can-write`
+as a capability. Use the caller's own account and narrow permissions, and
+review proposed writes. The API still checks that account's grants and the
+admin-only definition rule. Read-only and folder limits in a copied prompt
+are instructions to that external session, not an isolation boundary.
+
+Agent reply text uses the existing chat renderer and `sanitizeHtml`; mascot
+SVGs must pass through `sanitizeSvg`. A post using an agent's handle keeps the
+posting account in its `via` attribution, so a display handle is not proof of
+an authenticated model identity. Named agents do not join crews.
+
+See [Named workspace agents](agents-global.md).
+
 ## Defense layers at a glance
 
 ```mermaid

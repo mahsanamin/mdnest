@@ -1,0 +1,36 @@
+.agents-backdrop { position: fixed; inset: 0; z-index: 1200; background: var(--scrim); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.agents-dialog { width: min(760px, 100%); max-height: calc(100dvh - 32px); overflow-y: auto; min-width: 0; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 12px; padding: 24px; box-shadow: 0 16px 48px var(--shadow-color-strong); }
+.agents-dialog header, .agents-dialog footer, .agents-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.agents-dialog h2, .agents-dialog h3 { margin: 0 0 4px; }
+.agents-dialog header span, .agents-dialog small { color: var(--text-secondary); }
+.agents-dialog p { line-height: 1.5; }
+.agents-dialog form > label { display: flex; flex-direction: column; gap: 8px; margin: 16px 0; }
+.agents-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.agents-fields label { display: flex; flex-direction: column; gap: 8px; }
+.agents-dialog input:not([type=checkbox]), .agents-dialog textarea, .agents-dialog select { min-width: 0; width: 100%; box-sizing: border-box; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; padding: 10px; }
+.agents-dialog textarea { resize: vertical; }
+.agents-dialog fieldset { border: 1px solid var(--border); margin: 20px 0; border-radius: 8px; padding: 12px; }
+.agents-mascots { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.agents-mascots button { display: grid; place-items: center; width: 44px; height: 44px; padding: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); cursor: pointer; }
+.agents-mascots button[aria-pressed=true] { outline: 2px solid var(--accent); background: var(--surface-2); }
+.agents-dialog .agents-checkbox { flex-direction: row; align-items: flex-start; }
+.agents-dialog .agents-checkbox input { margin-top: 4px; }
+.agents-warning { padding: 12px; background: var(--surface-2); border-left: 3px solid var(--warning); border-radius: 4px; }
+.agents-error { color: var(--danger); }
+.agents-primary { border-color: var(--accent); color: var(--accent); }
+.agents-dialog footer { justify-content: flex-end; margin-top: 24px; }
+.agents-list { display: grid; gap: 12px; margin-top: 20px; }
+.agents-list article { display: flex; align-items: center; gap: 16px; border: 1px solid var(--border); border-radius: 8px; padding: 16px; }
+.agents-list article > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.agents-list article p { margin: 6px 0 0; }
+.agent-mascot { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; background: var(--surface-2); border-radius: 50%; color: var(--accent); vertical-align: middle; }
+.agent-mascot svg { width: 100%; height: 100%; display: block; }
+.agent-call-list { margin: 8px 0; }
+.agent-call { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.agent-call-body { display: flex; align-items: flex-start; flex-direction: column; gap: 8px; min-width: 0; }
+.agent-tag { margin-left: 6px; font-size: 11px; color: var(--text-secondary); }
+.chat-suggest-item .agent-mascot { margin-right: 6px; }
+.agent-state-thinking { animation: agent-thinking 1.4s ease-in-out infinite; }
+@keyframes agent-thinking { 50% { transform: translateY(-2px); } }
+@media (prefers-reduced-motion: reduce) { .agent-state-thinking { animation: none; } }
+@media (max-width: 768px) { .agents-dialog { padding: 16px; } .agents-fields { grid-template-columns: 1fr; } .agents-dialog input, .agents-dialog select, .agents-dialog textarea { font-size: 16px; } }

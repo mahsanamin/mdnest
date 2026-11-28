@@ -30,6 +30,7 @@ const ExcalidrawEditor = lazy(() => loadWithRetry(() => import('./components/Exc
 // Lazy chats view, off by default (ENABLE_CHAT): notes-only installs never
 // download it.
 const ChatView = lazy(() => loadWithRetry(() => import('./components/ChatView.jsx')));
+const Agents = lazy(() => loadWithRetry(() => import('./agents/Agents.jsx')));
 // HTML pages (server: ENABLE_PAGES): the sidebar list and the framed viewer,
 // one chunk, never loaded when the server has pages off.
 const PagesView = lazy(() => loadWithRetry(() => import('./components/Pages.jsx')).then((m) => ({ default: m.PagesView })));
@@ -454,6 +455,7 @@ function App() {
   // the workspace as cards. A view like chats and the board: opening a note
   // closes it.
   const [pagesViewOpen, setPagesViewOpen] = useState(false);
+  const [agentsOpen, setAgentsOpen] = useState(false);
   // The tab the full Pages view opens on ('pages' | 'unlinked'): the side
   // panel's "Unlinked (n)" link opens it on its Unlinked tab.
   const [pagesViewTab, setPagesViewTab] = useState('pages');
@@ -3011,6 +3013,7 @@ function App() {
 
   return (
     <div className={`app${chatsOpen && chatEnabled ? ' app--chats' : ''}`}>
+      {agentsOpen && appConfig?.agents?.enabled && selectedNs && <ChunkErrorBoundary label="agents" resetKey={selectedNs} onDismiss={() => setAgentsOpen(false)}><Suspense fallback={<div className="editor-loading">Loading agents...</div>}><Agents key={selectedNs} ns={selectedNs} onClose={() => setAgentsOpen(false)} onSaved={refreshTree} /></Suspense></ChunkErrorBoundary>}
       {appConfig?.devLoginEnabled && (
         // Small fixed-position warning pill — visible on every
         // authenticated screen but unobtrusive. Hover for the full
@@ -3039,6 +3042,7 @@ function App() {
         namespaces={namespaces}
         selectedNs={selectedNs}
         onSelectNs={handleSelectNs}
+        onAgents={appConfig?.agents?.enabled ? () => setAgentsOpen(true) : null}
         onContextMenu={handleContextMenu}
         onDrop={canWrite('') ? handleTreeDrop : null}
         visible={sidebarVisible}
@@ -3256,6 +3260,7 @@ function App() {
                 onSelectNs={null}
                 account={isMulti ? userInfo?.username : null}
                 serverAlias={appConfig?.serverAlias}
+                agentsEnabled={!!appConfig?.agents?.enabled}
                 isMobile={isMobile}
                 openChat={openChat}
                 onSelectChat={setOpenChat}
@@ -3686,6 +3691,7 @@ function App() {
                 onSelectNs={null}
                 account={isMulti ? userInfo?.username : null}
                 serverAlias={appConfig?.serverAlias}
+                agentsEnabled={!!appConfig?.agents?.enabled}
                 isMobile={false}
                 openChat={dockedChat}
                 onSelectChat={selectDockedChat}

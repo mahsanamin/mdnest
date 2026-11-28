@@ -68,6 +68,7 @@ API_TOKEN_GROUPS_MAX_AGE=""
 # Agent approvals let a browser answer an agent's permission prompt, so an
 # exported shell variable must not turn them on either.
 ENABLE_AGENT_APPROVALS=""
+ENABLE_AGENTS=""
 # Shared editing: only mdnest.conf sets it.
 SHARED_EDITING=""
 # Folder download / transfer limits: only mdnest.conf sets them.
@@ -118,6 +119,7 @@ while IFS= read -r line; do
     ENABLE_MARP_THEMES) ENABLE_MARP_THEMES="$value" ;;
     ENABLE_EXCALIDRAW) ENABLE_EXCALIDRAW="$value" ;;
     ENABLE_CHAT) ENABLE_CHAT="$value" ;;
+    ENABLE_AGENTS) ENABLE_AGENTS="$value" ;;
     ENABLE_AGENT_APPROVALS) ENABLE_AGENT_APPROVALS="$value" ;;
     ENABLE_PAGES) ENABLE_PAGES="$value" ;;
     PAGES_IN_GIT) PAGES_IN_GIT="$value" ;;
@@ -449,6 +451,10 @@ GRANT_MAX_DEPTH=${GRANT_MAX_DEPTH:-3}
 GIT_COMMIT=${GIT_COMMIT}
 BUILD_TIME=${BUILD_TIME}
 EOF
+
+if [ "$ENABLE_AGENTS" = "true" ]; then
+  printf '%s\n' 'ENABLE_AGENTS=true' >> .env
+fi
 
 # Optional COMPOSE_PROJECT_NAME — pinned only when the operator sets one
 # in mdnest.conf. Lets two parallel installs in differently-named (or

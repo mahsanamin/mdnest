@@ -154,7 +154,7 @@ go_suite() {
   docker run -d --rm --name "$rname" --network "$net" redis:7-alpine >/dev/null
   docker volume create mdnest-gomod >/dev/null; docker volume create mdnest-gobuild >/dev/null
   docker run --rm --network "$net" -e MDNEST_TEST_REDIS_URL="redis://$rname:6379/15" \
-    -v "$REPO_ROOT/backend:/src" -v mdnest-gomod:/go/pkg/mod -v mdnest-gobuild:/root/.cache/go-build \
+    -v "$REPO_ROOT/backend:/src" -v "$REPO_ROOT/mdnest:/mdnest:ro" -v mdnest-gomod:/go/pkg/mod -v mdnest-gobuild:/root/.cache/go-build \
     -w /src "golang:$GO_VER" sh -c "go vet $pkgs && go test -race -count=1 $pkgs"
   local rc=$?
   docker rm -f -v "$rname" >/dev/null 2>&1; docker network rm "$net" >/dev/null 2>&1

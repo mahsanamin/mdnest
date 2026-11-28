@@ -8,6 +8,15 @@ All notable changes to mdnest are documented here.
 
 ### Added
 
+- **Named workspace agents (optional, development preview).** Admin-managed
+  definition notes under `Agents/`, a lazy-loaded list and editor, chat mention
+  completion and Manual copy-prompt cards. Off by default with `ENABLE_AGENTS`.
+  Every namespace reader can see an agent's prompt and memory. The server
+  protects definitions across note, upload, task, move and copy write paths.
+  `mdnest agent list|show` and MCP `list_agents` expose the catalogue.
+  [docs/agents-global.md](docs/agents-global.md) explains the limits of a copied
+  Manual prompt. Login and OpenRouter execution are not part of this preview.
+
 - **Helm chart: run under Pod Security "restricted" with a read-only root
   filesystem.** `backend`, `writer`, `frontend` and `mcp` take `extraVolumes`
   and `extraVolumeMounts`, the writer takes its own `podSecurityContext` and

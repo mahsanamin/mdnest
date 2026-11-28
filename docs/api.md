@@ -23,6 +23,41 @@ Common HTTP status codes across all endpoints:
 
 ---
 
+## Named agents (optional)
+
+These routes exist only with `ENABLE_AGENTS=true`; otherwise they return 404.
+`GET /api/config` always includes `agents: {"enabled": false}` or
+`agents: {"enabled": true, "modes": ["manual"]}` in this development preview.
+No provider is contacted by Manual mode.
+
+### GET /api/agents?ns=engineering
+
+Any namespace reader can list service configuration, even if their note grant
+covers only a subfolder. Namespace admins and the superadmin may also list it
+for management. The response contains `agents` and `canManage`.
+
+Each definition contains `path`, `handle`, `title`, `mascot`, `mode`, `cli`,
+`model`, `knowledge`, `canWrite`, `prompt`, `memory`, `runnable`, `whyNot` and
+`etag`. Prompt and memory are public to namespace readers; do not store secrets
+in them. Unknown modes are never run. Login definitions without a runner and
+OpenRouter definitions without configuration report a reason.
+
+Add `handle=ProjectExpert` to get one definition, or `format=text` for terminal
+output. A missing handle returns 404. Text output escapes terminal controls.
+
+### POST, PUT, DELETE /api/agents?ns=engineering&path=Agents/ProjectExpert.md
+
+Namespace-admin or superadmin management of definition notes. POST creates,
+PUT replaces and DELETE removes. POST and PUT take the Markdown definition as
+the body, with `mdnest-agent: true` front matter. PUT accepts `If-Match` using
+the definition's `etag`, so a stale edit returns 409. Ordinary notes cannot be
+overwritten through this management endpoint. It does not grant general note
+access to a superadmin without note grants.
+
+The ordinary note, upload, task, move and transfer APIs enforce the same
+admin-only definition rule. Removing the marker does not bypass it. See
+[Named workspace agents](agents-global.md).
+
 ## Authentication
 
 ### POST /api/auth/login

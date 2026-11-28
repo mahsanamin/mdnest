@@ -55,8 +55,10 @@ try {
     r=await enabledClient.callTool({name:'mdnest_chat_crew_spawn',arguments:{namespace:'notes',path:'new.md',goal:'test',agents:[{handle:'builder',trait:'Build'}],max_turns:999,timeout:'1h'}});
     assert.ok(!r.isError,r.content[0].text);
     const launch=JSON.parse(r.content[0].text);let status;
-    for(let i=0;i<30;i++){status=JSON.parse((await enabledClient.callTool({name:'mdnest_chat_crew_status',arguments:{launch_id:launch.launch_id}})).content[0].text);if(status.exit_code!==undefined)break;await new Promise(r=>setTimeout(r,20));}
-    assert.equal(status.exit_code,0);
+    // A cold Node launcher can take over 600 ms to start. This checks its
+    // result, not a startup budget, so give it up to five seconds to finish.
+    for(let i=0;i<250;i++){status=JSON.parse((await enabledClient.callTool({name:'mdnest_chat_crew_status',arguments:{launch_id:launch.launch_id}})).content[0].text);if(status.exit_code!==undefined)break;await new Promise(r=>setTimeout(r,20));}
+    assert.equal(status.exit_code,0,JSON.stringify(status));
     const {config}=JSON.parse(await readFile(captured,'utf8'));
     assert.equal(config.max_turns,2);assert.equal(config.timeout,'1000ms');
     assert.deepEqual(config.agents,[{handle:'builder',trait:'Build',cmd:'trusted-command-only'}]);console.log('PASS opted-in MCP spawn uses only trusted launchers and clamps local budgets');

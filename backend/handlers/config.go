@@ -47,13 +47,14 @@ type ConfigHandler struct {
 	marpThemes      bool                   // ENABLE_MARP_THEMES is on — the centralized theme catalog + admin editor are available
 	excalidraw      bool                   // ENABLE_EXCALIDRAW is on — the frontend may open .excalidraw.md files in the drawing editor (loads its chunk)
 	excalidrawLibs  []string               // EXCALIDRAW_LIBRARIES — operator-provided .excalidrawlib URLs preloaded into every drawing
-	pages           bool                   // ENABLE_PAGES is on: the frontend shows the Pages section (loads its chunk)
-	pageInGit       bool                   // new pages are stored with the namespace's notes
-	pageScripts     bool                   // pages run with scripts on, from PAGES_ORIGIN (script mode)
-	pageMaxMB       int                    // PAGES_MAX_MB, so a desktop drop can be refused before it uploads
-	pageMaxFiles    int                    // PAGES_MAX_FILES, likewise
-	defaultTheme    string                 // DEFAULT_THEME — the theme a user sees before they pick one ("auto" | "dark" | "light")
-	updateChecker   *updates.Checker       // optional — polls GitHub releases so the frontend can hint when a newer mdnest is available
+	agents          *AgentsHandler
+	pages           bool             // ENABLE_PAGES is on: the frontend shows the Pages section (loads its chunk)
+	pageInGit       bool             // new pages are stored with the namespace's notes
+	pageScripts     bool             // pages run with scripts on, from PAGES_ORIGIN (script mode)
+	pageMaxMB       int              // PAGES_MAX_MB, so a desktop drop can be refused before it uploads
+	pageMaxFiles    int              // PAGES_MAX_FILES, likewise
+	defaultTheme    string           // DEFAULT_THEME — the theme a user sees before they pick one ("auto" | "dark" | "light")
+	updateChecker   *updates.Checker // optional — polls GitHub releases so the frontend can hint when a newer mdnest is available
 }
 
 // NewConfigHandler creates a new config handler.
@@ -120,6 +121,8 @@ func (h *ConfigHandler) SetPages(enabled, scripts bool, maxMB, maxFiles int, inG
 	h.pageScripts = enabled && scripts
 	h.pageMaxMB, h.pageMaxFiles = maxMB, maxFiles
 }
+
+func (h *ConfigHandler) SetAgents(agents *AgentsHandler) { h.agents = agents }
 
 // SetAgentApprovals tells the frontend the /api/approvals routes exist.
 func (h *ConfigHandler) SetAgentApprovals(enabled bool) { h.agentApprovals = enabled }
@@ -199,6 +202,10 @@ func (h *ConfigHandler) HandleConfig(w http.ResponseWriter, r *http.Request) {
 		"buildTime":     BuildTime,
 		"defaultTheme":  h.defaultThemeOrAuto(),
 		"bootId":        bootID,
+	}
+	resp["agents"] = map[string]any{"enabled": false}
+	if h.agents != nil {
+		resp["agents"] = map[string]any{"enabled": true, "modes": h.agents.Modes()}
 	}
 	if h.serverAlias != "" {
 		resp["serverAlias"] = h.serverAlias

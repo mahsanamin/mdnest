@@ -367,6 +367,20 @@ an HTML page's scripts run on that server. AI agents check it before they offer
 or use an optional feature; over MCP the same answer comes from the
 `server_features` tool.
 
+### Named workspace agents *(optional, server `ENABLE_AGENTS=true`)*
+
+```bash
+mdnest agent list @work/engineering
+mdnest agent show @work/engineering ProjectExpert
+mdnest agent list @work/engineering --json
+```
+
+Lists definitions and whether they can run. Prompt and memory are service
+configuration visible to every namespace reader, not a place for secrets.
+`mdnest features` also reports `agents` and `agent_modes`. The existing
+`agent install`, `status` and `remove` commands still manage AI-tool skills.
+See [Named workspace agents](agents-global.md).
+
 ### HTML pages *(server `ENABLE_PAGES=true`)*
 
 ```bash

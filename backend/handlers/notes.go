@@ -286,6 +286,9 @@ func (h *NoteHandler) updateNote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !agentEditAllowed(w, r, ns, relPath, string(currentData), writeContent) {
+		return
+	}
 	if err := h.store.WriteFile(ctx, ns, relPath, []byte(writeContent)); err != nil {
 		http.Error(w, `{"error":"failed to write file"}`, http.StatusInternalServerError)
 		return
@@ -385,6 +388,9 @@ func (h *NoteHandler) createNote(w http.ResponseWriter, r *http.Request) {
 	// content carrying two would otherwise keep the second as its identity.
 	if id, clean := StripAllNoteIDs(string(body)); id != "" {
 		body = []byte(clean)
+	}
+	if !agentEditAllowed(w, r, ns, relPath, "", string(body)) {
+		return
 	}
 	if err := h.store.WriteFile(ctx, ns, relPath, body); err != nil {
 		http.Error(w, `{"error":"failed to write file"}`, http.StatusInternalServerError)
@@ -508,6 +514,9 @@ func (h *NoteHandler) patchNote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !agentEditAllowed(w, r, ns, relPath, existing, result) {
+		return
+	}
 	if err := h.store.WriteFile(ctx, ns, relPath, []byte(result)); err != nil {
 		http.Error(w, `{"error":"failed to write file"}`, http.StatusInternalServerError)
 		return

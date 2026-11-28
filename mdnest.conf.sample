@@ -102,6 +102,10 @@ GIT_AUTHOR_EMAIL=you@example.com
 # registered and the frontend never loads the chat UI chunk.
 # ENABLE_CHAT=true
 
+# Named namespace agents (optional, off by default). Definitions are notes
+# under Agents/. Namespace admins manage them. See docs/agents-global.md.
+# ENABLE_AGENTS=false
+
 # Agent approvals (experimental, off by default)
 # Lets you answer an agent's permission prompt (Claude Code or Codex) from
 # mdnest: the agent's question shows as a card, you press Allow or Deny in the

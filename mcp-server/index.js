@@ -87,7 +87,7 @@ async function authenticate() {
 // registered when the backend has them enabled — an operator running notes-only
 // mdnest sees no task/drawing/slide tools. If /api/config can't be read we stay
 // permissive (expose everything) rather than hide a working feature.
-const features = { taskBoard: true, marp: true, excalidraw: true, chat: true, pages: true };
+const features = { taskBoard: true, marp: true, excalidraw: true, chat: true, pages: true, agents: false };
 async function loadFeatures() {
   try {
     const res = await fetch(`${BASE_URL}/api/config`);
@@ -98,6 +98,7 @@ async function loadFeatures() {
     features.excalidraw = !!cfg.excalidraw;
     features.chat = !!cfg.chat;
     features.pages = !!cfg.pages?.enabled;
+    features.agents = !!cfg.agents?.enabled;
   } catch (err) {
     console.error(`Could not read /api/config (${err.message}); exposing all tools.`);
     features.taskBoard = features.marp = features.excalidraw = features.chat = features.pages = true;
@@ -772,6 +773,8 @@ server.tool(
         pages_scripts: pagesOn && !!c.pages?.scripts,
         pages_in_git: pagesOn && !!c.pages?.inGit,
         chat: !!c.chat,
+        agents: !!c.agents?.enabled,
+        agent_modes: c.agents?.enabled ? (c.agents.modes || []) : [],
         task_board: !!c.taskBoard,
         excalidraw: !!c.excalidraw,
         marp: !!c.marp,
@@ -781,6 +784,19 @@ server.tool(
     } catch (err) {
       return { content: [{ type: "text", text: `Error: could not read the server's settings (${err.message}). Do not assume an optional feature is on.` }], isError: true };
     }
+  }
+);
+
+if (features.agents) server.tool(
+  "list_agents",
+  "List named agents in a namespace, including their public prompt, memory, run mode and availability. Requires namespace access. Definitions can only be changed by workspace admins.",
+  { namespace: z.string().describe("Namespace name") },
+  async ({ namespace }) => {
+    try {
+      const res = await api(`/api/agents?ns=${encodeURIComponent(namespace)}`);
+      if (!res.ok) return { content: [{ type: "text", text: `Error ${res.status}: ${await res.text()}` }], isError: true };
+      return { content: [{ type: "text", text: JSON.stringify(await res.json(), null, 2) }] };
+    } catch (err) { return { content: [{ type: "text", text: `Error: ${err.message}` }], isError: true }; }
   }
 );
 

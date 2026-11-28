@@ -3,6 +3,7 @@ import { Marked } from 'marked';
 import { listChats, getChat, postChatMessage, convertToChat, listChatGifs, getToken, fetchPreferencesStrict, savePreferences, getChatMembers, addChatMember, removeChatMember, getNamespaceUsers, saveChatAgentRole } from '../api.js';
 import { resolveImgSrc } from '../img-src.js';
 import { sanitizeHtml } from '../sanitize.js';
+import { loadWithRetry } from '../lazyWithRetry.js';
 import {
   CHAT_POLL_MS, CHAT_LIST_POLL_MS, DEFAULT_CHAT_FOLDER, chatPathFor, colorForAuthor,
   isOwnMessage, groupMessages, mergeMessages, workingLine, contextLabel, contextTitle, CONTEXT_HIGH, formatChatTime, agentInstructions, plainPreview,
@@ -627,7 +628,22 @@ export function ChatAgentPanel({ chat, serverAlias, onClose }) {
   );
 }
 
-function ChatRoom({ chat, account, serverAlias, onOpenNote, onBack, onActivity, onDialog, onGone, onUnavailable, action }) {
+function ChatRoom({ chat, account, serverAlias, agentsEnabled, onOpenNote, onBack, onActivity, onDialog, onGone, onUnavailable, action }) {
+  const [agentUI, setAgentUI] = useState(null);
+  const [globalAgents, setGlobalAgents] = useState([]);
+  useEffect(() => {
+    if (!agentsEnabled) { setAgentUI(null); setGlobalAgents([]); return; }
+    let active = true;
+    let refresh;
+    loadWithRetry(() => import('../agents/Agents.jsx')).then((ui) => {
+      if (!active) return;
+      setAgentUI(ui);
+      refresh = setInterval(() => ui.listAgents(chat.ns).then((v) => { if (active) setGlobalAgents(v.agents); }).catch(() => {}), 15000);
+      return ui.listAgents(chat.ns).then((v) => { if (active) setGlobalAgents(v.agents); });
+    }).catch((e) => { if (active) setError(e.message); });
+    return () => { active = false; clearInterval(refresh); };
+  }, [agentsEnabled, chat.ns]);
+  const globalAgent = (name) => globalAgents.find((a) => a.handle.toLowerCase() === name.toLowerCase());
   const [doc, setDoc] = useState(null); // { title, description, you, owner, canDelete }
   // Set when the chat disappears under you: 'deleted' (404: deleted or
   // moved) or 'removed' (403: taken off a private chat's member list). The
@@ -877,6 +893,7 @@ function ChatRoom({ chat, account, serverAlias, onOpenNote, onBack, onActivity, 
                     const av = avatarFor(gifs, m.author);
                     return av
                       ? <img className="chat-avatar" src={gifUrl(chat.ns, av)} alt="" loading="lazy" />
+                      : agentUI && globalAgent(m.author) ? <agentUI.Mascot id={globalAgent(m.author).mascot} state={m.type === 'error' ? 'could-not-answer' : 'answering'} size={32} />
                       : <span className="chat-avatar chat-avatar-initial" style={{ background: `var(${colorForAuthor(m.author)})` }} aria-hidden="true">{initialOf(m.author)}</span>;
                   })()}
                   <span className="chat-msg-author" style={{ color: `var(${colorForAuthor(m.author)})` }}
@@ -901,21 +918,22 @@ function ChatRoom({ chat, account, serverAlias, onOpenNote, onBack, onActivity, 
               ) : (
                 <Html className="chat-bubble" html={renderMessage(m.text, chat.ns, gifs)} />
               )}
+              {agentUI && <agentUI.AgentCalls message={m} agents={globalAgents} chat={chat} serverAlias={serverAlias} />}
             </div>
           );
         })}
     </>
-  ), [doc, error, messages.length, grouped, gifs, chat.ns, account, effectiveAs, contexts, latestGroupOf, agents]);
+  ), [doc, error, messages.length, grouped, gifs, chat.ns, chat.path, account, effectiveAs, contexts, latestGroupOf, agents, agentUI, globalAgents, serverAlias]);
   // @-completion: while the word at the caret starts with @, offer the
   // people in this chat (plus @all), most recent first.
   const query = mentionQuery(draft, caret);
   const suggestions = useMemo(() => {
     if (query === null) return [];
     const q = query.toLowerCase();
-    return [...participants(messages, agents), 'all']
+    return [...new Set([...globalAgents.map((a) => a.handle), ...participants(messages, agents), 'all'])]
       .filter((n) => n && n !== effectiveAs && n.toLowerCase().startsWith(q))
       .slice(0, 6);
-  }, [query, messages, agents, effectiveAs]);
+  }, [query, messages, agents, effectiveAs, globalAgents]);
   const applySuggestion = (name) => {
     const r = completeMention(draft, caret, name);
     setDraft(r.text);
@@ -1078,8 +1096,9 @@ function ChatRoom({ chat, account, serverAlias, onOpenNote, onBack, onActivity, 
               role="option"
               aria-selected={i === 0}
               className={`chat-suggest-item${i === 0 ? ' first' : ''}`}
-              onMouseDown={(e) => { e.preventDefault(); applySuggestion(n); }}
-            >@{n}</button>
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => applySuggestion(n)}
+            >{agentUI && globalAgent(n) && <agentUI.Mascot id={globalAgent(n).mascot} size={20} />}@{n}{globalAgent(n) && <span className="agent-tag">agent</span>}</button>
           ))}
           <span className="chat-suggest-hint">Tab to complete</span>
         </div>
@@ -1167,7 +1186,7 @@ function NsPicker({ ns, namespaces, onSelectNs }) {
 // layout phones get (the list OR the conversation, with Back), since the panel
 // is too narrow for both. roomAction: one extra button in the conversation's
 // header, Pin to side panel here or Expand in the panel.
-function ChatView({ ns, namespaces, onSelectNs, account, serverAlias, isMobile, docked, roomAction, openChat, onSelectChat, onOpenNote, onDeleteChat, onClose }) {
+function ChatView({ ns, namespaces, onSelectNs, account, serverAlias, agentsEnabled, isMobile, docked, roomAction, openChat, onSelectChat, onOpenNote, onDeleteChat, onClose }) {
   const [chats, setChats] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -1344,6 +1363,7 @@ function ChatView({ ns, namespaces, onSelectNs, account, serverAlias, isMobile, 
       )}
       {showRoom ? (
         <ChatRoom
+          agentsEnabled={agentsEnabled}
           key={`${openChat.ns}/${openChat.path}`}
           chat={openChat}
           account={account}

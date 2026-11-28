@@ -2869,7 +2869,7 @@ cmd_features() {
     echo "Error: couldn't reach ${MDNEST_URL}: $(curl_reason "$curl_rc")." >&2
     return 1
   fi
-  printf '%s' "$cfg" | python3 -c '
+  printf '%s' "$cfg" | py -c '
 import sys, json
 c = json.load(sys.stdin)
 p = c.get("pages") or {}
@@ -2878,6 +2878,8 @@ f = {
   "pages_scripts": bool(p.get("enabled") and p.get("scripts")),
   "pages_in_git": bool(p.get("enabled") and p.get("inGit")),
   "chat": bool(c.get("chat")),
+  "agents": bool((c.get("agents") or {}).get("enabled")),
+  "agent_modes": (c.get("agents") or {}).get("modes", []) if (c.get("agents") or {}).get("enabled") else [],
   "task_board": bool(c.get("taskBoard")),
   "excalidraw": bool(c.get("excalidraw")),
   "marp": bool(c.get("marp")),
@@ -2889,6 +2891,7 @@ rows = [
   ("pages", f["pages"], "HTML pages: mdnest page publish (scripts " + ("on" if f["pages_scripts"] else "off") + ")" if f["pages"] else "HTML pages: off, write a Markdown note instead"),
   ("pages_in_git", f["pages_in_git"], "new pages saved with notes in git" if f["pages_in_git"] else "page files kept apart from notes"),
   ("chat", f["chat"], "chats: mdnest chat"),
+  ("agents", f["agents"], "named agents: " + (", ".join(f["agent_modes"]) or "off")),
   ("task_board", f["task_board"], "task board"),
   ("excalidraw", f["excalidraw"], "Excalidraw drawings"),
   ("marp", f["marp"], "Marp slides"),
@@ -4038,11 +4041,28 @@ agent_status_row() {
   esac
 }
 
+agent_catalog() {
+  local sub="$1" ref="${2:-}" handle="${3:-}" format=text q
+  case "$ref" in ""|-h|--help) agent_usage; return 0 ;; esac
+  parse_path "$ref"
+  require_server
+  if [ -z "$PARSED_NS" ]; then agent_usage >&2; return 1; fi
+  if [ "$sub" = show ] && { [ -z "$handle" ] || [ "$handle" = --json ]; }; then
+    echo "Usage: mdnest agent show @alias/namespace handle [--json]" >&2; return 1
+  fi
+  case " $* " in *" --json "*) format=json ;; esac
+  q="ns=$(urlencode "$PARSED_NS")&format=$format"
+  if [ "$sub" = show ]; then q="$q&handle=$(urlencode "${handle#@}")"; fi
+  api GET "/agents?$q"
+}
+
 agent_usage() {
   cat <<'USAGE'
 Usage:
   mdnest agent install [--tool claude|agents] [--force]
   mdnest agent status
+  mdnest agent list @alias/namespace [--json]
+  mdnest agent show @alias/namespace handle [--json]
   mdnest agent remove  [--tool claude|agents] [--force]
 
 install  Write a small mdnest skill into each AI tool found on this machine:
@@ -4071,6 +4091,9 @@ USAGE
 
 cmd_agent() {
   local sub="${1:-}" tool="" force=0 targets t file state label shown rc=0 found_any=0
+  case "$sub" in
+    list|show) shift; agent_catalog "$sub" "$@"; return $? ;;
+  esac
   if [ "$sub" = offer ]; then
     shift
     case "${1:-}" in
@@ -4271,6 +4294,8 @@ AI AGENTS
   agent install [--tool T]        Add a small mdnest skill to Claude Code (~/.claude/skills) and to
                                   Codex, Gemini CLI and others (~/.agents/skills); --force replaces
   agent status                    Show what is installed where
+  agent list @alias/namespace      List named workspace agents (server: ENABLE_AGENTS)
+  agent show @alias/namespace name Show a named agent's definition
   agent remove [--tool T]         Delete only the skill files mdnest wrote
                                   Claude Code plugin: /plugin marketplace add mahsanamin/mdnest
 
@@ -4296,6 +4321,8 @@ EXAMPLES
   mdnest rename @default @work
 
   mdnest servers -v                                          # discover aliases + namespaces
+  mdnest agent list @work/engineering                         # optional named workspace agents
+  mdnest agent show @work/engineering ProjectExpert
 
   # Create a new file (use "create", NOT "write")
   mdnest create @work/engineering/notes/meeting.md "# Meeting Notes"

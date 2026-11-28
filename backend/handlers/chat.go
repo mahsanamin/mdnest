@@ -406,6 +406,18 @@ func (h *ChatHandler) post(w http.ResponseWriter, r *http.Request) {
 		chatJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if global := agentHandler(r); global != nil {
+		if options.Meta == nil {
+			options.Meta = map[string]any{}
+		}
+		delete(options.Meta, "globalAgent")
+		for _, a := range global.list(r, ns) {
+			if strings.EqualFold(a.Handle, label) {
+				options.Meta["globalAgent"] = a.Handle
+				break
+			}
+		}
+	}
 	doc, status, errMsg := h.appendStructuredMessage(r, ns, relPath, label, via, text, options)
 	if status != 0 {
 		chatJSONError(w, status, errMsg)

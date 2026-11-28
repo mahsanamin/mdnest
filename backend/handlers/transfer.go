@@ -148,6 +148,10 @@ func (h *TransferHandler) HandleTransfer(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	if !checkAgentTransfer(w, r, t.fromNS, t.from, t.toNS, t.to, t.mode == "copy") {
+		return
+	}
+
 	ok := map[string]any{
 		"status": "ok",
 		"mode":   t.mode,
