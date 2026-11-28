@@ -7,7 +7,9 @@
 #                                  byte-identical to that ref's chart
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-WORK="$(mktemp -d)"
+# Inside the repo, not /var/folders: Colima shares only the home and work
+# volumes, so a Docker-run Helm would see an empty /work.
+WORK="$(mktemp -d "$ROOT/.helm-restricted.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 CHART="$ROOT/deploy/helm/mdnest"
 VALUES="$WORK/restricted.yaml"

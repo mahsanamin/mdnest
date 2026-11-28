@@ -27,3 +27,6 @@ tests/browser/playwright-report/
 .bigproject/
 # e2e runs mount a throwaway notes dir from inside the repo (tests/e2e-*.sh)
 .e2e-notes.*/
+
+# tests/helm-restricted.sh scratch (removed on exit)
+.helm-restricted.*/
