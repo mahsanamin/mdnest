@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="mn" data-mascot="bookworm" data-state="idle" viewBox="0 0 96 96" width="96" height="96" role="img" aria-label="Rillo the bookworm, idle">
+<title>Rillo the bookworm</title><desc>Bookish and patient, enjoying the question as much as the answer.</desc>
+<style>.mn>.mn-state{display:none}.mn[data-state="idle"]>.mn-idle,.mn[data-state="thinking"]>.mn-thinking,.mn[data-state="answering"]>.mn-answering,.mn[data-state="could-not-answer"]>.mn-unsure{display:inline}.mn .mn-dot{animation:mn-think 1.8s ease-in-out infinite}.mn .mn-dot:nth-child(2){animation-delay:.25s}.mn .mn-dot:nth-child(3){animation-delay:.5s}@keyframes mn-think{50%{opacity:.25}}@media(prefers-reduced-motion:reduce){.mn .mn-dot{animation:none}}</style>
+<g stroke="var(--text)" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round">
+<path d="M31 30Q20 28 25 12Q30 21 38 21m20 9Q69 28 64 12Q59 21 51 21" fill="var(--warning)"/>
+<path d="M24 46Q18 22 43 22Q70 19 68 45Q66 60 54 64Q65 73 72 65Q85 62 82 76Q73 91 50 83Q27 76 30 61Z" fill="var(--success)"/>
+<path d="m55 69-6 9m15-6-3 10" fill="none"/>
+<ellipse cx="44" cy="43" rx="22" ry="18" fill="var(--bg)" stroke="none"/>
+<path d="M11 65q15-4 29 3 14-7 28-3v18q-14-2-28 4-14-6-29-4Zm29 3v19" fill="var(--surface-2)"/>
+<path d="m17 73 15 2m16 0 13-2" fill="none" stroke="var(--text-secondary)"/>
+</g>
+<g class="mn-state mn-idle" fill="var(--text)"><circle cx="34" cy="40" r="4"/><circle cx="54" cy="40" r="4"/><path d="M39 51q5 5 10 0" fill="none" stroke="var(--text)" stroke-width="3" stroke-linecap="round"/></g>
+<g class="mn-state mn-thinking" fill="var(--text)"><circle cx="35" cy="37" r="4"/><circle cx="55" cy="37" r="4"/><path d="M40 52h8" stroke="var(--text)" stroke-width="3" stroke-linecap="round"/><g fill="var(--success)"><circle class="mn-dot" cx="63" cy="8" r="3"/><circle class="mn-dot" cx="74" cy="6" r="3"/><circle class="mn-dot" cx="85" cy="8" r="3"/></g></g>
+<g class="mn-state mn-answering" fill="var(--text)"><circle cx="34" cy="40" r="4"/><circle cx="54" cy="40" r="4"/><path d="M38 49h12q-6 13-12 0Z"/></g>
+<g class="mn-state mn-unsure" fill="none" stroke="var(--text)" stroke-width="3.5" stroke-linecap="round"><path d="m29 40 10 2m10 0 10-2m-28-7 6-2m14 0 6 2M40 53h8"/></g>
+</svg>
