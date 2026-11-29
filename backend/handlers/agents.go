@@ -31,9 +31,13 @@ type Agent struct {
 	CanWrite  bool   `json:"canWrite"`
 	Prompt    string `json:"prompt"`
 	Memory    string `json:"memory"`
-	Runnable  bool   `json:"runnable"`
-	WhyNot    string `json:"whyNot"`
-	ETag      string `json:"etag"`
+	// Job is the preset the definition was started from (coordinator,
+	// researcher, ...). A Coordinator receives @all in a chat.
+	Job      string       `json:"job,omitempty"`
+	Runnable bool         `json:"runnable"`
+	WhyNot   string       `json:"whyNot"`
+	ETag     string       `json:"etag"`
+	Status   *AgentStatus `json:"status,omitempty"` // live state, catalogue responses only
 }
 
 var agentHandleRE = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9-]{1,31}$`)
@@ -127,7 +131,7 @@ func parseAgent(p, content string) (Agent, bool) {
 	_, cleanContent := ExtractNoteID(content)
 	fm, body, _ := splitFrontMatter(cleanContent)
 	value := func(key string) string { return agentFrontMatterValue(fm, key) }
-	a := Agent{Path: p, Handle: value("handle"), Title: value("title"), Mascot: value("mascot"), Mode: value("mode"), CLI: value("cli"), Model: value("model"), Knowledge: value("knowledge"), CanWrite: value("can-write") == "true", Prompt: agentSection(body, "Prompt"), Memory: agentSection(body, "Memory")}
+	a := Agent{Path: p, Handle: value("handle"), Title: value("title"), Mascot: value("mascot"), Mode: value("mode"), CLI: value("cli"), Model: value("model"), Knowledge: value("knowledge"), CanWrite: value("can-write") == "true", Prompt: agentSection(body, "Prompt"), Memory: agentSection(body, "Memory"), Job: strings.ToLower(value("job"))}
 	if a.Title == "" {
 		a.Title = a.Handle
 	}
@@ -297,7 +301,7 @@ func (h *AgentsHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{"agents": agents, "canManage": agentAdmin(r, ns), "runner": h.RunnerStatus(ns)})
+	json.NewEncoder(w).Encode(map[string]any{"agents": h.agentsWithStatus(r, ns, agents), "canManage": agentAdmin(r, ns), "runner": h.RunnerStatus(ns)})
 }
 
 type agentsContextKey struct{}

@@ -15,7 +15,10 @@ crews.
 
 1. Choose a workspace, then select **Agent Den** in the toolbar, beside Chats,
    Pages and Stickies. On a phone, or a narrow window with the side panel open,
-   it is in the **⋯** menu. The list shows which workspace it belongs to.
+   it is in the **⋯** menu. The list shows which workspace it belongs to, and
+   each agent's live status: ready, busy (with the question it is answering,
+   when you can read that chat), how many calls are queued, when it last
+   answered, and its last error.
 2. Choose **Create agent**. This needs workspace-admin or superadmin access.
 3. Pick a handle, title, mascot and run mode. Set the knowledge folder and prompt.
 4. Save. The definition is an ordinary note, such as `Agents/ProjectExpert.md`.
@@ -40,7 +43,25 @@ Type `@` in a chat, then choose an agent from the same list as the people.
 Agents have a mascot and an **agent** label. Send your question with its handle,
 for example `@ProjectExpert explain the release process`.
 
-For a Manual agent, choose **Copy prompt** on the card below your message.
+Who a message reaches:
+
+- Each agent you name with `@handle` answers.
+- `@all` (or `@everyone`) goes to the chat's Coordinator, an agent whose
+  definition has `job: coordinator`. With no Coordinator, only the first ready
+  agent answers and the others stay quiet.
+- An ask-chat (`Chats/ask-<handle>-<user>.md`) belongs to one agent. Naming
+  another agent there adds a short note "This chat is only for <handle>" and
+  does not call it.
+
+An agent may hand off by mentioning one other agent in its answer. That agent
+then answers, and its context says which agent asked. One person's message
+can start at most 3 agent-to-agent turns; after that a System note hands the
+conversation back to the people. A new message from a person starts a new
+count. Only marked agent replies can hand off; a person posting under an
+agent's name is still a person.
+
+For a Manual agent, a card and a short note in the chat say that it needs you
+to copy its prompt. Choose **Copy prompt** on the card below your message.
 Paste the prompt into your own running AI session. It gives that session the
 agent's prompt, memory, knowledge folder, chat path and one command to post a
 reply using its handle. New calls include `--agent-call` with a one-use call id.

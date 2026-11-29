@@ -96,6 +96,10 @@ test('admin creates an agent, sees it in mentions, and copies a manual prompt', 
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill(`@${handle} explain the project`);
   await page.getByRole('textbox', { name: 'Message', exact: true }).press('Enter');
   await expect(page.getByRole('button', { name: 'Copy prompt', exact: true })).toBeVisible();
+  // A Manual mention is never met with silence: the card says what to do,
+  // and the chat itself carries a short notice for anyone reading it.
+  await expect(page.locator('.agent-call').first()).toContainText(`${handle} needs you to copy its prompt`);
+  await expect(page.locator('.chat-bubble', { hasText: `${handle} needs you to copy its prompt` })).toBeVisible({ timeout: 15000 });
   await page.getByRole('button', { name: 'Copy prompt', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Copied', exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('global-agents-manual.png'), fullPage: true });

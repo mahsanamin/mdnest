@@ -134,6 +134,9 @@ type chatResponse struct {
 	Room       ChatCoordination `json:"room"`
 	AgentCalls []AgentCallState `json:"agentCalls,omitempty"`
 	CanPost    *bool            `json:"canPost,omitempty"`
+	// AskAgent names the one workspace agent an ask-chat belongs to, so the
+	// page shows cards only for it (agents_chatflow.go). Agents on only.
+	AskAgent string `json:"askAgent,omitempty"`
 }
 
 func chatTitle(doc ChatDoc, relPath string) string {
@@ -298,8 +301,10 @@ func (h *ChatHandler) read(w http.ResponseWriter, r *http.Request) {
 	you, _, _ := h.authorFor(r, "")
 	var agentCalls []AgentCallState
 	var canPost *bool
+	askAgent := ""
 	if h.globalAgents != nil {
 		agentCalls = h.globalAgents.CallStates(r, ns, relPath)
+		askAgent = askChatOwner(string(data))
 		allowed := middleware.UserFromContext(r.Context()) == nil
 		if pc := middleware.CheckerFrom(r.Context()); pc != nil {
 			allowed = pc.CheckWrite(r, ns, "/"+relPath)
@@ -310,7 +315,7 @@ func (h *ChatHandler) read(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(chatResponse{Namespace: ns, Path: relPath, Title: chatTitle(doc, relPath),
 		Description: doc.Description, Count: len(doc.Messages), Messages: msgs, You: you,
 		Working: h.status.list(ns, relPath, h.now()), Contexts: h.status.contexts(ns, relPath, h.now()),
-		Agents: agentsOrEmpty(doc.Agents), Prompts: ChatPrompts(string(data)), Owner: ChatOwner(string(data)), CanDelete: mayRemoveChat(r, ns, string(data)), Room: coordination, AgentCalls: agentCalls, CanPost: canPost})
+		Agents: agentsOrEmpty(doc.Agents), Prompts: ChatPrompts(string(data)), Owner: ChatOwner(string(data)), CanDelete: mayRemoveChat(r, ns, string(data)), Room: coordination, AgentCalls: agentCalls, CanPost: canPost, AskAgent: askAgent})
 }
 
 // formatChatMessageText is the terminal rendering the CLI prints verbatim, so

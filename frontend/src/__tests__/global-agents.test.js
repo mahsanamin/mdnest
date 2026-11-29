@@ -1,5 +1,36 @@
 import { expect, it } from 'vitest';
-import { agentNote, manualPrompt, agentCallView } from '../agents/agents.js';
+import { agentNote, manualPrompt, agentCallView, agentTargets, agentStatusLine } from '../agents/agents.js';
+
+const roster = [
+  { handle: 'Aaron', runnable: false, mode: '' },
+  { handle: 'Bea', runnable: true, mode: 'manual' },
+  { handle: 'Boss', runnable: true, mode: 'manual', job: 'coordinator' },
+  { handle: 'Cal', runnable: true, mode: 'login' },
+];
+const handles = (list) => list.map((a) => a.handle);
+
+it('@all reaches the Coordinator, or only the first ready agent', () => {
+  expect(handles(agentTargets(roster, '@all what next'))).toEqual(['Boss']);
+  const noBoss = roster.filter((a) => a.handle !== 'Boss');
+  expect(handles(agentTargets(noBoss, '@everyone one thing'))).toEqual(['Bea']);
+  expect(handles(agentTargets(roster, '@Bea and @Cal compare'))).toEqual(['Bea', 'Cal']);
+  expect(handles(agentTargets(roster, 'no mention'))).toEqual([]);
+});
+
+it('an ask-chat reaches only its own agent', () => {
+  expect(handles(agentTargets(roster, '@Cal help', 'Bea'))).toEqual([]);
+  expect(handles(agentTargets(roster, '@all anyone', 'Bea'))).toEqual(['Bea']);
+  expect(handles(agentTargets(roster, '@Bea explain', 'Bea'))).toEqual(['Bea']);
+});
+
+it('the Agent Den status line says ready, busy, queued and last answer', () => {
+  const now = Date.parse('2026-11-30T10:00:00Z');
+  expect(agentStatusLine({ runnable: false, whyNot: 'no runner connected' }, now)).toBe('no runner connected');
+  expect(agentStatusLine({ runnable: true, mode: 'login', status: { state: 'ready', queued: 0 } }, now)).toBe('Ready');
+  expect(agentStatusLine({ runnable: true, mode: 'login', status: { state: 'busy', answering: 'Explain notes', queued: 2, lastAnswer: '2026-11-30T09:55:00Z' } }, now))
+    .toBe('Busy: answering "Explain notes" · 2 queued · last answer 5 min ago');
+  expect(agentStatusLine({ runnable: true, mode: 'login', status: { state: 'busy', queued: 0 } }, now)).toBe('Busy answering a question');
+});
 
 const agent = { handle: 'Expert', title: 'Project "expert"', mascot: 'owl', mode: 'manual', cli: 'claude', knowledge: 'Projects/notes', prompt: 'Explain the design.', memory: 'A remembered fact.' };
 

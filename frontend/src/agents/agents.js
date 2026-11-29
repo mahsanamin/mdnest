@@ -10,6 +10,57 @@ export function agentNote(agent) {
   return `---\n${Object.entries(fields).map(([k, v]) => `${k}: ${typeof v === 'boolean' ? v : JSON.stringify(String(v || ''))}`).join('\n')}\n---\n\n## Prompt\n\n${sectionText(agent.prompt)}\n\n## Memory\n\n${sectionText(agent.memory)}\n`;
 }
 
+const MENTION = /(^|[^\w@])@([A-Za-z0-9_][\w.-]*)/g;
+const mentions = (text) => [...String(text || '').matchAll(MENTION)].map((m) => m[2].replace(/[.-]+$/, '').toLowerCase());
+
+// The agents a message reaches, by the same rules as the server
+// (agents_chatflow.go agentTargets): each directly named agent, and for
+// @all / @everyone the chat's Coordinator, or the first ready agent. In an
+// ask-chat only its own agent is reached.
+export function agentTargets(agents, text, askOwner = '') {
+  const names = mentions(text);
+  const owner = String(askOwner || '').toLowerCase();
+  const out = [];
+  const seen = new Set();
+  for (const a of agents) {
+    const h = a.handle.toLowerCase();
+    if (names.includes(h) && (!owner || h === owner)) { out.push(a); seen.add(h); }
+  }
+  if (names.includes('all') || names.includes('everyone')) {
+    const pick = owner
+      ? agents.find((a) => a.handle.toLowerCase() === owner)
+      : agents.find((a) => a.job === 'coordinator' && a.runnable) || agents.find((a) => a.runnable);
+    if (pick && !seen.has(pick.handle.toLowerCase())) out.push(pick);
+  }
+  return out;
+}
+
+// One line for the Agent Den list: ready, busy (with what it is answering),
+// queued count, last answer time and last error.
+export function agentStatusLine(agent, now = Date.now()) {
+  const s = agent.status;
+  if (!agent.runnable) return agent.whyNot || 'Unavailable';
+  if (!s) return agent.mode === 'manual' ? 'Ready to copy a prompt' : 'Ready';
+  const parts = [];
+  if (s.state === 'busy') parts.push(s.answering ? `Busy: answering "${s.answering}"` : 'Busy answering a question');
+  else parts.push(agent.mode === 'manual' ? 'Ready to copy a prompt' : 'Ready');
+  if (s.queued > 0) parts.push(`${s.queued} queued`);
+  if (s.lastAnswer) parts.push(`last answer ${timeAgo(s.lastAnswer, now)}`);
+  return parts.join(' · ');
+}
+
+export function timeAgo(iso, now = Date.now()) {
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return '';
+  const s = Math.max(0, Math.round((now - t) / 1000));
+  if (s < 60) return 'just now';
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h} h ago`;
+  return `${Math.round(h / 24)} d ago`;
+}
+
 export function agentCallView(agent, call) {
   if (['queued', 'running', 'finishing'].includes(call?.state)) return { state: 'thinking', label: call.state === 'queued' ? 'Queued. Waiting for a free runner.' : call.state === 'finishing' ? 'Posting the reply...' : 'Working on a reply...' };
   if (call?.state === 'manual' && !call.id) return { state: 'idle', label: 'Only the account that asked can copy a reply prompt for this call.' };

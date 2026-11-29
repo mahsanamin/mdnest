@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { copyPlainText } from '../mermaid-text.js';
-import { mentionsName, shellQuote } from '../chat.js';
+import { shellQuote } from '../chat.js';
 import { listAgents, saveAgent, askAgent, askSelection } from './agentsApi.js';
-import { agentNote, manualPrompt, agentCallView } from './agents.js';
+import { agentNote, manualPrompt, agentCallView, agentTargets, agentStatusLine } from './agents.js';
 import { mascots, mascotStates } from './mascots/index.js';
 import { sanitizeSvg } from '../sanitize.js';
 import './Agents.css';
@@ -16,11 +16,14 @@ export function Mascot({ id = 'owl', state = 'idle', size = 32 }) {
   return <span className={`agent-mascot agent-state-${shownState}`} style={{ width: size, height: size }} role="img" aria-label={`${mascot.name} agent, ${shownState}`} dangerouslySetInnerHTML={{ __html: sanitizeSvg(mascot.render(shownState)) }} />;
 }
 
-export function AgentCalls({ message, agents, calls = [], chat, serverAlias, crew = false }) {
+export function AgentCalls({ message, agents, calls = [], chat, serverAlias, crew = false, askOwner = '' }) {
   const [copied, setCopied] = useState('');
   const [error, setError] = useState('');
-  const targets = agents.filter((a) => a.handle.toLowerCase() !== message.author.toLowerCase() && mentionsName(message.text, a.handle));
-  if (crew || !targets.length || agents.some((a) => a.handle.toLowerCase() === message.author.toLowerCase())) return null;
+  // An agent's own reply never gets cards: its hand-off is a server call,
+  // shown on the reply's own calls if this client started it.
+  const fromAgent = agents.some((a) => a.handle.toLowerCase() === message.author.toLowerCase());
+  const targets = fromAgent || message.author === 'System' ? [] : agentTargets(agents, message.text, askOwner).filter((a) => a.handle.toLowerCase() !== message.author.toLowerCase());
+  if (crew || !targets.length) return null;
   const copy = async (a, call) => {
     try {
       const result = await copyPlainText(manualPrompt(a, serverAlias, chat.ns, chat.path, message.text, call?.id || ''));
@@ -35,7 +38,7 @@ export function AgentCalls({ message, agents, calls = [], chat, serverAlias, cre
     return <div className="agent-call" key={a.handle} data-state={view.state}>
       <Mascot id={a.mascot} state={manual ? 'idle' : view.state} />
       <div className="agent-call-body"><strong>@{a.handle}</strong>
-        {manual ? <><span>Copy this prompt into your AI session to get one reply.</span><button className="chat-btn" onClick={() => copy(a, call)}>{copied === a.handle ? 'Copied' : 'Copy prompt'}</button></> : <span role="status">{view.label}</span>}
+        {manual ? <><span role="status">{a.handle} needs you to copy its prompt. Paste it into your Claude or Codex session to get one reply.</span><button className="chat-btn" onClick={() => copy(a, call)}>{copied === a.handle ? 'Copied' : 'Copy prompt'}</button></> : <span role="status">{view.label}</span>}
       </div>
     </div>;
   })}{error && <p role="alert">{error}</p>}</div>;
@@ -192,7 +195,7 @@ export default function Agents({ ns, onClose, onSaved }) {
       <ForwardedCredentials runner={data?.runner} /><TrustedRunner runner={data?.runner} />
       <div className="agents-actions"><button className="chat-btn" onClick={load} disabled={busy}>Refresh</button>{data?.canManage && <button className="chat-btn agents-primary" disabled={busy} onClick={() => { setForm({ ...emptyAgent }); setSaved(''); }}>Create agent</button>}</div>
       {data?.agents.length === 0 && <p>No agents in this workspace.{data.canManage ? ' Create one to get started.' : ' Ask a workspace admin to create one.'}</p>}
-      <div className="agents-list">{data?.agents.map((a) => <article key={a.path}><Mascot id={a.mascot} size={48} /><div><h3>{a.title}</h3><span>@{a.handle} · {a.mode || 'off'}</span><p>{a.runnable ? (a.mode === 'manual' ? 'Ready to copy a prompt' : 'Ready') : a.whyNot}</p></div>{data.canManage && <button className="chat-btn" disabled={busy} onClick={() => edit(a)} aria-label={`Edit ${a.handle}`}>Edit</button>}</article>)}</div>
+      <div className="agents-list">{data?.agents.map((a) => <article key={a.path}><Mascot id={a.mascot} size={48} /><div><h3>{a.title}</h3><span>@{a.handle} · {a.mode || 'off'}</span><p className="agent-status" data-state={a.runnable ? (a.status?.state || 'ready') : 'unavailable'}>{agentStatusLine(a)}</p>{a.runnable && a.status?.lastError && <p className="agent-status-error">Last error: {a.status.lastError}</p>}</div>{data.canManage && <button className="chat-btn" disabled={busy} onClick={() => edit(a)} aria-label={`Edit ${a.handle}`}>Edit</button>}</article>)}</div>
     </>}
   </section></div>;
 }

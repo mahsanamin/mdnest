@@ -715,7 +715,7 @@ function ChatRoom({ chat, account, serverAlias, agentsEnabled, onOpenNote, onBac
     getChat(chat.ns, chat.path, 0)
       .then((r) => {
         if (cancelled) return;
-        setDoc({ title: r.title, description: r.description, you: r.you, owner: r.owner, canDelete: !!r.canDelete, canPost: r.canPost !== false, crew: (r.room?.max_agent_turns || 0) > 0 && r.room?.crew_status !== 'completed' });
+        setDoc({ title: r.title, description: r.description, you: r.you, owner: r.owner, canDelete: !!r.canDelete, canPost: r.canPost !== false, crew: (r.room?.max_agent_turns || 0) > 0 && r.room?.crew_status !== 'completed', askAgent: typeof r.askAgent === 'string' ? r.askAgent : '' });
         setMessages(r.messages || []);
         setWorking(r.working || []);
         setContexts(r.contexts || {});
@@ -932,7 +932,7 @@ function ChatRoom({ chat, account, serverAlias, agentsEnabled, onOpenNote, onBac
               ) : (
                 <Html className="chat-bubble" html={renderMessage(m.text, chat.ns, gifs)} />
               )}
-              {agentUI && <agentUI.AgentCalls message={m} agents={globalAgents} calls={agentCalls} crew={doc?.crew} chat={chat} serverAlias={serverAlias} />}
+              {agentUI && <agentUI.AgentCalls message={m} agents={globalAgents} calls={agentCalls} crew={doc?.crew} askOwner={doc?.askAgent || ''} chat={chat} serverAlias={serverAlias} />}
             </div>
           );
         })}

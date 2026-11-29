@@ -267,14 +267,16 @@ func (h *AgentsHandler) runOpenRouter(job agentCall) {
 		if !ok || a.Mode != "openrouter" || !sameAgentPolicy(a, job.agent) {
 			return errors.New("the agent definition changed before the reply")
 		}
-		managed, err := h.applyManagedAnswer(caller, &job, answer)
+		managed, err := h.applyManagedAnswer(caller, &job, fixEscapedNewlines(answer))
 		if err != nil {
 			return err
 		}
-		_, status, _ := h.chat.appendStructuredMessage(caller, job.ns, job.path, job.Handle, runnerLabel(caller), managed, chatPostOptions{agentWrite: true, ReplyTo: job.MessageID, Meta: map[string]any{"globalAgent": job.Handle, "agentCall": job.ID, "agentMode": "openrouter"}})
+		doc, status, _ := h.chat.appendStructuredMessage(caller, job.ns, job.path, job.Handle, runnerLabel(caller), managed, chatPostOptions{agentWrite: true, ReplyTo: job.MessageID, Meta: map[string]any{"globalAgent": job.Handle, "agentCall": job.ID, "agentMode": "openrouter"}})
 		if status != 0 {
 			return errors.New("the reply was refused")
 		}
+		h.runtime.recordAnswer(job.ns, job.Handle)
+		h.dispatchHandOff(caller, &job, postedMessage(doc))
 		return nil
 	})
 	if err != nil {

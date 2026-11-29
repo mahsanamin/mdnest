@@ -32,6 +32,11 @@ All notable changes to mdnest are documented here.
   OpenAI-compatible gateway URL. It limits time, output and per-namespace daily
   attempts, persists only counters in the secrets volume, refuses redirects and
   tool calls, and posts safe failure notices. Tests use a fake provider only.
+  In chats, a Manual mention always shows a copy-prompt card and note; `@all`
+  goes to the Coordinator or the first ready agent only; an ask-chat answers
+  only for its own agent; agents may hand off to one other agent, at most 3
+  agent-to-agent turns per human message; and the Agent Den shows each agent's
+  live status.
   Selected text in Basic, Live and Preview can open a private ask-chat with its
   source path and heading. The server reuses one chat per account and agent;
   exact-file grants are labelled and revocable in Admin. Explicit remember

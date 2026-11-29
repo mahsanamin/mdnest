@@ -42,8 +42,12 @@ The list also includes `runner: {connected, clis}` for this namespace. A
 heartbeat expires after 90 seconds. This status exposes no credentials.
 
 Each definition contains `path`, `handle`, `title`, `mascot`, `mode`, `cli`,
-`model`, `knowledge`, `canWrite`, `prompt`, `memory`, `runnable`, `whyNot` and
-`etag`. Prompt and memory are public to namespace readers; do not store secrets
+`model`, `knowledge`, `canWrite`, `prompt`, `memory`, `job` (the preset, for
+example `coordinator`), `runnable`, `whyNot` and `etag`. In the list each also
+has `status: {state, answering, queued, lastAnswer, lastError}`: `state` is
+`ready`, `busy` or `unavailable`; `answering` is the current question only when
+the reader can read the chat it came from. No call ids are included. Prompt and
+memory are public to namespace readers; do not store secrets
 in them. Unknown modes are never run. Login definitions without a runner and
 OpenRouter definitions without configuration report a reason.
 
