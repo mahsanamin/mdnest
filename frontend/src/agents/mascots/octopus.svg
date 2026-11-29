@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="mn" data-mascot="octopus" data-state="idle" viewBox="0 0 96 96" width="96" height="96" role="img" aria-label="Inky the octopus, idle">
+<title>Inky the octopus</title><desc>Cheerful and patient, enjoying a question with several parts.</desc>
+<style>.mn>.mn-state{display:none}.mn[data-state="idle"]>.mn-idle,.mn[data-state="thinking"]>.mn-thinking,.mn[data-state="answering"]>.mn-answering,.mn[data-state="could-not-answer"]>.mn-unsure{display:inline}.mn .mn-dot{animation:mn-think 1.8s ease-in-out infinite}.mn .mn-dot:nth-child(2){animation-delay:.25s}.mn .mn-dot:nth-child(3){animation-delay:.5s}@keyframes mn-think{50%{opacity:.25}}@media(prefers-reduced-motion:reduce){.mn .mn-dot{animation:none}}</style>
+<g stroke="var(--text)" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round">
+<path d="M23 58Q12 19 46 19Q80 17 74 57Q79 65 86 59Q94 68 83 75Q74 81 65 72Q68 85 59 86Q52 86 52 77Q48 91 42 83Q39 80 39 74Q32 87 24 81Q20 77 27 71Q10 80 8 68Q7 62 13 60Q14 68 23 58Z" fill="var(--info)"/>
+<path d="M28 39Q29 29 39 29" fill="none" stroke="var(--bg)"/>
+<ellipse cx="48" cy="48" rx="23" ry="18" fill="var(--bg)" stroke="none"/>
+<path d="m18 71 4-2m9 9 3-3m24 5 1-4m18-6 4-1" fill="none" stroke="var(--bg)"/>
+</g>
+<g class="mn-state mn-idle" fill="var(--text)"><circle cx="37" cy="45" r="4.5"/><circle cx="59" cy="45" r="4.5"/><path d="M42 56q6 5 12 0" fill="none" stroke="var(--text)" stroke-width="3.5" stroke-linecap="round"/></g>
+<g class="mn-state mn-thinking" fill="var(--text)"><circle cx="38" cy="42" r="4.5"/><circle cx="60" cy="42" r="4.5"/><path d="M44 57h8" stroke="var(--text)" stroke-width="3.5" stroke-linecap="round"/><g fill="var(--info)"><circle class="mn-dot" cx="58" cy="10" r="3"/><circle class="mn-dot" cx="69" cy="8" r="3"/><circle class="mn-dot" cx="80" cy="10" r="3"/></g></g>
+<g class="mn-state mn-answering" fill="var(--text)"><circle cx="37" cy="45" r="4.5"/><circle cx="59" cy="45" r="4.5"/><path d="M41 53h14q-7 15-14 0Z"/></g>
+<g class="mn-state mn-unsure" fill="none" stroke="var(--text)" stroke-width="3.5" stroke-linecap="round"><path d="m32 44 10 2m12 0 10-2m-30-8 7-2m14 0 7 2M44 58h8"/></g>
+</svg>

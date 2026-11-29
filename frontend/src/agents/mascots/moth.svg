@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="mn" data-mascot="moth" data-state="idle" viewBox="0 0 96 96" width="96" height="96" role="img" aria-label="Lumen the moth, idle">
+<title>Lumen the moth</title><desc>Quietly curious, always willing to consider another idea.</desc>
+<style>.mn>.mn-state{display:none}.mn[data-state="idle"]>.mn-idle,.mn[data-state="thinking"]>.mn-thinking,.mn[data-state="answering"]>.mn-answering,.mn[data-state="could-not-answer"]>.mn-unsure{display:inline}.mn .mn-dot{animation:mn-think 1.8s ease-in-out infinite}.mn .mn-dot:nth-child(2){animation-delay:.25s}.mn .mn-dot:nth-child(3){animation-delay:.5s}@keyframes mn-think{50%{opacity:.25}}@media(prefers-reduced-motion:reduce){.mn .mn-dot{animation:none}}</style>
+<g stroke="var(--text)" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round">
+<path d="M40 39Q18 16 11 36Q5 53 20 61Q8 77 25 81Q39 84 45 64m11-25Q78 16 85 36Q91 53 76 61Q88 77 71 81Q57 84 51 64" fill="var(--warning)"/>
+<path d="m15 45 17 9-12 7m61-16-17 9 12 7" fill="none" stroke="var(--orange)" stroke-width="6"/>
+<path d="M38 28Q28 18 34 11m24 17Q68 18 62 11" fill="none"/>
+<path d="M35 51Q31 28 48 27Q65 28 61 51L58 72Q48 88 38 72Z" fill="var(--orange)"/>
+<path d="M39 67h18m-16 7h14" fill="none"/>
+<ellipse cx="48" cy="45" rx="17" ry="16" fill="var(--bg)" stroke="none"/>
+</g>
+<g class="mn-state mn-idle" fill="var(--text)"><circle cx="40" cy="43" r="3.5"/><circle cx="56" cy="43" r="3.5"/><path d="M44 52q4 4 8 0" fill="none" stroke="var(--text)" stroke-width="3" stroke-linecap="round"/></g>
+<g class="mn-state mn-thinking" fill="var(--text)"><circle cx="41" cy="40" r="3.5"/><circle cx="57" cy="40" r="3.5"/><path d="M45 53h6" stroke="var(--text)" stroke-width="3" stroke-linecap="round"/><g fill="var(--warning)"><circle class="mn-dot" cx="68" cy="17" r="3"/><circle class="mn-dot" cx="78" cy="11" r="3"/><circle class="mn-dot" cx="88" cy="15" r="3"/></g></g>
+<g class="mn-state mn-answering" fill="var(--text)"><circle cx="40" cy="43" r="3.5"/><circle cx="56" cy="43" r="3.5"/><path d="M43 50h10q-5 12-10 0Z"/></g>
+<g class="mn-state mn-unsure" fill="none" stroke="var(--text)" stroke-width="3" stroke-linecap="round"><path d="m36 43 7 2m10 0 7-2m-22-8 5-1m10 0 5 1M45 54h6"/></g>
+</svg>

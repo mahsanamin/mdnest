@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="mn" data-mascot="blob" data-state="idle" viewBox="0 0 96 96" width="96" height="96" role="img" aria-label="Mallow the blob, idle">
+<title>Mallow the blob</title><desc>Easygoing and kind, happy to hear an unfinished thought.</desc>
+<style>.mn>.mn-state{display:none}.mn[data-state="idle"]>.mn-idle,.mn[data-state="thinking"]>.mn-thinking,.mn[data-state="answering"]>.mn-answering,.mn[data-state="could-not-answer"]>.mn-unsure{display:inline}.mn .mn-dot{animation:mn-think 1.8s ease-in-out infinite}.mn .mn-dot:nth-child(2){animation-delay:.25s}.mn .mn-dot:nth-child(3){animation-delay:.5s}@keyframes mn-think{50%{opacity:.25}}@media(prefers-reduced-motion:reduce){.mn .mn-dot{animation:none}}</style>
+<g stroke="var(--text)" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round">
+<path d="M22 42Q17 19 37 17Q47 15 54 26Q74 20 77 43Q91 59 80 76Q73 88 60 80Q49 89 40 81Q24 87 17 75Q5 58 22 42Z" fill="var(--purple)"/>
+<path d="M25 63q-7-1-7-8m53 8q7-1 7-8" fill="none"/>
+<path d="M28 29q2-6 9-5" fill="none" stroke="var(--bg)"/>
+<ellipse cx="48" cy="49" rx="24" ry="21" fill="var(--bg)" stroke="none"/>
+<path d="M34 78h5m18 0h5" fill="none"/>
+</g>
+<g class="mn-state mn-idle" fill="var(--text)"><circle cx="37" cy="44" r="4.5"/><circle cx="59" cy="44" r="4.5"/><path d="M42 57q6 5 12 0" fill="none" stroke="var(--text)" stroke-width="3.5" stroke-linecap="round"/></g>
+<g class="mn-state mn-thinking" fill="var(--text)"><circle cx="38" cy="41" r="4.5"/><circle cx="60" cy="41" r="4.5"/><path d="M44 58h8" stroke="var(--text)" stroke-width="3.5" stroke-linecap="round"/><g fill="var(--purple)"><circle class="mn-dot" cx="58" cy="10" r="3"/><circle class="mn-dot" cx="69" cy="8" r="3"/><circle class="mn-dot" cx="80" cy="10" r="3"/></g></g>
+<g class="mn-state mn-answering" fill="var(--text)"><circle cx="37" cy="44" r="4.5"/><circle cx="59" cy="44" r="4.5"/><path d="M41 54h14q-7 15-14 0Z"/></g>
+<g class="mn-state mn-unsure" fill="none" stroke="var(--text)" stroke-width="3.5" stroke-linecap="round"><path d="m32 44 10 2m12 0 10-2m-30-8 7-2m14 0 7 2M44 59h8"/></g>
+</svg>

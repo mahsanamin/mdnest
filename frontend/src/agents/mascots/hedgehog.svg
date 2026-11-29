@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="mn" data-mascot="hedgehog" data-state="idle" viewBox="0 0 96 96" width="96" height="96" role="img" aria-label="Bristle the hedgehog, idle">
+<title>Bristle the hedgehog</title><desc>Careful and thorough, happiest putting small details in order.</desc>
+<style>.mn>.mn-state{display:none}.mn[data-state="idle"]>.mn-idle,.mn[data-state="thinking"]>.mn-thinking,.mn[data-state="answering"]>.mn-answering,.mn[data-state="could-not-answer"]>.mn-unsure{display:inline}.mn .mn-dot{animation:mn-think 1.8s ease-in-out infinite}.mn .mn-dot:nth-child(2){animation-delay:.25s}.mn .mn-dot:nth-child(3){animation-delay:.5s}@keyframes mn-think{50%{opacity:.25}}@media(prefers-reduced-motion:reduce){.mn .mn-dot{animation:none}}</style>
+<g stroke="var(--text)" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round">
+<path d="m13 61-6-9 10-8-4-13 15-2 5-14 15 8 15-8 5 14 15 2-4 13 10 8-6 9Q84 77 66 79H30Q12 77 13 61Z" fill="var(--warning)"/>
+<path d="M24 57Q20 39 33 36Q42 33 48 38Q54 33 63 36Q76 39 72 57L80 63Q70 77 48 76Q26 77 16 63Z" fill="var(--bg)"/>
+<path d="m29 78-2 6h9m22 0h9l-2-6" fill="var(--warning)"/>
+<ellipse cx="48" cy="56" rx="5" ry="3.5" fill="var(--text)" stroke="none"/>
+</g>
+<g class="mn-state mn-idle" fill="var(--text)"><circle cx="35" cy="47" r="4"/><circle cx="61" cy="47" r="4"/><path d="M43 64q5 4 10 0" fill="none" stroke="var(--text)" stroke-width="3" stroke-linecap="round"/></g>
+<g class="mn-state mn-thinking" fill="var(--text)"><circle cx="36" cy="44" r="4"/><circle cx="62" cy="44" r="4"/><path d="M44 65h8" stroke="var(--text)" stroke-width="3" stroke-linecap="round"/><g fill="var(--warning)"><circle class="mn-dot" cx="57" cy="8" r="3"/><circle class="mn-dot" cx="68" cy="6" r="3"/><circle class="mn-dot" cx="79" cy="8" r="3"/></g></g>
+<g class="mn-state mn-answering" fill="var(--text)"><circle cx="35" cy="47" r="4"/><circle cx="61" cy="47" r="4"/><path d="M41 62h14q-7 13-14 0Z"/></g>
+<g class="mn-state mn-unsure" fill="none" stroke="var(--text)" stroke-width="3.5" stroke-linecap="round"><path d="m30 47 10 2m16 0 10-2m-34-8 7-2m18 0 7 2M44 66h8"/></g>
+</svg>
