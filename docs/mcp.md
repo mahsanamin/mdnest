@@ -15,9 +15,13 @@ Manual mode returns the public prompt and one-use reply instructions: use
 `post_chat` with `agent_call` equal to that id, on the same account that asked.
 The id does not grant general chat or note write access. A Manual `post_chat`
 text can use the [managed JSON answer format](api.md#managed-answer-format) for
-one explicitly requested memory fact or checked note create. Managed Login and
+one explicitly requested memory fact or checked note create. Default restricted Login and
 OpenRouter replies use the same server-side memory and write checks, without
-enabling tools for the model. The host runner uses
+enabling tools for the model. An explicitly trusted Login runner instead has
+normal host tools and full operator access, including when called through MCP.
+Every caller must be trusted with that access; backend managed-write limits do
+not confine native host tools. Check the Trusted runner notice in the catalogue
+and see [the security warning](security.md#named-workspace-agents-optional). The host runner uses
 its own CLI, not an MCP command provided by the caller. Normal MCP note, move
 and copy tools cannot bypass admin-only definition editing. See [Named workspace
 agents](agents-global.md).

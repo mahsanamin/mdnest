@@ -167,7 +167,10 @@ test('a login call shows thinking and clears it when the fake runner posts one a
   expect((await api(page, 'POST', `note?ns=${NS}&path=${encodeURIComponent(folder + '/knowledge/Project.md')}`, '# Demo project\n\nOnly example data.\n')).status).toBe(201);
   const content = `---\nmdnest-agent: true\nhandle: ${handle}\ntitle: Local demo\nmascot: fox\nmode: login\ncli: claude\nknowledge: ${folder}/knowledge\ncan-write: false\n---\n\n## Prompt\nExplain the demo.\n\n## Memory\n`;
   expect((await api(page, 'POST', `agents?ns=${NS}&path=${encodeURIComponent(definition)}`, content)).status).toBe(201);
-  expect((await api(page, 'POST', `agents/runner?ns=${NS}`, JSON.stringify({ id: runner, clis: ['claude'] }))).status).toBe(200);
+  expect((await api(page, 'POST', `agents/runner?ns=${NS}`, JSON.stringify({ id: runner, clis: ['claude', 'codex'], trusted: true }))).status).toBe(200);
+  await page.locator('.sidebar-agents-btn').click();
+  await expect(page.getByRole('dialog', { name: 'Agents', exact: true }).getByTestId('trusted-runner')).toContainText("runs with this machine's full user access; only turn this on where everyone who can use the agents is trusted");
+  await page.getByRole('dialog', { name: 'Agents', exact: true }).getByRole('button', { name: 'Close', exact: true }).click();
   const chat = `${folder}/chat.md`;
   expect((await api(page, 'POST', `chat/convert?ns=${NS}&path=${encodeURIComponent(chat)}&title=Runner%20test`)).status).toBe(201);
   const asks = [];

@@ -37,6 +37,18 @@ it('shows forwarded credential names in settings and the catalogue, never values
   }
 });
 
+it('shows the full-user-access warning only for an explicitly trusted runner', async () => {
+  listAgents.mockResolvedValue({ agents: [], canManage: false, runner: { connected: true, clis: ['claude', 'codex'], trusted: true } });
+  for (const view of [<AgentsSettings ns="notes" />, <Agents ns="notes" onClose={() => {}} />]) {
+    await act(async () => root.render(view));
+    expect(host.textContent).toContain('Trusted runner');
+    expect(host.textContent).toContain("runs with this machine's full user access; only turn this on where everyone who can use the agents is trusted");
+  }
+  listAgents.mockResolvedValue({ agents: [], runner: { connected: true, clis: ['claude'], trusted: false } });
+  await act(async () => root.render(<AgentsSettings key="restricted" ns="notes" />));
+  expect(host.textContent).not.toContain("this machine's full user access");
+});
+
 it('hides agent settings and does no agent fetch when the feature is off', async () => {
   await act(async () => root.render(<Settings namespace="notes" agents={{ enabled: false }} onClose={() => {}} />));
   expect([...host.querySelectorAll('button')].some((button) => button.textContent === 'Agents')).toBe(false);

@@ -116,6 +116,51 @@ func TestAgentsRunnerForwardingStatusContainsOnlyAllowedNames(t *testing.T) {
 	}
 }
 
+func TestAgentsCodexNeedsATrustedRunnerWithoutChangingCallerAccess(t *testing.T) {
+	for _, trusted := range []bool{false, true} {
+		t.Run(fmt.Sprintf("trusted-%t", trusted), func(t *testing.T) {
+			ts, _, runner := runnerFixture(t, "Shared")
+			definition := strings.Replace(agentDefinition, "mode: manual", "mode: login\ncli: codex", 1)
+			seedAgent(t, ts, "alpha", "Agents/Expert.md", definition)
+			body, _ := json.Marshal(map[string]any{"id": testAgentRunner, "clis": []string{"codex"}, "trusted": trusted})
+			code, response := ts.do(runner, "POST", "/api/agents/runner?ns=alpha", strings.NewReader(string(body)), "application/json")
+			if code != 200 {
+				t.Fatalf("register: %d %s", code, response)
+			}
+			reader := jwtFor(t, uidGus, "collaborator", nil)
+			code, response = ts.do(reader, "GET", "/api/agents?ns=alpha", nil, "")
+			var listing struct {
+				Agents []struct {
+					Runnable bool
+					WhyNot   string
+				}
+				Runner struct{ Trusted bool }
+			}
+			if code != 200 || json.Unmarshal([]byte(response), &listing) != nil || len(listing.Agents) != 1 || listing.Agents[0].Runnable != trusted || listing.Runner.Trusted != trusted {
+				t.Fatalf("catalogue trust state: %d %s", code, response)
+			}
+			if !trusted {
+				if !strings.Contains(listing.Agents[0].WhyNot, "needs a trusted runner (mdnest agent serve --trusted)") {
+					t.Fatal(listing.Agents[0].WhyNot)
+				}
+				return
+			}
+			askAgent(t, ts, reader, "Explain the shared notes")
+			call := claimAgent(t, ts, runner)
+			if call == nil || call.Agent.CLI != "codex" {
+				t.Fatal("trusted Codex did not claim")
+			}
+			context, _ := json.Marshal(call.Context)
+			if strings.Contains(string(context), "TOP-SECRET") || strings.Contains(string(context), "Private/p.md") {
+				t.Fatal("trusted mode widened backend context reads")
+			}
+			if code, body := agentResult(ts, runner, call, "A trusted fake answer."); code != 200 {
+				t.Fatalf("result: %d %s", code, body)
+			}
+		})
+	}
+}
+
 func TestAgentsLoginCallerScopedAndOneReply(t *testing.T) {
 	ts, caller, runner := runnerFixture(t, "")
 	registerAgentRunner(t, ts, runner)

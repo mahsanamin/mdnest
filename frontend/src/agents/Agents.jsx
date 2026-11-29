@@ -41,6 +41,10 @@ export function AgentCalls({ message, agents, calls = [], chat, serverAlias, cre
   })}{error && <p role="alert">{error}</p>}</div>;
 }
 
+function TrustedRunner({ runner }) {
+  return runner?.trusted === true ? <p className="agents-warning" data-testid="trusted-runner"><strong>Trusted runner</strong>: runs with this machine's full user access; only turn this on where everyone who can use the agents is trusted.</p> : null;
+}
+
 function ForwardedCredentials({ runner }) {
   const allowed = ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_OAUTH_TOKEN'];
   const names = Array.isArray(runner?.forwardedEnv) ? runner.forwardedEnv.filter((name) => allowed.includes(name)) : [];
@@ -60,16 +64,17 @@ export function AgentsSettings({ ns, serverAlias }) {
   }, [ns]);
   if (!ns) return <p className="settings-description">Select a workspace to see its runner.</p>;
   const target = shellQuote(`${serverAlias ? `@${serverAlias}/` : ''}${ns}`);
-  const commands = [`mdnest agent serve ${target}`, `mdnest agent install-service ${target}`];
+  const suffix = data?.runner?.trusted === true ? ' --trusted' : '';
+  const commands = [`mdnest agent serve ${target}${suffix}`, `mdnest agent install-service ${target}${suffix}`];
   const copy = async (command) => { try { if (await copyPlainText(command) === false) throw new Error('Could not copy the command.'); setCopied(command); } catch (e) { setError(e.message); } };
   return <section className="agents-runner-settings">
     <h3>Login runner</h3>
-    <ForwardedCredentials runner={data?.runner} />
+    <ForwardedCredentials runner={data?.runner} /><TrustedRunner runner={data?.runner} />
     <p role="status">{data ? data.runner?.connected ? data.runner.clis?.length ? `Connected. Ready: ${data.runner.clis.join(', ')}.` : 'Connected, but no signed-in supported CLI is ready.' : 'No runner connected for this workspace.' : 'Checking runner...'}</p>
     {error && <p role="alert">{error}</p>}
     <p>An admin runs the host runner on a machine with Node 22 or newer and a signed-in Claude CLI. The runner account needs read access to the chat and its knowledge notes. Invite that account to private chats.</p>
     {commands.map((command) => <p className="agent-runner-command" key={command}><code>{command}</code><button className="chat-btn" onClick={() => copy(command)}>{copied === command ? 'Copied' : 'Copy command'}</button></p>)}
-    <p>The first command stays in your terminal. The second installs a macOS launchd or Linux systemd user service. Each AI call uses an empty working folder and temporary HOME, with shell, file, MCP and custom tools disabled. Codex is unavailable until its container sandbox and credential-file protection are verified.</p>
+    <p>The first command stays in your terminal. The second installs a macOS launchd or Linux systemd user service. Every call starts in a fresh working folder and has a five-minute limit. By default Claude uses a temporary HOME with tools disabled. Codex is unavailable without an explicitly trusted runner. Trusted mode uses the operator's real HOME, normal sign-in, tools, sandbox and approvals.</p>
   </section>;
 }
 
@@ -184,7 +189,7 @@ export default function Agents({ ns, onClose, onSaved }) {
       <footer><button className="chat-btn" type="button" disabled={busy} onClick={() => { if (window.confirm('Discard the unsaved agent form?')) setForm(null); }}>Cancel</button><button className="chat-btn agents-primary" disabled={busy}>{busy ? 'Saving...' : 'Save agent'}</button></footer>
     </form> : <>
       <p>Call an agent by mentioning its handle in a chat. It uses the caller's access.</p>
-      <ForwardedCredentials runner={data?.runner} />
+      <ForwardedCredentials runner={data?.runner} /><TrustedRunner runner={data?.runner} />
       <div className="agents-actions"><button className="chat-btn" onClick={load} disabled={busy}>Refresh</button>{data?.canManage && <button className="chat-btn agents-primary" disabled={busy} onClick={() => { setForm({ ...emptyAgent }); setSaved(''); }}>Create agent</button>}</div>
       {data?.agents.length === 0 && <p>No agents in this workspace.{data.canManage ? ' Create one to get started.' : ' Ask a workspace admin to create one.'}</p>}
       <div className="agents-list">{data?.agents.map((a) => <article key={a.path}><Mascot id={a.mascot} size={48} /><div><h3>{a.title}</h3><span>@{a.handle} · {a.mode || 'off'}</span><p>{a.runnable ? (a.mode === 'manual' ? 'Ready to copy a prompt' : 'Ready') : a.whyNot}</p></div>{data.canManage && <button className="chat-btn" disabled={busy} onClick={() => edit(a)} aria-label={`Edit ${a.handle}`}>Edit</button>}</article>)}</div>

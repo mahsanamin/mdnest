@@ -47,6 +47,7 @@ type agentCall struct {
 type agentRunner struct {
 	owner        string
 	forwardedEnv []string
+	trusted      bool
 	clis         map[string]bool
 	seen         time.Time
 	headers      http.Header
@@ -103,7 +104,7 @@ func (rt *agentRuntime) available(ns, cli string) bool {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	for key, runner := range rt.runners {
-		if strings.HasPrefix(key, ns+"\x00") && rt.now().Sub(runner.seen) < 90*time.Second && runner.clis[cli] {
+		if strings.HasPrefix(key, ns+"\x00") && rt.now().Sub(runner.seen) < 90*time.Second && runner.clis[cli] && (cli != "codex" || runner.trusted) {
 			return true
 		}
 	}
@@ -137,8 +138,11 @@ func (h *AgentsHandler) runnable(ns string, a Agent) Agent {
 	switch {
 	case a.CLI != "claude" && a.CLI != "codex":
 		a.WhyNot = "choose claude or codex as the login CLI"
-	case a.CLI == "codex":
-		a.WhyNot = "Codex is unavailable: its restricted container sandbox and credential-file protection have not passed verification"
+	case a.CLI == "codex" && (h.runtime == nil || !h.runtime.available(ns, "codex")):
+		a.WhyNot = "needs a trusted runner (mdnest agent serve --trusted)"
+		if status["trusted"] == true {
+			a.WhyNot = "the trusted runner has no signed-in Codex CLI available"
+		}
 	case h.chat == nil:
 		a.WhyNot = "chat is disabled"
 	case h.runtime != nil && h.runtime.available(ns, a.CLI):
@@ -175,6 +179,7 @@ func (h *AgentsHandler) RunnerStatus(ns string) map[string]any {
 	clis := []string{}
 	forwarded := map[string]bool{}
 	connected := false
+	trusted := false
 	seen := map[string]bool{}
 	if h.runtime != nil {
 		rt := h.runtime
@@ -182,6 +187,7 @@ func (h *AgentsHandler) RunnerStatus(ns string) map[string]any {
 		for key, runner := range rt.runners {
 			if strings.HasPrefix(key, ns+"\x00") && rt.now().Sub(runner.seen) < 90*time.Second {
 				connected = true
+				trusted = trusted || runner.trusted
 				for _, name := range runner.forwardedEnv {
 					forwarded[name] = true
 				}
@@ -201,7 +207,7 @@ func (h *AgentsHandler) RunnerStatus(ns string) map[string]any {
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	return map[string]any{"connected": connected, "clis": clis, "forwardedEnv": names}
+	return map[string]any{"connected": connected, "clis": clis, "forwardedEnv": names, "trusted": trusted}
 }
 
 func (h *AgentsHandler) CallStates(r *http.Request, ns, p string) []AgentCallState {
@@ -566,6 +572,7 @@ func (h *AgentsHandler) HandleRunner(w http.ResponseWriter, r *http.Request) {
 		ID           string   `json:"id"`
 		CLIs         []string `json:"clis"`
 		ForwardedEnv []string `json:"forwardedEnv"`
+		Trusted      bool     `json:"trusted"`
 	}
 	if r.Method != http.MethodPost && r.Method != http.MethodDelete {
 		chatJSONError(w, 405, "method not allowed")
@@ -620,11 +627,11 @@ func (h *AgentsHandler) HandleRunner(w http.ResponseWriter, r *http.Request) {
 	sort.Strings(names)
 	clis := map[string]bool{}
 	for _, cli := range input.CLIs {
-		if cli == "claude" {
+		if cli == "claude" || (cli == "codex" && input.Trusted) {
 			clis[cli] = true
 		}
 	}
-	rt.runners[key] = agentRunner{owner: owner, forwardedEnv: names, clis: clis, seen: rt.now(), headers: agentAuthHeaders(r)}
+	rt.runners[key] = agentRunner{owner: owner, forwardedEnv: names, trusted: input.Trusted, clis: clis, seen: rt.now(), headers: agentAuthHeaders(r)}
 	agentJSON(w, map[string]bool{"ok": true})
 }
 func (h *AgentsHandler) HandleClaim(w http.ResponseWriter, r *http.Request) {

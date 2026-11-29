@@ -52,7 +52,7 @@ HOME and PATH variables cannot be selected. Logs, catalogue metadata and the
 user-service file contain selected names only, never values. A selected custom
 endpoint receives the model context. See [the forwarding option](agents-global.md#explicit-claude-environment-forwarding).
 
-The standard host runner executes only the fixed Claude CLI, never a command
+The default host runner executes only the fixed Claude CLI, never a command
 from a note. Its child has an empty working folder and temporary HOME, no shell
 or file tools, no MCP servers, no skills and no user customizations. Managed
 policy settings still apply. On macOS sign-in can come from the Keychain; on
@@ -60,13 +60,30 @@ Linux only the credential JSON file is copied, not settings or instructions.
 Real Linux authentication and refresh behavior is not confirmed. Every child
 has a five-minute limit, bounded output and process-group cleanup. The host
 starts at most two calls, while the server allows one running call and ten
-queued calls per agent. Codex stays unavailable because its restricted container
-sandbox and credential-file protection have not passed verification. A read-only
-sandbox still permits broad reads. On the tested default Docker policy,
-bubblewrap could not create its namespace. A narrower seccomp candidate was not
-executed because that permission change was not authorized in the verification
-environment. No inner-sandbox bypass or real credential mount was used. Neither
-credential-file denial nor provider-only network access is claimed verified.
+queued calls per agent. Codex is unavailable in this default mode and needs an
+explicit trusted runner.
+
+**Trusted runner: runs with this machine's full user access; only turn this on
+where everyone who can use the agents is trusted.** `mdnest agent serve --trusted`
+is off by default. It runs the signed-in Claude or Codex CLI with the operator's
+real HOME, normal environment, user configuration and native default tools,
+sandbox and approvals in non-interactive mode. No sandbox or approval-bypass
+flag is used. The working directory is fresh and temporary; the five-minute
+limit, queue and owned-process-group cleanup remain. The real HOME is never
+removed. Service configuration can opt in with `MDNEST_AGENT_TRUSTED=true`.
+
+Caller/chat checks and the context read intersection still apply to backend
+requests, with no extra caller role requirement. They do not confine native
+host tools. Neither `can-write: false` nor the knowledge folder prevents those
+tools from reading, changing or deleting other user files, or using the user's
+credentials and network access. A note can try to steer a model into doing
+that. This mode is appropriate only when every person able to use the agents
+is trusted with the runner account's full access. Startup and catalogue/Settings
+warnings make the opt-in visible. The controller does not inject its internal
+mdnest connection variables, but normal credentials may be readable through
+the real HOME. There is no container or provider-only egress boundary in this
+mode. Without the local opt-in, restricted Claude behavior is unchanged and
+Codex is never started.
 
 OpenRouter mode sends caller-authorized context to the install owner's
 `AGENTS_OPENROUTER_BASE_URL`, default `https://openrouter.ai/api/v1`, only when
@@ -89,8 +106,9 @@ Knowledge-note writes also need `can-write: true`, an explicit create/edit reque
 and the caller's current write permission. Both the logical and resolved paths
 must stay inside the knowledge folder. Edits require the server-held read version
 of a fully supplied note; later edits and truncated context are refused. Delete,
-move, chats, agent definitions and page handles are never accepted. The host
-child still has no tools. A chat that becomes an agent definition cannot be
+move, chats, agent definitions and page handles are never accepted. The default restricted host
+child still has no tools; an explicitly trusted runner has the broader native
+capabilities described above. A chat that becomes an agent definition cannot be
 overwritten by an in-flight answer or its error message.
 
 Selection asks require source-note read access before creating one private

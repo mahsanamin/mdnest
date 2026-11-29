@@ -89,7 +89,7 @@ async function run(mode, args = [], stopAfterRegistration = false) {
   if (mode === 'signed-out') await writeFile(join(dir, 'signed-out'), '1'); else await rm(join(dir, 'signed-out'), { force: true });
   if (['forwarded', 'service-forwarded'].includes(mode)) await writeFile(join(dir, 'expect-forwarded'), '1'); else await rm(join(dir, 'expect-forwarded'), { force: true });
   const child = spawn('bash', [join(root, 'mdnest'), 'agent', 'serve', '@fixture/notes', '--once', ...args], {
-    cwd: root, env: { ...process.env, HOME: home, PATH: bin + ':' + process.env.PATH, HOST_SECRET: 'must-not-reach-child', ANTHROPIC_AUTH_TOKEN: 'fake-host-auth-must-not-reach-child', ANTHROPIC_BASE_URL: 'http://example.invalid', ANTHROPIC_API_KEY: 'unlisted-fake-key-must-not-reach-child', MDNEST_AGENT_PASS_ENV: mode === 'service-forwarded' ? 'ANTHROPIC_AUTH_TOKEN,ANTHROPIC_BASE_URL' : '', NODE_OPTIONS: '--require ' + clock, MDNEST_AGENT_SKILLS: '0' }, stdio: ['ignore', 'pipe', 'pipe'],
+    cwd: root, env: { ...process.env, HOME: home, PATH: bin + ':' + process.env.PATH, HOST_SECRET: 'must-not-reach-child', ANTHROPIC_AUTH_TOKEN: 'fake-host-auth-must-not-reach-child', ANTHROPIC_BASE_URL: 'http://example.invalid', ANTHROPIC_API_KEY: 'unlisted-fake-key-must-not-reach-child', MDNEST_AGENT_PASS_ENV: mode === 'service-forwarded' ? 'ANTHROPIC_AUTH_TOKEN,ANTHROPIC_BASE_URL' : '', MDNEST_AGENT_TRUSTED: '', NODE_OPTIONS: '--require ' + clock, MDNEST_AGENT_SKILLS: '0' }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = ''; child.stdout.on('data', (b) => output += b); child.stderr.on('data', (b) => output += b);
   const exited = new Promise((resolve) => child.once('close', (code) => resolve(code)));

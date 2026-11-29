@@ -378,15 +378,28 @@ mdnest agent install-service @work/engineering --print
 mdnest agent install-service @work/engineering
 ```
 
-`serve` needs Node 22 or newer and a signed-in Claude CLI on the host. It uses
-an empty working folder and temporary HOME, with all tools and MCP disabled,
+`serve` needs Node 22 or newer and a signed-in CLI on the host. By default it
+uses restricted Claude in an empty working folder and temporary HOME, with all
+tools and MCP disabled,
 a five-minute child timeout and process-group cleanup. The runner's account
 must manage the namespace and be able to read the chat and knowledge. The
 server still filters every note through the caller's access. It sends a
 heartbeat every 30 seconds. `--once` handles one call, and `--timeout=1m` can
 shorten the child timeout, never extend it beyond five minutes. Codex is not
-runnable until its restricted container sandbox and credential-file protection
-pass verification.
+runnable without an explicitly trusted runner.
+
+`serve --trusted` explicitly uses the operator's real HOME, normal environment,
+sign-in, user configuration and native Claude/Codex tools, sandbox and approvals
+in non-interactive mode. It keeps a fresh temporary working directory and the
+five-minute timeout/process-group cleanup. `install-service --trusted` stores
+`MDNEST_AGENT_TRUSTED=true`; default is false. It cannot be combined with
+`--pass-env`.
+
+**Trusted runner: runs with this machine's full user access; only turn this on
+where everyone who can use the agents is trusted.** Backend access checks still
+apply, but native tools can use broader files, credentials and network access,
+regardless of the agent's knowledge folder or managed-write policy. See
+[trusted runner](agents-global.md#trusted-runner-explicit-opt-in).
 
 `serve --pass-env ANTHROPIC_AUTH_TOKEN,ANTHROPIC_BASE_URL` explicitly forwards
 only the named auth/endpoint variables to the restricted Claude child. The

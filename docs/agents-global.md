@@ -4,12 +4,12 @@ Agents are off by default. The install owner enables them with
 `ENABLE_AGENTS=true`. With the flag off, mdnest registers no agent routes,
 loads no agent UI code and makes no AI provider calls.
 
-This development preview supports Manual mode, Login mode with a restricted
-Claude host runner, and server-side OpenRouter mode with an install-owned key
-and model allowlist. Codex definitions stay unavailable because
-the restricted container sandbox and credential-file protection have not passed
-verification. Named agents do not join active
-local crews.
+This development preview supports Manual mode, Login mode with a host runner,
+and server-side OpenRouter mode with an install-owned key and model allowlist.
+The default Login runner restricts Claude and leaves Codex unavailable. An
+explicitly trusted runner can use either CLI with the operator's normal user
+access. Trusted mode is off by default. Named agents do not join active local
+crews.
 
 ## Create an agent
 
@@ -125,8 +125,8 @@ The runner sends a heartbeat every 30 seconds. After 90 seconds without one,
 Login agents show that no supported signed-in runner is connected. Settings >
 Agents shows the current workspace's status and the commands to run.
 
-Each call starts Claude with no shell, file, MCP, skill or custom tools, in an
-empty working folder with a temporary `HOME`. User settings, hooks, plugins and
+By default each call starts Claude with no shell, file, MCP, skill or custom
+tools, in an empty working folder with a temporary `HOME`. User settings, hooks, plugins and
 instructions are not copied. Managed policy settings still apply. On macOS the
 CLI can use its Keychain sign-in. On Linux the runner copies only `~/.claude/.credentials.json` (or that file under
 `CLAUDE_CONFIG_DIR`) into the temporary home. Sign into Claude on the host
@@ -150,14 +150,49 @@ AI children. Errors and queue limits produce a short system message.
 Calls and leases are kept in memory, so a server restart cancels pending work.
 Mention the agent again after a restart. The child returns text or a bounded
 JSON proposal; only the server can apply an allowed memory or note update.
-No file or shell tools are enabled for this. Codex remains unavailable. Its
-read-only sandbox alone does not prevent reading files outside the workspace,
-so any future runner needs a restricted container and a proven deny on its
-credential file. The tested default Docker policy prevented the pinned Codex
-CLI from starting its inner sandbox. No real credential was mounted, and the
-allowed-workspace read, refused auth-file read and provider-only network checks
-are not confirmed. The inner sandbox is never disabled as a fallback. See
-[the recorded investigation](dev/cli.md#codex-container-investigation-2026-11-29).
+In the default runner no file or shell tools are enabled for this. Codex needs
+an explicitly trusted runner, described below. There is no container runner or
+container dependency. The abandoned container probe is recorded in
+[the CLI development notes](dev/cli.md#login-runner-modes).
+
+### Trusted runner (explicit opt-in)
+
+```bash
+mdnest agent serve @work/engineering --trusted
+mdnest agent install-service @work/engineering --trusted --print
+```
+
+**Trusted runner: runs with this machine's full user access; only turn this on
+where everyone who can use the agents is trusted.**
+
+With `--trusted`, Claude and Codex use the operator's real HOME, normal sign-in
+and environment, user configuration, and the CLI's own default tools, sandbox
+and approvals in non-interactive mode. No sandbox or permission-bypass flag is
+added. Codex is runnable only when this mode is selected locally and its normal
+sign-in is available. Without it, its reason is
+`needs a trusted runner (mdnest agent serve --trusted)`.
+
+Each call still starts in a fresh temporary working folder, has at most five
+minutes and uses process-group cleanup. The real HOME is never removed. Codex
+runs without its shared daemon and uses an ephemeral session so the call's
+owned process can be stopped. The controller's internal mdnest connection
+variables are not injected into the child, but the CLI can read the operator's
+normal files and credentials through its real HOME and tools.
+
+The backend still checks namespace/chat access and builds caller-scoped
+context, also intersected with the runner's access. There is no extra caller
+role requirement. **Those API checks and the agent's `can-write` setting do not
+restrict native host tools in trusted mode.** Such tools may read, change or
+delete any file the operator can, and use their accounts or network access.
+Only use it on an install where every person who can call these agents is
+trusted with that access. The runner prints a warning at startup; the catalogue
+and Settings show a Trusted runner badge and the same warning.
+
+`install-service --trusted` records `MDNEST_AGENT_TRUSTED=true` in its service
+configuration. The selector may also be set explicitly for `serve`; its default
+is false. Trusted mode and `--pass-env` are mutually exclusive because trusted
+mode already uses the normal user environment. No Docker image or container is
+used.
 
 ### Explicit Claude environment forwarding
 

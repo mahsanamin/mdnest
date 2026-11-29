@@ -142,11 +142,14 @@ selects the outbound host; see [setup.md](setup.md) and [security.md](security.m
 
 ### Host runner protocol
 
-- `POST /api/agents/runner?ns=`: `{id, clis, forwardedEnv?}` registers or refreshes a runner.
+- `POST /api/agents/runner?ns=`: `{id, clis, forwardedEnv?, trusted?}` registers or refreshes a runner.
   `forwardedEnv` contains only the allowlisted Claude authentication/endpoint
   variable names explicitly selected by the operator, never their values. Other
   names are refused. The catalogue's `runner.forwardedEnv` exposes those names
-  so readers can see the authentication source. Send a heartbeat every 30 seconds. `DELETE` with `{id}` unregisters it.
+  so readers can see the authentication source. `trusted` defaults to false;
+  only a trusted registration may advertise `codex`. The local runner, never a
+  server job, selects this mode. `runner.trusted` makes the full-user-access
+  warning visible in the catalogue. Send a heartbeat every 30 seconds. `DELETE` with `{id}` unregisters it.
 - `POST /api/agents/claim?ns=`: `{runner}` returns `{call: null}` or one call
   with `id`, a random `lease`, its public definition and caller-scoped context.
 - `POST /api/agents/result?ns=`: `{id, runner, lease, answer}` or an `error`
@@ -156,7 +159,9 @@ selects the outbound host; see [setup.md](setup.md) and [security.md](security.m
 Runner operations require namespace-admin or superadmin management scope.
 Management scope does not grant note or private-chat access. Only a supported
 CLI advertised by a recent runner makes a Login definition runnable. Codex
-is unavailable until full tool isolation is verified.
+needs a signed-in trusted runner (`mdnest agent serve --trusted`). Its normal
+host tools are not confined by backend knowledge-folder or managed-write checks;
+see [security.md](security.md).
 
 At most one call runs per agent, with ten queued calls and a five-minute
 running lease. Answers are limited to 64 KB. Unknown top-level result fields

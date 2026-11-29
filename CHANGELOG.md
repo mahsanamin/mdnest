@@ -21,9 +21,11 @@ All notable changes to mdnest are documented here.
   runner status. `agent serve` and `agent install-service` start it on the host.
   Claude authentication/endpoint environment forwarding is explicit and
   allowlisted; logs, catalogue and service files show selected names only.
-  Codex remains unavailable until its restricted container sandbox and
-  credential-file protection pass verification. Read-only
-  callers can ask agents, and Manual calls delegate exactly one reply without
+  An explicit trusted runner can instead use native Claude or Codex with the
+  operator's real HOME, sign-in and normal tools/sandbox/approvals. It is off by
+  default and warns at startup and in the catalogue that every caller must be
+  trusted with the machine's full user access. Restricted defaults are unchanged;
+  Codex needs the trusted opt-in. Read-only callers can ask agents, and Manual calls delegate exactly one reply without
   granting general write access. OpenRouter mode makes server-side calls with
   an install-owned env/file key, an exact model allowlist and an optional
   OpenAI-compatible gateway URL. It limits time, output and per-namespace daily

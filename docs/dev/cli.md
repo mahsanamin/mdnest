@@ -2,36 +2,37 @@
 
 The long form of the CLI rules in the root `AGENTS.md`. Read it before changing `./mdnest` or `./mdnest-server`.
 
-## Codex container investigation (2026-11-29)
+## Login runner modes
 
-Codex remains unavailable. The optional prototype used Codex 0.169.0 and Node
-24.22.3 on Linux arm64, with the base image pinned to
-`sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530`.
-It was built locally, not added as a requirement for other installs.
+The default named-agent runner uses the existing restricted Claude path. It
+keeps an empty temporary HOME, no tools or user configuration, the explicit
+optional auth-variable allowlist, and bounded process output. Never turn this
+into the trusted path because a server job asks for it. The local operator must
+select `--trusted` or set `MDNEST_AGENT_TRUSTED=true` in the service configuration.
 
-On Docker 29.5.2 the probe retained a read-only root filesystem, non-root UID
-1000, all capabilities dropped, no-new-privileges, 512 MB memory, one CPU,
-64 PIDs, temporary work storage and no network or host-home mount. The CLI's
-Linux sandbox stopped at `bwrap: No permissions to create a new namespace`.
-No model command ran and no real credential was mounted.
+Trusted mode uses real HOME and normal user configuration/environment. Strip
+internal `MDNEST_RUNNER_*` transport variables, but do not claim this confines
+host credentials: the native tools can read the operator's normal files. Both
+CLIs retain their default sandbox/approval policy, without a dangerous bypass.
+The startup warning, catalogue badge and user/security docs must say:
 
-The release schema supports `default_permissions`, named filesystem permissions
-and explicit `deny` paths. A candidate based on the Docker default seccomp
-policy kept its default-deny action and added only namespace/mount setup calls,
-while removing process-inspection calls. The execution policy blocked that
-candidate before it ran. It is not a verified or supported configuration.
+Trusted runner: runs with this machine's full user access; only turn this on
+where everyone who can use the agents is trusted.
 
-The positive workspace-read canary, denied auth.json read, timeout cleanup and
-provider-only network restriction are therefore not confirmed for this runner.
-No real Codex answer was attempted. Before enabling it, prove both allowed and
-denied reads in the same inner sandbox, retain every container restriction,
-and verify egress. Never disable the inner sandbox or expose its credential
-file to get a successful answer. A namespace-creation failure alone does not
-prove a file-denial rule.
+Every call still owns a fresh temporary work directory and process group, with
+a five-minute ceiling. Delete only that temporary directory, never the real
+HOME. Claude uses `--no-session-persistence`; Codex uses `--ephemeral` and
+`--no-daemon` so temporary calls do not leave transcripts or depend on a shared
+background process. Native progress output is drained without logging it;
+Codex's bounded final reply comes from `--output-last-message`. Keep capability
+probe output separate from discarded model progress.
 
-References: [Codex 0.169.0 schema](https://raw.githubusercontent.com/openai/codex/rust-v0.169.0/codex-rs/core/config.schema.json),
-[Codex permissions](https://learn.chatgpt.com/docs/permissions),
-[Docker default seccomp policy](https://github.com/moby/profiles/blob/main/seccomp/default.json).
+The earlier container experiment was dropped on 2026-11-29. The default Docker
+policy stopped bubblewrap at namespace creation. Later no-network commands
+with fake credentials stopped at CLI/config parsing before any canary ran.
+No real credential was mounted and no Codex model call was made in a container.
+The probe image and scratch files were removed. No container implementation,
+namespace-isolation claim or provider-only network guarantee is shipped.
 
 ## Client CLI conventions
 
