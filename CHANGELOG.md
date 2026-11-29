@@ -15,7 +15,13 @@ All notable changes to mdnest are documented here.
   protects definitions across note, upload, task, move and copy write paths.
   `mdnest agent list|show` and MCP `list_agents` expose the catalogue.
   [docs/agents-global.md](docs/agents-global.md) explains the limits of a copied
-  Manual prompt. Login and OpenRouter execution are not part of this preview.
+  Manual prompt. Login mode uses an isolated Claude host runner with caller-
+  and runner-scoped context, current-token checks, heartbeats, one-use leases,
+  queue limits, timeout cleanup and thinking/error states. Settings shows the
+  runner status. `agent serve` and `agent install-service` start it on the host;
+  Codex remains unavailable until full tool isolation is verified. Read-only
+  callers can ask agents, and Manual calls delegate exactly one reply without
+  granting general write access. OpenRouter execution is not part of this preview.
 
 - **Helm chart: run under Pod Security "restricted" with a read-only root
   filesystem.** `backend`, `writer`, `frontend` and `mcp` take `extraVolumes`

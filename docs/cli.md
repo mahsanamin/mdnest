@@ -373,9 +373,31 @@ or use an optional feature; over MCP the same answer comes from the
 mdnest agent list @work/engineering
 mdnest agent show @work/engineering ProjectExpert
 mdnest agent list @work/engineering --json
+mdnest agent serve @work/engineering
+mdnest agent install-service @work/engineering --print
+mdnest agent install-service @work/engineering
 ```
 
-Lists definitions and whether they can run. Prompt and memory are service
+`serve` needs Node 22 or newer and a signed-in Claude CLI on the host. It uses
+an empty working folder and temporary HOME, with all tools and MCP disabled,
+a five-minute child timeout and process-group cleanup. The runner's account
+must manage the namespace and be able to read the chat and knowledge. The
+server still filters every note through the caller's access. It sends a
+heartbeat every 30 seconds. `--once` handles one call, and `--timeout=1m` can
+shorten the child timeout, never extend it beyond five minutes. Codex is not
+runnable until full tool isolation is verified.
+
+`install-service` writes a macOS launchd or Linux systemd user service;
+`--print` prints its contents without installing it. The file contains no
+credentials and never overwrites a different existing service file.
+
+A copied Manual prompt now includes `mdnest chat post ... --agent-call ID`.
+The same account that asked can use that id once to reply, including when it
+otherwise has only read access to the chat. It grants no general write access
+and expires after 30 minutes or a server restart. The id goes in a request
+header, not a URL, and is not printed in the command's result.
+
+`agent list` and `agent show` return definitions and whether they can run. Prompt and memory are service
 configuration visible to every namespace reader, not a place for secrets.
 `mdnest features` also reports `agents` and `agent_modes`. The existing
 `agent install`, `status` and `remove` commands still manage AI-tool skills.

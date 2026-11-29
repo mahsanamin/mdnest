@@ -631,6 +631,7 @@ export function ChatAgentPanel({ chat, serverAlias, onClose }) {
 function ChatRoom({ chat, account, serverAlias, agentsEnabled, onOpenNote, onBack, onActivity, onDialog, onGone, onUnavailable, action }) {
   const [agentUI, setAgentUI] = useState(null);
   const [globalAgents, setGlobalAgents] = useState([]);
+  const [agentCalls, setAgentCalls] = useState([]);
   useEffect(() => {
     if (!agentsEnabled) { setAgentUI(null); setGlobalAgents([]); return; }
     let active = true;
@@ -643,7 +644,7 @@ function ChatRoom({ chat, account, serverAlias, agentsEnabled, onOpenNote, onBac
     }).catch((e) => { if (active) setError(e.message); });
     return () => { active = false; clearInterval(refresh); };
   }, [agentsEnabled, chat.ns]);
-  const globalAgent = (name) => globalAgents.find((a) => a.handle.toLowerCase() === name.toLowerCase());
+  const globalAgent = (name) => typeof name === 'string' ? globalAgents.find((a) => a.handle.toLowerCase() === name.toLowerCase()) : undefined;
   const [doc, setDoc] = useState(null); // { title, description, you, owner, canDelete }
   // Set when the chat disappears under you: 'deleted' (404: deleted or
   // moved) or 'removed' (403: taken off a private chat's member list). The
@@ -704,6 +705,7 @@ function ChatRoom({ chat, account, serverAlias, agentsEnabled, onOpenNote, onBac
     if (reloadNonce === 0) {
       setDoc(null);
       setMessages([]);
+      setAgentCalls([]);
       restoreSpot.current = recallScroll(chat.ns, chat.path);
     }
     setError('');
@@ -713,11 +715,12 @@ function ChatRoom({ chat, account, serverAlias, agentsEnabled, onOpenNote, onBac
     getChat(chat.ns, chat.path, 0)
       .then((r) => {
         if (cancelled) return;
-        setDoc({ title: r.title, description: r.description, you: r.you, owner: r.owner, canDelete: !!r.canDelete });
+        setDoc({ title: r.title, description: r.description, you: r.you, owner: r.owner, canDelete: !!r.canDelete, canPost: r.canPost !== false, crew: (r.room?.max_agent_turns || 0) > 0 && r.room?.crew_status !== 'completed' });
         setMessages(r.messages || []);
         setWorking(r.working || []);
         setContexts(r.contexts || {});
         setAgents(r.agents || {});
+        setAgentCalls(r.agentCalls || []);
         countRef.current = r.count;
         writeSeen(chat.ns, chat.path, r.count);
       })
@@ -758,7 +761,10 @@ function ChatRoom({ chat, account, serverAlias, agentsEnabled, onOpenNote, onBac
       setWorking(sameOr(r.working || []));
       setContexts(sameOr(r.contexts || {}));
       setAgents(sameOr(r.agents || {}));
-      if (typeof r.canDelete === 'boolean') setDoc((d) => (d && d.canDelete !== r.canDelete ? { ...d, canDelete: r.canDelete } : d));
+      setAgentCalls(sameOr(r.agentCalls || []));
+      const crew = (r.room?.max_agent_turns || 0) > 0 && r.room?.crew_status !== 'completed';
+      const canPost = r.canPost !== false;
+      if (typeof r.canDelete === 'boolean') setDoc((d) => (d && (d.canDelete !== r.canDelete || d.crew !== crew || d.canPost !== canPost) ? { ...d, canDelete: r.canDelete, canPost, crew } : d));
       setError('');
     } catch (e) {
       const g = goneFrom(e);
@@ -827,13 +833,20 @@ function ChatRoom({ chat, account, serverAlias, agentsEnabled, onOpenNote, onBac
     if (!text || sending) return;
     setSending(true);
     try {
-      const r = await postChatMessage(chat.ns, chat.path, text, postingAs.trim());
+      let r;
+      if (agentsEnabled && doc?.canPost === false) {
+        const targets = globalAgents.filter((a) => mentionsName(text, a.handle));
+        if (targets.length !== 1 || !agentUI) throw new Error('This chat is read-only. Mention one named agent to ask it a question.');
+        const asked = await agentUI.askAgent(chat.ns, chat.path, targets[0].handle, text);
+        r = { message: asked.message, agentCalls: [asked.call] };
+      } else r = await postChatMessage(chat.ns, chat.path, text, postingAs.trim());
       if (typeof override !== 'string') {
         setDraft('');
         saveDraft(chat.ns, chat.path, ''); // also when this chat was closed while sending
       }
       followNext.current = true;
       setMessages((cur) => mergeMessages(cur, [r.message]));
+      if (r.agentCalls?.length) setAgentCalls((cur) => [...cur, ...r.agentCalls]);
       // Anything posted by others in between is fetched by the next poll,
       // which still starts from the old count.
       onActivity?.();
@@ -890,10 +903,11 @@ function ChatRoom({ chat, account, serverAlias, agentsEnabled, onOpenNote, onBac
                   {(() => {
                     // Everyone gets a thumbnail: their avatar if they set one,
                     // else their initial in their name colour.
-                    const av = avatarFor(gifs, m.author);
+                    const name = typeof m.meta?.globalAgentError === 'string' ? m.meta.globalAgentError : m.author;
+                    const av = avatarFor(gifs, name);
                     return av
                       ? <img className="chat-avatar" src={gifUrl(chat.ns, av)} alt="" loading="lazy" />
-                      : agentUI && globalAgent(m.author) ? <agentUI.Mascot id={globalAgent(m.author).mascot} state={m.type === 'error' ? 'could-not-answer' : 'answering'} size={32} />
+                      : agentUI && globalAgent(name) ? <agentUI.Mascot id={globalAgent(name).mascot} state={m.type === 'error' ? 'could-not-answer' : 'answering'} size={32} />
                       : <span className="chat-avatar chat-avatar-initial" style={{ background: `var(${colorForAuthor(m.author)})` }} aria-hidden="true">{initialOf(m.author)}</span>;
                   })()}
                   <span className="chat-msg-author" style={{ color: `var(${colorForAuthor(m.author)})` }}
@@ -918,12 +932,12 @@ function ChatRoom({ chat, account, serverAlias, agentsEnabled, onOpenNote, onBac
               ) : (
                 <Html className="chat-bubble" html={renderMessage(m.text, chat.ns, gifs)} />
               )}
-              {agentUI && <agentUI.AgentCalls message={m} agents={globalAgents} chat={chat} serverAlias={serverAlias} />}
+              {agentUI && <agentUI.AgentCalls message={m} agents={globalAgents} calls={agentCalls} crew={doc?.crew} chat={chat} serverAlias={serverAlias} />}
             </div>
           );
         })}
     </>
-  ), [doc, error, messages.length, grouped, gifs, chat.ns, chat.path, account, effectiveAs, contexts, latestGroupOf, agents, agentUI, globalAgents, serverAlias]);
+  ), [doc, error, messages.length, grouped, gifs, chat.ns, chat.path, account, effectiveAs, contexts, latestGroupOf, agents, agentUI, globalAgents, agentCalls, serverAlias]);
   // @-completion: while the word at the caret starts with @, offer the
   // people in this chat (plus @all), most recent first.
   const query = mentionQuery(draft, caret);

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -89,6 +90,44 @@ func TestAgentsDoNotSerializeUnrelatedWrites(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Error("a slow unrelated upload blocked every namespace's writes")
 	}
+}
+
+type agentPausedRead struct {
+	storage.Storage
+	entered, release chan struct{}
+	once             sync.Once
+}
+
+func (s *agentPausedRead) ReadFile(ctx context.Context, ns, p string) ([]byte, error) {
+	data, err := s.Storage.ReadFile(ctx, ns, p)
+	if p == "Agents/Expert.md" {
+		s.once.Do(func() { close(s.entered); <-s.release })
+	}
+	return data, err
+}
+func TestAgentsDefinitionLockPrecedesNoteLock(t *testing.T) {
+	root := t.TempDir()
+	ns := t.Name()
+	p := "Agents/Expert.md"
+	os.MkdirAll(filepath.Join(root, ns, "Agents"), 0755)
+	content := "---\nmdnest-agent: true\nhandle: Expert\nmode: manual\n---\n\n## Prompt\nHelp.\n"
+	os.WriteFile(filepath.Join(root, ns, p), []byte(content), 0644)
+	base, _ := storage.NewLocalStorage(root)
+	st := &agentPausedRead{Storage: base, entered: make(chan struct{}), release: make(chan struct{})}
+	note := NewNoteHandler(st)
+	agents := NewAgentsHandler(st, note)
+	done := make(chan struct{})
+	go func() {
+		agents.Guard(http.HandlerFunc(note.Handle)).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("PUT", "/api/note?ns="+ns+"&path="+p, strings.NewReader(content)))
+		close(done)
+	}()
+	<-st.entered
+	if agents.mutation.TryLock() {
+		agents.mutation.Unlock()
+		t.Error("a definition edit took its note lock before the definition lock; chat/move writers can deadlock it")
+	}
+	close(st.release)
+	<-done
 }
 
 func TestAgentsPromptAndQuotedFieldsRoundTrip(t *testing.T) {

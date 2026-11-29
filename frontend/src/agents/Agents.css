@@ -33,4 +33,7 @@
 .agent-state-thinking { animation: agent-thinking 1.4s ease-in-out infinite; }
 @keyframes agent-thinking { 50% { transform: translateY(-2px); } }
 @media (prefers-reduced-motion: reduce) { .agent-state-thinking { animation: none; } }
+.agents-runner-settings { line-height: 1.5; }
+.agent-runner-command { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.agent-runner-command code { min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 768px) { .agents-dialog { padding: 16px; } .agents-fields { grid-template-columns: 1fr; } .agents-dialog input, .agents-dialog select, .agents-dialog textarea { font-size: 16px; } }

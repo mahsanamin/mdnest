@@ -37,6 +37,35 @@ review proposed writes. The API still checks that account's grants and the
 admin-only definition rule. Read-only and folder limits in a copied prompt
 are instructions to that external session, not an isolation boundary.
 
+Login mode uses a host runner with a recent authenticated heartbeat and a
+random per-call lease. Context is returned only when both the caller and runner
+can read the chat and each supplied note. A namespace admin outside a private
+chat cannot read it through the queue. The caller's token and live grants are
+revalidated before context is built and again before the reply; token revocation
+cancels pending work. Caller and runner tokens never enter the AI child's
+context or environment.
+
+The standard host runner executes only the fixed Claude CLI, never a command
+from a note. Its child has an empty working folder and temporary HOME, no shell
+or file tools, no MCP servers, no skills and no user customizations. Managed
+policy settings still apply. On macOS sign-in can come from the Keychain; on
+Linux only the credential JSON file is copied, not settings or instructions.
+Real Linux authentication and refresh behavior is not confirmed. Every child
+has a five-minute limit, bounded output and process-group cleanup. The host
+starts at most two calls, while the server allows one running call and ten
+queued calls per agent. Codex stays unavailable because tool removal has not
+been verified; a read-only sandbox would still expose tools.
+
+Automatic calls in this preview only post answers. Result requests reject file
+operations, and a chat that becomes an agent definition cannot be overwritten
+by an in-flight answer or its error message. Manual replies may use a one-use
+`agent_call` id. That id is not a credential: it is bound to the account that
+asked, the original chat and the agent handle. It expires after 30 minutes and
+grants only one marked agent answer. The id travels in a dedicated header,
+never a URL, is omitted from saved chat metadata and application logs, and is
+redacted from other readers' status responses. Other chat or note writes still need their normal grants. Pending calls
+and leases are in memory and disappear on restart.
+
 Agent reply text uses the existing chat renderer and `sanitizeHtml`; mascot
 SVGs must pass through `sanitizeSvg`. A post using an agent's handle keeps the
 posting account in its `via` attribution, so a display handle is not proof of

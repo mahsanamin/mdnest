@@ -6,6 +6,12 @@ export async function saveAgent(ns, path, content, etag) {
   return res.json();
 }
 
+export async function askAgent(ns, path, handle, question) {
+  const res = await request(`/agents/ask?ns=${encodeURIComponent(ns)}&path=${encodeURIComponent(path)}&handle=${encodeURIComponent(handle)}`, { method: 'POST', body: question });
+  if (!res.ok) { const body = await res.json().catch(() => ({})); throw new Error(body.error || 'Could not ask the agent.'); }
+  return res.json();
+}
+
 export async function listAgents(ns) {
   const res = await request(`/agents?ns=${encodeURIComponent(ns)}`, { cache: 'no-store' });
   if (!res.ok) throw new Error('Could not load agents. Try Refresh.');

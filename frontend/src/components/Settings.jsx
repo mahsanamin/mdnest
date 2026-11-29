@@ -3,6 +3,7 @@ import ChunkErrorBoundary from './ChunkErrorBoundary.jsx';
 import { loadWithRetry } from '../lazyWithRetry.js';
 
 const PagesSettings = lazy(() => loadWithRetry(() => import('./Pages.jsx')).then((m) => ({ default: m.PagesSettings })));
+const AgentsSettings = lazy(() => loadWithRetry(() => import('../agents/Agents.jsx')).then((m) => ({ default: m.AgentsSettings })));
 import { changePassword, listTokens, createToken, revokeToken, restartServer, readBootId, waitForRestart, getWorkspaceStatus, getMyGitBackup, saveMyGitBackup, turnOffMyGitBackup } from '../api.js';
 import { SyncState, RepoFields, repoPayload } from './AdminGit.jsx';
 
@@ -56,7 +57,7 @@ function CodeBlock({ code, label }) {
   );
 }
 
-function Settings({ onClose, userProvider, themePreference, resolvedTheme, onChangeTheme, serverDefaultTheme, serverVersion, canRestart, pages, namespace, canManagePages, onPagesRestored }) {
+function Settings({ onClose, userProvider, themePreference, resolvedTheme, onChangeTheme, serverDefaultTheme, serverVersion, canRestart, pages, agents, serverAlias, namespace, canManagePages, onPagesRestored }) {
   const [tab, setTab] = useState('tokens');
   // Hide Credentials + 2FA in any federated mode — identity lives with the
   // external provider (Firebase Auth / corporate SSO IdP), not in mdnest's
@@ -96,6 +97,7 @@ function Settings({ onClose, userProvider, themePreference, resolvedTheme, onCha
           {pages?.enabled && (
             <button className={tab === 'pages' ? 'active' : ''} onClick={() => setTab('pages')}>Pages</button>
           )}
+          {agents?.enabled && <button className={tab === 'agents' ? 'active' : ''} onClick={() => setTab('agents')}>Agents</button>}
           {canRestart && (
             <button className={tab === 'server' ? 'active' : ''} onClick={() => setTab('server')}>Server</button>
           )}
@@ -115,6 +117,7 @@ function Settings({ onClose, userProvider, themePreference, resolvedTheme, onCha
         {tab === 'password' && passwordEnabled && <PasswordTab />}
         {tab === 'personal' && personalTab && <PersonalNamespaceTab canSetUp={!!gitStatus?.encryption} />}
         {tab === 'server' && canRestart && <ServerTab />}
+        {tab === 'agents' && agents?.enabled && <ChunkErrorBoundary label="agent settings" resetKey={namespace}><Suspense fallback={<p className="settings-description">Loading...</p>}><AgentsSettings key={namespace} ns={namespace} serverAlias={serverAlias} /></Suspense></ChunkErrorBoundary>}
         {tab === 'pages' && pages?.enabled && (
           <ChunkErrorBoundary label="pages settings" resetKey={namespace}>
             <Suspense fallback={<p className="settings-description">Loading...</p>}>

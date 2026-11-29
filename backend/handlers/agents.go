@@ -41,6 +41,9 @@ var agentHandleRE = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9-]{1,31}$`)
 type AgentsHandler struct {
 	store      storage.Storage
 	note       *NoteHandler
+	chat       *ChatHandler
+	authorize  func(http.Handler) http.Handler
+	runtime    *agentRuntime
 	users      store.UserStore
 	singleUser string
 	mutation   sync.Mutex // serializes definition changes with folder moves and secondary writers
@@ -187,7 +190,7 @@ func (h *AgentsHandler) list(r *http.Request, ns string) []Agent {
 		data, err := h.store.ReadFile(r.Context(), ns, p)
 		if err == nil {
 			if a, ok := parseAgent(p, string(data)); ok {
-				out = append(out, a)
+				out = append(out, h.runnable(ns, a))
 			}
 		}
 		return nil
@@ -196,7 +199,13 @@ func (h *AgentsHandler) list(r *http.Request, ns string) []Agent {
 	return out
 }
 
-func (h *AgentsHandler) Modes() []string { return []string{"manual"} }
+func (h *AgentsHandler) Modes() []string {
+	modes := []string{"manual"}
+	if h.runtime != nil && h.runtime.anyRunner() {
+		modes = append(modes, "login")
+	}
+	return modes
+}
 
 func (h *AgentsHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	ns := RequireNamespaceStore(r.Context(), h.store, w, r)
@@ -282,7 +291,7 @@ func (h *AgentsHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{"agents": agents, "canManage": agentAdmin(r, ns)})
+	json.NewEncoder(w).Encode(map[string]any{"agents": agents, "canManage": agentAdmin(r, ns), "runner": h.RunnerStatus(ns)})
 }
 
 type agentsContextKey struct{}
@@ -305,6 +314,50 @@ func (h *AgentsHandler) lockDefinitions(r *http.Request) {
 	}
 }
 
+func (h *AgentsHandler) agentPath(ctx context.Context, ns, p string) bool {
+	if agentFolder(p) {
+		return true
+	}
+	if lr, ok := h.store.(storage.LinkResolver); ok {
+		actual, err := lr.ResolveLinks(ctx, ns, p)
+		return err == nil && agentFolder(actual)
+	}
+	return false
+}
+
+// Automatic chat writes use the same lock order as definition edits. This
+// prevents a concurrent rename or marker change from turning a reply into a
+// write to an admin-only definition.
+func (h *AgentsHandler) serviceChatRequest(r *http.Request, ns, p string) (*http.Request, func()) {
+	if agentRequest(r) != nil {
+		h.lockDefinitionsIfAgentPath(r, ns, p)
+		return r, func() {}
+	}
+	state := &agentRequestState{handler: h}
+	r = r.WithContext(context.WithValue(r.Context(), agentsContextKey{}, state))
+	h.lockDefinitionsIfAgentPath(r, ns, p)
+	return r, func() {
+		if state.locked {
+			h.mutation.Unlock()
+		}
+	}
+}
+func (h *AgentsHandler) lockDefinitionsIfAgentPath(r *http.Request, ns, p string) {
+	if h.agentPath(r.Context(), ns, p) {
+		h.lockDefinitions(r)
+	}
+}
+func (h *AgentsHandler) protectedChatContent(r *http.Request, ns, p, content string) bool {
+	if IsAgentNote(p, content) {
+		return true
+	}
+	if lr, ok := h.store.(storage.LinkResolver); ok {
+		actual, err := lr.ResolveLinks(r.Context(), ns, p)
+		return err != nil || IsAgentNote(actual, content)
+	}
+	return false
+}
+
 // Guard also covers secondary writers (tasks, chat, pages). Note/upload/move/transfer
 // validate their incoming bytes below, so removing a marker cannot bypass the rule.
 func (h *AgentsHandler) Guard(next http.Handler) http.Handler {
@@ -316,6 +369,27 @@ func (h *AgentsHandler) Guard(next http.Handler) http.Handler {
 				h.mutation.Unlock()
 			}
 		}()
+		// Buffer definition-note bodies before taking either lock. Every path
+		// then takes the definition lock before the note lock, never the reverse.
+		if (r.URL.Path == "/api/note" || r.URL.Path == "/api/agents") && (r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch) {
+			ns := r.URL.Query().Get("ns")
+			p, ok := SafeRelPath(r.URL.Query().Get("path"))
+			pc := middleware.CheckerFrom(r.Context())
+			mayWrite := (r.URL.Path == "/api/agents" && agentAdmin(r, ns)) || (r.URL.Path == "/api/note" && (pc == nil || pc.CheckWrite(r, ns, "/"+p)))
+			if ok && ValidNamespaceName(ns) && mayWrite && h.agentPath(r.Context(), ns, p) {
+				body, err := io.ReadAll(io.LimitReader(r.Body, maxNoteSize+1))
+				if err != nil {
+					chatJSONError(w, 400, "could not read agent note")
+					return
+				}
+				if len(body) > maxNoteSize {
+					chatJSONError(w, 413, "agent note is too large")
+					return
+				}
+				r.Body = io.NopCloser(strings.NewReader(string(body)))
+				h.lockDefinitions(r)
+			}
+		}
 		// These handlers inspect the actual target and incoming bytes after
 		// reading their body. A slow ordinary upload must not lock definitions.
 		bodyChecked := (r.URL.Path == "/api/note" && r.Method != http.MethodDelete) || r.URL.Path == "/api/upload" || (r.URL.Path == "/api/tasks" && r.Method == http.MethodPost) || (r.URL.Path == "/api/agents" && r.Method != http.MethodDelete)

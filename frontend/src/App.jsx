@@ -3484,6 +3484,8 @@ function App() {
           serverVersion={appConfig?.version}
           canRestart={isSuperAdmin}
           pages={appConfig?.pages}
+          agents={appConfig?.agents}
+          serverAlias={appConfig?.serverAlias}
           namespace={selectedNs}
           canManagePages={canManagePages}
           onPagesRestored={refreshTree}

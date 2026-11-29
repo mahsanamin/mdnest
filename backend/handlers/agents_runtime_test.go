@@ -1,0 +1,115 @@
+package handlers
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mdnest/mdnest/backend/storage"
+)
+
+func TestAgentsManualReplyExpiresAfterThirtyMinutes(t *testing.T) {
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, "notes", "Agents"), 0755)
+	os.MkdirAll(filepath.Join(root, "notes", "Shared"), 0755)
+	definition := "---\nmdnest-agent: true\nhandle: Expert\nmode: manual\n---\n\n## Prompt\nHelp.\n\n## Memory\n"
+	room := "---\nmdnest-chat: true\n---\n"
+	os.WriteFile(filepath.Join(root, "notes", "Agents/Expert.md"), []byte(definition), 0644)
+	os.WriteFile(filepath.Join(root, "notes", "Shared/room.md"), []byte(room), 0644)
+	st, _ := storage.NewLocalStorage(root)
+	chat := NewChatHandler(st, func(_ *http.Request, n []string) []string { return n }, func(*http.Request, string, string) bool { return true }, "owner", false)
+	h := NewAgentsHandler(st, NewNoteHandler(st))
+	h.SetExecution(chat, func(next http.Handler) http.Handler { return next })
+	agent, _ := parseAgent("Agents/Expert.md", definition)
+	id := "manual_expired_1234567890"
+	h.runtime.jobs[id] = &agentCall{AgentCallState: AgentCallState{ID: id, Handle: "Expert", State: "manual"}, ns: "notes", path: "Shared/room.md", agent: agent, caller: "single", headers: http.Header{}, created: time.Now().Add(-31 * time.Minute)}
+	req := httptest.NewRequest("POST", "/api/chat?ns=notes&path=Shared/room.md&as=Expert", strings.NewReader("An expired reply."))
+	req.Header.Set(AgentCallHeader, id)
+	res := httptest.NewRecorder()
+	h.Guard(http.HandlerFunc(h.HandleManualReply)).ServeHTTP(res, req)
+	if res.Code != 404 {
+		t.Fatalf("expired Manual reply accepted: %d", res.Code)
+	}
+	data, _ := os.ReadFile(filepath.Join(root, "notes", "Shared/room.md"))
+	if string(data) != room {
+		t.Fatal("expired call changed the chat")
+	}
+}
+
+func TestAgentsRunnerHeartbeatAndUnsupportedCLI(t *testing.T) {
+	h := NewAgentsHandler(nil, nil)
+	h.SetExecution(&ChatHandler{}, func(next http.Handler) http.Handler { return next })
+	now := time.Now()
+	h.runtime.now = func() time.Time { return now }
+	h.runtime.runners[runnerKey("notes", "r_test")] = agentRunner{clis: map[string]bool{"claude": true, "codex": true}, seen: now.Add(-30 * time.Second)}
+	a := Agent{Handle: "Expert", Mode: "login", CLI: "claude"}
+	if !h.runnable("notes", a).Runnable || len(h.Modes()) != 2 {
+		t.Fatal("live runner not reflected in availability")
+	}
+	a.CLI = "codex"
+	if h.runnable("notes", a).Runnable {
+		t.Fatal("unverified Codex became runnable")
+	}
+	a.CLI = "claude"
+	now = now.Add(100 * time.Second)
+	if h.runnable("notes", a).Runnable || len(h.Modes()) != 1 {
+		t.Fatal("expired heartbeat stayed runnable")
+	}
+}
+
+func TestAgentsServerLeaseTimeoutPostsFailure(t *testing.T) {
+	root := t.TempDir()
+	ns := "notes"
+	os.MkdirAll(filepath.Join(root, ns, "Agents"), 0755)
+	os.MkdirAll(filepath.Join(root, ns, "Shared"), 0755)
+	definition := "---\nmdnest-agent: true\nhandle: Expert\nmode: login\ncli: claude\nknowledge: Shared\n---\n\n## Prompt\nHelp.\n\n## Memory\n"
+	os.WriteFile(filepath.Join(root, ns, "Agents/Expert.md"), []byte(definition), 0644)
+	os.WriteFile(filepath.Join(root, ns, "Shared/room.md"), []byte("---\nmdnest-chat: true\n---\n"), 0644)
+	os.WriteFile(filepath.Join(root, ns, "Shared/a.md"), []byte("Only shared example data."), 0644)
+	st, _ := storage.NewLocalStorage(root)
+	note := NewNoteHandler(st)
+	chat := NewChatHandler(st, func(_ *http.Request, n []string) []string { return n }, func(*http.Request, string, string) bool { return true }, "owner", false)
+	h := NewAgentsHandler(st, note)
+	h.SetExecution(chat, func(next http.Handler) http.Handler { return next })
+	h.runtime.timeout = 200 * time.Millisecond
+	request := func(handler http.HandlerFunc, url, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRecorder()
+		h.Guard(handler).ServeHTTP(r, httptest.NewRequest("POST", url, strings.NewReader(body)))
+		return r
+	}
+	reg := request(h.HandleRunner, "/api/agents/runner?ns=notes", `{"id":"runner_timeout_123456","clis":["claude"]}`)
+	if reg.Code != 200 {
+		t.Fatal(reg.Body.String())
+	}
+	ask := request(h.HandleAsk, "/api/agents/ask?ns=notes&path=Shared/room.md&handle=Expert", "Explain the shared example")
+	if ask.Code != 200 {
+		t.Fatal(ask.Body.String())
+	}
+	claim := request(h.HandleClaim, "/api/agents/claim?ns=notes", `{"runner":"runner_timeout_123456"}`)
+	if claim.Code != 200 {
+		t.Fatal(claim.Body.String())
+	}
+	deadline := time.NewTimer(3 * time.Second)
+	defer deadline.Stop()
+	poll := time.NewTicker(10 * time.Millisecond)
+	defer poll.Stop()
+	for {
+		select {
+		case <-poll.C:
+			data, _ := st.ReadFile(httptest.NewRequest("GET", "/", nil).Context(), ns, "Shared/room.md")
+			if strings.Contains(string(data), "the runner timed out") {
+				states := h.CallStates(nil, ns, "Shared/room.md")
+				if len(states) != 1 || states[0].State != "failed" {
+					t.Fatal(states)
+				}
+				return
+			}
+		case <-deadline.C:
+			t.Fatal("a lost runner lease did not post its timeout failure")
+		}
+	}
+}

@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { copyPlainText } from '../mermaid-text.js';
-import { mentionsName } from '../chat.js';
-import { listAgents, saveAgent } from './agentsApi.js';
-import { agentNote, manualPrompt } from './agents.js';
+import { mentionsName, shellQuote } from '../chat.js';
+import { listAgents, saveAgent, askAgent } from './agentsApi.js';
+import { agentNote, manualPrompt, agentCallView } from './agents.js';
 import { mascots, mascotStates } from './mascotCatalog.js';
 import { sanitizeSvg } from '../sanitize.js';
 import './Agents.css';
 
-export { listAgents };
+export { listAgents, askAgent };
 
 const mascotChoices = mascots.map((m) => m.id);
 export function Mascot({ id = 'owl', state = 'idle', size = 32 }) {
@@ -16,26 +16,54 @@ export function Mascot({ id = 'owl', state = 'idle', size = 32 }) {
   return <span className={`agent-mascot agent-state-${shownState}`} style={{ width: size, height: size }} role="img" aria-label={`${mascot.name} agent, ${shownState}`} dangerouslySetInnerHTML={{ __html: sanitizeSvg(mascot.render(shownState)) }} />;
 }
 
-export function AgentCalls({ message, agents, chat, serverAlias }) {
+export function AgentCalls({ message, agents, calls = [], chat, serverAlias, crew = false }) {
   const [copied, setCopied] = useState('');
   const [error, setError] = useState('');
   const targets = agents.filter((a) => a.handle.toLowerCase() !== message.author.toLowerCase() && mentionsName(message.text, a.handle));
-  if (!targets.length || agents.some((a) => a.handle.toLowerCase() === message.author.toLowerCase())) return null;
-  const copy = async (a) => {
+  if (crew || !targets.length || agents.some((a) => a.handle.toLowerCase() === message.author.toLowerCase())) return null;
+  const copy = async (a, call) => {
     try {
-      const result = await copyPlainText(manualPrompt(a, serverAlias, chat.ns, chat.path, message.text));
+      const result = await copyPlainText(manualPrompt(a, serverAlias, chat.ns, chat.path, message.text, call?.id || ''));
       if (result === false) throw new Error('Could not copy the prompt.');
       setCopied(a.handle); setError('');
     } catch (e) { setError(e.message); }
   };
-  return <div className="agent-call-list">{targets.map((a) => (
-    <div className="agent-call" key={a.handle}>
-      <Mascot id={a.mascot} state={!a.runnable ? 'could-not-answer' : 'idle'} />
+  return <div className="agent-call-list">{targets.map((a) => {
+    const call = calls.find((c) => c.messageId === message.id && c.handle.toLowerCase() === a.handle.toLowerCase());
+    const view = agentCallView(a, call);
+    const manual = a.mode === 'manual' && a.runnable && (!call || (call.state === 'manual' && !!call.id));
+    return <div className="agent-call" key={a.handle} data-state={view.state}>
+      <Mascot id={a.mascot} state={manual ? 'idle' : view.state} />
       <div className="agent-call-body"><strong>@{a.handle}</strong>
-        {a.mode === 'manual' && a.runnable ? <><span>Copy this prompt into your AI session to get one reply.</span><button className="chat-btn" onClick={() => copy(a)}>{copied === a.handle ? 'Copied' : 'Copy prompt'}</button></> : <span>{a.whyNot || 'Waiting for a reply'}</span>}
+        {manual ? <><span>Copy this prompt into your AI session to get one reply.</span><button className="chat-btn" onClick={() => copy(a, call)}>{copied === a.handle ? 'Copied' : 'Copy prompt'}</button></> : <span role="status">{view.label}</span>}
       </div>
-    </div>
-  ))}{error && <p role="alert">{error}</p>}</div>;
+    </div>;
+  })}{error && <p role="alert">{error}</p>}</div>;
+}
+
+export function AgentsSettings({ ns, serverAlias }) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  const [copied, setCopied] = useState('');
+  useEffect(() => {
+    if (!ns) return;
+    let active = true;
+    const load = () => listAgents(ns).then((value) => { if (active) { setData(value); setError(''); } }).catch((e) => { if (active) setError(e.message); });
+    load(); const timer = setInterval(load, 15000);
+    return () => { active = false; clearInterval(timer); };
+  }, [ns]);
+  if (!ns) return <p className="settings-description">Select a workspace to see its runner.</p>;
+  const target = shellQuote(`${serverAlias ? `@${serverAlias}/` : ''}${ns}`);
+  const commands = [`mdnest agent serve ${target}`, `mdnest agent install-service ${target}`];
+  const copy = async (command) => { try { if (await copyPlainText(command) === false) throw new Error('Could not copy the command.'); setCopied(command); } catch (e) { setError(e.message); } };
+  return <section className="agents-runner-settings">
+    <h3>Login runner</h3>
+    <p role="status">{data ? data.runner?.connected ? data.runner.clis?.length ? `Connected. Ready: ${data.runner.clis.join(', ')}.` : 'Connected, but no signed-in supported CLI is ready.' : 'No runner connected for this workspace.' : 'Checking runner...'}</p>
+    {error && <p role="alert">{error}</p>}
+    <p>An admin runs the host runner on a machine with Node 22 or newer and a signed-in Claude CLI. The runner account needs read access to the chat and its knowledge notes. Invite that account to private chats.</p>
+    {commands.map((command) => <p className="agent-runner-command" key={command}><code>{command}</code><button className="chat-btn" onClick={() => copy(command)}>{copied === command ? 'Copied' : 'Copy command'}</button></p>)}
+    <p>The first command stays in your terminal. The second installs a macOS launchd or Linux systemd user service. Each AI call uses an empty working folder and temporary HOME, with shell, file, MCP and custom tools disabled. Codex is unavailable until full tool isolation is verified.</p>
+  </section>;
 }
 
 const emptyAgent = { handle: '', title: '', mascot: 'owl', mode: 'manual', cli: 'claude', model: '', knowledge: '', canWrite: false, prompt: '', memory: '' };

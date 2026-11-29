@@ -27,7 +27,8 @@ Common HTTP status codes across all endpoints:
 
 These routes exist only with `ENABLE_AGENTS=true`; otherwise they return 404.
 `GET /api/config` always includes `agents: {"enabled": false}` or
-`agents: {"enabled": true, "modes": ["manual"]}` in this development preview.
+`agents: {"enabled": true, "modes": [...]}`. `manual` is always listed;
+`login` is listed when a supported signed-in host runner has a recent heartbeat.
 No provider is contacted by Manual mode.
 
 ### GET /api/agents?ns=engineering
@@ -35,6 +36,9 @@ No provider is contacted by Manual mode.
 Any namespace reader can list service configuration, even if their note grant
 covers only a subfolder. Namespace admins and the superadmin may also list it
 for management. The response contains `agents` and `canManage`.
+
+The list also includes `runner: {connected, clis}` for this namespace. A
+heartbeat expires after 90 seconds. This status exposes no credentials.
 
 Each definition contains `path`, `handle`, `title`, `mascot`, `mode`, `cli`,
 `model`, `knowledge`, `canWrite`, `prompt`, `memory`, `runnable`, `whyNot` and
@@ -57,6 +61,49 @@ access to a superadmin without note grants.
 The ordinary note, upload, task, move and transfer APIs enforce the same
 admin-only definition rule. Removing the marker does not bypass it. See
 [Named workspace agents](agents-global.md).
+
+### POST /api/agents/ask?ns=&path=&handle=
+
+Body: the question as plain text. Requires read access to the existing chat,
+not general write access. Posts one question and returns `{message, call,
+agent}`. Active crew chats are refused. The call contains `id`, `messageId`,
+`handle`, `state` and an optional failure `reason`.
+
+For Manual mode, `state` is `manual`. POST its answer to
+`/api/chat?ns=&path=&as=HANDLE` with `X-Mdnest-Agent-Call: ID` in the request
+headers, never in a URL. Only the same account can use it, once, in the original
+chat and as the original agent handle. This is a narrow reply delegation, not a grant to
+write other messages, notes or definitions. Manual calls expire after 30 minutes. Their ids are not logged, saved in the
+chat or returned to other readers.
+
+### GET /api/agents/calls?ns=&path=
+
+Requires read access to that chat. Returns `{calls: [...]}` with queued,
+running, finishing, completed, failed or manual status. It returns no context,
+provider credentials or caller tokens. `GET /api/chat` also includes
+`agentCalls` and `canPost` when Agents is on, so a reader can ask one agent
+without being offered general chat writes.
+
+### Host runner protocol
+
+- `POST /api/agents/runner?ns=`: `{id, clis}` registers or refreshes a runner.
+  Send a heartbeat every 30 seconds. `DELETE` with `{id}` unregisters it.
+- `POST /api/agents/claim?ns=`: `{runner}` returns `{call: null}` or one call
+  with `id`, a random `lease`, its public definition and caller-scoped context.
+- `POST /api/agents/result?ns=`: `{id, runner, lease, answer}` or an `error`
+  code completes that lease once. Context and replies are checked against the
+  caller's current token and grants. The runner also needs its own read access.
+
+Runner operations require namespace-admin or superadmin management scope.
+Management scope does not grant note or private-chat access. Only a supported
+CLI advertised by a recent runner makes a Login definition runnable. Codex
+is unavailable until full tool isolation is verified.
+
+At most one call runs per agent, with ten queued calls and a five-minute
+running lease. Answers are limited to 64 KB. Unknown result fields, including
+file operations, are refused. Automatic chat writes cannot modify agent
+definitions, including when a chat is converted while a call runs. Calls and
+leases are in memory and do not survive a backend restart.
 
 ## Authentication
 

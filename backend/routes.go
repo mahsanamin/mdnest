@@ -50,9 +50,15 @@ func registerContentRoutes(mux *http.ServeMux, c contentRoutes) {
 	}
 
 	if c.agents != nil {
+		c.agents.SetExecution(c.chat, auth)
 		attachedAuth := auth
 		auth = func(next http.Handler) http.Handler { return attachedAuth(c.agents.Guard(next)) }
 		mux.Handle("/api/agents", auth(invalidateSearch(http.HandlerFunc(c.agents.Handle))))
+		mux.Handle("/api/agents/runner", auth(http.HandlerFunc(c.agents.HandleRunner)))
+		mux.Handle("/api/agents/claim", auth(http.HandlerFunc(c.agents.HandleClaim)))
+		mux.Handle("/api/agents/result", auth(invalidateSearch(http.HandlerFunc(c.agents.HandleResult))))
+		mux.Handle("/api/agents/calls", auth(http.HandlerFunc(c.agents.HandleCalls)))
+		mux.Handle("/api/agents/ask", auth(invalidateSearch(http.HandlerFunc(c.agents.HandleAsk))))
 	}
 
 	// Deleting a page handle (or a folder of them) also deletes the page,
@@ -125,7 +131,7 @@ func registerContentRoutes(mux *http.ServeMux, c contentRoutes) {
 		}
 		if c.chat != nil {
 			// Read a chat = read the note; post or convert = write it.
-			mux.Handle("/api/chat", auth(perms.ReadWriteRouter(invalidateSearch(http.HandlerFunc(c.chat.Handle)))))
+			mux.Handle("/api/chat", auth(agentManualReplyRoute(c.agents, perms.ReadWriteRouter(invalidateSearch(http.HandlerFunc(c.chat.Handle))), invalidateSearch)))
 			mux.Handle("/api/chat/convert", auth(perms.RequireWrite(invalidateSearch(http.HandlerFunc(c.chat.HandleConvert)))))
 			// A status is presence, not content: same right as posting, and
 			// nothing is written, so no search invalidation.
@@ -173,7 +179,7 @@ func registerContentRoutes(mux *http.ServeMux, c contentRoutes) {
 			mux.Handle("/api/tasks/all", auth(http.HandlerFunc(c.tasks.HandleGlobalTasks)))
 		}
 		if c.chat != nil {
-			mux.Handle("/api/chat", auth(invalidateSearch(http.HandlerFunc(c.chat.Handle))))
+			mux.Handle("/api/chat", auth(agentManualReplyRoute(c.agents, invalidateSearch(http.HandlerFunc(c.chat.Handle)), invalidateSearch)))
 			mux.Handle("/api/chat/convert", auth(invalidateSearch(http.HandlerFunc(c.chat.HandleConvert))))
 			mux.Handle("/api/chat/status", auth(http.HandlerFunc(c.chat.HandleStatus)))
 			mux.Handle("/api/chat/agents", auth(http.HandlerFunc(c.chat.HandleAgents)))
@@ -233,6 +239,22 @@ func registerContentRoutes(mux *http.ServeMux, c contentRoutes) {
 	if c.ws != nil {
 		mux.HandleFunc("/api/ws", c.ws.HandleWS)
 	}
+}
+
+// A one-use Manual call delegates only its reply. Ordinary chat posts still
+// pass through the existing write router, including when the feature is off.
+func agentManualReplyRoute(agents *handlers.AgentsHandler, next http.Handler, invalidate func(http.Handler) http.Handler) http.Handler {
+	if agents == nil {
+		return next
+	}
+	reply := invalidate(http.HandlerFunc(agents.HandleManualReply))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.Header.Get(handlers.AgentCallHeader) != "" {
+			reply.ServeHTTP(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // requireNamespaceWriteToChange lets reads through and requires write on the

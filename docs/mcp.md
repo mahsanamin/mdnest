@@ -8,8 +8,14 @@ API, so every action is authenticated and attributed exactly like a human user.
 With optional Agents enabled, `list_agents(namespace)` lists named agents,
 their prompt, memory, run mode and availability. `server_features` includes
 `agents` and `agent_modes`. Prompt and memory are visible to every namespace
-reader, so do not put secrets there. Normal MCP note, move and copy tools
-cannot bypass admin-only definition editing. See [Named workspace
+reader, so do not put secrets there. `ask_agent(namespace, path, handle, question, wait_seconds)` posts a question
+in a readable chat and waits up to 30 seconds by default (330 seconds at most).
+If it is still pending, call it again with `call_id` instead of another question.
+Manual mode returns the public prompt and one-use reply instructions: use
+`post_chat` with `agent_call` equal to that id, on the same account that asked.
+The id does not grant general chat or note write access. The host runner uses
+its own CLI, not an MCP command provided by the caller. Normal MCP note, move
+and copy tools cannot bypass admin-only definition editing. See [Named workspace
 agents](agents-global.md).
 
 The server lives in [`mcp-server/`](../mcp-server/) and supports **two

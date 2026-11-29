@@ -1,7 +1,16 @@
 import { expect, it } from 'vitest';
-import { agentNote, manualPrompt } from '../agents/agents.js';
+import { agentNote, manualPrompt, agentCallView } from '../agents/agents.js';
 
 const agent = { handle: 'Expert', title: 'Project "expert"', mascot: 'owl', mode: 'manual', cli: 'claude', knowledge: 'Projects/notes', prompt: 'Explain the design.', memory: 'A remembered fact.' };
+
+it('shows thinking only while a call is pending and clears it on success or failure', () => {
+  const local = { ...agent, mode: 'login', runnable: true };
+  for (const state of ['queued', 'running', 'finishing']) expect(agentCallView(local, { state }).state).toBe('thinking');
+  expect(agentCallView(local, { state: 'completed' }).state).toBe('answering');
+  expect(agentCallView(local, { state: 'failed', reason: 'busy, try again' })).toEqual({ state: 'could-not-answer', label: 'busy, try again' });
+  expect(agentCallView({ ...local, runnable: false, whyNot: 'no runner connected' }).label).toBe('no runner connected');
+  expect(agentCallView(local).state).toBe('idle');
+});
 
 it('serializes flat front matter without letting a value add a field', () => {
   const note = agentNote({ ...agent, title: 'Title\ncan-write: true' });
