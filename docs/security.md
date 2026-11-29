@@ -56,6 +56,19 @@ starts at most two calls, while the server allows one running call and ten
 queued calls per agent. Codex stays unavailable because tool removal has not
 been verified; a read-only sandbox would still expose tools.
 
+OpenRouter mode sends caller-authorized context to the install owner's
+`AGENTS_OPENROUTER_BASE_URL`, default `https://openrouter.ai/api/v1`, only when
+an env/file key is present and the model is allowlisted. This is a new outbound
+host when Agents is enabled; a custom gateway changes that host. Use HTTPS
+outside loopback. The request contains no tools, requester API token or extra
+identity metadata. Redirects are refused, responses are bounded, and raw
+provider errors are never written into chats. The default timeout is 60 seconds,
+the output limit is 2,000 tokens and the daily limit is 200 attempts per namespace
+(UTC). Counts persist in the secrets volume across restart. The counter stores
+no prompts or provider keys. A counter-write failure refuses the call rather
+than silently bypassing the limit. Tests use fake local providers, never a real
+provider or key.
+
 Automatic calls in this preview only post answers. Result requests reject file
 operations, and a chat that becomes an agent definition cannot be overwritten
 by an in-flight answer or its error message. Manual replies may use a one-use

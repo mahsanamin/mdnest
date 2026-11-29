@@ -4,9 +4,9 @@ Agents are off by default. The install owner enables them with
 `ENABLE_AGENTS=true`. With the flag off, mdnest registers no agent routes,
 loads no agent UI code and makes no AI provider calls.
 
-This development preview supports Manual mode and Login mode with a restricted
-Claude host runner. OpenRouter definitions can be saved but cannot run until
-server-side execution is available. Codex definitions stay unavailable because
+This development preview supports Manual mode, Login mode with a restricted
+Claude host runner, and server-side OpenRouter mode with an install-owned key
+and model allowlist. Codex definitions stay unavailable because
 full tool isolation has not been verified. Named agents do not join active
 local crews.
 
@@ -133,6 +133,33 @@ launchctl bootout gui/$(id -u) "$HOME/Library/LaunchAgents/dev.mdnest.agents.pli
 ```bash
 systemctl --user disable --now mdnest-agents.service
 ```
+
+## OpenRouter mode (optional server-side calls)
+
+The install owner configures one key with `AGENTS_OPENROUTER_KEY_FILE` or
+`AGENTS_OPENROUTER_KEY`, plus an exact model allowlist in
+`AGENTS_OPENROUTER_MODELS`. The editor never accepts or stores keys. Choose a
+model from that allowlist in the definition.
+
+The default base URL is `https://openrouter.ai/api/v1`. An install owner can
+set `AGENTS_OPENROUTER_BASE_URL` to an OpenAI-compatible gateway. Note text,
+the prompt, memory and the recent chat context leave the server for that
+configured host when someone calls the agent. Use HTTPS outside loopback and
+check that provider's retention and privacy terms. The server refuses redirects
+so credentials do not follow a response to another host.
+
+The server reuses the caller-scoped context builder: up to eight relevant
+knowledge notes, at most 48 KB, and the last 20 chat messages. No tools are
+sent to the provider, and a tool-call response is refused. Automatic calls only
+answer in the original chat, never create, edit, move or delete knowledge notes.
+
+Defaults are a 60-second request timeout, 2,000 output tokens and 200 requests
+per namespace per UTC day. Each has an env override, listed in
+[setup.md](setup.md). Failed attempts consume the daily limit. Counts persist
+in the existing secrets volume as `agents-usage.json`, containing only dates,
+namespace names and counters, never prompts or keys. A limit, timeout or
+provider error posts a short system message without the raw provider error.
+A missing key or a model outside the allowlist makes the agent unavailable.
 
 ## The definition note
 

@@ -540,6 +540,17 @@ func main() {
 	if env("ENABLE_AGENTS", "false") == "true" {
 		agentsHandler = handlers.NewAgentsHandler(stg, noteHandler)
 		agentsHandler.SetIdentityLookup(userStore, env("MDNEST_USER", "admin"))
+		key := strings.TrimSpace(env("AGENTS_OPENROUTER_KEY", ""))
+		if file := strings.TrimSpace(env("AGENTS_OPENROUTER_KEY_FILE", "")); file != "" {
+			data, err := os.ReadFile(file)
+			if err != nil {
+				key = ""
+				log.Print("agents: provider key file could not be read; OpenRouter is disabled")
+			} else {
+				key = strings.TrimSpace(string(data))
+			}
+		}
+		agentsHandler.SetOpenRouter(handlers.AgentsOpenRouterConfig{Key: key, BaseURL: env("AGENTS_OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"), Models: strings.Split(env("AGENTS_OPENROUTER_MODELS", ""), ","), Timeout: time.Duration(envInt("AGENTS_OPENROUTER_TIMEOUT_SECONDS", 60)) * time.Second, MaxTokens: envInt("AGENTS_OPENROUTER_MAX_TOKENS", 2000), DailyLimit: envInt("AGENTS_OPENROUTER_DAILY_LIMIT", 200), UsageDir: secretsDir})
 	}
 	treeHandler := handlers.NewTreeHandler(stg, grantStore, groupStore)
 	uploadHandler := handlers.NewUploadHandler(stg, perms)

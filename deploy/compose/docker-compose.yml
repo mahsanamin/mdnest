@@ -37,6 +37,7 @@ services:
       # Keep this volume, or you lose that state on every recreate.
       - mdnest-secrets:/data/secrets
       # - mdnest-pages:/data/pages                  # Optional: HTML pages (ENABLE_PAGES)
+      # - /absolute/private/provider.key:/run/secrets/agents-key:ro # Optional: 0600 Agents key outside git
     environment:
       MDNEST_USER: admin
       MDNEST_PASSWORD: ${MDNEST_PASSWORD:?set MDNEST_PASSWORD in .env - see the top of this file}
@@ -55,6 +56,13 @@ services:
       # ENABLE_TASK_BOARD: "true"     # Kanban board over the checkboxes in your notes
       # ENABLE_CHAT: "false"          # Chat is on by default; this turns it off
       # ENABLE_AGENT_APPROVALS: "true" # Experimental: answer agent permission prompts from mdnest
+      # ENABLE_AGENTS: "true"         # Optional named agents (development preview)
+      # AGENTS_OPENROUTER_KEY_FILE: /run/secrets/agents-key # add the read-only mount above
+      # AGENTS_OPENROUTER_BASE_URL: https://openrouter.ai/api/v1
+      # AGENTS_OPENROUTER_MODELS: provider/model-id
+      # AGENTS_OPENROUTER_TIMEOUT_SECONDS: "60"
+      # AGENTS_OPENROUTER_MAX_TOKENS: "2000"
+      # AGENTS_OPENROUTER_DAILY_LIMIT: "200"
       # ENABLE_EXCALIDRAW: "true"     # .excalidraw.md drawings
       # ENABLE_MARP: "true"           # Marp slide decks
       # ENABLE_PAGES: "true"          # View-only HTML pages; also add the pages volume below

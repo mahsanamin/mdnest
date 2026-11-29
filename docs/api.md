@@ -28,8 +28,9 @@ Common HTTP status codes across all endpoints:
 These routes exist only with `ENABLE_AGENTS=true`; otherwise they return 404.
 `GET /api/config` always includes `agents: {"enabled": false}` or
 `agents: {"enabled": true, "modes": [...]}`. `manual` is always listed;
-`login` is listed when a supported signed-in host runner has a recent heartbeat.
-No provider is contacted by Manual mode.
+`login` is listed when a supported signed-in host runner has a recent heartbeat,
+and `openrouter` when an install-owned key and allowlist are configured. No
+provider is contacted by Manual mode.
 
 ### GET /api/agents?ns=engineering
 
@@ -83,6 +84,13 @@ running, finishing, completed, failed or manual status. It returns no context,
 provider credentials or caller tokens. `GET /api/chat` also includes
 `agentCalls` and `canPost` when Agents is on, so a reader can ask one agent
 without being offered general chat writes.
+
+OpenRouter calls use the same Ask and status resources without a host runner.
+The install-owned key comes only from env or a mounted file. Exact model
+allowlists, timeout/output limits and persistent per-namespace UTC daily counts
+apply. Errors become short system messages, never raw provider responses. The
+request uses no tools and refuses redirects. `AGENTS_OPENROUTER_BASE_URL`
+selects the outbound host; see [setup.md](setup.md) and [security.md](security.md).
 
 ### Host runner protocol
 

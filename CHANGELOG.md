@@ -21,7 +21,11 @@ All notable changes to mdnest are documented here.
   runner status. `agent serve` and `agent install-service` start it on the host;
   Codex remains unavailable until full tool isolation is verified. Read-only
   callers can ask agents, and Manual calls delegate exactly one reply without
-  granting general write access. OpenRouter execution is not part of this preview.
+  granting general write access. OpenRouter mode makes server-side calls with
+  an install-owned env/file key, an exact model allowlist and an optional
+  OpenAI-compatible gateway URL. It limits time, output and per-namespace daily
+  attempts, persists only counters in the secrets volume, refuses redirects and
+  tool calls, and posts safe failure notices. Tests use a fake provider only.
 
 - **Helm chart: run under Pod Security "restricted" with a read-only root
   filesystem.** `backend`, `writer`, `frontend` and `mcp` take `extraVolumes`

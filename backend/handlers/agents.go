@@ -44,6 +44,7 @@ type AgentsHandler struct {
 	chat       *ChatHandler
 	authorize  func(http.Handler) http.Handler
 	runtime    *agentRuntime
+	openrouter *agentOpenRouter
 	users      store.UserStore
 	singleUser string
 	mutation   sync.Mutex // serializes definition changes with folder moves and secondary writers
@@ -203,6 +204,9 @@ func (h *AgentsHandler) Modes() []string {
 	modes := []string{"manual"}
 	if h.runtime != nil && h.runtime.anyRunner() {
 		modes = append(modes, "login")
+	}
+	if h.openrouter != nil && h.openrouter.unavailable == "" && len(h.openrouter.models) > 0 {
+		modes = append(modes, "openrouter")
 	}
 	return modes
 }
