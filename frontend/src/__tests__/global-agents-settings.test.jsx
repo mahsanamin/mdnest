@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import Settings from '../components/Settings.jsx';
-import { AgentsSettings } from '../agents/Agents.jsx';
+import { AgentsSettings, Mascot } from '../agents/Agents.jsx';
 import { listAgents } from '../agents/agentsApi.js';
 
 vi.mock('../api.js', async (original) => ({ ...await original(), getWorkspaceStatus: vi.fn(async () => ({})), listTokens: vi.fn(async () => []) }));
@@ -15,6 +15,17 @@ beforeEach(() => {
   listAgents.mockResolvedValue({ agents: [], runner: { connected: true, clis: ['claude'] }, canManage: false });
 });
 afterEach(() => { act(() => root.unmount()); host.remove(); vi.clearAllMocks(); });
+
+it('renders the real drawings and keeps unknown mascot and state fallbacks', async () => {
+  for (const [id, state, expectedId, expectedState] of [['fox', 'thinking', 'fox', 'thinking'], ['octopus', 'answering', 'octopus', 'answering'], ['unknown', 'invalid', 'owl', 'idle']]) {
+    await act(async () => root.render(<Mascot id={id} state={state} />));
+    const svg = host.querySelector('.agent-mascot svg');
+    expect(svg.dataset.mascot).toBe(expectedId);
+    expect(svg.dataset.state).toBe(expectedState);
+    expect(svg.querySelectorAll('.mn-state')).toHaveLength(4);
+    expect(svg.querySelector('title').textContent).toBeTruthy();
+  }
+});
 
 it('hides agent settings and does no agent fetch when the feature is off', async () => {
   await act(async () => root.render(<Settings namespace="notes" agents={{ enabled: false }} onClose={() => {}} />));

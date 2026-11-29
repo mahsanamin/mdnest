@@ -119,10 +119,9 @@ backend/
 
 frontend/
   src/
-    agents/Agents.jsx        # Lazy workspace agent list/editor, selection question dialog, chat avatars and Manual copy-prompt cards. Imported only with agents enabled. ETags come from the catalogue so superadmins can manage definitions without general note-read grants.
+    agents/Agents.jsx        # Lazy workspace agent list/editor, selection question dialog, chat avatars and Manual copy-prompt cards. Uses the real mascots/index.js catalogue, with an unknown id falling back to owl. Imported only with agents enabled. ETags come from the catalogue so superadmins can manage definitions without general note-read grants.
     agents/Agents.css        # Token-only responsive agent forms, catalogue cards, mascots and manual-call cards.
     agents/agentsApi.js      # Agent catalogue and management calls through api.js request(), kept out of the main bundle.
-    agents/mascotCatalog.js  # Same mascot catalogue interface as the independent design branch; optional eager glob stays inside the lazy Agents chunk and uses the real index.js automatically after its merge. A sanitized neutral placeholder supplies all four states meanwhile.
     agents/agents.js         # Pure flat front-matter serialization and scoped, one-reply Manual prompt text.
     __tests__/global-agents-access.test.jsx # Admin displays ask-chat service grant labels and revokes that exact grant through the normal control.
     __tests__/global-agents-settings.test.jsx # Settings feature gating, no off-mode fetch, runner status and shell-quoted serve/service commands.

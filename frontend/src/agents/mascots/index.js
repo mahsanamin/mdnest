@@ -15,7 +15,7 @@ import { sanitizeSvg } from '../../sanitize.js';
 export const mascotStates = Object.freeze(['idle', 'thinking', 'answering', 'could-not-answer']);
 
 // Metadata stays with the drawing. There are no user-supplied SVGs or labels.
-// Import this catalog only from the future lazy-loaded Agents feature.
+// Import this catalog only from the lazy-loaded Agents feature.
 export const mascots = Object.freeze([
   owl, fox, hedgehog, octopus, blob, bookworm,
   moth, snail, bat, sprout, pebble, nestling,

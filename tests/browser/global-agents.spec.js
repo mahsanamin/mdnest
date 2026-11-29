@@ -83,7 +83,8 @@ test('admin creates an agent, sees it in mentions, and copies a manual prompt', 
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill(`@${handle.slice(0, -1)}`);
   const option = page.getByRole('option', { name: new RegExp(handle) });
   await expect(option).toContainText('agent');
-  await expect(option.locator('.agent-mascot')).toBeVisible();
+  await expect(option.locator('.agent-mascot svg[data-mascot="fox"]')).toBeVisible();
+  await expect(option.locator('.agent-mascot svg .mn-state')).toHaveCount(4);
   await option.click();
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill(`@${handle} explain the project`);
   await page.getByRole('textbox', { name: 'Message', exact: true }).press('Enter');

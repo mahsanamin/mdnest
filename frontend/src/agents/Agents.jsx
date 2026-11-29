@@ -3,7 +3,7 @@ import { copyPlainText } from '../mermaid-text.js';
 import { mentionsName, shellQuote } from '../chat.js';
 import { listAgents, saveAgent, askAgent, askSelection } from './agentsApi.js';
 import { agentNote, manualPrompt, agentCallView } from './agents.js';
-import { mascots, mascotStates } from './mascotCatalog.js';
+import { mascots, mascotStates } from './mascots/index.js';
 import { sanitizeSvg } from '../sanitize.js';
 import './Agents.css';
 
