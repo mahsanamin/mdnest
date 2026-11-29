@@ -58,7 +58,7 @@ await writeFile(join(bin, 'claude'), `#!${process.execPath}
 const fs=require('node:fs');const path=require('node:path');const cp=require('node:child_process');
 const args=process.argv.slice(2),home=process.env.HOME;
 if(home===${JSON.stringify(home)}||fs.readdirSync(process.cwd()).length)throw Error('not isolated');
-if(process.env.HOST_SECRET||process.env.NODE_OPTIONS||Object.keys(process.env).some(k=>k.startsWith('MDNEST_')))throw Error('inherited secrets or mdnest credentials');
+if(process.env.HOST_SECRET||process.env.NODE_OPTIONS||process.env.ANTHROPIC_AUTH_TOKEN||process.env.ANTHROPIC_BASE_URL||Object.keys(process.env).some(k=>k.startsWith('MDNEST_')))throw Error('inherited secrets or mdnest credentials');
 if(fs.existsSync(path.join(home,'.config/mdnest/servers/local'))||fs.existsSync(path.join(home,'.claude/settings.json'))||fs.existsSync(path.join(home,'.claude/CLAUDE.md'))||fs.existsSync(path.join(home,'.claude.json')))throw Error('copied host configuration');
 if(fs.readFileSync(path.join(home,'.claude/.credentials.json'),'utf8')!=='{"fake":"credential-only"}')throw Error('credential bridge missing');
 const kind=args.includes('--help')?'help':args.includes('auth')?'auth':'model';
@@ -85,7 +85,7 @@ async function run(mode, args = [], stopAfterRegistration = false) {
   await writeFile(capture, '');
   if (mode === 'signed-out') await writeFile(join(dir, 'signed-out'), '1'); else await rm(join(dir, 'signed-out'), { force: true });
   const child = spawn('bash', [join(root, 'mdnest'), 'agent', 'serve', '@fixture/notes', '--once', ...args], {
-    cwd: root, env: { ...process.env, HOME: home, PATH: bin + ':' + process.env.PATH, HOST_SECRET: 'must-not-reach-child', NODE_OPTIONS: '--require ' + clock, MDNEST_AGENT_SKILLS: '0' }, stdio: ['ignore', 'pipe', 'pipe'],
+    cwd: root, env: { ...process.env, HOME: home, PATH: bin + ':' + process.env.PATH, HOST_SECRET: 'must-not-reach-child', ANTHROPIC_AUTH_TOKEN: 'fake-host-auth-must-not-reach-child', ANTHROPIC_BASE_URL: 'http://example.invalid', NODE_OPTIONS: '--require ' + clock, MDNEST_AGENT_SKILLS: '0' }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = ''; child.stdout.on('data', (b) => output += b); child.stderr.on('data', (b) => output += b);
   const exited = new Promise((resolve) => child.once('close', (code) => resolve(code)));

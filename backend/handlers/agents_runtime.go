@@ -142,6 +142,8 @@ func (h *AgentsHandler) runnable(ns string, a Agent) Agent {
 	case h.runtime != nil && h.runtime.available(ns, a.CLI):
 		a.Runnable = true
 		a.WhyNot = ""
+	case h.RunnerStatus(ns)["connected"] == true:
+		a.WhyNot = "the connected runner has no signed-in, restricted " + a.CLI + " CLI available in its isolated home; host environment credentials are not forwarded"
 	default:
 		a.WhyNot = "no runner connected with a signed-in, restricted " + a.CLI + " CLI"
 	}

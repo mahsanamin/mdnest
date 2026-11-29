@@ -132,6 +132,10 @@ CLI can use its Keychain sign-in. On Linux the runner copies only `~/.claude/.cr
 first. The real Linux sign-in and credential-refresh flow is not confirmed;
 the isolated credential-file path is covered by fake-CLI tests. A missing
 sign-in leaves the agent unavailable rather than restoring the host's HOME.
+Host `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_BASE_URL` values are not forwarded.
+A normal host `claude auth status` can report a login because of those values,
+so it does not prove that the isolated runner has a native sign-in. A connected
+runner with no isolated sign-in is shown as unavailable, not disconnected.
 
 The server rechecks the caller's token and current access before providing
 context and before posting the reply. It supplies the last 20 chat messages,

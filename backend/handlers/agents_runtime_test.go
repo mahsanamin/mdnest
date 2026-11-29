@@ -111,6 +111,16 @@ func TestAgentsRunnerHeartbeatAndUnsupportedCLI(t *testing.T) {
 	}
 }
 
+func TestAgentsConnectedRunnerWithoutIsolatedSigninHasHonestReason(t *testing.T) {
+	h := NewAgentsHandler(nil, nil)
+	h.SetExecution(&ChatHandler{}, func(next http.Handler) http.Handler { return next })
+	h.runtime.runners[runnerKey("notes", "signed_out")] = agentRunner{clis: map[string]bool{}, seen: time.Now()}
+	a := h.runnable("notes", Agent{Handle: "Expert", Mode: "login", CLI: "claude"})
+	if a.Runnable || !strings.Contains(a.WhyNot, "connected runner") || !strings.Contains(a.WhyNot, "isolated") || strings.Contains(a.WhyNot, "no runner connected") {
+		t.Fatalf("misleading readiness reason: %q", a.WhyNot)
+	}
+}
+
 func TestAgentsServerLeaseTimeoutPostsFailure(t *testing.T) {
 	root := t.TempDir()
 	ns := "notes"
