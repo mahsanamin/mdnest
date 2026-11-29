@@ -28,7 +28,27 @@ const PANEL_ICONS = {
   ),
 };
 
-function Toolbar({ currentPath, onToggleSidebar, onRevealInTree, onChangePassword, onManageUsers, onRename, onDelete, viewMode, onViewModeChange, editorMode, onEditorModeChange, onRefresh, wsStatus, commentCount, onToggleComments, onSetBoardActive, boardActive, onSetChatsActive, chatsActive, chatsBackLabel, marpLocked, liveLockReason, basicLockReason, mobileView, onMobileViewChange, drawingDoc, drawingSource, onDrawingSourceChange, theme, onToggleTheme, presence, approvalCount = 0, onShowApprovals, pageActive = false, pagesActive = false, panelButtons }) {
+// Agent Den: a woven nest with two small faces peeking over its rim. Drawn
+// on a 24px grid with open arcs for the heads, so nothing has to be masked
+// against the button's background, which changes on hover. Strokes and eyes
+// follow currentColor; the two fills are theme tokens (App.css .agent-den-*).
+function AgentDenIcon({ size = 20 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="agent-den-icon">
+      <path className="agent-den-face" d="M3.5 14a4 4 0 0 1 8 0" />
+      <path className="agent-den-face" d="M12.6 14a3.4 3.4 0 0 1 6.8 0" />
+      <path d="M7.5 10c0-1.4.6-2.3 1.8-2.6" />
+      <circle cx="6.3" cy="12.1" r=".9" fill="currentColor" stroke="none" />
+      <circle cx="8.7" cy="12.1" r=".9" fill="currentColor" stroke="none" />
+      <circle cx="14.9" cy="12.5" r=".8" fill="currentColor" stroke="none" />
+      <circle cx="17.1" cy="12.5" r=".8" fill="currentColor" stroke="none" />
+      <path className="agent-den-nest" d="M2.5 14c.5 4.2 4.4 7 9.5 7s9-2.8 9.5-7z" />
+      <path d="M5.4 17.3c4.2 1.1 9 1.1 13.2 0" />
+    </svg>
+  );
+}
+
+function Toolbar({ currentPath, onToggleSidebar, onRevealInTree, onChangePassword, onManageUsers, onRename, onDelete, viewMode, onViewModeChange, editorMode, onEditorModeChange, onRefresh, wsStatus, commentCount, onToggleComments, onSetBoardActive, boardActive, onSetChatsActive, chatsActive, chatsBackLabel, marpLocked, liveLockReason, basicLockReason, mobileView, onMobileViewChange, drawingDoc, drawingSource, onDrawingSourceChange, theme, onToggleTheme, presence, approvalCount = 0, onShowApprovals, pageActive = false, pagesActive = false, panelButtons, onOpenAgents, agentsNamespace }) {
   const [refreshing, setRefreshing] = useState(false);
   // Phone overflow menu. On a phone the bar keeps only what is used per note
   // (sidebar, filename, comments, the mode switch); every other control lives
@@ -36,6 +56,10 @@ function Toolbar({ currentPath, onToggleSidebar, onRevealInTree, onChangePasswor
   // users (phone-only entries carry .more-phone / .more-file).
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useRef(null);
+  const moreBtnRef = useRef(null);
+  // Agent Den renders only with Agents on and a workspace selected (App).
+  const showAgentDen = !!onOpenAgents && !!agentsNamespace;
+  const agentDenTitle = showAgentDen ? `Agents in ${agentsNamespace}` : '';
   useEffect(() => {
     if (!moreOpen) return undefined;
     const onDown = (e) => { if (moreRef.current && !moreRef.current.contains(e.target)) setMoreOpen(false); };
@@ -308,6 +332,23 @@ function Toolbar({ currentPath, onToggleSidebar, onRevealInTree, onChangePasswor
           clicking it again closes it. Not gated on currentPath: they are about
           the person and the workspace, not the open note. App builds the list
           (panelButtons), so a button appears only when its feature is on. */}
+      {/* Agent Den opens the workspace's agent catalogue. It sits beside the
+          panel group but is not one of its toggles: it opens a dialog, not a
+          side-panel tab, so it has no pressed state. On a phone, and in the
+          narrowest desktop toolbar, it moves into the ⋯ menu (CSS). */}
+      {showAgentDen && (
+        <button
+          type="button"
+          className="toolbar-den-btn"
+          aria-label="Agent Den"
+          title={agentDenTitle}
+          onClick={onOpenAgents}
+          data-testid="toolbar-agent-den"
+        >
+          <AgentDenIcon />
+          <span className="toolbar-den-label">Agent Den</span>
+        </button>
+      )}
       {panelButtons && panelButtons.length > 0 && (
         <div className="toolbar-panel-group" role="group" aria-label="Chats, pages and stickies">
           {panelButtons.map((b) => (
@@ -332,6 +373,7 @@ function Toolbar({ currentPath, onToggleSidebar, onRevealInTree, onChangePasswor
           top-right corner whatever else the bar is showing. */}
       <div className="toolbar-more" ref={moreRef}>
         <button
+          ref={moreBtnRef}
           className={`toolbar-more-btn${moreOpen ? ' active' : ''}`}
           onClick={() => setMoreOpen((v) => !v)}
           aria-label="More"
@@ -362,6 +404,21 @@ function Toolbar({ currentPath, onToggleSidebar, onRevealInTree, onChangePasswor
                   <path d="M9.6 7.4a6.6 6.6 0 1 1-3.4 12.3L2.3 20.8l1.1-3.7A6.6 6.6 0 0 1 9.6 7.4z" fill="currentColor" mask="url(#chats-menu-dots)"/>
                 </svg>
                 {chatsActive ? 'Close chats' : 'Chats'}
+              </button>
+            )}
+            {/* The same Agent Den entry, for a bar with no room for it. Focus
+                goes back to ⋯ first, so the dialog returns focus to a control
+                that still exists after it closes. */}
+            {showAgentDen && (
+              <button
+                role="menuitem"
+                className="more-agents"
+                title={agentDenTitle}
+                onClick={() => { setMoreOpen(false); moreBtnRef.current?.focus(); onOpenAgents(); }}
+                data-testid="more-agent-den"
+              >
+                <AgentDenIcon />
+                Agent Den
               </button>
             )}
             {/* In chat mode the note underneath is not on screen, so its file

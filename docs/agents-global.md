@@ -13,7 +13,9 @@ crews.
 
 ## Create an agent
 
-1. Choose a workspace, then open **Agents** below its name in the sidebar.
+1. Choose a workspace, then select **Agent Den** in the toolbar, beside Chats,
+   Pages and Stickies. On a phone, or a narrow window with the side panel open,
+   it is in the **⋯** menu. The list shows which workspace it belongs to.
 2. Choose **Create agent**. This needs workspace-admin or superadmin access.
 3. Pick a handle, title, mascot and run mode. Set the knowledge folder and prompt.
 4. Save. The definition is an ordinary note, such as `Agents/ProjectExpert.md`.

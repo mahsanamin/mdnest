@@ -9,7 +9,8 @@ All notable changes to mdnest are documented here.
 ### Added
 
 - **Named workspace agents (optional, development preview).** Admin-managed
-  definition notes under `Agents/`, a lazy-loaded list and editor, chat mention
+  definition notes under `Agents/`, a lazy-loaded list and editor opened from
+  the toolbar's Agent Den action (in the ⋯ menu on a phone), chat mention
   completion and Manual copy-prompt cards. Off by default with `ENABLE_AGENTS`.
   Every namespace reader can see an agent's prompt and memory. The server
   protects definitions across note, upload, task, move and copy write paths.

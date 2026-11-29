@@ -167,7 +167,7 @@ export default function Agents({ ns, onClose, onSaved }) {
     finally { setBusy(false); }
   };
   return <div className="agents-backdrop"><section className="agents-dialog" role="dialog" aria-modal="true" aria-labelledby="agents-title" tabIndex={-1} ref={dialog} onKeyDown={keyDown}>
-    <header><div><h2 id="agents-title">Agents</h2><span>{ns}</span></div><button className="chat-btn" onClick={close}>Close</button></header>
+    <header><div><h2 id="agents-title">Agent Den</h2><span className="agents-ns" data-testid="agents-namespace">Agents in {ns}</span></div><button className="chat-btn" onClick={close}>Close</button></header>
     {error && <p className="agents-error" role="alert">{error}</p>}
     {saved && <p role="status">{saved}</p>}
     {!data && !error && <p role="status">Loading agents...</p>}

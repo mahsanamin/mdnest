@@ -457,6 +457,21 @@ function App() {
   // closes it.
   const [pagesViewOpen, setPagesViewOpen] = useState(false);
   const [agentsOpen, setAgentsOpen] = useState(false);
+  // The control that opened Agent Den. Remembered BEFORE the lazy dialog
+  // loads: the first open shows a Suspense fallback, focus falls to the page
+  // body meanwhile, and the dialog would then "restore" focus to the body.
+  const agentsOpener = useRef(null);
+  const openAgents = useCallback(() => {
+    agentsOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setAgentsOpen(true);
+  }, []);
+  const closeAgents = useCallback(() => {
+    setAgentsOpen(false);
+    const opener = agentsOpener.current;
+    agentsOpener.current = null;
+    // After React unmounts the dialog, so its own cleanup cannot win.
+    if (opener?.isConnected) requestAnimationFrame(() => { if (opener.isConnected) opener.focus(); });
+  }, []);
   const [askSelection, setAskSelection] = useState(null);
   // The tab the full Pages view opens on ('pages' | 'unlinked'): the side
   // panel's "Unlinked (n)" link opens it on its Unlinked tab.
@@ -3045,7 +3060,7 @@ function App() {
 
   return (
     <div className={`app${chatsOpen && chatEnabled ? ' app--chats' : ''}`}>
-      {agentsOpen && appConfig?.agents?.enabled && selectedNs && <ChunkErrorBoundary label="agents" resetKey={selectedNs} onDismiss={() => setAgentsOpen(false)}><Suspense fallback={<div className="editor-loading">Loading agents...</div>}><Agents key={selectedNs} ns={selectedNs} onClose={() => setAgentsOpen(false)} onSaved={refreshTree} /></Suspense></ChunkErrorBoundary>}
+      {agentsOpen && appConfig?.agents?.enabled && selectedNs && <ChunkErrorBoundary label="agents" resetKey={selectedNs} onDismiss={closeAgents}><Suspense fallback={<div className="editor-loading">Loading agents...</div>}><Agents key={selectedNs} ns={selectedNs} onClose={closeAgents} onSaved={refreshTree} /></Suspense></ChunkErrorBoundary>}
       {askSelection && appConfig?.agents?.enabled && chatEnabled && <ChunkErrorBoundary label="ask an agent" resetKey={`${askSelection.ns}/${askSelection.path}`} onDismiss={() => setAskSelection(null)}><Suspense fallback={<div className="editor-loading">Loading agents...</div>}><AskSelection {...askSelection} onClose={() => setAskSelection(null)} onBeforeAsk={flushPendingSave} onAsked={(chat) => { setAskSelection(null); refreshTree(); if (chatCanDock) pinChat(chat); else expandChat(chat); }} /></Suspense></ChunkErrorBoundary>}
       {appConfig?.devLoginEnabled && (
         // Small fixed-position warning pill — visible on every
@@ -3075,7 +3090,6 @@ function App() {
         namespaces={namespaces}
         selectedNs={selectedNs}
         onSelectNs={handleSelectNs}
-        onAgents={appConfig?.agents?.enabled ? () => setAgentsOpen(true) : null}
         onContextMenu={handleContextMenu}
         onDrop={canWrite('') ? handleTreeDrop : null}
         visible={sidebarVisible}
@@ -3183,6 +3197,8 @@ function App() {
           onRefresh={handleRefresh}
           commentCount={commentsEnabled ? comments.filter(c => !c.parentId && !c.resolved).length : 0}
           panelButtons={panelButtons}
+          onOpenAgents={appConfig?.agents?.enabled && selectedNs ? openAgents : null}
+          agentsNamespace={appConfig?.agents?.enabled ? selectedNs : null}
           onToggleComments={!commentsEnabled ? null : () => {
             // A plain toggle: the panel is usable in any view mode (including
             // preview-only, e.g. reviewing Marp slides). Selection-anchored
