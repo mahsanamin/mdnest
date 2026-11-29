@@ -45,10 +45,11 @@ type agentCall struct {
 	memoryUsed                 bool
 }
 type agentRunner struct {
-	owner   string
-	clis    map[string]bool
-	seen    time.Time
-	headers http.Header
+	owner        string
+	forwardedEnv []string
+	clis         map[string]bool
+	seen         time.Time
+	headers      http.Header
 }
 type agentRuntime struct {
 	mu           sync.Mutex
@@ -132,18 +133,22 @@ func (h *AgentsHandler) runnable(ns string, a Agent) Agent {
 		return a
 	}
 	a.Runnable = false
+	status := h.RunnerStatus(ns)
 	switch {
 	case a.CLI != "claude" && a.CLI != "codex":
 		a.WhyNot = "choose claude or codex as the login CLI"
 	case a.CLI == "codex":
-		a.WhyNot = "Codex is unavailable: full tool isolation has not been verified; use Claude"
+		a.WhyNot = "Codex is unavailable: its restricted container sandbox and credential-file protection have not passed verification"
 	case h.chat == nil:
 		a.WhyNot = "chat is disabled"
 	case h.runtime != nil && h.runtime.available(ns, a.CLI):
 		a.Runnable = true
 		a.WhyNot = ""
-	case h.RunnerStatus(ns)["connected"] == true:
-		a.WhyNot = "the connected runner has no signed-in, restricted " + a.CLI + " CLI available in its isolated home; host environment credentials are not forwarded"
+	case status["connected"] == true:
+		a.WhyNot = "the connected runner has no signed-in, restricted " + a.CLI + " CLI available in its isolated home; host environment credentials are not forwarded by default"
+		if names, ok := status["forwardedEnv"].([]string); ok && len(names) > 0 {
+			a.WhyNot = "the connected runner could not use its restricted " + a.CLI + " CLI with the configured forwarded credentials"
+		}
 	default:
 		a.WhyNot = "no runner connected with a signed-in, restricted " + a.CLI + " CLI"
 	}
@@ -168,6 +173,7 @@ func (h *AgentsHandler) find(r *http.Request, ns, handle string) (Agent, bool) {
 }
 func (h *AgentsHandler) RunnerStatus(ns string) map[string]any {
 	clis := []string{}
+	forwarded := map[string]bool{}
 	connected := false
 	seen := map[string]bool{}
 	if h.runtime != nil {
@@ -176,6 +182,9 @@ func (h *AgentsHandler) RunnerStatus(ns string) map[string]any {
 		for key, runner := range rt.runners {
 			if strings.HasPrefix(key, ns+"\x00") && rt.now().Sub(runner.seen) < 90*time.Second {
 				connected = true
+				for _, name := range runner.forwardedEnv {
+					forwarded[name] = true
+				}
 				for cli := range runner.clis {
 					seen[cli] = true
 				}
@@ -187,7 +196,12 @@ func (h *AgentsHandler) RunnerStatus(ns string) map[string]any {
 		clis = append(clis, cli)
 	}
 	sort.Strings(clis)
-	return map[string]any{"connected": connected, "clis": clis}
+	names := []string{}
+	for name := range forwarded {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return map[string]any{"connected": connected, "clis": clis, "forwardedEnv": names}
 }
 
 func (h *AgentsHandler) CallStates(r *http.Request, ns, p string) []AgentCallState {
@@ -549,8 +563,9 @@ func (h *AgentsHandler) HandleRunner(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		ID   string   `json:"id"`
-		CLIs []string `json:"clis"`
+		ID           string   `json:"id"`
+		CLIs         []string `json:"clis"`
+		ForwardedEnv []string `json:"forwardedEnv"`
 	}
 	if r.Method != http.MethodPost && r.Method != http.MethodDelete {
 		chatJSONError(w, 405, "method not allowed")
@@ -588,13 +603,28 @@ func (h *AgentsHandler) HandleRunner(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	forwarded := map[string]bool{}
+	for _, name := range input.ForwardedEnv {
+		switch name {
+		case "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN":
+			forwarded[name] = true
+		default:
+			chatJSONError(w, 400, "invalid forwarded environment metadata")
+			return
+		}
+	}
+	names := []string{}
+	for name := range forwarded {
+		names = append(names, name)
+	}
+	sort.Strings(names)
 	clis := map[string]bool{}
 	for _, cli := range input.CLIs {
 		if cli == "claude" {
 			clis[cli] = true
 		}
 	}
-	rt.runners[key] = agentRunner{owner: owner, clis: clis, seen: rt.now(), headers: agentAuthHeaders(r)}
+	rt.runners[key] = agentRunner{owner: owner, forwardedEnv: names, clis: clis, seen: rt.now(), headers: agentAuthHeaders(r)}
 	agentJSON(w, map[string]bool{"ok": true})
 }
 func (h *AgentsHandler) HandleClaim(w http.ResponseWriter, r *http.Request) {

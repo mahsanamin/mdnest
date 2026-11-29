@@ -43,7 +43,14 @@ can read the chat and each supplied note. A namespace admin outside a private
 chat cannot read it through the queue. The caller's token and live grants are
 revalidated before context is built and again before the reply; token revocation
 cancels pending work. Caller and runner tokens never enter the AI child's
-context or environment.
+context or environment. By default, provider authentication and endpoint
+variables are excluded too. An operator can explicitly select only
+`ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` or
+`CLAUDE_CODE_OAUTH_TOKEN` with `agent serve --pass-env`. These values reach only
+the restricted Claude child. Names not selected stay out; execution, loader,
+HOME and PATH variables cannot be selected. Logs, catalogue metadata and the
+user-service file contain selected names only, never values. A selected custom
+endpoint receives the model context. See [the forwarding option](agents-global.md#explicit-claude-environment-forwarding).
 
 The standard host runner executes only the fixed Claude CLI, never a command
 from a note. Its child has an empty working folder and temporary HOME, no shell
@@ -53,8 +60,13 @@ Linux only the credential JSON file is copied, not settings or instructions.
 Real Linux authentication and refresh behavior is not confirmed. Every child
 has a five-minute limit, bounded output and process-group cleanup. The host
 starts at most two calls, while the server allows one running call and ten
-queued calls per agent. Codex stays unavailable because tool removal has not
-been verified; a read-only sandbox would still expose tools.
+queued calls per agent. Codex stays unavailable because its restricted container
+sandbox and credential-file protection have not passed verification. A read-only
+sandbox still permits broad reads. On the tested default Docker policy,
+bubblewrap could not create its namespace. A narrower seccomp candidate was not
+executed because that permission change was not authorized in the verification
+environment. No inner-sandbox bypass or real credential mount was used. Neither
+credential-file denial nor provider-only network access is claimed verified.
 
 OpenRouter mode sends caller-authorized context to the install owner's
 `AGENTS_OPENROUTER_BASE_URL`, default `https://openrouter.ai/api/v1`, only when

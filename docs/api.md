@@ -142,8 +142,11 @@ selects the outbound host; see [setup.md](setup.md) and [security.md](security.m
 
 ### Host runner protocol
 
-- `POST /api/agents/runner?ns=`: `{id, clis}` registers or refreshes a runner.
-  Send a heartbeat every 30 seconds. `DELETE` with `{id}` unregisters it.
+- `POST /api/agents/runner?ns=`: `{id, clis, forwardedEnv?}` registers or refreshes a runner.
+  `forwardedEnv` contains only the allowlisted Claude authentication/endpoint
+  variable names explicitly selected by the operator, never their values. Other
+  names are refused. The catalogue's `runner.forwardedEnv` exposes those names
+  so readers can see the authentication source. Send a heartbeat every 30 seconds. `DELETE` with `{id}` unregisters it.
 - `POST /api/agents/claim?ns=`: `{runner}` returns `{call: null}` or one call
   with `id`, a random `lease`, its public definition and caller-scoped context.
 - `POST /api/agents/result?ns=`: `{id, runner, lease, answer}` or an `error`

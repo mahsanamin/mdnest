@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import Settings from '../components/Settings.jsx';
-import { AgentsSettings, Mascot } from '../agents/Agents.jsx';
+import Agents, { AgentsSettings, Mascot } from '../agents/Agents.jsx';
 import { listAgents } from '../agents/agentsApi.js';
 
 vi.mock('../api.js', async (original) => ({ ...await original(), getWorkspaceStatus: vi.fn(async () => ({})), listTokens: vi.fn(async () => []) }));
@@ -24,6 +24,16 @@ it('renders the real drawings and keeps unknown mascot and state fallbacks', asy
     expect(svg.dataset.state).toBe(expectedState);
     expect(svg.querySelectorAll('.mn-state')).toHaveLength(4);
     expect(svg.querySelector('title').textContent).toBeTruthy();
+  }
+});
+
+it('shows forwarded credential names in settings and the catalogue, never values', async () => {
+  listAgents.mockResolvedValue({ agents: [], canManage: false, runner: { connected: true, clis: ['claude'], forwardedEnv: ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'not-a-credential-name'] } });
+  for (const view of [<AgentsSettings ns="notes" />, <Agents ns="notes" onClose={() => {}} />]) {
+    await act(async () => root.render(view));
+    expect(host.textContent).toContain('uses explicitly forwarded credentials');
+    expect(host.textContent).toContain('ANTHROPIC_AUTH_TOKEN, ANTHROPIC_BASE_URL');
+    expect(host.textContent).not.toContain('not-a-credential-name');
   }
 });
 

@@ -55,10 +55,15 @@ test('admin creates an agent, sees it in mentions, and copies a manual prompt', 
   await signIn(page);
   const id = Date.now().toString(36);
   const handle = `Expert-${id}`;
+  const metadataRunner = `metadata_${id}_123456`;
+  runners.push(metadataRunner);
+  expect((await api(page, 'POST', `agents/runner?ns=${NS}`, JSON.stringify({ id: metadataRunner, clis: [], forwardedEnv: ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL'] }))).status).toBe(200);
   paths.push(`Agents/${handle}.md`);
   await expect(page.locator('.sidebar .chat-btn', { hasText: 'Agents' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Agents', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Agents' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Agents' })).toContainText('uses explicitly forwarded credentials');
+  await expect(page.getByRole('dialog', { name: 'Agents' })).toContainText('ANTHROPIC_AUTH_TOKEN, ANTHROPIC_BASE_URL');
   await page.getByRole('button', { name: 'Create agent', exact: true }).click();
   await expect(page.getByText("Everyone who can use this agent can see its prompt and memory. Don't put secrets here.")).toBeVisible();
   await page.getByLabel('Handle', { exact: true }).fill(handle);

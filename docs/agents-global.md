@@ -7,7 +7,8 @@ loads no agent UI code and makes no AI provider calls.
 This development preview supports Manual mode, Login mode with a restricted
 Claude host runner, and server-side OpenRouter mode with an install-owned key
 and model allowlist. Codex definitions stay unavailable because
-full tool isolation has not been verified. Named agents do not join active
+the restricted container sandbox and credential-file protection have not passed
+verification. Named agents do not join active
 local crews.
 
 ## Create an agent
@@ -132,10 +133,11 @@ CLI can use its Keychain sign-in. On Linux the runner copies only `~/.claude/.cr
 first. The real Linux sign-in and credential-refresh flow is not confirmed;
 the isolated credential-file path is covered by fake-CLI tests. A missing
 sign-in leaves the agent unavailable rather than restoring the host's HOME.
-Host `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_BASE_URL` values are not forwarded.
+Host authentication and endpoint variables are not forwarded by default.
 A normal host `claude auth status` can report a login because of those values,
 so it does not prove that the isolated runner has a native sign-in. A connected
 runner with no isolated sign-in is shown as unavailable, not disconnected.
+An explicit forwarding option is described below.
 
 The server rechecks the caller's token and current access before providing
 context and before posting the reply. It supplies the last 20 chat messages,
@@ -148,9 +150,47 @@ AI children. Errors and queue limits produce a short system message.
 Calls and leases are kept in memory, so a server restart cancels pending work.
 Mention the agent again after a restart. The child returns text or a bounded
 JSON proposal; only the server can apply an allowed memory or note update.
-No file or shell tools are enabled for this. Codex remains unavailable because its CLI's
-full tool-disable controls have not been verified. Read-only sandboxing is
-not used as a substitute.
+No file or shell tools are enabled for this. Codex remains unavailable. Its
+read-only sandbox alone does not prevent reading files outside the workspace,
+so any future runner needs a restricted container and a proven deny on its
+credential file. The tested default Docker policy prevented the pinned Codex
+CLI from starting its inner sandbox. No real credential was mounted, and the
+allowed-workspace read, refused auth-file read and provider-only network checks
+are not confirmed. The inner sandbox is never disabled as a fallback. See
+[the recorded investigation](dev/cli.md#codex-container-investigation-2026-11-29).
+
+### Explicit Claude environment forwarding
+
+If your Claude CLI uses authentication or an endpoint from its environment,
+select exactly which names the isolated Claude child may receive:
+
+```bash
+mdnest agent serve @work/engineering --pass-env ANTHROPIC_AUTH_TOKEN,ANTHROPIC_BASE_URL
+```
+
+The allowlist is `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`,
+`ANTHROPIC_BASE_URL` and `CLAUDE_CODE_OAUTH_TOKEN`. Nothing is selected by
+default. Unlisted variables stay out, including other allowed authentication
+variables. Other names, such as `HOME`, `PATH`, `NODE_OPTIONS`, `LD_*` and
+`DYLD_*`, are refused at startup. Selected values must be present and non-empty.
+The empty HOME, empty working folder, tool restrictions and timeout do not change.
+This option applies only to Claude, never Codex or another command.
+
+The runner prints the selected names, never values. The catalogue and Settings
+show that a connected runner uses forwarded credentials, with names only. A
+custom endpoint receives the note context, so choose an endpoint you trust.
+mdnest does not store these values in agent notes, status or service files.
+
+`install-service` accepts the same `--pass-env` option. It writes only the
+comma-separated name selector as `MDNEST_AGENT_PASS_ENV` in the service's
+environment configuration. That selector can also be set for `serve` directly;
+an explicit command-line selector takes precedence. The user service manager
+must supply the selected values at runtime. They are not copied from the
+installer's shell into the service file. For systemd, import already-set values
+with `systemctl --user import-environment ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL`.
+For launchd, arrange the selected values in the user service environment before
+starting it. A missing value stops startup instead of falling back to a broader
+environment. `--print` can generate the names-only service file without values.
 
 ### Run the host runner as a user service
 

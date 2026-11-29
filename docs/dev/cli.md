@@ -2,6 +2,39 @@
 
 The long form of the CLI rules in the root `AGENTS.md`. Read it before changing `./mdnest` or `./mdnest-server`.
 
+## Codex container investigation (2026-11-29)
+
+Codex remains unavailable. The optional prototype used Codex 0.169.0 and Node
+24.22.3 on Linux arm64, with the base image pinned to
+`sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530`.
+It was built locally, not added as a requirement for other installs.
+
+On Docker 29.5.2 the probe retained a read-only root filesystem, non-root UID
+1000, all capabilities dropped, no-new-privileges, 512 MB memory, one CPU,
+64 PIDs, temporary work storage and no network or host-home mount. The CLI's
+Linux sandbox stopped at `bwrap: No permissions to create a new namespace`.
+No model command ran and no real credential was mounted.
+
+The release schema supports `default_permissions`, named filesystem permissions
+and explicit `deny` paths. A candidate based on the Docker default seccomp
+policy kept its default-deny action and added only namespace/mount setup calls,
+while removing process-inspection calls. The execution policy blocked that
+candidate before it ran. It is not a verified or supported configuration.
+
+The positive workspace-read canary, denied auth.json read, timeout cleanup and
+provider-only network restriction are therefore not confirmed for this runner.
+No real Codex answer was attempted. Before enabling it, prove both allowed and
+denied reads in the same inner sandbox, retain every container restriction,
+and verify egress. Never disable the inner sandbox or expose its credential
+file to get a successful answer. A namespace-creation failure alone does not
+prove a file-denial rule.
+
+References: [Codex 0.169.0 schema](https://raw.githubusercontent.com/openai/codex/rust-v0.169.0/codex-rs/core/config.schema.json),
+[Codex permissions](https://learn.chatgpt.com/docs/permissions),
+[Docker default seccomp policy](https://github.com/moby/profiles/blob/main/seccomp/default.json).
+
+## Client CLI conventions
+
 - Runs under `set -e` — a helper used as a bare statement must `return 0` on its success path or it aborts the script. (This also leaks into anything that *sources* the CLI: `tests/cli-unit.sh` does `set +e` right after the `MDNEST_LIB=1 source` for exactly this reason.)
 - **Under `set -e`, a PLAIN assignment from a command substitution is a silent script-killer** (v4.3.2+). `x=$(cmd)` takes the substitution's exit status, so the script dies on that line and everything below it — *including the error handling written for exactly that failure* — never runs. This is not a hypothetical: it shipped in `api()` in v1.0 and survived 47 releases. `mdnest servers` printed the table header, exited with curl's `28`, and never reached the `unreachable (DNS|refused|timeout|TLS)` labels or the "works in your browser?" hint; because the server list is globbed alphabetically, one dead server also hid every healthy server sorting after it. Write `x=$(cmd) || x=""` — always — and do **not** follow it with `rc=$?`, which overwrites the real status with the now-successful assignment's `0` and reports `unreachable (curl 0)`. `run_errexit_lint` in `tests/cli-unit.sh` fails the build on a new unguarded site; it proves itself against a probe file, because a lint that cannot fail is worse than none. Two exemptions, both verified rather than assumed: `local x=$(...)` is safe (`local` is a builtin, so the status is the builtin's own — which is why the CLI is full of them), and a substitution ending `|| true)` is already guarded from the inside.
 - **The same class also hides in a trailing `&&` list, and the lint cannot see it.** `[ -n "$x" ] && do_thing` as the *last statement of a function* makes a false test the function's return value, which `set -e` then treats as a failure. This was reintroduced *inside* the fix for it, and the behavioural test (`run_unreachable_suite`, "servers: unreachable server still exits 0") caught it, not the lint. Conditions inside an `if` are exempt from errexit; a trailing `&&` list is not. Prefer `if`.

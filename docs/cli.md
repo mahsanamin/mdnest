@@ -385,7 +385,17 @@ must manage the namespace and be able to read the chat and knowledge. The
 server still filters every note through the caller's access. It sends a
 heartbeat every 30 seconds. `--once` handles one call, and `--timeout=1m` can
 shorten the child timeout, never extend it beyond five minutes. Codex is not
-runnable until full tool isolation is verified.
+runnable until its restricted container sandbox and credential-file protection
+pass verification.
+
+`serve --pass-env ANTHROPIC_AUTH_TOKEN,ANTHROPIC_BASE_URL` explicitly forwards
+only the named auth/endpoint variables to the restricted Claude child. The
+allowlist also includes `ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN`.
+Default: none. HOME, PATH, loader and execution variables are refused.
+Logs and the catalogue show selected names, not values. The same option on
+`install-service` writes only the `MDNEST_AGENT_PASS_ENV` name selector; the
+service manager must provide the values at runtime. See
+[environment forwarding](agents-global.md#explicit-claude-environment-forwarding).
 
 `install-service` writes a macOS launchd or Linux systemd user service;
 `--print` prints its contents without installing it. The file contains no

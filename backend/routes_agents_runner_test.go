@@ -92,6 +92,30 @@ func TestAgentsRunnerRoutesOff(t *testing.T) {
 		}
 	}
 }
+func TestAgentsRunnerForwardingStatusContainsOnlyAllowedNames(t *testing.T) {
+	ts, caller, runner := runnerFixture(t, "Shared")
+	code, body := ts.do(runner, "POST", "/api/agents/runner?ns=alpha", strings.NewReader(`{"id":"`+testAgentRunner+`","clis":["claude"],"forwardedEnv":["ANTHROPIC_AUTH_TOKEN","ANTHROPIC_BASE_URL"]}`), "application/json")
+	if code != 200 {
+		t.Fatalf("registration: %d %s", code, body)
+	}
+	code, body = ts.do(caller, "GET", "/api/agents?ns=alpha", nil, "")
+	var listing struct {
+		Runner struct {
+			ForwardedEnv []string `json:"forwardedEnv"`
+		} `json:"runner"`
+	}
+	if code != 200 || json.Unmarshal([]byte(body), &listing) != nil || len(listing.Runner.ForwardedEnv) != 2 || listing.Runner.ForwardedEnv[0] != "ANTHROPIC_AUTH_TOKEN" || listing.Runner.ForwardedEnv[1] != "ANTHROPIC_BASE_URL" {
+		t.Fatalf("names missing from catalogue: %d %s", code, body)
+	}
+	for _, rejected := range []string{"HOME", "PATH", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "NODE_OPTIONS", "fake-secret-value"} {
+		encoded, _ := json.Marshal(map[string]any{"id": testAgentRunner, "clis": []string{"claude"}, "forwardedEnv": []string{rejected}})
+		code, body = ts.do(runner, "POST", "/api/agents/runner?ns=alpha", strings.NewReader(string(encoded)), "application/json")
+		if code != 400 || strings.Contains(body, rejected) {
+			t.Fatalf("unsafe status metadata accepted or reflected: %d %s", code, body)
+		}
+	}
+}
+
 func TestAgentsLoginCallerScopedAndOneReply(t *testing.T) {
 	ts, caller, runner := runnerFixture(t, "")
 	registerAgentRunner(t, ts, runner)

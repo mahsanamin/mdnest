@@ -38,7 +38,7 @@ const server = createServer(async (req, res) => {
   }
   if (url.pathname === '/api/agents/runner') {
     if (req.method === 'DELETE') unregistered = true;
-    else { heartbeats++; assert.deepEqual(body.clis, scenario === 'signed-out' ? [] : ['claude']); }
+    else { heartbeats++; assert.deepEqual(body.clis, scenario === 'signed-out' ? [] : ['claude']); assert.deepEqual(body.forwardedEnv || [], ['forwarded', 'service-forwarded'].includes(scenario) ? ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL'] : []); }
     res.end('{"ok":true}'); return;
   }
   if (url.pathname === '/api/agents/claim') {
@@ -58,7 +58,10 @@ await writeFile(join(bin, 'claude'), `#!${process.execPath}
 const fs=require('node:fs');const path=require('node:path');const cp=require('node:child_process');
 const args=process.argv.slice(2),home=process.env.HOME;
 if(home===${JSON.stringify(home)}||fs.readdirSync(process.cwd()).length)throw Error('not isolated');
-if(process.env.HOST_SECRET||process.env.NODE_OPTIONS||process.env.ANTHROPIC_AUTH_TOKEN||process.env.ANTHROPIC_BASE_URL||Object.keys(process.env).some(k=>k.startsWith('MDNEST_')))throw Error('inherited secrets or mdnest credentials');
+if(process.env.HOST_SECRET||process.env.NODE_OPTIONS||process.env.ANTHROPIC_API_KEY||Object.keys(process.env).some(k=>k.startsWith('MDNEST_')))throw Error('inherited secrets or mdnest credentials');
+const forwarded=fs.existsSync(${JSON.stringify(join(dir, 'expect-forwarded'))});
+if(forwarded){if(process.env.ANTHROPIC_AUTH_TOKEN!=='fake-host-auth-must-not-reach-child'||process.env.ANTHROPIC_BASE_URL!=='http://example.invalid')throw Error('explicit authentication variables missing');}
+else if(process.env.ANTHROPIC_AUTH_TOKEN||process.env.ANTHROPIC_BASE_URL)throw Error('unlisted authentication variables inherited');
 if(fs.existsSync(path.join(home,'.config/mdnest/servers/local'))||fs.existsSync(path.join(home,'.claude/settings.json'))||fs.existsSync(path.join(home,'.claude/CLAUDE.md'))||fs.existsSync(path.join(home,'.claude.json')))throw Error('copied host configuration');
 if(fs.readFileSync(path.join(home,'.claude/.credentials.json'),'utf8')!=='{"fake":"credential-only"}')throw Error('credential bridge missing');
 const kind=args.includes('--help')?'help':args.includes('auth')?'auth':'model';
@@ -84,8 +87,9 @@ async function run(mode, args = [], stopAfterRegistration = false) {
   scenario = mode; delivered = false; requests = []; results = []; heartbeats = 0; unregistered = false;
   await writeFile(capture, '');
   if (mode === 'signed-out') await writeFile(join(dir, 'signed-out'), '1'); else await rm(join(dir, 'signed-out'), { force: true });
+  if (['forwarded', 'service-forwarded'].includes(mode)) await writeFile(join(dir, 'expect-forwarded'), '1'); else await rm(join(dir, 'expect-forwarded'), { force: true });
   const child = spawn('bash', [join(root, 'mdnest'), 'agent', 'serve', '@fixture/notes', '--once', ...args], {
-    cwd: root, env: { ...process.env, HOME: home, PATH: bin + ':' + process.env.PATH, HOST_SECRET: 'must-not-reach-child', ANTHROPIC_AUTH_TOKEN: 'fake-host-auth-must-not-reach-child', ANTHROPIC_BASE_URL: 'http://example.invalid', NODE_OPTIONS: '--require ' + clock, MDNEST_AGENT_SKILLS: '0' }, stdio: ['ignore', 'pipe', 'pipe'],
+    cwd: root, env: { ...process.env, HOME: home, PATH: bin + ':' + process.env.PATH, HOST_SECRET: 'must-not-reach-child', ANTHROPIC_AUTH_TOKEN: 'fake-host-auth-must-not-reach-child', ANTHROPIC_BASE_URL: 'http://example.invalid', ANTHROPIC_API_KEY: 'unlisted-fake-key-must-not-reach-child', MDNEST_AGENT_PASS_ENV: mode === 'service-forwarded' ? 'ANTHROPIC_AUTH_TOKEN,ANTHROPIC_BASE_URL' : '', NODE_OPTIONS: '--require ' + clock, MDNEST_AGENT_SKILLS: '0' }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = ''; child.stdout.on('data', (b) => output += b); child.stderr.on('data', (b) => output += b);
   const exited = new Promise((resolve) => child.once('close', (code) => resolve(code)));
@@ -106,6 +110,18 @@ try {
   assert.equal(r.rows.filter((row) => row.kind === 'model').length, 1);
   assert.ok(requests.every((request) => ['/api/config', '/api/agents/runner', '/api/agents/claim', '/api/agents/result'].includes(request.path)), 'the host fetched notes with its own token');
   console.log('PASS: isolated sign-in home, no inherited secrets/tools/MCP, heartbeat, one answer and cleanup');
+  r = await run('forwarded', ['--pass-env', 'ANTHROPIC_AUTH_TOKEN,ANTHROPIC_BASE_URL']);
+  assert.equal(r.code, 0, r.output); assert.equal(results[0].answer, 'A safe fake answer.');
+  assert.ok(r.output.includes('ANTHROPIC_AUTH_TOKEN, ANTHROPIC_BASE_URL'), 'selected names were not shown');
+  assert.ok(!JSON.stringify(requests).includes('fake-host-auth-must-not-reach-child') && !JSON.stringify(requests).includes('http://example.invalid'), 'credential values entered status');
+  r = await run('service-forwarded'); assert.equal(r.code, 0, r.output); assert.equal(results[0].answer, 'A safe fake answer.');
+  console.log('PASS: explicit and service forwarding sends only listed authentication variables, names-only logs/status');
+  for (const name of ['PATH', 'HOME', 'LD_PRELOAD', 'DYLD_INSERT_LIBRARIES', 'NODE_OPTIONS']) {
+    r = await run('refused-env', ['--pass-env', name]);
+    assert.notEqual(r.code, 0); assert.equal(r.rows.length, 0); assert.equal(heartbeats, 0);
+    assert.match(r.output, /authentication|forward/i);
+  }
+  console.log('PASS: refused environment names fail before CLI startup or registration');
   r = await run('timeout', ['--timeout=1s']);
   assert.equal(r.code, 0, r.output); assert.equal(results[0].error, 'timeout'); assert.ok(unregistered); assert.ok(r.rows.some((row) => row.kind === 'descendant'), 'the cleanup case did not create its descendant');
   for (const row of r.rows) await waitFor(() => { try { process.kill(row.pid, 0); return false; } catch { return true; } }, 'owned child or descendant survived');
@@ -116,6 +132,12 @@ try {
   console.log('PASS: a server cannot choose an arbitrary command');
   r = await run('signed-out', [], true); assert.equal(r.code, 0, r.output); assert.equal(results.length, 0); assert.ok(!requests.some((request) => request.path === '/api/agents/claim')); assert.ok(unregistered);
   console.log('PASS: signed-out CLI is not advertised as runnable');
+  const service = spawn('bash', [join(root, 'mdnest'), 'agent', 'install-service', '@fixture/notes', '--print', '--pass-env', 'ANTHROPIC_AUTH_TOKEN,ANTHROPIC_BASE_URL'], { cwd: root, env: { ...process.env, HOME: home, ANTHROPIC_AUTH_TOKEN: 'fake-host-auth-must-not-reach-child', ANTHROPIC_BASE_URL: 'http://example.invalid', MDNEST_AGENT_PASS_ENV: '', MDNEST_AGENT_SKILLS: '0' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let serviceOutput = ''; service.stdout.on('data', (b) => serviceOutput += b); service.stderr.on('data', (b) => serviceOutput += b);
+  assert.equal(await new Promise((resolve) => service.once('close', resolve)), 0);
+  assert.ok(serviceOutput.includes('MDNEST_AGENT_PASS_ENV') && serviceOutput.includes('ANTHROPIC_AUTH_TOKEN,ANTHROPIC_BASE_URL'));
+  assert.ok(!serviceOutput.includes('fake-host-auth-must-not-reach-child') && !serviceOutput.includes('http://example.invalid'));
+  console.log('PASS: service config stores selected names only, never credential or endpoint values');
   scenario = 'manual-header';
   const posted = spawn('bash', [join(root, 'mdnest'), 'chat', 'post', '@fixture/notes/room.md', '-', '--as', 'Expert', '--agent-call', 'manual_reply_1234567890'], { cwd: root, env: { ...process.env, HOME: home, MDNEST_AGENT_SKILLS: '0' }, stdio: ['pipe', 'pipe', 'pipe'] });
   let postedOutput = ''; posted.stdout.on('data', (b) => postedOutput += b); posted.stderr.on('data', (b) => postedOutput += b); posted.stdin.end('A Manual reply.');

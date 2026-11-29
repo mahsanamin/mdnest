@@ -2100,9 +2100,24 @@ else { console.error(`Local ${mode} stopped: ${reason}`); if(reason!=='completed
 
 // Named agents share the local runner's Node requirement and process-group
 // cleanup, but never get its mdnest connection home or arbitrary shell command.
+function globalAgentEnvOptions(args) {
+  const allowed=new Set(['ANTHROPIC_AUTH_TOKEN','ANTHROPIC_API_KEY','ANTHROPIC_BASE_URL','CLAUDE_CODE_OAUTH_TOKEN']);
+  let selected=process.env.MDNEST_AGENT_PASS_ENV||'';const rest=[];
+  for(let i=0;i<args.length;i++) {
+    if(args[i]==='--pass-env'){if(i+1>=args.length)throw Error('--pass-env needs authentication variable names');selected=args[++i];}
+    else if(args[i].startsWith('--pass-env='))selected=args[i].slice(11);
+    else rest.push(args[i]);
+  }
+  const names=selected===''?[]:[...new Set(selected.split(','))].sort();
+  if(names.some(name=>!allowed.has(name)))throw Error('Only allowlisted Claude authentication or endpoint names may be forwarded');
+  return {names,rest};
+}
 async function serveGlobalAgents(args) {
+  const {names:forwardedEnv,rest}=globalAgentEnvOptions(args);
+  if(forwardedEnv.some(name=>!process.env[name]))throw Error('A selected authentication environment variable is unset or empty');
+  if(forwardedEnv.length)console.error('Forwarding to Claude only: '+forwardedEnv.join(', '));
   let once=false, limit=300000;
-  for(const arg of args) {
+  for(const arg of rest) {
     if(arg==='--once')once=true;
     else if(arg.startsWith('--timeout=')){const m=arg.slice(10).match(/^(\d+)(ms|s|m)?$/);if(!m)throw Error('Use --timeout=5m or a shorter duration');limit=Math.min(300000,Number(m[1])*({ms:1,s:1000,m:60000}[m[2]||'s']));if(limit<1)throw Error('Timeout must be positive');}
     else throw Error('Unsupported agent serve option');
@@ -2133,7 +2148,7 @@ async function serveGlobalAgents(args) {
     for(const ns of namespaces)if(typeof ns==='string'&&ns&&!ns.startsWith('.')&&!/[\/\\\x00-\x1f\x7f]/.test(ns))groups.push({...group,ns,id:'r_'+randomUUID()});
   }
   if(!groups.length)throw Error('No accessible namespaces were found');
-  function environment(tempHome){const env={HOME:tempHome,PATH:path,LANG:process.env.LANG||'C.UTF-8'};for(const key of ['LC_ALL','TMPDIR','SYSTEMROOT'])if(process.env[key])env[key]=process.env[key];return env;}
+  function environment(tempHome){const env={HOME:tempHome,PATH:path,LANG:process.env.LANG||'C.UTF-8'};for(const key of ['LC_ALL','TMPDIR','SYSTEMROOT',...forwardedEnv])if(process.env[key])env[key]=process.env[key];return env;}
   async function isolatedHome() {
     const dir=await mkdtemp(join(tmpdir(),'mdnest-global-agent-'));await mkdir(join(dir,'work'));
     // Linux OAuth credentials are data only. Do not copy settings, hooks,
@@ -2167,7 +2182,7 @@ async function serveGlobalAgents(args) {
   let clis=await capabilities(), heartbeatBusy=false;
   if(!clis.length)console.error('No signed-in, restricted Claude CLI is available. Sign into Claude on this host.');
   else console.error('An isolated Claude sign-in is available.');
-  async function heartbeat(){if(heartbeatBusy||stopped)return;heartbeatBusy=true;try{for(const group of groups){try{await request(group,'agents/runner','POST',{id:group.id,clis});group.ready=true;}catch{group.ready=false;}}}finally{heartbeatBusy=false;}}
+  async function heartbeat(){if(heartbeatBusy||stopped)return;heartbeatBusy=true;try{for(const group of groups){try{await request(group,'agents/runner','POST',{id:group.id,clis,...(forwardedEnv.length?{forwardedEnv}:{})});group.ready=true;}catch{group.ready=false;}}}finally{heartbeatBusy=false;}}
   await heartbeat();if(!groups.some(group=>group.ready))throw Error('No namespace accepted the runner registration; check the server version and admin account');const heartbeatTimer=setInterval(()=>heartbeat(),30000);
   let probeBusy=false,probeTask=Promise.resolve();const probeTimer=setInterval(()=>{if(probeBusy||stopped)return;probeBusy=true;probeTask=(async()=>{try{clis=await capabilities();await heartbeat();}finally{probeBusy=false;}})();},30000);
   async function answer(group,job) {
@@ -2203,7 +2218,8 @@ async function serveGlobalAgents(args) {
 }
 
 async function installGlobalAgentService(args) {
-  if(args.some(arg=>arg!=='--print'))throw Error('install-service supports only --print');
+  const {names:forwardedEnv,rest}=globalAgentEnvOptions(args);
+  if(rest.some(arg=>arg!=='--print'))throw Error('install-service supports --print and --pass-env');
   const home=process.env.MDNEST_RUNNER_HOME, cli=process.env.MDNEST_RUNNER_SELF;
   if(!home||!cli||!isAbsolute(home)||!isAbsolute(cli))throw Error('An absolute home and CLI path are required');
   let refs;try{refs=JSON.parse(process.env.MDNEST_RUNNER_REFS||'[]');}catch{throw Error('Invalid service targets');}
@@ -2214,11 +2230,11 @@ async function installGlobalAgentService(args) {
   let file,text,manager;
   if(platform()==='darwin'){
     file=join(home,'Library/LaunchAgents/dev.mdnest.agents.plist');
-    text=`<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>Label</key><string>dev.mdnest.agents</string><key>ProgramArguments</key><array>${command.map(value=>'<string>'+xml(value)+'</string>').join('')}</array><key>EnvironmentVariables</key><dict><key>PATH</key><string>${xml(path)}</string><key>HOME</key><string>${xml(home)}</string></dict><key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>15</integer><key>StandardOutPath</key><string>${xml(join(home,'.config/mdnest/agent-runner.log'))}</string><key>StandardErrorPath</key><string>${xml(join(home,'.config/mdnest/agent-runner.log'))}</string></dict></plist>\n`;
+    text=`<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>Label</key><string>dev.mdnest.agents</string><key>ProgramArguments</key><array>${command.map(value=>'<string>'+xml(value)+'</string>').join('')}</array><key>EnvironmentVariables</key><dict><key>PATH</key><string>${xml(path)}</string><key>HOME</key><string>${xml(home)}</string>${forwardedEnv.length?'<key>MDNEST_AGENT_PASS_ENV</key><string>'+xml(forwardedEnv.join(','))+'</string>':''}</dict><key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>15</integer><key>StandardOutPath</key><string>${xml(join(home,'.config/mdnest/agent-runner.log'))}</string><key>StandardErrorPath</key><string>${xml(join(home,'.config/mdnest/agent-runner.log'))}</string></dict></plist>\n`;
     manager=['launchctl',['bootstrap','gui/'+process.getuid(),file]];
   }else if(platform()==='linux'){
     file=join(home,'.config/systemd/user/mdnest-agents.service');
-    text=`[Unit]\nDescription=mdnest named agent runner\nAfter=network-online.target\n\n[Service]\nType=simple\nExecStart=${command.map(quote).join(' ')}\nEnvironment=${quote('PATH='+path)}\nEnvironment=${quote('HOME='+home)}\nRestart=on-failure\nRestartSec=15\n\n[Install]\nWantedBy=default.target\n`;
+    text=`[Unit]\nDescription=mdnest named agent runner\nAfter=network-online.target\n\n[Service]\nType=simple\nExecStart=${command.map(quote).join(' ')}\nEnvironment=${quote('PATH='+path)}\nEnvironment=${quote('HOME='+home)}\n${forwardedEnv.length?'Environment='+quote('MDNEST_AGENT_PASS_ENV='+forwardedEnv.join(','))+'\n':''}Restart=on-failure\nRestartSec=15\n\n[Install]\nWantedBy=default.target\n`;
     manager=['systemctl',['--user','enable','--now','mdnest-agents.service']];
   }else throw Error('User services are supported on macOS and Linux; run mdnest agent serve in a terminal');
   if(args.includes('--print')){process.stdout.write(text);return;}
@@ -4187,12 +4203,14 @@ agent_status_row() {
 agent_serve() {
   local mode="$1" refs=() opts=() a ref connections="[" sep="" entry self refs_json="[" refs_sep=""
   shift
-  for a in "$@"; do
+  while [ "$#" -gt 0 ]; do
+    a="$1"
     case "$a" in
-      --once|--print|--timeout=*) opts+=("$a") ;;
+      --pass-env) [ "$#" -ge 2 ] || { echo 'Error: --pass-env needs authentication variable names.' >&2; return 1; }; opts+=("$a" "$2"); shift 2 ;;
+      --once|--print|--timeout=*|--pass-env=*) opts+=("$a"); shift ;;
       -h|--help) agent_usage; return 0 ;;
-      --*) echo "Error: unknown runner option: $a" >&2; return 1 ;;
-      *) refs+=("$a") ;;
+      --*) echo 'Error: unknown runner option.' >&2; return 1 ;;
+      *) refs+=("$a"); shift ;;
     esac
   done
   if [ "${#refs[@]}" -eq 0 ]; then refs+=(""); fi
@@ -4235,8 +4253,8 @@ Usage:
   mdnest agent status
   mdnest agent list @alias/namespace [--json]
   mdnest agent show @alias/namespace handle [--json]
-  mdnest agent serve [@alias/namespace ...] [--once] [--timeout=5m]
-  mdnest agent install-service [@alias/namespace ...] [--print]
+  mdnest agent serve [@alias/namespace ...] [--once] [--timeout=5m] [--pass-env NAMES]
+  mdnest agent install-service [@alias/namespace ...] [--print] [--pass-env NAMES]
   mdnest agent remove  [--tool claude|agents] [--force]
 
 serve    Answer login-mode agent calls using a signed-in Claude CLI (Node 22+).
@@ -4245,9 +4263,15 @@ serve    Answer login-mode agent calls using a signed-in Claude CLI (Node 22+).
          per agent and queues at most ten. Codex tool isolation is unverified,
          so Codex definitions are not runnable. With no targets, use every
          accessible namespace on the default server. --once handles one call.
+         --pass-env selects comma-separated Claude authentication/endpoint names:
+         ANTHROPIC_AUTH_TOKEN, ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL,
+         CLAUDE_CODE_OAUTH_TOKEN. Default: none. Only selected names are passed,
+         never HOME/PATH/loader settings. Logs and catalogue show names, not values.
 install-service
          Install a launchd (macOS) or systemd user (Linux) service for serve.
          --print only prints the service file. No credentials go in that file.
+         --pass-env records names in MDNEST_AGENT_PASS_ENV, not their values.
+         The service manager must supply the selected values at runtime.
          A different existing service file is never overwritten.
 
 install  Write a small mdnest skill into each AI tool found on this machine:

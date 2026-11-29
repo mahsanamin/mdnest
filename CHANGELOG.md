@@ -18,8 +18,11 @@ All notable changes to mdnest are documented here.
   Manual prompt. Login mode uses an isolated Claude host runner with caller-
   and runner-scoped context, current-token checks, heartbeats, one-use leases,
   queue limits, timeout cleanup and thinking/error states. Settings shows the
-  runner status. `agent serve` and `agent install-service` start it on the host;
-  Codex remains unavailable until full tool isolation is verified. Read-only
+  runner status. `agent serve` and `agent install-service` start it on the host.
+  Claude authentication/endpoint environment forwarding is explicit and
+  allowlisted; logs, catalogue and service files show selected names only.
+  Codex remains unavailable until its restricted container sandbox and
+  credential-file protection pass verification. Read-only
   callers can ask agents, and Manual calls delegate exactly one reply without
   granting general write access. OpenRouter mode makes server-side calls with
   an install-owned env/file key, an exact model allowlist and an optional
