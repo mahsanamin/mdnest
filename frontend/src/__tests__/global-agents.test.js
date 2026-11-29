@@ -1,5 +1,26 @@
 import { expect, it } from 'vitest';
-import { agentNote, manualPrompt, agentCallView, agentTargets, agentStatusLine } from '../agents/agents.js';
+import { agentNote, manualPrompt, agentCallView, agentTargets, agentStatusLine, hideManualNotice } from '../agents/agents.js';
+
+it('the Manual waiting note is hidden where the card shows, and once the agent answered', () => {
+  const question = { id: 'm_q', author: 'ahsan', text: '@NoteGuide explain' };
+  const note = { id: 'm_n', author: 'System', reply_to: 'm_q', meta: { agentNotice: 'NoteGuide', agentNoticeKind: 'manual-waiting' }, text: 'NoteGuide is waiting for someone to paste its prompt.' };
+  const msgs = [question, note];
+  // The asker's page has the call with its one-use id: the card says it all.
+  expect(hideManualNotice(note, msgs, [{ handle: 'NoteGuide', messageId: 'm_q', state: 'manual', id: 'call1' }])).toBe(true);
+  // Another reader gets the call without an id: the note is their only cue.
+  expect(hideManualNotice(note, msgs, [{ handle: 'NoteGuide', messageId: 'm_q', state: 'manual', id: '' }])).toBe(false);
+  expect(hideManualNotice(note, msgs, [])).toBe(false);
+  // An expired or failed call no longer waits for a paste, for either reader.
+  expect(hideManualNotice(note, msgs, [{ handle: 'NoteGuide', messageId: 'm_q', state: 'failed', id: '' }])).toBe(true);
+  expect(hideManualNotice(note, msgs, [{ handle: 'NoteGuide', messageId: 'm_q', state: 'completed', id: '' }])).toBe(true);
+  // Once NoteGuide answered, nobody needs the note.
+  const answer = { id: 'm_a', author: 'NoteGuide', meta: { globalAgent: 'NoteGuide' }, text: 'The milestone is a preview review.' };
+  expect(hideManualNotice(note, [...msgs, answer], [])).toBe(true);
+  // A person posting as NoteGuide is not an answer.
+  expect(hideManualNotice(note, [...msgs, { id: 'm_x', author: 'NoteGuide', meta: {}, text: 'x' }], [])).toBe(false);
+  // Other notes are never hidden by this rule.
+  expect(hideManualNotice({ ...note, meta: { agentNotice: 'NoteGuide' } }, msgs, [])).toBe(false);
+});
 
 const roster = [
   { handle: 'Aaron', runnable: false, mode: '' },

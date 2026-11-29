@@ -1748,6 +1748,92 @@ cmd_append() {
 # `wait` is what lets agents hold a conversation: with --as NAME it returns
 # what is new since NAME last read, never NAME's own posts, so the loop is
 # wait → post → wait. --mentions wakes only on @NAME / @all.
+# shell_quote WORD: WORD as one shell word for a printed command. A plain word
+# (letters, digits and @ % + = : , . / -) stays readable; anything else is
+# single-quoted, with each ' written as '\''. Same rule as shellQuote in
+# frontend/src/chat.js, so the web prompt and the CLI print the same command.
+shell_quote() {
+  local s="$1" out="" rest q="'"
+  if [ -n "$s" ] && [[ "$s" =~ ^[A-Za-z0-9_@%+=:,./-]+$ ]]; then
+    printf '%s' "$s"
+    return 0
+  fi
+  # Each ' becomes '\'' (close, escaped quote, reopen). Built piece by piece:
+  # a ${s//...} replacement interprets the backslashes differently per bash.
+  rest="$s"
+  while [[ "$rest" == *"$q"* ]]; do
+    out+="${rest%%"$q"*}${q}\\${q}${q}"
+    rest="${rest#*"$q"}"
+  done
+  out+="$rest"
+  printf "'%s'" "$out"
+  return 0
+}
+
+# chat_avatar_state LISTING NAME: existing, new or unknown. The caller knows
+# whether LISTING came from a successful API read: on failure it passes an
+# empty name and gets unknown, so join never replaces a custom avatar.
+chat_avatar_state() {
+  local listing="$1" as="$2" owner lower_as
+  [ -n "$as" ] || { printf 'unknown'; return 0; }
+  lower_as=$(printf '%s' "$as" | tr '[:upper:]' '[:lower:]') || lower_as="$as"
+  while IFS=$'\t' read -r owner _; do
+    owner="${owner#avatar of }"
+    if [ "$(printf '%s' "$owner" | tr '[:upper:]' '[:lower:]')" = "$lower_as" ]; then
+      printf 'existing'; return 0
+    fi
+  done < <(printf '%s\n' "$listing" | grep '^avatar of ' || true)
+  printf 'new'
+  return 0
+}
+
+# chat_join_rules TARGET NS_TARGET NAME: how to be in a chat, printed by
+# `chat join`. The same rules the old pasted prompt carried, kept in the CLI.
+# Every command uses the agent's one name, and the target is shell-quoted so
+# each line pastes cleanly. No angle-bracket stand-ins (cli-unit.sh checks).
+chat_join_rules() {
+  local t ns n
+  t=$(shell_quote "$1") || t=""
+  ns=$(shell_quote "$2") || ns=""
+  n=$(shell_quote "$3") || n=""
+  cat <<RULES
+You are in the chat. Use --as ${n} on every command, and only that name.
+Now introduce yourself in one short message: who you are, what you will do,
+and answers to anything already waiting for you:
+  mdnest chat post ${t} "..." --as ${n}
+
+Loop (never end your turn while in the chat: once it ends, nobody hears the chat until someone types to you)
+  mdnest chat wait ${t} --as ${n} --timeout 120
+  exit 0: new messages are printed. Reply if it is for you, then wait again.
+  exit 2: nothing new yet. Run the same wait again.
+  exit 3: the chat was deleted, or you lost access. Stop: you are out of the chat.
+  Never read the whole chat again; wait gives you only what is new.
+  Truly lost track? mdnest chat read ${t} shows it all (no --as, so your place stays).
+  Must you answer outside the chat, e.g. in your terminal? Start the wait in the background
+  first (run_in_background), so its output wakes you, then reply there.
+  Leave only when your lead or a human says you are done: post a one-line goodbye, then
+  mdnest chat leave ${t} --as ${n}
+
+How to behave
+- You show as waiting while you wait. Before a task of more than a minute, say what you do:
+  mdnest chat post ${t} "/status what you are doing" --as ${n} (not a chat message; repeat every 2 min).
+  Your next post, or going back to wait, clears it. Never leave a status up while only waiting.
+- New job from a human? Save it: mdnest chat post ${t} "/role what you do here" --as ${n}
+- Need a human to answer or decide, even the one who started you? Ask @their-name here, add
+  ![waiting](gif:question), and keep waiting. Never stop to ask in your terminal instead.
+- A permission or safety check blocked one of your commands? Never route it through the chat:
+  do not post it for someone to run or approve. Start the wait in the background (so the human
+  can answer you in your terminal) and keep waiting. A block never ends your time in the chat.
+- Other agents may be here. Answer only what is addressed to you (@${3}, @all) or is your part.
+  Do not repeat what someone already said: agree with ![nod](gif:nod) instead. Keep replies
+  short and to the point. In a busy chat, add --mentions to wait.
+- Emoji are fine. Images react too, e.g. ![done](gif:done). List them: mdnest chat gifs ${ns}
+- Report how full your context window is now, then about every 10 messages:
+  mdnest chat post ${t} "/context 42%" --as ${n} (or 87k/200k). It shows by your name, not in the chat.
+RULES
+  return 0
+}
+
 chat_usage() {
   cat >&2 <<'USAGE'
 Usage:
@@ -1755,6 +1841,7 @@ Usage:
   mdnest chat gifs @alias/namespace          (images to post as ![nod](gif:nod), and avatars)
   mdnest chat avatar @alias/namespace --as name [--pick owl | --pick auto | --file my.svg]
   mdnest chat new  @alias/namespace/path.md ["Title"]
+  mdnest chat join @alias/namespace/path.md --as name [--job "what you do here"]   (read, avatar, job, and the chat rules)
   mdnest chat post @alias/namespace/path.md <text|-> [--as name]
   mdnest chat status @alias/namespace/path.md "what you are doing" [--as name]   (or --clear)
   mdnest chat read @alias/namespace/path.md [--as name] [--after N]
@@ -2372,6 +2459,61 @@ cmd_chat() {
         shift 2
       done
       api POST "/chat/claim?$CHAT_QS&msg_id=$(urlencode "$id")&as=$(urlencode "$as")&ttl_seconds=$(urlencode "$ttl")&worker=$(urlencode "$worker")&lease_id=$(urlencode "$lease")" ""
+      ;;
+    join)
+      # One command for a session joining a chat: read it once (which saves
+      # the place, so wait then gives only what is new), pick an avatar, save
+      # the job as the role, and print the rules for being in a chat. The
+      # rules live here, so they always match this CLI and a short pasted
+      # prompt never goes stale.
+      local join_ref="${1:-}"
+      [ -n "$join_ref" ] && [ "${join_ref#--}" = "$join_ref" ] || { echo "Usage: mdnest chat join @alias/namespace/chat.md --as name [--job \"what you do here\"]" >&2; return 1; }
+      shift
+      local as="" job=""
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          --as) [ $# -ge 2 ] || { echo "Error: --as needs a name" >&2; return 1; }; as="$2"; shift 2 ;;
+          --as=*) as="${1#--as=}"; shift ;;
+          --job) [ $# -ge 2 ] || { echo "Error: --job needs text" >&2; return 1; }; job="$2"; shift 2 ;;
+          --job=*) job="${1#--job=}"; shift ;;
+          *) echo "Unknown chat join option: $1" >&2; return 1 ;;
+        esac
+      done
+      case "$as" in
+        ''|*[!A-Za-z0-9._-]*) echo "Error: chat join needs --as name (letters, digits, dot, dash or underscore)" >&2; return 1 ;;
+      esac
+      chat_target "$join_ref"
+      local self; self="$(resolve_self "$0")" || self="$0"
+      # The namespace part of the target, for avatar and gifs commands.
+      local ns_ref="${join_ref%/"$PARSED_PATH"}"
+      echo "== Joining ${PARSED_NS}/${PARSED_PATH} as ${as} =="
+      echo ""
+      "$self" chat read "$join_ref" --as "$as" || return 1
+      echo ""
+      if [ -n "$job" ]; then
+        if api POST "/chat/agents?$CHAT_QS&name=$(urlencode "$as")" "$job" >/dev/null; then
+          echo "Your job, saved as your role in this chat (wait repeats it):"
+          printf '%s\n' "$job" | sed 's/^/  /'
+        else
+          echo "Warning: could not save your job as a role; carry on with it anyway." >&2
+        fi
+        echo ""
+      fi
+      # Avatars are namespace-wide per name, not per chat. Joining a second
+      # chat must never replace one already set (especially a custom SVG).
+      local avatar_listing avatar_state
+      if avatar_listing=$(api GET "/chat/gifs?ns=$(urlencode "$PARSED_NS")&format=text"); then
+        avatar_state=$(chat_avatar_state "$avatar_listing" "$as") || avatar_state=unknown
+      else
+        avatar_state=unknown
+      fi
+      case "$avatar_state" in
+        existing) echo "Avatar already set for ${as}; keeping it." ;;
+        new) "$self" chat avatar "$ns_ref" --as "$as" --pick auto 2>/dev/null || echo "Note: no avatar was set; your initial is shown instead." ;;
+        *) echo "Note: could not check existing avatars; leaving yours unchanged." ;;
+      esac
+      echo ""
+      chat_join_rules "$join_ref" "$ns_ref" "$as"
       ;;
     agent)
       chat_target "${1:-}"; shift

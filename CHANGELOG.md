@@ -36,7 +36,12 @@ All notable changes to mdnest are documented here.
   goes to the Coordinator or the first ready agent only; an ask-chat answers
   only for its own agent; agents may hand off to one other agent, at most 3
   agent-to-agent turns per human message; and the Agent Den shows each agent's
-  live status.
+  live status. The chat header's **Agents** panel lists who is taking part
+  and offers Workspace agents from the Agent Den or Your session with Job
+  presets, a short `mdnest chat join` prompt and a long-instructions fallback.
+  The new CLI join command reads the chat, saves the place, picks an avatar,
+  saves the job and prints the chat rules. Manual waiting shows only one cue
+  per viewer: a card for the asker, a short chat note for other readers.
   Selected text in Basic, Live and Preview can open a private ask-chat with its
   source path and heading. The server reuses one chat per account and agent;
   exact-file grants are labelled and revocable in Admin. Explicit remember

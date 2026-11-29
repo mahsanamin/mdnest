@@ -519,8 +519,9 @@ opens the full chats view; on a phone or a narrow window it opens full screen
 directly. Chat is on by default; `ENABLE_CHAT=false` turns it off. A chat is just a note tagged `mdnest-chat: true`, and each
 message is appended to it, so people here and agents using `mdnest chat`
 talk in the same file. Create one with **+ New**, or right-click a folder →
-**New chat**. **Connect an agent** gives a ready-to-paste prompt for
-Claude Code, Codex or any agent with a shell. Type `@` to mention someone. Details: [chat.md](chat.md).
+**New chat**. **Agents** (in the chat header) lists the agents in the chat and adds one:
+a workspace agent from the Agent Den, or your own Claude Code or Codex session
+with a short ready-to-paste prompt. Type `@` to mention someone. Details: [chat.md](chat.md).
 
 ### A chat next to your note *(v4.8.8+)*
 

@@ -50,6 +50,17 @@ test('agents off loads no agent code or catalogue, even when opening a chat', as
   await expect(page.getByRole('menuitem', { name: 'Ask an agent...', exact: true })).toHaveCount(0);
   await page.locator('[data-testid=toolbar-chats]').click();
   await expect(page.locator('.chat-list')).toBeVisible();
+  // Even when the chat Agents panel is opened, it offers only Your session;
+  // it must not fetch the off-mode workspace catalogue or its lazy chunk.
+  const chat = `__agent-off-chat-${Date.now().toString(36)}.md`;
+  paths.push(chat);
+  expect((await api(page, 'POST', `chat/convert?ns=${NS}&path=${chat}&title=Off%20agents`)).status).toBe(201);
+  await page.goto(`/#!chats/${NS}/${chat}`);
+  await expect(page.getByTestId('chat-agents-toggle')).toBeVisible();
+  await page.getByTestId('chat-agents-toggle').click();
+  const dialog = page.getByRole('dialog', { name: 'Agents', exact: true });
+  await expect(dialog.getByTestId('chat-add-workspace')).toContainText('No workspace agents here');
+  await expect(dialog.getByRole('button', { name: 'Your session', exact: true })).toBeVisible();
   expect(requests.filter((url) => /\/api\/agents|\/assets\/Agents[^/]*\.(js|css)/i.test(url))).toEqual([]);
 });
 
@@ -67,18 +78,18 @@ test('admin creates an agent, sees it in mentions, and copies a manual prompt', 
   await expect(page.getByRole('dialog', { name: 'Agent Den' })).toContainText('uses explicitly forwarded credentials');
   await expect(page.getByRole('dialog', { name: 'Agent Den' })).toContainText('ANTHROPIC_AUTH_TOKEN, ANTHROPIC_BASE_URL');
   await page.getByRole('button', { name: 'Create agent', exact: true }).click();
-  await expect(page.getByText("Everyone who can use this agent can see its prompt and memory. Don't put secrets here.")).toBeVisible();
+  await expect(page.getByText("Everyone who can use this agent can see its job and memory. Don't put secrets here.")).toBeVisible();
   await page.getByLabel('Handle', { exact: true }).fill(handle);
   const title = 'Test "project" \\ expert';
   const prompt = 'Explain our project from the notes.\n## Rules\nCite the notes.\n## Memory\nThis heading is part of the prompt.';
   await page.getByLabel('Title', { exact: true }).fill(title);
-  await page.getByRole('textbox', { name: 'Prompt', exact: true }).fill(prompt);
+  await page.getByRole('textbox', { name: 'Job', exact: true }).fill(prompt);
   await page.getByRole('button', { name: 'fox', exact: true }).click();
   await page.getByRole('button', { name: 'Save agent', exact: true }).click();
   await expect(page.getByText('Agent saved.')).toBeVisible();
   await page.getByRole('button', { name: `Edit ${handle}`, exact: true }).click();
   await expect(page.getByLabel('Title', { exact: true })).toHaveValue(title);
-  await expect(page.getByRole('textbox', { name: 'Prompt', exact: true })).toHaveValue(prompt);
+  await expect(page.getByRole('textbox', { name: 'Job', exact: true })).toHaveValue(prompt);
   await page.getByRole('button', { name: 'Save agent', exact: true }).click();
   await expect(page.getByText('Agent saved.')).toBeVisible();
   await page.getByRole('button', { name: 'Close', exact: true }).click();
@@ -96,10 +107,14 @@ test('admin creates an agent, sees it in mentions, and copies a manual prompt', 
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill(`@${handle} explain the project`);
   await page.getByRole('textbox', { name: 'Message', exact: true }).press('Enter');
   await expect(page.getByRole('button', { name: 'Copy prompt', exact: true })).toBeVisible();
-  // A Manual mention is never met with silence: the card says what to do,
-  // and the chat itself carries a short notice for anyone reading it.
+  // A Manual mention is never met with silence. The asker sees the card; the
+  // one-line note saved in the chat (for other readers and the CLI) stays
+  // hidden here so the asker is not told twice.
   await expect(page.locator('.agent-call').first()).toContainText(`${handle} needs you to copy its prompt`);
-  await expect(page.locator('.chat-bubble', { hasText: `${handle} needs you to copy its prompt` })).toBeVisible({ timeout: 15000 });
+  const note = await api(page, 'GET', `chat?ns=${NS}&path=${encodeURIComponent(path)}`);
+  expect(note.text).toContain(`${handle} is waiting for someone to paste its prompt.`);
+  await page.waitForTimeout(3500); // one chat poll, so the note has arrived
+  await expect(page.locator('.chat-bubble', { hasText: 'is waiting for someone to paste its prompt' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Copy prompt', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Copied', exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('global-agents-manual.png'), fullPage: true });
@@ -163,6 +178,27 @@ for (const mode of ['basic', 'live', 'preview']) {
   });
 }
 
+test('Agent Den creates a Coordinator from a job preset and saves its job id', async ({ page }) => {
+  test.setTimeout(90_000);
+  await signIn(page);
+  const id = Date.now().toString(36), handle = `Coord-${id}`;
+  const path = `Agents/${handle}.md`;
+  paths.push(path);
+  await page.getByRole('button', { name: 'Agent Den', exact: true }).click();
+  const den = page.getByRole('dialog', { name: 'Agent Den', exact: true });
+  await den.getByRole('button', { name: 'Create agent', exact: true }).click();
+  await den.getByRole('radio', { name: 'Coordinator' }).click();
+  await expect(den.getByRole('radio', { name: 'Coordinator' })).toHaveAttribute('aria-checked', 'true');
+  await expect(den.getByRole('textbox', { name: 'Job', exact: true })).toHaveValue(/You coordinate this chat/);
+  await expect(den.getByText('Plans the work, gives tasks to the other agents, tracks them and reports to people.')).toBeVisible();
+  await den.getByLabel('Handle', { exact: true }).fill(handle);
+  await den.getByRole('button', { name: 'Save agent', exact: true }).click();
+  await expect(den.getByText('Agent saved.')).toBeVisible();
+  const note = await api(page, 'GET', `agents?ns=${NS}&handle=${handle}`);
+  expect(note.status).toBe(200);
+  expect(JSON.parse(note.text).job).toBe('coordinator');
+});
+
 test('a login call shows thinking and clears it when the fake runner posts one answer', async ({ page }, testInfo) => {
   test.setTimeout(90_000);
   await signIn(page);
@@ -196,7 +232,7 @@ test('a login call shows thinking and clears it when the fake runner posts one a
   expect(asks).toHaveLength(1);
   await expect(page.locator('.agent-state-thinking')).toBeVisible();
   const claimed = await api(page, 'POST', `agents/claim?ns=${NS}`, JSON.stringify({ runner }));
-  expect(claimed.status).toBe(200);
+  expect(claimed.status, claimed.text).toBe(200);
   const call = JSON.parse(claimed.text).call;
   expect(call.agent.handle).toBe(handle);
   expect(call.context.knowledge[0].content).toContain('Only example data.');

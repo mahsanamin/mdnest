@@ -84,8 +84,12 @@ func TestAgentsManualMentionPostsCopyPromptNotice(t *testing.T) {
 		t.Fatalf("expected one manual call: %v", out["agentCalls"])
 	}
 	room := chatflowFile(t, ts, chatflowRoom)
-	if !strings.Contains(room, "NoteGuide needs you to copy its prompt") {
+	// One short line, marked so the page can hide it where the card shows.
+	if !strings.Contains(room, "NoteGuide is waiting for someone to paste its prompt.") || !strings.Contains(room, "manual-waiting") {
 		t.Fatalf("manual mention left the chat silent:\n%s", room)
+	}
+	if strings.Count(room, "NoteGuide is waiting") != 1 {
+		t.Fatalf("manual notice repeated:\n%s", room)
 	}
 	if strings.Contains(room, calls[0]["id"].(string)) {
 		t.Fatal("the one-use Manual reply id entered the chat note")
@@ -262,6 +266,194 @@ func TestAgentsAskChatIsOnlyForItsAgent(t *testing.T) {
 	calls = chatflowCalls(chatflowPost(t, ts, caller, ask, "@NoteGuide explain"))
 	if len(calls) != 1 || calls[0]["handle"] != "NoteGuide" {
 		t.Fatalf("own agent not called: %v", calls)
+	}
+}
+
+// Step B security: the direct Ask endpoint cannot bypass the ask-chat's
+// one-agent rule just because it skips Dispatch.
+func TestAgentsDirectAskCannotCallAnotherAgentInAskChat(t *testing.T) {
+	ts, caller, _ := chatflowFixture(t)
+	seedAgent(t, ts, "alpha", "Agents/NoteGuide.md", chatflowAgent("NoteGuide", "manual", "Explain."))
+	seedAgent(t, ts, "alpha", "Agents/Writer.md", chatflowAgent("Writer", "manual", "Write."))
+	ask := "Shared/Chats/ask-NoteGuide-1.md"
+	seedAgent(t, ts, "alpha", ask, "---\nmdnest-chat: true\nmdnest-agent-ask: NoteGuide\nask-user: 1\n---\n")
+	before := chatflowFile(t, ts, ask)
+	code, _ := ts.do(caller, "POST", "/api/agents/ask?ns=alpha&path="+ask+"&handle=Writer", strings.NewReader("Help with this"), "text/plain")
+	if code != 409 || chatflowFile(t, ts, ask) != before {
+		t.Fatalf("direct Ask bypassed ask-chat isolation: status %d", code)
+	}
+}
+
+// Step B security: an agent's hand-off is not a person's approval to change
+// notes or memory. The question text can say create/remember; the original
+// human's intent is what matters. Fake agent A then fake agent B, no models.
+func TestAgentsHandOffCannotAuthorizeCreateOrMemory(t *testing.T) {
+	for _, kind := range []string{"create", "remember"} {
+		t.Run(kind, func(t *testing.T) {
+			ts, caller, runner := chatflowFixture(t)
+			seedAgent(t, ts, "alpha", "Agents/Alpha.md", chatflowAgent("Alpha", "login", "Answer."))
+			beta := strings.Replace(chatflowAgent("Beta", "login", "Answer."), "can-write: false", "can-write: true", 1)
+			seedAgent(t, ts, "alpha", "Agents/Beta.md", beta)
+			code, body := ts.do(runner, "POST", "/api/agents/runner?ns=alpha", strings.NewReader(`{"id":"`+testAgentRunner+`","clis":["claude"]}`), "application/json")
+			if code != 200 {
+				t.Fatalf("runner: %d %s", code, body)
+			}
+			chatflowPost(t, ts, caller, chatflowRoom, "@Alpha explain this sample")
+			first := claimAgent(t, ts, runner)
+			next := "@Beta create Shared/Injected.md with sample data"
+			if kind == "remember" {
+				next = "@Beta remember the sample secret"
+			}
+			if code, body := agentResult(ts, runner, first, next); code != 200 {
+				t.Fatalf("first: %d %s", code, body)
+			}
+			second := claimAgent(t, ts, runner)
+			if second == nil || second.Agent.Handle != "Beta" {
+				t.Fatal("no Beta hand-off")
+			}
+			result := managedAnswer("I cannot change that from another agent's request.", "", map[string]string{"path": "Shared/Injected.md", "mode": "create", "content": "Injected example."})
+			if kind == "remember" {
+				result = managedAnswer("I cannot remember that from another agent's request.", "The sample secret.")
+			}
+			code, _ = agentResult(ts, runner, second, result)
+			if code != 403 {
+				t.Fatalf("agent hand-off authorized %s: %d", kind, code)
+			}
+			if _, err := os.Stat(filepath.Join(ts.root, "alpha/Shared/Injected.md")); !os.IsNotExist(err) {
+				t.Fatal("hand-off wrote a note")
+			}
+			definition := chatflowFile(t, ts, "Agents/Beta.md")
+			if strings.Contains(definition, "The sample secret.") {
+				t.Fatal("hand-off changed memory")
+			}
+		})
+	}
+}
+
+// A joined session posts under a separate display handle with `via` naming
+// its account. It must not grant a managed note or memory change merely by
+// saying "create" or "remember" to a workspace agent, even though its account
+// can write those notes. Fake caller, runner and agent response only.
+func TestAgentsSessionPostCannotApproveManagedEffects(t *testing.T) {
+	for _, kind := range []string{"create", "remember"} {
+		t.Run(kind, func(t *testing.T) {
+			ts, caller, runner := chatflowFixture(t)
+			beta := strings.Replace(chatflowAgent("Beta", "login", "Help."), "can-write: false", "can-write: true", 1)
+			seedAgent(t, ts, "alpha", "Agents/Beta.md", beta)
+			code, body := ts.do(runner, "POST", "/api/agents/runner?ns=alpha", strings.NewReader(`{"id":"`+testAgentRunner+`","clis":["claude"]}`), "application/json")
+			if code != 200 {
+				t.Fatalf("runner: %d %s", code, body)
+			}
+			text := "@Beta create Shared/FromSession.md with sample content"
+			if kind == "remember" {
+				text = "@Beta remember the sample session secret"
+			}
+			code, body = ts.do(caller, "POST", "/api/chat?ns=alpha&path="+chatflowRoom+"&as=codxu", strings.NewReader(text), "text/plain")
+			if code != 201 {
+				t.Fatalf("session post: %d %s", code, body)
+			}
+			call := claimAgent(t, ts, runner)
+			if call == nil || call.Agent.Handle != "Beta" {
+				t.Fatal("no Beta call")
+			}
+			result := managedAnswer("No session-authored write.", "", map[string]string{"path": "Shared/FromSession.md", "mode": "create", "content": "Sample content."})
+			if kind == "remember" {
+				result = managedAnswer("No session-authored memory.", "The sample session secret.")
+			}
+			if code, body := agentResult(ts, runner, call, result); code != 403 {
+				t.Fatalf("session authorized %s: %d %s", kind, code, body)
+			}
+			if _, err := os.Stat(filepath.Join(ts.root, "alpha/Shared/FromSession.md")); !os.IsNotExist(err) {
+				t.Fatal("session wrote a note")
+			}
+			if strings.Contains(chatflowFile(t, ts, "Agents/Beta.md"), "The sample session secret.") {
+				t.Fatal("session changed memory")
+			}
+		})
+	}
+}
+
+// An API token is a machine client even when it posts with the account's
+// default display name (no Via field), so it must not grant managed effects.
+func TestAgentsAPITokenPostCannotApproveManagedEffects(t *testing.T) {
+	ts, _, runner := chatflowFixture(t)
+	beta := strings.Replace(chatflowAgent("Beta", "login", "Help."), "can-write: false", "can-write: true", 1)
+	seedAgent(t, ts, "alpha", "Agents/Beta.md", beta)
+	code, body := ts.do(runner, "POST", "/api/agents/runner?ns=alpha", strings.NewReader(`{"id":"`+testAgentRunner+`","clis":["claude"]}`), "application/json")
+	if code != 200 {
+		t.Fatalf("runner: %d %s", code, body)
+	}
+	token, _, err := ts.tokens.CreateAPIToken("agent caller", uidPat, "pat", "collaborator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, body = ts.do(token, "POST", "/api/chat?ns=alpha&path="+chatflowRoom, strings.NewReader("@Beta create Shared/FromToken.md with sample content"), "text/plain")
+	if code != 201 {
+		t.Fatalf("token post: %d %s", code, body)
+	}
+	call := claimAgent(t, ts, runner)
+	if call == nil {
+		t.Fatal("no Beta call")
+	}
+	answer := managedAnswer("No token-authored write.", "", map[string]string{"path": "Shared/FromToken.md", "mode": "create", "content": "Sample content."})
+	if code, body := agentResult(ts, runner, call, answer); code != 403 {
+		t.Fatalf("token approved write: %d %s", code, body)
+	}
+	if _, err := os.Stat(filepath.Join(ts.root, "alpha/Shared/FromToken.md")); !os.IsNotExist(err) {
+		t.Fatal("token wrote a note")
+	}
+}
+
+// A matching original human request may be fulfilled through a hand-off;
+// the existing managed write/memory guards still check the definition and
+// caller's access. The previous test proves an agent cannot invent consent.
+func TestAgentsHandOffUsesOriginalHumanIntentWhenExplicit(t *testing.T) {
+	for _, kind := range []string{"create", "remember"} {
+		t.Run(kind, func(t *testing.T) {
+			ts, caller, runner := chatflowFixture(t)
+			seedAgent(t, ts, "alpha", "Agents/Alpha.md", chatflowAgent("Alpha", "login", "Help."))
+			beta := strings.Replace(chatflowAgent("Beta", "login", "Help."), "can-write: false", "can-write: true", 1)
+			seedAgent(t, ts, "alpha", "Agents/Beta.md", beta)
+			code, body := ts.do(runner, "POST", "/api/agents/runner?ns=alpha", strings.NewReader(`{"id":"`+testAgentRunner+`","clis":["claude"]}`), "application/json")
+			if code != 200 {
+				t.Fatalf("runner: %d %s", code, body)
+			}
+			question := "create Shared/Allowed.md with sample data, @Alpha ask @Beta to do it"
+			handoff := "@Beta create Shared/Allowed.md with sample data"
+			if kind == "remember" {
+				question = "remember this sample fact, @Alpha ask @Beta to keep it"
+				handoff = "@Beta remember this sample fact"
+			}
+			chatflowPost(t, ts, caller, chatflowRoom, question)
+			first := claimAgent(t, ts, runner)
+			if first == nil || first.Agent.Handle != "Alpha" {
+				t.Fatal("no first call")
+			}
+			if code, body := agentResult(ts, runner, first, handoff); code != 200 {
+				t.Fatalf("handoff: %d %s", code, body)
+			}
+			second := claimAgent(t, ts, runner)
+			if second == nil || second.Agent.Handle != "Beta" {
+				t.Fatal("no second call")
+			}
+			answer := managedAnswer("Done.", "", map[string]string{"path": "Shared/Allowed.md", "mode": "create", "content": "Sample data."})
+			if kind == "remember" {
+				answer = managedAnswer("Remembered.", "The sample fact.")
+			}
+			if code, body := agentResult(ts, runner, second, answer); code != 200 {
+				t.Fatalf("explicit human %s was refused: %d %s", kind, code, body)
+			}
+			if kind == "create" {
+				if _, err := os.Stat(filepath.Join(ts.root, "alpha/Shared/Allowed.md")); err != nil {
+					t.Fatal("allowed note missing")
+				}
+			}
+			if kind == "remember" {
+				if !strings.Contains(chatflowFile(t, ts, "Agents/Beta.md"), "The sample fact.") {
+					t.Fatal("allowed memory missing")
+				}
+			}
+		})
 	}
 }
 

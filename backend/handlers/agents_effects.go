@@ -63,7 +63,7 @@ func (h *AgentsHandler) HandleMemory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	job := *j
-	if !agentCanRead(r, ns, j.path) || !agentRememberRequested(j.question) {
+	if !agentCanRead(r, ns, j.path) || !agentCanRemember(j) {
 		rt.mu.Unlock()
 		chatJSONError(w, 403, "memory was not requested or chat access is unavailable")
 		return
@@ -172,11 +172,11 @@ func (h *AgentsHandler) applyManagedAnswer(caller *http.Request, j *agentCall, r
 	if result.Memory != "" && len(result.Writes) != 0 {
 		return "", errors.New("request memory and note changes in separate calls")
 	}
-	if result.Memory != "" && (!agentRememberRequested(j.question) || j.memoryUsed) {
+	if result.Memory != "" && (!agentCanRemember(j) || j.memoryUsed) {
 		return "", errors.New("memory was not requested by the caller")
 	}
 	if len(result.Writes) > 0 {
-		if !j.agent.CanWrite || !agentWriteRequested(j.question) {
+		if !j.agent.CanWrite || !agentCanWriteNote(j) {
 			return "", errors.New("a note write was not authorized")
 		}
 		if err := h.applyAgentWrite(caller, j, result.Writes[0]); err != nil {
@@ -379,7 +379,7 @@ func withAgentMemory(content, memory string) string {
 	return out
 }
 func (h *AgentsHandler) appendAgentMemory(caller *http.Request, j *agentCall, fact string) error {
-	if !agentRememberRequested(j.question) {
+	if !agentCanRemember(j) {
 		return errors.New("memory was not requested")
 	}
 	p, ok := SafeRelPath(j.agent.Path)

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import Settings from '../components/Settings.jsx';
-import Agents, { AgentsSettings, Mascot } from '../agents/Agents.jsx';
+import Agents, { AgentsSettings, Mascot, AgentCalls } from '../agents/Agents.jsx';
 import { listAgents } from '../agents/agentsApi.js';
 
 vi.mock('../api.js', async (original) => ({ ...await original(), getWorkspaceStatus: vi.fn(async () => ({})), listTokens: vi.fn(async () => []) }));
@@ -47,6 +47,19 @@ it('shows the full-user-access warning only for an explicitly trusted runner', a
   listAgents.mockResolvedValue({ agents: [], runner: { connected: true, clis: ['claude'], trusted: false } });
   await act(async () => root.render(<AgentsSettings key="restricted" ns="notes" />));
   expect(host.textContent).not.toContain("this machine's full user access");
+});
+
+it('Manual calls show one cue: a copy card for the asker, the chat note for other readers', async () => {
+  const agent = { handle: 'NoteGuide', mascot: 'owl', mode: 'manual', runnable: true };
+  const message = { id: 'm_q', author: 'alice', text: '@NoteGuide explain this' };
+  const chat = { ns: 'notes', path: 'Chats/team.md' };
+  await act(async () => root.render(<AgentCalls agents={[agent]} message={message} calls={[{ messageId: 'm_q', handle: 'NoteGuide', state: 'manual', id: '' }]} chat={chat} />));
+  expect(host.querySelector('.agent-call')).toBeNull();
+  await act(async () => root.render(<AgentCalls agents={[agent]} message={message} calls={[{ messageId: 'm_q', handle: 'NoteGuide', state: 'manual', id: 'one-use-id' }]} chat={chat} />));
+  expect(host.querySelector('.agent-call')).not.toBeNull();
+  expect(host.textContent).toContain('Copy prompt');
+  await act(async () => root.render(<AgentCalls agents={[agent]} message={message} calls={[{ messageId: 'm_q', handle: 'NoteGuide', state: 'completed', id: '' }]} chat={chat} />));
+  expect(host.textContent).not.toContain('needs you to copy its prompt');
 });
 
 it('hides agent settings and does no agent fetch when the feature is off', async () => {

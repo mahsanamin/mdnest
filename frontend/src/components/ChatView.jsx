@@ -6,7 +6,7 @@ import { sanitizeHtml } from '../sanitize.js';
 import { loadWithRetry } from '../lazyWithRetry.js';
 import {
   CHAT_POLL_MS, CHAT_LIST_POLL_MS, DEFAULT_CHAT_FOLDER, chatPathFor, colorForAuthor,
-  isOwnMessage, groupMessages, mergeMessages, workingLine, contextLabel, contextTitle, CONTEXT_HIGH, formatChatTime, agentInstructions, plainPreview,
+  isOwnMessage, groupMessages, mergeMessages, workingLine, contextLabel, contextTitle, CONTEXT_HIGH, formatChatTime, agentInstructions, shortAgentPrompt, plainPreview,
   highlightMentions, mentionsName, participants, mentionQuery, completeMention,
   avatarFor, reactions, gifMarkdown, expandGifRefs, initialOf,
   pinKey, parsePins, togglePin, chatsForTab, MAX_CHAT_PINS_LENGTH,
@@ -14,10 +14,11 @@ import {
 } from '../chat.js';
 import { copyPlainText } from '../mermaid-text.js';
 import { mdnestUri } from '../mdnestUri.js';
-import { CHAT_ROLES, applyRole } from '../chatRoles.js';
+import { JOB_PRESETS, SOFTWARE_TEAM, applyJob, jobLine } from '../chatRoles.js';
 import { chatMenuGroups, chatRoomMenuGroups } from '../contextMenuItems.js';
 import ContextMenu from './ContextMenu.jsx';
 import ApprovalCard from './ApprovalCard.jsx';
+import AgentDenIcon from './AgentDenIcon.jsx';
 import { approvalIdIn, withoutApprovalMarker } from '../approvals.js';
 import './ChatView.css';
 import { NO_GRAMMAR_ASSIST } from '../noGrammarAssist.js';
@@ -432,7 +433,7 @@ function ChatMembers({ chat, account, onClose, onChanged }) {
   );
 }
 
-// A popup over the chat view. Members and Connect an agent open in one, from
+// A popup over the chat view. Members and Agents open in one, from
 // the chat's header or from a right-click on the chat in the list, so neither
 // pushes the conversation down. Esc or a click outside closes it.
 function ChatDialog({ label, wide, onClose, children }) {
@@ -487,143 +488,248 @@ function ChatDeleteConfirm({ chat, onCancel, onConfirm }) {
   );
 }
 
-// How an agent joins a chat: a name, what it should do here, and the prompt to
-// paste into it. It reads the saved roles itself, so it also works for a chat
-// opened from the list's right-click menu without opening it first.
-export function ChatAgentPanel({ chat, serverAlias, onClose }) {
-  const [agents, setAgents] = useState({}); // each agent's saved role, by name (kept in the note)
+// The chat's Agents panel. Two parts:
+//   In this chat   every agent taking part: workspace agents that have
+//                  answered or been mentioned here, and sessions with a saved
+//                  job. Each with its status and its job in one line.
+//   Add an agent   a Workspace agent from the Agent Den (runs on its own, so
+//                  adding one just @mentions it), or Your session: a Claude or
+//                  Codex session the person already has open, joined with a
+//                  short prompt and `mdnest chat join`.
+// It reads the saved jobs itself, so it also works for a chat opened from the
+// list's right-click menu without opening it first.
+export const WORKSPACE_AGENT_HELP = 'lives in the namespace (Agent Den), mdnest runs it, anyone can @mention it, an admin manages it, it stays.';
+export const YOUR_SESSION_HELP = 'a Claude or Codex session you already have open, brought into this chat. It runs on your machine with your access, so it is right when the work needs your local files. It leaves when the work is done.';
+
+function agentStatusLabel(a, mentioned) {
+  if (!a.runnable) return a.whyNot || 'Unavailable';
+  if (a.mode === 'manual') return mentioned ? 'Needs a pasted prompt' : 'Ready (copy a prompt)';
+  if (a.status?.state === 'busy') return a.status.answering ? `Busy: ${a.status.answering}` : 'Busy';
+  return 'Ready';
+}
+
+export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = null, agentsEnabled = false, onMention, AgentMascot = null }) {
+  const [roles, setRoles] = useState({}); // each session's saved job, by name (kept in the note)
+  const [prompts, setPrompts] = useState({});
+  const [messages, setMessages] = useState([]);
+  const [den, setDen] = useState(workspaceAgents); // [] when Agents is off, otherwise the latest catalogue
+  const [MascotForAgent, setMascot] = useState(() => AgentMascot); // lazy agents chunk, only when enabled
+  const [adding, setAdding] = useState(''); // '' | 'session'
   const [agentName, setAgentName] = useState('');
-  const [agentIntent, setAgentIntent] = useState('');
-  const [agentRole, setAgentRole] = useState(''); // a CHAT_ROLES id, or '' for none
+  const [agentJob, setAgentJob] = useState('');
+  const [jobId, setJobId] = useState(''); // a preset id, or '' for none
+  const [fullPrompt, setFullPrompt] = useState(false);
+  // "Edit job" is open while there is no preset; picking one folds it to a
+  // one-line summary. The person can always open it again, and it stays open.
+  const [jobOpen, setJobOpen] = useState(true);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState('');
-  const [prompts, setPrompts] = useState({});
   const [saving, setSaving] = useState(false);
   const nameRef = useRef(null);
   const mounted = useRef(false);
   const generation = useRef(0);
-  const loadAgents = useCallback(async () => {
+  const loadChat = useCallback(async () => {
     const current = ++generation.current;
     try {
       const r = await getChat(chat.ns, chat.path, Number.MAX_SAFE_INTEGER);
-      if (mounted.current && current === generation.current) { setAgents(r.agents || {}); setPrompts(r.prompts || {}); }
+      if (mounted.current && current === generation.current) { setRoles(r.agents || {}); setPrompts(r.prompts || {}); setMessages(r.messages || []); }
     } catch (e) { if (mounted.current && current === generation.current) setError(e.message); }
   }, [chat.ns, chat.path]);
   useEffect(() => {
     mounted.current = true;
-    loadAgents();
-    const timer = setInterval(loadAgents, CHAT_POLL_MS);
+    loadChat();
+    const timer = setInterval(loadChat, CHAT_POLL_MS);
     return () => { mounted.current = false; generation.current++; clearInterval(timer); };
-  }, [loadAgents]);
-  const saveRole = async (name, role) => {
+  }, [loadChat]);
+  useEffect(() => {
+    if (!agentsEnabled) { setDen([]); return undefined; }
+    if (workspaceAgents?.length && AgentMascot) { setDen(workspaceAgents); setMascot(() => AgentMascot); return undefined; }
+    // Opened from the chat list (no room loaded), or before ChatRoom's lazy
+    // agents chunk landed: fetch the catalogue and Mascot through that same
+    // chunk. Never reached when Agents is off.
+    let active = true;
+    loadWithRetry(() => import('../agents/Agents.jsx'))
+      .then(async (ui) => { const v = await ui.listAgents(chat.ns); if (active) { setDen(v.agents || []); setMascot(() => ui.Mascot); } })
+      .catch(() => { if (active) setDen([]); });
+    return () => { active = false; };
+  }, [agentsEnabled, workspaceAgents, AgentMascot, chat.ns]);
+  useEffect(() => {
+    // Status changes while this panel is open (busy -> ready, queued count,
+    // last answer/error). The room's snapshot is not enough. Off mode does
+    // not import or request any workspace-agent code.
+    if (!agentsEnabled) return undefined;
+    let active = true;
+    const refresh = () => loadWithRetry(() => import('../agents/agentsApi.js'))
+      .then((api) => api.listAgents(chat.ns))
+      .then((v) => { if (active) setDen(v.agents || []); })
+      .catch(() => {});
+    const timer = setInterval(refresh, 15000);
+    return () => { active = false; clearInterval(timer); };
+  }, [agentsEnabled, chat.ns]);
+  const saveJob = async (name, job) => {
     setSaving(true); setError('');
-    try { await saveChatAgentRole(chat.ns, chat.path, name, role); await loadAgents(); }
+    try { await saveChatAgentRole(chat.ns, chat.path, name, job); await loadChat(); }
     catch (e) { setError(e.message); }
     finally { setSaving(false); }
   };
-  const prompt = agentInstructions(serverAlias, chat.ns, chat.path, agentName || 'AGENT_NAME', agentIntent);
+  const editSession = (name) => { setAdding('session'); setAgentName(name); setAgentJob(prompts[name] ?? roles[name] ?? ''); setJobId(''); setJobOpen(true); setTimeout(() => nameRef.current?.focus(), 0); };
+
+  // Who takes part: workspace agents that posted or were directly mentioned
+  // here, then sessions with a saved job (and not a workspace agent of the
+  // same name). The latest event wins: the question's @mention comes before
+  // the reply, and a new question after an old reply needs a new paste.
+  const denAgents = den || [];
+  const denByName = new Map(denAgents.map((a) => [a.handle.toLowerCase(), a]));
+  const here = [];
+  const seen = new Set();
+  for (const a of denAgents) {
+    const key = a.handle.toLowerCase();
+    const lastPosted = messages.findLastIndex((m) => m.author?.toLowerCase() === key && m.meta?.globalAgent);
+    const lastMention = messages.findLastIndex((m) => m.author?.toLowerCase() !== key && mentionsName(m.text, a.handle) && !/(^|[^\w@])@(all|everyone)\b/i.test(m.text || ''));
+    if (lastPosted < 0 && lastMention < 0) continue;
+    seen.add(key);
+    here.push({ kind: 'workspace', name: a.handle, agent: a, mentioned: lastMention > lastPosted });
+  }
+  for (const [name, job] of Object.entries(roles)) {
+    if (seen.has(name.toLowerCase()) || denByName.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    here.push({ kind: 'session', name, job });
+  }
+  const prompt = fullPrompt
+    ? agentInstructions(serverAlias, chat.ns, chat.path, agentName || 'AGENT_NAME', agentJob)
+    : shortAgentPrompt(serverAlias, chat.ns, chat.path, agentName || 'AGENT_NAME', agentJob);
+  const closeIcon = <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>;
+  const presetButton = (j) => (
+    <button key={j.id} type="button" role="radio" aria-checked={jobId === j.id}
+      className={`chat-role${jobId === j.id ? ' active' : ''}`} title={j.description}
+      onClick={() => {
+        const nextId = jobId === j.id ? '' : j.id;
+        const next = applyJob({ name: agentName, job: agentJob, prevId: jobId }, nextId);
+        setAgentName(next.name); setAgentJob(next.job); setJobId(nextId); setJobOpen(!nextId);
+      }}>{j.label}</button>
+  );
 
   return (
     <div className="chat-agent" data-testid="chat-agent">
       <div className="chat-agent-head">
-        <strong>Connect an agent</strong>
-        <button className="chat-btn chat-btn-icon chat-agent-close" onClick={onClose} title="Close (Esc)" aria-label="Close">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
-        </button>
+        <strong>Agents</strong>
+        <button className="chat-btn chat-btn-icon chat-agent-close" onClick={onClose} title="Close (Esc)" aria-label="Close">{closeIcon}</button>
       </div>
-      <p className="chat-agent-sub">
-        To <b>{chat.title || chat.path}</b>. Paste the prompt into the agent. Give it one name and it uses that name
-        everywhere, so <code>@name</code> reaches it.
-      </p>
+      <p className="chat-agent-sub">In <b>{chat.title || chat.path}</b>. Mention an agent with <code>@name</code> to ask it something.</p>
       {chat.private && (
         <p className="chat-agent-private" data-testid="chat-agent-private">
-          This chat is private. The agent's mdnest CLI must be signed in as a member, so check
+          This chat is private. A session's mdnest CLI must be signed in as a member, so check
           with <code>mdnest whoami</code>. A token of any other account is refused.
         </p>
       )}
-      {Object.keys(agents).length > 0 && (
-        <div className="chat-agent-saved" data-testid="chat-agent-saved">
-          <div className="chat-agent-saved-head">Saved roles. Each agent is reminded of its role while it waits.</div>
-          {Object.entries(agents).map(([name, role]) => (
-            <div key={name} className="chat-agent-saved-row">
-              <strong style={{ color: `var(${colorForAuthor(name)})` }}>{name}</strong>
-              <span className="chat-agent-saved-role">{role}</span>
-              <button type="button" className="chat-btn" aria-label={`Edit ${name}'s prompt`}
-                onClick={() => { setAgentName(name); setAgentIntent(prompts[name] ?? role); setAgentRole(''); nameRef.current?.focus(); }}>Edit</button>
-              <button type="button" className="chat-btn chat-btn-icon" disabled={saving} onClick={() => saveRole(name, '')}
-                title={`Remove ${name}'s role`} aria-label={`Remove ${name}'s role`}>
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-      <div className="chat-agent-step">1. Pick a role, or skip it</div>
-      {/* Role templates: a suggested name and a one-line trait, both still
-          editable below. Leads start helpers who join this same chat. */}
-      <div className="chat-agent-roles" role="radiogroup" aria-label="Role">
-        {CHAT_ROLES.map((r) => (
-          <button
-            key={r.id}
-            type="button"
-            role="radio"
-            aria-checked={agentRole === r.id}
-            className={`chat-role${agentRole === r.id ? ' active' : ''}`}
-            title={r.trait}
-            onClick={() => {
-              const nextId = agentRole === r.id ? '' : r.id;
-              const next = applyRole({ name: agentName, intent: agentIntent, prevRoleId: agentRole }, nextId);
-              setAgentName(next.name);
-              setAgentIntent(next.intent);
-              setAgentRole(nextId);
-            }}
-          >{r.label}</button>
+
+      <section className="chat-agents-here" data-testid="chat-agents-here" aria-label="In this chat">
+        <div className="chat-agent-step">In this chat</div>
+        {here.length === 0 && <p className="chat-agent-hint">No agents here yet. Add one below.</p>}
+        {here.map((p) => (
+          <div key={p.name} className="chat-agent-saved-row chat-agent-here-row" data-testid="chat-agent-row" data-name={p.name}>
+            {p.kind === 'workspace' && MascotForAgent && <MascotForAgent id={p.agent.mascot} size={20} />}
+            <strong style={{ color: `var(${colorForAuthor(p.name)})` }}>{p.name}</strong>
+            <span className="chat-agent-kind">{p.kind === 'workspace' ? 'Workspace agent' : 'Your session'}</span>
+            {p.kind === 'workspace' && <span className="chat-agent-state">{agentStatusLabel(p.agent, p.mentioned)}</span>}
+            <span className="chat-agent-saved-role">{jobLine(p.kind === 'workspace' ? p.agent.prompt : p.job)}</span>
+            {p.kind === 'session' && (
+              <>
+                <button type="button" className="chat-btn" aria-label={`Edit ${p.name}'s job`} onClick={() => editSession(p.name)}>Edit job</button>
+                <button type="button" className="chat-btn chat-btn-icon" disabled={saving} onClick={() => saveJob(p.name, '')}
+                  title={`Remove ${p.name}'s job`} aria-label={`Remove ${p.name}'s job`}>
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+                </button>
+              </>
+            )}
+          </div>
         ))}
-      </div>
-      <div className="chat-agent-step">2. Name it and say what it should do</div>
-      <input
-        className="chat-input chat-agent-name"
-        ref={nameRef}
-        placeholder="Agent name, e.g. codxu"
-        value={agentName}
-        onChange={(e) => setAgentName(e.target.value.replace(/[^\w.-]/g, ''))}
-        maxLength={40}
-        aria-label="Agent name"
-      />
-      {/* What the agent is for, in the person's own words. It goes into the
-          prompt after the name, so the agent starts with its job instead of
-          asking for one. */}
-      <textarea
-        {...NO_GRAMMAR_ASSIST}
-        className="chat-input chat-agent-intent"
-        placeholder="What should this agent do here? e.g. Review the API pull requests and flag anything touching auth. (optional)"
-        value={agentIntent}
-        onChange={(e) => setAgentIntent(e.target.value)}
-        maxLength={2000}
-        rows={3}
-        aria-label="What this agent should do"
-      />
-      <p className="chat-agent-hint">Save or update the agent's prompt here. Quotes and line breaks are preserved. A short role reminder is repeated when new messages arrive. Saved roles are separate from participants who are only listening.</p>
-      <button type="button" className="chat-btn" disabled={saving || !agentName || !agentIntent.trim()}
-        onClick={() => saveRole(agentName, agentIntent)}>{saving ? 'Saving...' : 'Save prompt'}</button>
-      <div className="chat-agent-step">3. Copy the prompt into the agent</div>
-      <pre>{prompt}</pre>
+      </section>
+
+      <section className="chat-agents-add" aria-label="Add an agent">
+        <div className="chat-agent-step">Add an agent</div>
+        <div className="chat-agent-kind-choice">
+          <div className="chat-agent-kind-card" data-testid="chat-add-workspace">
+            <strong>Workspace agent</strong>
+            <p className="chat-agent-hint">From the Agent Den, runs on its own: {WORKSPACE_AGENT_HELP}</p>
+            {den === null && <p className="chat-agent-hint">Loading the Agent Den...</p>}
+            {den && den.length === 0 && <p className="chat-agent-hint">No workspace agents here. An admin can add them in the Agent Den.</p>}
+            {denAgents.map((a) => (
+              <div key={a.handle} className="chat-den-agent" data-testid="chat-den-agent" data-name={a.handle}>
+                <span className="chat-den-agent-name">@{a.handle}</span>
+                <span className="chat-agent-hint">{a.runnable ? jobLine(a.prompt) : a.whyNot}</span>
+                <button type="button" className="chat-btn" disabled={!a.runnable || !onMention} onClick={() => { onMention?.(a.handle); onClose?.(); }}
+                  title={onMention ? `Put @${a.handle} in the message box` : undefined}>Mention</button>
+              </div>
+            ))}
+          </div>
+          <div className="chat-agent-kind-card">
+            <strong>Your session</strong>
+            <p className="chat-agent-hint">Copy a prompt: {YOUR_SESSION_HELP}</p>
+            {adding !== 'session' && <button type="button" className="chat-btn" onClick={() => setAdding('session')}>Your session</button>}
+          </div>
+        </div>
+      </section>
+
+      {adding === 'session' && (
+        <section className="chat-agent-session" aria-label="Your session">
+          <div className="chat-agent-step">Start from a job, or skip it</div>
+          <div className="chat-agent-roles" role="radiogroup" aria-label="Start from a job" data-testid="chat-job-presets">
+            {JOB_PRESETS.map(presetButton)}
+          </div>
+          <div className="chat-agent-hint">Software team</div>
+          <div className="chat-agent-roles" role="radiogroup" aria-label="Software team job">
+            {SOFTWARE_TEAM.map(presetButton)}
+          </div>
+          <input
+            className="chat-input chat-agent-name"
+            ref={nameRef}
+            placeholder="Name, e.g. codxu"
+            value={agentName}
+            onChange={(e) => setAgentName(e.target.value.replace(/[^\w.-]/g, ''))}
+            maxLength={40}
+            aria-label="Agent name"
+          />
+          {jobId && <p className="chat-agent-hint chat-agent-job-line">{jobLine(agentJob)}</p>}
+          <details className="chat-agent-job" open={jobOpen} onToggle={(e) => setJobOpen(e.currentTarget.open)}>
+            <summary>Edit job</summary>
+            <textarea
+              {...NO_GRAMMAR_ASSIST}
+              className="chat-input chat-agent-intent"
+              placeholder="What should this session do here? e.g. Review the API pull requests and flag anything touching auth."
+              value={agentJob}
+              onChange={(e) => setAgentJob(e.target.value)}
+              maxLength={2000}
+              rows={3}
+              aria-label="Job"
+            />
+          </details>
+          <button type="button" className="chat-btn" disabled={saving || !agentName || !agentJob.trim()}
+            onClick={() => saveJob(agentName, agentJob)}>{saving ? 'Saving...' : 'Save job'}</button>
+          <div className="chat-agent-step">Paste this into your Claude or Codex session</div>
+          <pre data-testid="chat-agent-prompt">{prompt}</pre>
+          <button type="button" className="chat-btn chat-agent-full" onClick={() => setFullPrompt((v) => !v)} aria-pressed={fullPrompt}>
+            {fullPrompt ? 'Show short prompt' : 'Show full instructions'}
+          </button>
+          {!fullPrompt && <p className="chat-agent-hint">The short prompt needs an mdnest CLI with <code>chat join</code>. On an older CLI, use the full instructions.</p>}
+          <div className="chat-agent-foot">
+            <span className="chat-agent-mcp">MCP clients: <code>read_chat</code>, <code>post_chat</code>, <code>wait_chat</code>.</span>
+            <button
+              className="chat-btn chat-btn-primary"
+              onClick={() => {
+                if (copyPlainText(prompt)) {
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 1500);
+                }
+                // The job is also saved, so the server can keep reminding the
+                // session after its context fills up.
+                if (agentName && agentJob.trim()) saveJob(agentName, agentJob);
+              }}
+            >{copied ? 'Copied!' : 'Copy prompt'}</button>
+          </div>
+        </section>
+      )}
       {error && <div className="chat-error">{error}</div>}
-      <div className="chat-agent-foot">
-        <span className="chat-agent-mcp">MCP clients: <code>read_chat</code>, <code>post_chat</code>, <code>wait_chat</code>.</span>
-        <button
-          className="chat-btn chat-btn-primary"
-          onClick={() => {
-            if (copyPlainText(prompt)) {
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1500);
-            }
-            // The job typed here is also saved as the agent's role, so the
-            // server can keep reminding it after its context fills up.
-            if (agentName && agentIntent.trim()) saveRole(agentName, agentIntent);
-          }}
-        >{copied ? 'Copied!' : 'Copy prompt'}</button>
-      </div>
     </div>
   );
 }
@@ -835,8 +941,10 @@ function ChatRoom({ chat, account, serverAlias, agentsEnabled, onOpenNote, onBac
     try {
       let r;
       if (agentsEnabled && doc?.canPost === false) {
-        const targets = globalAgents.filter((a) => mentionsName(text, a.handle));
-        if (targets.length !== 1 || !agentUI) throw new Error('This chat is read-only. Mention one named agent to ask it a question.');
+        // Same target rule as the server: @all goes to the Coordinator or
+        // first ready agent, and an ask-chat never reaches another agent.
+        const targets = agentUI?.agentTargets?.(globalAgents, text, doc?.askAgent || '') || [];
+        if (targets.length !== 1 || !agentUI) throw new Error('This chat is read-only. Mention one workspace agent to ask it a question.');
         const asked = await agentUI.askAgent(chat.ns, chat.path, targets[0].handle, text);
         r = { message: asked.message, agentCalls: [asked.call] };
       } else r = await postChatMessage(chat.ns, chat.path, text, postingAs.trim());
@@ -877,7 +985,13 @@ function ChatRoom({ chat, account, serverAlias, agentsEnabled, onOpenNote, onBac
     try { localStorage.setItem(AS_KEY, v); } catch { /* ignore */ }
   };
 
-  const grouped = useMemo(() => groupMessages(messages), [messages]);
+  // A Manual agent's one-line "waiting" note is left out where the card says
+  // the same thing (hideManualNotice). Filtered before grouping, so a hidden
+  // note never takes a group's author header with it.
+  const grouped = useMemo(() => {
+    const hide = agentUI?.hideManualNotice;
+    return groupMessages(hide ? messages.filter((m) => !hide(m, messages, agentCalls)) : messages);
+  }, [messages, agentUI, agentCalls]);
   // A /context report is today's figure, so it sits only on each author's
   // most recent group, not on every old message.
   const latestGroupOf = useMemo(() => {
@@ -948,6 +1062,17 @@ function ChatRoom({ chat, account, serverAlias, agentsEnabled, onOpenNote, onBac
       .filter((n) => n && n !== effectiveAs && n.toLowerCase().startsWith(q))
       .slice(0, 6);
   }, [query, messages, agents, effectiveAs, globalAgents]);
+  // The Agents panel's "Mention": puts @handle at the start of the message
+  // box, keeping what was already typed, and focuses it.
+  const mentionAgent = (handle) => {
+    const tag = `@${handle} `;
+    setDraft((d) => (mentionsName(d, handle) ? d : tag + d.replace(/^\s+/, '')));
+    requestAnimationFrame(() => {
+      const el = draftRef.current;
+      if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+    });
+  };
+  const openAgents = () => onDialog?.('agent', { workspaceAgents: globalAgents, onMention: mentionAgent, AgentMascot: agentUI?.Mascot || null });
   const applySuggestion = (name) => {
     const r = completeMention(draft, caret, name);
     setDraft(r.text);
@@ -978,7 +1103,7 @@ function ChatRoom({ chat, account, serverAlias, agentsEnabled, onOpenNote, onBac
       if (msg) copyPlainText(withoutApprovalMarker(msg.text).trim());
     }
     if (action === 'chat-members') onDialog?.('members');
-    if (action === 'connect-agent') onDialog?.('agent');
+    if (action === 'connect-agent') openAgents();
     if (action === 'open-note') onOpenNote(chat.ns, chat.path);
     if (action === 'copy-path') copyPlainText(mdnestUri(serverAlias, chat.ns, chat.path));
     if (action === 'delete-chat') onDialog?.('delete', { title: doc?.title, count: countRef.current });
@@ -1016,9 +1141,9 @@ function ChatRoom({ chat, account, serverAlias, agentsEnabled, onOpenNote, onBac
           </button>
         )}
         {onDialog && !gone && (
-          <button className="chat-btn" onClick={() => onDialog('agent')} title="How an agent joins this chat">
-            <span className="chat-label-long">Connect an agent</span>
-            <span className="chat-label-short">Agents</span>
+          <button className="chat-btn chat-agents-btn" onClick={openAgents} title="Agents in this chat, and how to add one" aria-label="Agents" data-testid="chat-agents-toggle">
+            <AgentDenIcon size={16} />
+            <span>Agents</span>
           </button>
         )}
         {action && (
@@ -1088,7 +1213,7 @@ function ChatRoom({ chat, account, serverAlias, agentsEnabled, onOpenNote, onBac
           {reactions(gifs).length === 0 ? (
             <span className="chat-gifs-empty">
               No images available. Add some to {chat.ns}/ChatGifs, or ask an agent to make one
-              (see Connect an agent).
+              (see Agents).
             </span>
           ) : reactions(gifs).map((g) => (
             <button
@@ -1368,7 +1493,12 @@ function ChatView({ ns, namespaces, onSelectNs, account, serverAlias, agentsEnab
               if (action === 'pin-chat' || action === 'unpin-chat') togglePinFor(c);
               if (action === 'open-note') onOpenNote(c.ns, c.path);
               if (action === 'chat-members') setDialog({ kind: 'members', chat: c });
-              if (action === 'connect-agent') setDialog({ kind: 'agent', chat: c });
+              if (action === 'connect-agent') setDialog({ kind: 'agent', chat: { ...c, onMention: (handle) => {
+                const existing = loadDraft(c.ns, c.path);
+                if (!mentionsName(existing, handle)) saveDraft(c.ns, c.path, `@${handle} ${existing.replace(/^\s+/, '')}`);
+                closeDialog();
+                onSelectChat({ ns: c.ns, path: c.path });
+              } } });
               if (action === 'copy-path') copyPlainText(mdnestUri(serverAlias, c.ns, c.path));
               if (action === 'delete-chat' && onDeleteChat) setDialog({ kind: 'delete', chat: c });
             }}
@@ -1421,8 +1551,11 @@ function ChatView({ ns, namespaces, onSelectNs, account, serverAlias, agentsEnab
         </ChatDialog>
       )}
       {dialog?.kind === 'agent' && (
-        <ChatDialog label="Connect an agent" wide onClose={closeDialog}>
-          <ChatAgentPanel chat={dialog.chat} serverAlias={serverAlias} onClose={closeDialog} />
+        <ChatDialog label="Agents" wide onClose={closeDialog}>
+          <ChatAgentPanel chat={dialog.chat} serverAlias={serverAlias} onClose={closeDialog}
+            workspaceAgents={dialog.chat.workspaceAgents || null} agentsEnabled={!!agentsEnabled}
+            AgentMascot={dialog.chat.AgentMascot || null}
+            onMention={dialog.chat.onMention} />
         </ChatDialog>
       )}
     </div>

@@ -344,7 +344,7 @@ func (h *AgentsHandler) runnerCanRead(ns, cli, p string) bool {
 }
 
 func (h *AgentsHandler) enqueue(r *http.Request, ns, p string, m ChatMessage, a Agent) AgentCallState {
-	return h.enqueueChain(r, ns, p, m, a, agentChain{})
+	return h.enqueueChain(r, ns, p, m, a, firstAgentChain(r, m))
 }
 func (h *AgentsHandler) enqueueChain(r *http.Request, ns, p string, m ChatMessage, a Agent, chain agentChain) AgentCallState {
 	id := agentRandomID()
@@ -415,7 +415,7 @@ func (rt *agentRuntime) pruneLocked() {
 }
 
 func (h *AgentsHandler) manualCall(r *http.Request, ns, p string, m ChatMessage, a Agent) AgentCallState {
-	return h.manualCallChain(r, ns, p, m, a, agentChain{})
+	return h.manualCallChain(r, ns, p, m, a, firstAgentChain(r, m))
 }
 func (h *AgentsHandler) manualCallChain(r *http.Request, ns, p string, m ChatMessage, a Agent, chain agentChain) AgentCallState {
 	state := AgentCallState{ID: agentRandomID(), MessageID: m.ID, Handle: a.Handle, State: "manual"}
@@ -554,7 +554,7 @@ func (h *AgentsHandler) Dispatch(r *http.Request, ns, p string, m ChatMessage, c
 		h.systemNote(r, ns, p, m.ID, "This chat is only for "+owner+". Ask "+sortedHandles(refused)+" in another chat.", map[string]any{"agentNotice": owner})
 	}
 	for _, a := range targets {
-		calls = append(calls, h.call(r, ns, p, m, a, agentChain{}))
+		calls = append(calls, h.call(r, ns, p, m, a, firstAgentChain(r, m)))
 	}
 	return calls
 }
@@ -564,7 +564,9 @@ func (h *AgentsHandler) call(r *http.Request, ns, p string, m ChatMessage, a Age
 	if a.Mode == "manual" {
 		state := h.manualCallChain(r, ns, p, m, a, chain)
 		if state.State == "manual" {
-			h.systemNote(r, ns, p, m.ID, a.Handle+" needs you to copy its prompt. Choose Copy prompt on the card under the question, then paste it into your Claude or Codex session.", map[string]any{"agentNotice": a.Handle})
+			// One short line for readers who cannot see the asker's card (other
+			// people, the CLI). The page hides it where the card shows (Agents.jsx).
+			h.systemNote(r, ns, p, m.ID, a.Handle+" is waiting for someone to paste its prompt.", map[string]any{"agentNotice": a.Handle, "agentNoticeKind": "manual-waiting"})
 		}
 		return state
 	}
@@ -960,6 +962,10 @@ func (h *AgentsHandler) HandleAsk(w http.ResponseWriter, r *http.Request) {
 		chatJSONError(w, 404, "chat not found")
 		return
 	}
+	if owner := askChatOwner(string(data)); owner != "" && !strings.EqualFold(owner, a.Handle) {
+		chatJSONError(w, 409, "this chat is only for "+owner)
+		return
+	}
 	room := readCoordination(string(data))
 	if room.MaxTurns > 0 && room.Status != "completed" {
 		chatJSONError(w, 409, "named agents do not join crews")
@@ -980,12 +986,7 @@ func (h *AgentsHandler) HandleAsk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	message := doc.Messages[len(doc.Messages)-1]
-	state := AgentCallState{}
-	if a.Mode == "manual" {
-		state = h.manualCall(r, ns, p, message, a)
-	} else {
-		state = h.enqueue(r, ns, p, message, a)
-	}
+	state := h.call(r, ns, p, message, a, firstAgentChain(r, message))
 	agentJSON(w, map[string]any{"message": message, "call": state, "agent": a})
 }
 

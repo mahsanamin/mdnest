@@ -234,7 +234,40 @@ test('deleting a chat from the file tree gives the chat warning', async ({ page 
   }
 });
 
-test('the agent panel puts the typed intent into the prompt, and × or Esc closes it', async ({ page }) => {
+for (const viewport of [{ width: 1440, height: 900, label: 'desktop' }, { width: 390, height: 844, label: 'phone' }]) {
+  test(`Agents panel shows both kinds and a short join prompt on ${viewport.label}`, async ({ page }, testInfo) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await signIn(page);
+    const { plain, chat, title } = await seed(page);
+    const handle = `Panel-${Date.now().toString(36)}`;
+    const agentPath = `Agents/${handle}.md`;
+    try {
+      const definition = `---\nmdnest-agent: true\nhandle: ${handle}\nmode: manual\nknowledge: \n---\n\n## Prompt\nHelp with the sample.\n\n## Memory\n`;
+      expect((await api(page, 'POST', `/api/agents?ns=${NS}&path=${encodeURIComponent(agentPath)}`, definition)).status).toBe(201);
+      await page.goto(`/#!chats/${NS}/${chat}`);
+      await expect(page.locator('.chat-room-title h2')).toHaveText(title, { timeout: 20_000 });
+      await page.getByTestId('chat-agents-toggle').click();
+      const dialog = page.getByRole('dialog', { name: 'Agents', exact: true });
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByText('In this chat', { exact: true })).toBeVisible();
+      await expect(dialog.getByText('Add an agent', { exact: true })).toBeVisible();
+      await expect(dialog.getByTestId('chat-add-workspace')).toContainText('Workspace agent');
+      await expect(dialog.getByTestId('chat-add-workspace').getByTestId('chat-den-agent').first()).toBeVisible({ timeout: 15_000 });
+      await expect(dialog).toContainText('Your session');
+      await dialog.getByRole('button', { name: 'Your session', exact: true }).click();
+      await dialog.getByRole('radio', { name: 'Researcher' }).click();
+      const prompt = dialog.getByTestId('chat-agent-prompt');
+      await expect(prompt).toContainText(`mdnest chat join ${NS}/${chat} --as researcher`);
+      await expect(prompt).toContainText('Stay in the chat until a person says you are done.');
+      await page.screenshot({ path: testInfo.outputPath(`stepB-agents-${viewport.label}.png`), fullPage: true });
+      await dialog.getByRole('button', { name: 'Show full instructions' }).click();
+      await expect(prompt).toContainText('mdnest chat wait');
+    } finally { await cleanup(page, plain, chat, agentPath); }
+  });
+}
+
+test('the Agents panel puts the typed job into the short prompt, and × or Esc closes it', async ({ page }) => {
   test.setTimeout(90_000);
   await signIn(page);
   const { plain, chat, title } = await seed(page);
@@ -242,18 +275,24 @@ test('the agent panel puts the typed intent into the prompt, and × or Esc close
     await page.goto(`/#!chats/${NS}/${chat}`);
     await expect(page.locator('.chat-room-title h2')).toHaveText(title, { timeout: 20_000 });
 
-    const openBtn = page.locator('.chat-btn', { hasText: /Connect an agent|Agents/ }).first();
+    const openBtn = page.locator('.chat-btn', { hasText: /^Agents$/ }).first();
     await openBtn.click();
     const panel = page.locator('.chat-agent');
     await expect(panel).toBeVisible();
+    await expect(panel.locator('.chat-agent-head strong')).toHaveText('Agents');
+    await panel.getByRole('button', { name: 'Your session', exact: true }).click();
     await panel.locator('input[aria-label="Agent name"]').fill('reviewer');
-    await panel.locator('textarea.chat-agent-intent').fill('Review the API pull requests.');
-    const prompt = panel.locator('pre');
-    await expect(prompt).toContainText('You are reviewer in an mdnest chat');
+    await panel.getByRole('textbox', { name: 'Job', exact: true }).fill('Review the API pull requests.');
+    const prompt = panel.getByTestId('chat-agent-prompt');
+    await expect(prompt).toContainText('You are reviewer in an mdnest chat. Your job: Review the API pull requests.');
+    await expect(prompt).toContainText(`mdnest chat join`);
+    await expect(prompt).toContainText('--as reviewer');
+    // The full instructions stay one click away, for an older CLI.
+    await panel.getByRole('button', { name: 'Show full instructions', exact: true }).click();
     await expect(prompt).toContainText('Your job in this chat:\n  Review the API pull requests.');
     await expect(prompt).toContainText('--as reviewer --pick auto');
 
-    // A visible close button, not only "click Connect an agent again".
+    // A visible close button, not only "click Agents again".
     await panel.locator('.chat-agent-close').click();
     await expect(panel).toHaveCount(0);
 
@@ -273,35 +312,43 @@ test('the agent panel puts the typed intent into the prompt, and × or Esc close
   }
 });
 
-// Connect an agent is a popup, reachable from a right-click on a chat in the
+// Agents is a popup, reachable from a right-click on a chat in the
 // list without opening that chat first, and it never pushes the messages down.
-test('right-click a chat to connect an agent, in a popup', async ({ page }) => {
+test('right-click a chat to open Agents, and mention a workspace agent there', async ({ page }) => {
   test.setTimeout(90_000);
   await signIn(page);
   const a = await seed(page);
   const b = await seed(page);
+  const handle = `Right-${Date.now().toString(36)}`, agentPath = `Agents/${handle}.md`;
   try {
+    const definition = `---\nmdnest-agent: true\nhandle: ${handle}\nmode: manual\n---\n\n## Prompt\nHelp.\n\n## Memory\n`;
+    expect((await api(page, 'POST', `/api/agents?ns=${NS}&path=${encodeURIComponent(agentPath)}`, definition)).status).toBe(201);
     await page.goto(`/#!chats/${NS}/${a.chat}`);
     await expect(page.locator('.chat-room-title h2')).toHaveText(a.title, { timeout: 20_000 });
     const messagesTop = (await page.locator('.chat-messages').boundingBox()).y;
 
     await page.locator('.chat-list-item', { hasText: b.title }).click({ button: 'right' });
-    await page.locator('.context-menu-item', { hasText: 'Connect an agent…' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Connect an agent' });
+    await page.locator('.context-menu-item', { hasText: 'Agents…' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Agents' });
     await expect(dialog).toBeVisible();
     await expect(dialog.locator('.chat-agent-sub')).toContainText(b.title);
+    await dialog.getByRole('button', { name: 'Your session', exact: true }).click();
     await dialog.locator('input[aria-label="Agent name"]').fill('helper');
     // The prompt is for the right-clicked chat, not the open one.
-    await expect(dialog.locator('pre')).toContainText(`${NS}/${b.chat} --as helper`);
+    await expect(dialog.getByTestId('chat-agent-prompt')).toContainText(`${NS}/${b.chat} --as helper`);
     // The open chat stays where it was, underneath.
     await expect(page.locator('.chat-room-title h2')).toHaveText(a.title);
     expect((await page.locator('.chat-messages').boundingBox()).y).toBe(messagesTop);
     await expect(page.locator('.chat-room .chat-agent')).toHaveCount(0);
 
-    await dialog.locator('.chat-agent-close').click();
+    // Mention opens the right-clicked chat and writes its @handle into that
+    // chat's draft, not the chat still visible underneath the popup.
+    await dialog.getByTestId('chat-den-agent').filter({ hasText: `@${handle}` }).getByRole('button', { name: 'Mention' }).click();
     await expect(dialog).toHaveCount(0);
+    await expect(page.locator('.chat-room-title h2')).toHaveText(b.title);
+    await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue(`@${handle} `);
   } finally {
-    await cleanup(page, a.plain, a.chat, b.plain, b.chat);
+    await cleanup(page, a.plain, a.chat, b.plain, b.chat, agentPath);
   }
 });
 
@@ -398,7 +445,7 @@ test('right-click on a chat in the list: copy its path, and delete another chat 
     const menu = page.locator('.context-menu');
     await expect(menu).toBeVisible();
     await expect(menu.locator('.context-menu-title')).toHaveText(b.title);
-    await expect(menu.locator('.context-menu-item')).toHaveText(['Pin to the Pinned tab', 'Connect an agent…', 'Open as note', 'Copy path for CLI', 'Delete chat']);
+    await expect(menu.locator('.context-menu-item')).toHaveText(['Pin to the Pinned tab', 'Agents…', 'Open as note', 'Copy path for CLI', 'Delete chat']);
 
     await menu.locator('.context-menu-item', { hasText: 'Copy path for CLI' }).click();
     await expect(menu).toBeHidden();
@@ -444,21 +491,27 @@ test('an agent\'s working status shows on one quiet line, and its post clears it
   }
 });
 
-test('a role template fills the agent name and its trait into the prompt', async ({ page }) => {
+test('a job preset fills the name and job into the prompt', async ({ page }) => {
   test.setTimeout(90_000);
   await signIn(page);
   const { plain, chat, title } = await seed(page);
   try {
     await page.goto(`/#!chats/${NS}/${chat}`);
     await expect(page.locator('.chat-room-title h2')).toHaveText(title, { timeout: 20_000 });
-    await page.locator('.chat-btn', { hasText: /Connect an agent|Agents/ }).first().click();
+    await page.locator('.chat-btn', { hasText: /^Agents$/ }).first().click();
     const panel = page.locator('.chat-agent');
+    await panel.getByRole('button', { name: 'Your session', exact: true }).click();
     const name = panel.locator('input[aria-label="Agent name"]');
-    const intent = panel.locator('textarea.chat-agent-intent');
-    const prompt = panel.locator('pre');
+    const intent = panel.getByRole('textbox', { name: 'Job', exact: true });
+    const prompt = panel.getByTestId('chat-agent-prompt');
 
+    // The general presets come first; the software team keeps its own group.
+    await expect(panel.getByTestId('chat-job-presets').locator('.chat-role')).toHaveText(['Coordinator', 'Researcher', 'Writer', 'Reviewer', 'Helper']);
     await panel.locator('.chat-role', { hasText: 'Lead Coder' }).click();
     await expect(name).toHaveValue('lead-coder');
+    // A preset shows its job in one line; the full text sits behind Edit job.
+    await expect(panel.locator('.chat-agent-job-line')).toHaveText(/You lead the coding/);
+    await panel.locator('.chat-agent-job summary').click();
     await expect(intent).toHaveValue(/You lead the coding/);
     await expect(prompt).toContainText('You are lead-coder in an mdnest chat');
     await expect(prompt).toContainText('start helper coders as your own sub-agents');
@@ -466,7 +519,8 @@ test('a role template fills the agent name and its trait into the prompt', async
     // Switching role swaps the untouched defaults.
     await panel.locator('.chat-role', { hasText: /^Coder$/ }).click();
     await expect(name).toHaveValue('coder-1');
-    await expect(intent).toHaveValue(/You do one task your lead gives you/);
+    // The new preset folds Edit job back to its one-line summary.
+    await expect(panel.locator('.chat-agent-job-line')).toHaveText(/You do one task your lead gives you/);
     await expect(panel.locator('.chat-role.active')).toHaveText('Coder');
 
     // Clicking the active role again clears it.
@@ -487,12 +541,13 @@ test('copying the prompt saves the agent\'s role, and wait repeats it to that ag
   try {
     await page.goto(`/#!chats/${NS}/${chat}`);
     await expect(page.locator('.chat-room-title h2')).toHaveText(title, { timeout: 20_000 });
-    await page.locator('.chat-btn', { hasText: /Connect an agent|Agents/ }).first().click();
+    await page.locator('.chat-btn', { hasText: /^Agents$/ }).first().click();
     const panel = page.locator('.chat-agent');
+    await panel.getByRole('button', { name: 'Your session', exact: true }).click();
     await panel.locator('.chat-role', { hasText: 'Lead QA' }).click();
     await panel.getByRole('button', { name: 'Copy prompt' }).click();
 
-    const saved = panel.getByTestId('chat-agent-saved');
+    const saved = panel.getByTestId('chat-agents-here');
     await expect(saved).toContainText('lead-qa');
     await expect(saved).toContainText('You lead testing');
     // It is kept in the note itself, so it outlives a restart.
@@ -506,15 +561,15 @@ test('copying the prompt saves the agent\'s role, and wait repeats it to that ag
     expect(waited.text).toContain('(reminder for lead-qa) Your role in this chat: You lead testing');
 
     // Removing it from the panel takes it out of the note.
-    await saved.getByRole('button', { name: "Remove lead-qa's role" }).click();
-    await expect(panel.getByTestId('chat-agent-saved')).toHaveCount(0);
+    await saved.getByRole('button', { name: "Remove lead-qa's job" }).click();
+    await expect(saved).not.toContainText('lead-qa');
     expect((await api(page, 'GET', `/api/note?${qs}`)).text).not.toContain('agents:');
   } finally {
     await cleanup(page, plain, chat);
   }
 });
 
-test('an external CLI role appears in open Agents and its prompt can be edited', async ({ page }) => {
+test('an external CLI role appears in open Agents and its job can be edited', async ({ page }) => {
   test.setTimeout(90_000);
   await signIn(page);
   const { plain, chat, title } = await seed(page);
@@ -522,22 +577,22 @@ test('an external CLI role appears in open Agents and its prompt can be edited',
   try {
     await page.goto(`/#!chats/${NS}/${chat}`);
     await expect(page.locator('.chat-room-title h2')).toHaveText(title, { timeout: 20_000 });
-    await page.locator('.chat-btn', { hasText: /Connect an agent|Agents/ }).first().click();
+    await page.locator('.chat-btn', { hasText: /^Agents$/ }).first().click();
     const panel = page.locator('.chat-agent');
     // This is the same supported /role request issued by the CLI. No agent
     // process or real provider is started by this regression.
     expect((await api(page, 'POST', `/api/chat?${qs}&as=builder`, '/role Review the implementation')).status).toBe(200);
-    await expect(panel.getByTestId('chat-agent-saved')).toContainText('builder', { timeout: 10_000 });
-    await panel.getByRole('button', { name: "Edit builder's prompt" }).click();
+    await expect(panel.getByTestId('chat-agents-here')).toContainText('builder', { timeout: 10_000 });
+    await panel.getByRole('button', { name: "Edit builder's job" }).click();
     await expect(panel.getByRole('textbox', { name: 'Agent name' })).toHaveValue('builder');
     const prompt = 'Review "quoted inputs".\nThen check cleanup and permissions.';
-    await panel.getByRole('textbox', { name: 'What this agent should do' }).fill(prompt);
-    await panel.getByRole('button', { name: 'Save prompt', exact: true }).click();
-    await expect(panel.getByRole('button', { name: 'Save prompt', exact: true })).toBeEnabled();
+    await panel.getByRole('textbox', { name: 'Job', exact: true }).fill(prompt);
+    await panel.getByRole('button', { name: 'Save job', exact: true }).click();
+    await expect(panel.getByRole('button', { name: 'Save job', exact: true })).toBeEnabled();
     const saved = JSON.parse((await api(page, 'GET', `/api/chat?${qs}`)).text);
     expect(saved.prompts.builder).toBe(prompt);
-    await panel.getByRole('button', { name: "Edit builder's prompt" }).click();
-    await expect(panel.getByRole('textbox', { name: 'What this agent should do' })).toHaveValue(prompt);
+    await panel.getByRole('button', { name: "Edit builder's job" }).click();
+    await expect(panel.getByRole('textbox', { name: 'Job', exact: true })).toHaveValue(prompt);
     await page.screenshot({ path: '../browser-results/agent-prompt-edit.png', fullPage: true });
   } finally { await cleanup(page, plain, chat); }
 });
@@ -787,7 +842,7 @@ test('single mode shows no members control and no private option', async ({ page
     await expect(page.locator('.chat-room-title h2')).toHaveText(title, { timeout: 20_000 });
     await expect(page.locator('[data-testid=chat-members-toggle]')).toHaveCount(0);
     await page.locator('.chat-list-item', { hasText: title }).click({ button: 'right' });
-    await expect(page.locator('.context-menu-item', { hasText: 'Connect an agent…' })).toBeVisible();
+    await expect(page.locator('.context-menu-item', { hasText: 'Agents…' })).toBeVisible();
     await expect(page.locator('.context-menu-item', { hasText: 'Members…' })).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(page.locator('.chat-list-lock')).toHaveCount(0);

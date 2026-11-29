@@ -59,7 +59,7 @@ func TestAgentsMemoryRejectsExpiredCallsAndRunnerHeartbeats(t *testing.T) {
 			h.runtime.now = func() time.Time { return now }
 			a, _ := parseAgent("Agents/Expert.md", definition)
 			key := runnerKey("notes", "test_runner")
-			job := &agentCall{AgentCallState: AgentCallState{ID: "memory_call", State: "running"}, ns: "notes", path: "Shared/room.md", question: "Remember the review", agent: a, caller: "single", runner: key, lease: "test_lease", started: now, created: now, headers: http.Header{}}
+			job := &agentCall{AgentCallState: AgentCallState{ID: "memory_call", State: "running"}, ns: "notes", path: "Shared/room.md", question: "Remember the review", chain: agentChain{humanRememberOK: true}, agent: a, caller: "single", runner: key, lease: "test_lease", started: now, created: now, headers: http.Header{}}
 			seen := now
 			switch kind {
 			case "manual expired":

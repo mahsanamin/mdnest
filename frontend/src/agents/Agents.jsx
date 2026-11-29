@@ -4,10 +4,12 @@ import { shellQuote } from '../chat.js';
 import { listAgents, saveAgent, askAgent, askSelection } from './agentsApi.js';
 import { agentNote, manualPrompt, agentCallView, agentTargets, agentStatusLine } from './agents.js';
 import { mascots, mascotStates } from './mascots/index.js';
+import { JOB_PRESETS, applyJob, jobById } from '../chatRoles.js';
 import { sanitizeSvg } from '../sanitize.js';
 import './Agents.css';
 
 export { listAgents, askAgent };
+export { hideManualNotice, agentTargets } from './agents.js';
 
 const mascotChoices = mascots.map((m) => m.id);
 export function Mascot({ id = 'owl', state = 'idle', size = 32 }) {
@@ -23,7 +25,14 @@ export function AgentCalls({ message, agents, calls = [], chat, serverAlias, cre
   // shown on the reply's own calls if this client started it.
   const fromAgent = agents.some((a) => a.handle.toLowerCase() === message.author.toLowerCase());
   const targets = fromAgent || message.author === 'System' ? [] : agentTargets(agents, message.text, askOwner).filter((a) => a.handle.toLowerCase() !== message.author.toLowerCase());
-  if (crew || !targets.length) return null;
+  // A Manual reply id exists only for the person who asked. Other readers
+  // see the one-line waiting note in the chat, not a second no-ID card.
+  const visible = targets.filter((a) => {
+    if (a.mode !== 'manual') return true;
+    const call = calls.find((c) => c.messageId === message.id && c.handle.toLowerCase() === a.handle.toLowerCase());
+    return !call || call.state !== 'manual' || !!call.id;
+  });
+  if (crew || !visible.length) return null;
   const copy = async (a, call) => {
     try {
       const result = await copyPlainText(manualPrompt(a, serverAlias, chat.ns, chat.path, message.text, call?.id || ''));
@@ -31,7 +40,7 @@ export function AgentCalls({ message, agents, calls = [], chat, serverAlias, cre
       setCopied(a.handle); setError('');
     } catch (e) { setError(e.message); }
   };
-  return <div className="agent-call-list">{targets.map((a) => {
+  return <div className="agent-call-list">{visible.map((a) => {
     const call = calls.find((c) => c.messageId === message.id && c.handle.toLowerCase() === a.handle.toLowerCase());
     const view = agentCallView(a, call);
     const manual = a.mode === 'manual' && a.runnable && (!call || (call.state === 'manual' && !!call.id));
@@ -128,7 +137,24 @@ export function AskSelection({ ns, path, selection, heading, onBeforeAsk, onAske
   </section></div>;
 }
 
-const emptyAgent = { handle: '', title: '', mascot: 'owl', mode: 'manual', cli: 'claude', model: '', knowledge: '', canWrite: false, prompt: '', memory: '' };
+const emptyAgent = { handle: '', title: '', mascot: 'owl', mode: 'manual', cli: 'claude', model: '', knowledge: '', canWrite: false, prompt: '', memory: '', job: '' };
+
+// The same job presets as the chat's Agents panel (chatRoles.js). Picking one
+// fills the job text and records the preset, which is how a Coordinator is
+// marked (it then receives @all in chats).
+function JobPresets({ form, setForm }) {
+  return <fieldset className="agents-job-presets"><legend>Start from a job</legend>
+    <div className="agents-job-list" role="radiogroup" aria-label="Start from a job">
+      {JOB_PRESETS.map((j) => <button type="button" key={j.id} role="radio" aria-checked={form.job === j.id} title={j.description}
+        className={form.job === j.id ? 'active' : ''}
+        onClick={() => setForm((f) => {
+          const next = applyJob({ name: '', job: f.prompt, prevId: f.job }, f.job === j.id ? '' : j.id);
+          return { ...f, prompt: next.job, job: f.job === j.id ? '' : j.id };
+        })}>{j.label}</button>)}
+    </div>
+    {form.job && <p className="agents-job-desc">{jobById(form.job)?.description}</p>}
+  </fieldset>;
+}
 
 export default function Agents({ ns, onClose, onSaved }) {
   const [data, setData] = useState(null);
@@ -176,7 +202,7 @@ export default function Agents({ ns, onClose, onSaved }) {
     {!data && !error && <p role="status">Loading agents...</p>}
     {form ? <form onSubmit={save}>
       <h3>{form.path ? `Edit @${form.handle}` : 'Create an agent'}</h3>
-      <p className="agents-warning">Everyone who can use this agent can see its prompt and memory. Don't put secrets here.</p>
+      <p className="agents-warning">Everyone who can use this agent can see its job and memory. Don't put secrets here.</p>
       <div className="agents-fields">
         <label>Handle<input value={form.handle} onChange={(e) => field('handle', e.target.value)} required pattern="[a-zA-Z0-9][a-zA-Z0-9-]{1,31}" maxLength={32} autoComplete="off" /></label>
         <label>Title<input value={form.title} onChange={(e) => field('title', e.target.value)} maxLength={160} /></label>
@@ -186,7 +212,8 @@ export default function Agents({ ns, onClose, onSaved }) {
         <label>Knowledge folder<input value={form.knowledge} onChange={(e) => field('knowledge', e.target.value)} placeholder="Empty means the whole workspace" /><small>Only notes the caller can read will be used.</small></label>
       </div>
       <fieldset><legend>Mascot</legend><div className="agents-mascots">{mascotChoices.map((id) => <button type="button" key={id} aria-label={id} aria-pressed={form.mascot === id} title={id} onClick={() => field('mascot', id)}><Mascot id={id} size={32} /></button>)}</div><Mascot id={form.mascot} size={96} /></fieldset>
-      <label>Prompt<textarea rows={8} value={form.prompt} onChange={(e) => field('prompt', e.target.value)} /></label>
+      <JobPresets form={form} setForm={setForm} />
+      <label>Job<textarea rows={8} value={form.prompt} onChange={(e) => field('prompt', e.target.value)} /></label>
       <label>Memory<textarea rows={4} value={form.memory} onChange={(e) => field('memory', e.target.value)} maxLength={8192} /></label>
       <label className="agents-checkbox"><input type="checkbox" checked={form.canWrite} onChange={(e) => field('canWrite', e.target.checked)} />Allow creating and editing notes inside the knowledge folder. Never allow delete.</label>
       <footer><button className="chat-btn" type="button" disabled={busy} onClick={() => { if (window.confirm('Discard the unsaved agent form?')) setForm(null); }}>Cancel</button><button className="chat-btn agents-primary" disabled={busy}>{busy ? 'Saving...' : 'Save agent'}</button></footer>

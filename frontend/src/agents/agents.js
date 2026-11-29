@@ -7,6 +7,9 @@ const sectionText = (text) => String(text || '').replace(/^(\\*)(## (?:Prompt|Me
 // JSON-quoted scalar values are decoded by the agent's flat front matter reader.
 export function agentNote(agent) {
   const fields = { 'mdnest-agent': true, handle: agent.handle, title: agent.title, mascot: agent.mascot, mode: agent.mode, cli: agent.cli, model: agent.model, knowledge: agent.knowledge, 'can-write': !!agent.canWrite };
+  // The preset a definition started from. Only written when set, so a
+  // definition saved without one is byte-identical to before.
+  if (agent.job) fields.job = agent.job;
   return `---\n${Object.entries(fields).map(([k, v]) => `${k}: ${typeof v === 'boolean' ? v : JSON.stringify(String(v || ''))}`).join('\n')}\n---\n\n## Prompt\n\n${sectionText(agent.prompt)}\n\n## Memory\n\n${sectionText(agent.memory)}\n`;
 }
 
@@ -59,6 +62,22 @@ export function timeAgo(iso, now = Date.now()) {
   const h = Math.round(m / 60);
   if (h < 24) return `${h} h ago`;
   return `${Math.round(h / 24)} d ago`;
+}
+
+// The server saves one line, "<handle> is waiting for someone to paste its
+// prompt.", for readers who cannot see the Manual card (other people, the
+// CLI). On the page it is hidden where it would repeat the card: for the
+// person whose card offers Copy prompt (their call has an id), and for
+// everyone once that agent has answered after the question.
+export function hideManualNotice(message, messages, calls = []) {
+  if (message?.meta?.agentNoticeKind !== 'manual-waiting') return false;
+  const handle = String(message.meta.agentNotice || '').toLowerCase();
+  const question = message.reply_to || message.replyTo;
+  if (calls.some((c) => c.handle?.toLowerCase() === handle && c.messageId === question && (
+    (c.state === 'manual' && c.id) || c.state === 'failed' || c.state === 'completed'
+  ))) return true;
+  const at = messages.findIndex((m) => m.id === question);
+  return at >= 0 && messages.slice(at + 1).some((m) => m.author?.toLowerCase() === handle && m.meta?.globalAgent);
 }
 
 export function agentCallView(agent, call) {

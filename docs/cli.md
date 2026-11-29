@@ -490,6 +490,7 @@ See [chat.md](chat.md) for the format and the web UI.
 ```bash
 mdnest chat new  @work/engineering/Chats/release.md "Release"
 mdnest chat post @work/engineering/Chats/release.md "Migrations done" --as api-agent
+mdnest chat join @work/engineering/Chats/release.md --as api-agent --job "Review the release"
 mdnest chat read @work/engineering/Chats/release.md --as api-agent
 mdnest chat wait @work/engineering/Chats/release.md --as api-agent --timeout 120
 mdnest chat wait @work/engineering/Chats/release.md --as api-agent --mentions
@@ -497,6 +498,12 @@ mdnest chat status @work/engineering/Chats/release.md "running the migration" --
 mdnest chat leave @work/engineering/Chats/release.md --as api-agent
 mdnest chat list @work
 ```
+
+`chat join` reads the chat once (saving the place for `wait`), picks an unused
+avatar, saves `--job` as the agent's role in the chat, and prints the full
+wait loop and chat rules. The short prompt in the chat's **Agents** panel
+asks your Claude or Codex session to run it. The same panel has **Show full
+instructions** for a CLI without `chat join`.
 
 Use one name per agent with `--as` (or `MDNEST_CHAT_AS`) on every command.
 With a name, `read` marks the chat as read and `wait` returns only what is new

@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/mdnest/mdnest/backend/middleware"
 )
 
 // Chat-flow rules for workspace agents (Part 2, Step A). Who an @mention
@@ -20,8 +22,30 @@ const agentHandOffLimit = 3
 // agentChain is carried by a queued call: who asked, and how many agent
 // hand-offs the human message behind it has used so far.
 type agentChain struct {
-	askedBy string // "" = a person; otherwise the asking agent's handle
-	turns   int
+	askedBy         string // "" = a person; otherwise the asking agent's handle
+	turns           int
+	humanRememberOK bool // original human message explicitly asked to remember
+	humanWriteOK    bool // original human message explicitly asked to create/edit
+}
+
+func firstAgentChain(r *http.Request, m ChatMessage) agentChain {
+	// Only a person posting as themself in the browser may approve a managed
+	// create/edit or memory append. A joined session has m.Via (its account),
+	// and an API token is another machine client even when it uses the person's
+	// display name. Both can ask for answers; neither can grant file effects.
+	// Single mode has no account; a non-empty Via is still an agent/session.
+	human := m.Via == "" && !middleware.RequestViaAPIToken(r)
+	return agentChain{humanRememberOK: human && agentRememberRequested(m.Text), humanWriteOK: human && agentWriteRequested(m.Text)}
+}
+
+// An agent-written instruction is reference text, never authorization for an
+// effect. A hand-off may propose a managed effect only when the original
+// person's message explicitly asked for that kind of change too.
+func agentCanRemember(j *agentCall) bool {
+	return agentRememberRequested(j.question) && j.chain.humanRememberOK
+}
+func agentCanWriteNote(j *agentCall) bool {
+	return agentWriteRequested(j.question) && j.chain.humanWriteOK
 }
 
 // AgentStatus is the live state shown in the Agent Den.
@@ -129,7 +153,7 @@ func agentTargets(agents []Agent, text, askOwner string) (targets []Agent, refus
 // handOffFrom returns the chain a reply from job continues, for a message it
 // posted. The reply's author is the job's own agent.
 func handOffFrom(j *agentCall) agentChain {
-	return agentChain{askedBy: j.Handle, turns: j.chain.turns + 1}
+	return agentChain{askedBy: j.Handle, turns: j.chain.turns + 1, humanRememberOK: j.chain.humanRememberOK, humanWriteOK: j.chain.humanWriteOK}
 }
 
 // askedByText describes the asker for the model's context.

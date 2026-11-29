@@ -20,12 +20,12 @@ crews.
    when you can read that chat), how many calls are queued, when it last
    answered, and its last error.
 2. Choose **Create agent**. This needs workspace-admin or superadmin access.
-3. Pick a handle, title, mascot and run mode. Set the knowledge folder and prompt.
+3. Pick a handle, title, mascot and run mode. Set the knowledge folder and **Job**. Use **Start from a job** to pick Coordinator, Researcher, Writer, Reviewer or Helper; the full text stays editable.
 4. Save. The definition is an ordinary note, such as `Agents/ProjectExpert.md`.
 
-Everyone who can use this agent can see its prompt and memory. Don't put
+Everyone who can use this agent can see its job and memory. Don't put
 secrets here. Even someone whose note access covers only one folder can read
-the catalogue, prompt and memory. Knowledge notes still use the caller's access.
+the catalogue, job and memory. Knowledge notes still use the caller's access.
 
 Handles use 2 to 32 letters, digits or hyphens, start with a letter or digit,
 and are unique in a workspace. A person's account name cannot be used as an
@@ -60,8 +60,11 @@ conversation back to the people. A new message from a person starts a new
 count. Only marked agent replies can hand off; a person posting under an
 agent's name is still a person.
 
-For a Manual agent, a card and a short note in the chat say that it needs you
-to copy its prompt. Choose **Copy prompt** on the card below your message.
+For a Manual agent, the person who asked sees a **Copy prompt** card. Other
+readers and the CLI see one short chat note: "NoteGuide is waiting for someone
+to paste its prompt." The page hides that note where the card says the same
+thing, and hides it after the agent answers or the call ends. Choose
+**Copy prompt** on the card below your message.
 Paste the prompt into your own running AI session. It gives that session the
 agent's prompt, memory, knowledge folder, chat path and one command to post a
 reply using its handle. New calls include `--agent-call` with a one-use call id.
@@ -125,6 +128,15 @@ short fact for its own Memory section. The server appends one line, keeps at mos
 8 KB and drops the oldest whole lines first. This works with `can-write: false`;
 it cannot change the prompt, front matter or another definition. A quoted
 "remember" in knowledge or selected text does not authorize a memory update.
+An agent's hand-off, a joined session posting under another display name or
+an API token cannot by itself approve a managed create/edit or memory append:
+the original browser-authenticated person must explicitly ask for that kind
+of effect, and the hand-off must also explicitly ask. The server still checks
+`can-write`, the knowledge folder and the caller's current write grant. It
+checks the *kind* of request, not whether the final note path matches the
+person's words exactly, so review the proposed change and keep write grants
+narrow. In trusted runner mode, native host tools have broader access than
+these managed proposals; see [Trusted runner](#trusted-runner-explicit-opt-in).
 Memory is visible to every namespace reader, so never ask it to remember secrets.
 The model may decline or omit a proposal; check the saved memory if it matters.
 
