@@ -197,14 +197,15 @@ func (h *AgentsHandler) runOpenRouter(job agentCall) {
 	var answer string
 	err := h.asCaller(&job, func(caller *http.Request) error {
 		a, ok := h.find(caller, job.ns, job.Handle)
-		if !ok || a.Mode != "openrouter" || a.ETag != job.agent.ETag || !a.Runnable {
+		if !ok || a.Mode != "openrouter" || !sameAgentPolicy(a, job.agent) || !a.Runnable {
 			return errors.New("the agent definition changed")
 		}
 		supplied, err := h.buildContext(caller, caller, &job, a)
 		if err != nil {
 			return errors.New("the caller context is unavailable")
 		}
-		payload, err := json.Marshal(map[string]any{"model": a.Model, "max_tokens": p.config.MaxTokens, "messages": []map[string]string{{"role": "system", "content": supplied.Instruction + "\nAgent prompt:\n" + supplied.Prompt + "\nAgent memory:\n" + supplied.Memory}, {"role": "user", "content": agentProviderContext(supplied)}}})
+		h.rememberReadVersions(&job, supplied)
+		payload, err := json.Marshal(map[string]any{"model": a.Model, "max_tokens": p.config.MaxTokens, "messages": []map[string]string{{"role": "system", "content": supplied.Instruction + "\nAgent prompt:\n" + supplied.Prompt}, {"role": "user", "content": agentProviderContext(supplied)}}})
 		if err != nil {
 			return errors.New("the context could not be prepared")
 		}
@@ -263,10 +264,14 @@ func (h *AgentsHandler) runOpenRouter(job agentCall) {
 	h.runtime.mu.Unlock()
 	err = h.asCaller(&job, func(caller *http.Request) error {
 		a, ok := h.find(caller, job.ns, job.Handle)
-		if !ok || a.Mode != "openrouter" || a.ETag != job.agent.ETag {
+		if !ok || a.Mode != "openrouter" || !sameAgentPolicy(a, job.agent) {
 			return errors.New("the agent definition changed before the reply")
 		}
-		_, status, _ := h.chat.appendStructuredMessage(caller, job.ns, job.path, job.Handle, runnerLabel(caller), answer, chatPostOptions{agentWrite: true, ReplyTo: job.MessageID, Meta: map[string]any{"globalAgent": job.Handle, "agentCall": job.ID, "agentMode": "openrouter"}})
+		managed, err := h.applyManagedAnswer(caller, &job, answer)
+		if err != nil {
+			return err
+		}
+		_, status, _ := h.chat.appendStructuredMessage(caller, job.ns, job.path, job.Handle, runnerLabel(caller), managed, chatPostOptions{agentWrite: true, ReplyTo: job.MessageID, Meta: map[string]any{"globalAgent": job.Handle, "agentCall": job.ID, "agentMode": "openrouter"}})
 		if status != 0 {
 			return errors.New("the reply was refused")
 		}
@@ -280,11 +285,12 @@ func (h *AgentsHandler) runOpenRouter(job agentCall) {
 	current.State = "completed"
 	current.finished = h.runtime.now()
 	current.headers = nil
+	current.versions = nil
 	current.question = ""
 	current.agent = Agent{}
 	h.runtime.mu.Unlock()
 }
 func agentProviderContext(supplied agentContext) string {
-	data, _ := json.Marshal(map[string]any{"question": supplied.Question, "chatPath": supplied.ChatPath, "messages": supplied.Messages, "knowledge": supplied.Knowledge, "files": supplied.Files})
+	data, _ := json.Marshal(map[string]any{"canWrite": supplied.CanWrite, "knowledgeFolder": supplied.KnowledgeFolder, "memory": supplied.Memory, "question": supplied.Question, "chatPath": supplied.ChatPath, "messages": supplied.Messages, "knowledge": supplied.Knowledge, "files": supplied.Files})
 	return string(data)
 }

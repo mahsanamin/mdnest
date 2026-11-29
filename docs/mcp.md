@@ -13,7 +13,11 @@ in a readable chat and waits up to 30 seconds by default (330 seconds at most).
 If it is still pending, call it again with `call_id` instead of another question.
 Manual mode returns the public prompt and one-use reply instructions: use
 `post_chat` with `agent_call` equal to that id, on the same account that asked.
-The id does not grant general chat or note write access. The host runner uses
+The id does not grant general chat or note write access. A Manual `post_chat`
+text can use the [managed JSON answer format](api.md#managed-answer-format) for
+one explicitly requested memory fact or checked note create. Managed Login and
+OpenRouter replies use the same server-side memory and write checks, without
+enabling tools for the model. The host runner uses
 its own CLI, not an MCP command provided by the caller. Normal MCP note, move
 and copy tools cannot bypass admin-only definition editing. See [Named workspace
 agents](agents-global.md).

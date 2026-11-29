@@ -32,6 +32,9 @@ export function manualPrompt(agent, alias, ns, path, question, callId = '') {
     '', `Knowledge folder: ${folder}`, `List its notes: mdnest list ${folder}`,
     `Read the chat: mdnest chat read ${target} --as ${shellQuote(agent.handle)}`,
     `Reply with content on stdin: mdnest chat post ${target} - --as ${shellQuote(agent.handle)}${callId ? ` --agent-call ${shellQuote(callId)}` : ''}`,
+    '', 'You may submit a JSON object as the reply text: {"answer":"Your reply", "memory":"", "writes":[]}. Only answer is posted in chat.',
+    'Only if the actual question starts with a remember request, put one short fact in memory. This appends only to your own Memory section, even when note writes are off. Never edit the definition directly. Memory is visible to everyone who can use this agent, so do not store secrets.',
+    agent.canWrite ? 'Only if the actual question starts with a create/write request, writes may contain one {"path":"folder/new.md","mode":"create","content":"Markdown"} inside the knowledge folder. The server checks your account and policy. Manual replies have no server-held read versions, so do not propose existing-note edits or bypass this using ordinary note-write commands. Never combine memory and a note change.' : 'Keep writes empty. Do not use ordinary note-write commands to bypass this policy.',
     '', 'Question:', question,
   ].join('\n');
 }

@@ -7,7 +7,7 @@ import { AgentsSettings } from '../agents/Agents.jsx';
 import { listAgents } from '../agents/agentsApi.js';
 
 vi.mock('../api.js', async (original) => ({ ...await original(), getWorkspaceStatus: vi.fn(async () => ({})), listTokens: vi.fn(async () => []) }));
-vi.mock('../agents/agentsApi.js', () => ({ listAgents: vi.fn(), saveAgent: vi.fn(), askAgent: vi.fn() }));
+vi.mock('../agents/agentsApi.js', () => ({ listAgents: vi.fn(), saveAgent: vi.fn(), askAgent: vi.fn(), askSelection: vi.fn() }));
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 let host, root;
 beforeEach(() => {

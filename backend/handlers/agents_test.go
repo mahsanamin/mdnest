@@ -53,6 +53,56 @@ func TestAgentsConfigAndUnknownModes(t *testing.T) {
 	}
 }
 
+func TestAgentsBoundedProtocolDoesNotBorrowDefinitionLocks(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "notes/Agents"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "notes/Agents/room.md"), []byte("---\nmdnest-chat: true\n---\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	st, err := storage.NewLocalStorage(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := NewAgentsHandler(st, NewNoteHandler(st))
+	for _, path := range []string{"/api/agents/memory", "/api/agents/result", "/api/agents/selection", "/api/agents/claim", "/api/agents/ask", "/api/chat"} {
+		t.Run(path, func(t *testing.T) {
+			request := httptest.NewRequest("POST", path+"?ns=notes&path=Agents/room.md", strings.NewReader("{}"))
+			if path == "/api/chat" {
+				request.Header.Set(AgentCallHeader, "bounded-call")
+			}
+			h.Guard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if agentRequest(r).locked {
+					t.Error("protocol borrowed a definition lock before its own bounded operations")
+				}
+				w.WriteHeader(204)
+			})).ServeHTTP(httptest.NewRecorder(), request)
+		})
+	}
+}
+
+func TestAgentsAskGrantCleanupPrefersExactDiskSpelling(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{"Chats", "chats"} {
+		if err := os.MkdirAll(filepath.Join(root, "notes", dir), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "notes/Chats/ask-Expert-2.md"), []byte("example"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	st, err := storage.NewLocalStorage(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for input, expected := range map[string]string{"chats": "chats", "Chats": "Chats", "cHaTs/ASK-EXPERT-2.MD": "Chats/ask-Expert-2.md", "Shared": "Shared"} {
+		if actual := askGrantSourcePath(context.Background(), st, "notes", input); actual != expected {
+			t.Fatalf("%q resolved to %q, want %q", input, actual, expected)
+		}
+	}
+}
+
 type agentSlowBody struct {
 	entered, release chan struct{}
 	once             sync.Once

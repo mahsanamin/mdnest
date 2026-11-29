@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { copyPlainText } from '../mermaid-text.js';
 import { mentionsName, shellQuote } from '../chat.js';
-import { listAgents, saveAgent, askAgent } from './agentsApi.js';
+import { listAgents, saveAgent, askAgent, askSelection } from './agentsApi.js';
 import { agentNote, manualPrompt, agentCallView } from './agents.js';
 import { mascots, mascotStates } from './mascotCatalog.js';
 import { sanitizeSvg } from '../sanitize.js';
@@ -64,6 +64,53 @@ export function AgentsSettings({ ns, serverAlias }) {
     {commands.map((command) => <p className="agent-runner-command" key={command}><code>{command}</code><button className="chat-btn" onClick={() => copy(command)}>{copied === command ? 'Copied' : 'Copy command'}</button></p>)}
     <p>The first command stays in your terminal. The second installs a macOS launchd or Linux systemd user service. Each AI call uses an empty working folder and temporary HOME, with shell, file, MCP and custom tools disabled. Codex is unavailable until full tool isolation is verified.</p>
   </section>;
+}
+
+export function AskSelection({ ns, path, selection, heading, onBeforeAsk, onAsked, onClose }) {
+  const [data, setData] = useState(null);
+  const [handle, setHandle] = useState('');
+  const [question, setQuestion] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const dialog = useRef(null);
+  useEffect(() => {
+    let active = true;
+    listAgents(ns).then((value) => { if (active) { setData(value); setHandle(value.agents.find((a) => a.runnable)?.handle || ''); } }).catch((e) => { if (active) setError(e.message); });
+    return () => { active = false; };
+  }, [ns]);
+  useEffect(() => { const previous = document.activeElement; dialog.current?.focus(); return () => previous?.focus?.(); }, []);
+  const keyDown = (e) => {
+    if (e.key === 'Escape') { e.stopPropagation(); if (!busy) onClose(); }
+    if (e.key === 'Tab') {
+      const controls = [...dialog.current.querySelectorAll('button, select, textarea')].filter((n) => !n.disabled);
+      const first = controls[0], last = controls.at(-1);
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === dialog.current)) { e.preventDefault(); last?.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
+    }
+  };
+  const ask = async (e) => {
+    e.preventDefault(); setBusy(true); setError('');
+    try {
+      await onBeforeAsk();
+      const result = await askSelection(ns, path, handle, selection, heading || '', question);
+      onAsked(result.chat);
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  };
+  return <div className="agents-backdrop"><section className="agents-dialog" role="dialog" aria-modal="true" aria-labelledby="ask-selection-title" tabIndex={-1} ref={dialog} onKeyDown={keyDown}>
+    <header><h2 id="ask-selection-title">Ask an agent</h2><button className="chat-btn" disabled={busy} onClick={onClose}>Close</button></header>
+    <p className="agent-selection-source">{path}{heading ? ` (${heading})` : ''}</p>
+    <pre className="agent-selection-quote">{selection}</pre>
+    <p>This opens your private ask-chat for this agent. A new Login chat also includes the connected runner accounts so they can answer. The selected text is shared in that chat.</p>
+    {error && <p className="agents-error" role="alert">{error}</p>}
+    {!data && !error && <p role="status">Loading agents...</p>}
+    {data && <form onSubmit={ask}>
+      <label>Agent<select value={handle} required disabled={busy} onChange={(e) => setHandle(e.target.value)}><option value="" disabled>Choose an agent</option>{data.agents.map((a) => <option key={a.handle} value={a.handle} disabled={!a.runnable}>@{a.handle} ({a.mode || 'off'}){a.runnable ? '' : `: ${a.whyNot}`}</option>)}</select></label>
+      {!data.agents.some((a) => a.runnable) && <p>No agents are ready. Ask a workspace admin to enable one or connect its runner.</p>}
+      <label>Question<textarea rows={4} required maxLength={8192} value={question} disabled={busy} onChange={(e) => setQuestion(e.target.value)} /></label>
+      <footer><button type="button" className="chat-btn" disabled={busy} onClick={onClose}>Cancel</button><button className="chat-btn agents-primary" disabled={busy || !handle || !question.trim()}>{busy ? 'Asking...' : 'Ask'}</button></footer>
+    </form>}
+  </section></div>;
 }
 
 const emptyAgent = { handle: '', title: '', mascot: 'owl', mode: 'manual', cli: 'claude', model: '', knowledge: '', canWrite: false, prompt: '', memory: '' };

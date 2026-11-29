@@ -371,6 +371,10 @@ var migrations = []struct {
 			);
 		`,
 	},
+	{
+		name: "020_access_grant_labels",
+		sql:  `ALTER TABLE access_grants ADD COLUMN IF NOT EXISTS label TEXT NOT NULL DEFAULT '';`,
+	},
 }
 
 // Migrate runs all pending migrations. Safe to call on every startup.

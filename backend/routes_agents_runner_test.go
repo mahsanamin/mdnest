@@ -83,7 +83,7 @@ func agentResult(ts *testServer, token string, call *testAgentCall, answer strin
 func TestAgentsRunnerRoutesOff(t *testing.T) {
 	ts := newTestServer(t, false)
 	token := jwtFor(t, 0, "", nil)
-	for _, path := range []string{"runner", "claim", "result", "calls", "ask"} {
+	for _, path := range []string{"runner", "claim", "result", "calls", "ask", "memory", "selection"} {
 		for _, method := range []string{"GET", "POST"} {
 			code, _ := ts.do(token, method, "/api/agents/"+path+"?ns=alpha&path=Shared/agent-room.md", strings.NewReader(`{}`), "application/json")
 			if code != 404 {

@@ -12,6 +12,12 @@ export async function askAgent(ns, path, handle, question) {
   return res.json();
 }
 
+export async function askSelection(ns, path, handle, selection, heading, question) {
+  const res = await request(`/agents/selection?ns=${encodeURIComponent(ns)}&path=${encodeURIComponent(path)}&handle=${encodeURIComponent(handle)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ selection, heading, question }) });
+  if (!res.ok) { const body = await res.json().catch(() => ({})); throw new Error(body.error || 'Could not ask about this selection.'); }
+  return res.json();
+}
+
 export async function listAgents(ns) {
   const res = await request(`/agents?ns=${encodeURIComponent(ns)}`, { cache: 'no-store' });
   if (!res.ok) throw new Error('Could not load agents. Try Refresh.');

@@ -792,6 +792,10 @@ func (h *ChatHandler) HandleConvert(w http.ResponseWriter, r *http.Request) {
 		chatJSONError(w, http.StatusInternalServerError, "failed to read note")
 		return
 	}
+	if !created && r.Context().Value(agentSelectionCreateKey{}) != nil {
+		chatJSONError(w, http.StatusConflict, "the ask-chat path already exists")
+		return
+	}
 	if created {
 		if dir := path.Dir(relPath); dir != "." {
 			if err := h.store.MkdirAll(ctx, ns, dir); err != nil {

@@ -37,6 +37,14 @@ test('agents off loads no agent code or catalogue, even when opening a chat', as
   });
   await signIn(page);
   await expect(page.getByRole('button', { name: 'Agents', exact: true })).toHaveCount(0);
+  const path = `__agent-off-${Date.now().toString(36)}.md`;
+  paths.push(path);
+  expect((await api(page, 'POST', `note?ns=${NS}&path=${path}`, 'Select this sample text.')).status).toBe(201);
+  await page.goto(`/#${NS}/${path}`);
+  await page.getByRole('button', { name: 'Basic', exact: true }).click();
+  await expect(page.locator('.editor-textarea')).toHaveValue('Select this sample text.');
+  await page.locator('.editor-textarea').evaluate((el) => { el.select(); el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
+  await expect(page.getByRole('menuitem', { name: 'Ask an agent...', exact: true })).toHaveCount(0);
   await page.locator('[data-testid=toolbar-chats]').click();
   await expect(page.locator('.chat-list')).toBeVisible();
   expect(requests.filter((url) => /\/api\/agents|\/assets\/Agents[^/]*\.(js|css)/i.test(url))).toEqual([]);
@@ -84,6 +92,64 @@ test('admin creates an agent, sees it in mentions, and copies a manual prompt', 
   await expect(page.getByRole('button', { name: 'Copied', exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('global-agents-manual.png'), fullPage: true });
 });
+
+for (const mode of ['basic', 'live', 'preview']) {
+  test(`ask from a ${mode} note selection opens and reuses the ask-chat`, async ({ page }, testInfo) => {
+    test.setTimeout(90_000);
+    await signIn(page);
+    const id = `${mode}-${Date.now().toString(36)}`;
+    const handle = `Ask-${id}`, path = `__agent-selection-${id}/Source.md`;
+    paths.push(`__agent-selection-${id}`, `Agents/${handle}.md`, `Chats/ask-${handle}-single.md`);
+    const text = '# Project\n\n## Review\n\nReview the preview on Friday.\n';
+    expect((await api(page, 'POST', `note?ns=${NS}&path=${encodeURIComponent(path)}`, text)).status).toBe(201);
+    expect((await api(page, 'POST', `agents?ns=${NS}&path=Agents/${handle}.md`, `---\nmdnest-agent: true\nhandle: ${handle}\nmode: manual\n---\n\n## Prompt\nExplain the selected text.\n\n## Memory\n`)).status).toBe(201);
+    await page.evaluate(([ns, path, mode]) => {
+      localStorage.setItem('mdnest_editor_mode', mode === 'basic' ? 'basic' : 'live');
+      localStorage.setItem('mdnest_view_mode', mode === 'preview' ? 'preview' : 'editor');
+    }, [NS, path, mode]);
+    await page.goto(`/#${NS}/${path}`);
+    if (mode === 'preview') await page.getByTitle('Preview only', { exact: true }).click();
+    else await page.getByRole('button', { name: mode === 'basic' ? 'Basic' : 'Live', exact: true }).click();
+    const surface = mode === 'basic' ? page.locator('.editor-textarea') : mode === 'live' ? page.locator('.milkdown .ProseMirror') : page.locator('.preview-pane');
+    if (mode === 'basic') await expect(surface).toHaveValue(text);
+    else await expect(surface).toContainText('Review the preview on Friday.');
+    await expect(surface).toBeVisible();
+    const select = async () => surface.evaluate((el) => {
+      const excerpt = 'Review the preview on Friday.';
+      if (el.tagName === 'TEXTAREA') {
+        const at = el.value.indexOf(excerpt); el.focus(); el.setSelectionRange(at, at + excerpt.length);
+      } else {
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        let node;
+        while ((node = walker.nextNode())) {
+          const at = node.textContent.indexOf(excerpt);
+          if (at < 0) continue;
+          const range = document.createRange(); range.setStart(node, at); range.setEnd(node, at + excerpt.length);
+          const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range); break;
+        }
+      }
+      el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 450, clientY: 300 }));
+    });
+    for (let ask = 0; ask < 2; ask++) {
+      await select();
+      await page.getByRole('menuitem', { name: 'Ask an agent...', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'Ask an agent' });
+      await expect(dialog).toContainText('Review the preview on Friday.');
+      await dialog.getByRole('combobox', { name: 'Agent', exact: true }).selectOption(handle);
+      await dialog.getByRole('textbox', { name: 'Question', exact: true }).fill(`Explain the review ${ask + 1}.`);
+      await dialog.getByRole('button', { name: 'Ask', exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(page.getByTestId('side-panel').locator('.chat-room')).toBeVisible();
+      await expect(page.getByTestId('side-panel').locator('.chat-room')).toContainText(`Explain the review ${ask + 1}.`);
+      await expect(page.getByTestId('side-panel').locator('.chat-room')).toContainText(path);
+      await expect(page.getByTestId('side-panel').locator('.chat-room')).toContainText('Review');
+    }
+    const chat = await api(page, 'GET', `note?ns=${NS}&path=Chats/ask-${handle}-single.md`);
+    expect(chat.status).toBe(200);
+    expect(chat.text).toContain('Explain the review 1.'); expect(chat.text).toContain('Explain the review 2.');
+    await page.screenshot({ path: testInfo.outputPath(`ask-selection-${mode}.png`), fullPage: true });
+  });
+}
 
 test('a login call shows thinking and clears it when the fake runner posts one answer', async ({ page }, testInfo) => {
   test.setTimeout(90_000);

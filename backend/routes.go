@@ -59,6 +59,8 @@ func registerContentRoutes(mux *http.ServeMux, c contentRoutes) {
 		mux.Handle("/api/agents/result", auth(invalidateSearch(http.HandlerFunc(c.agents.HandleResult))))
 		mux.Handle("/api/agents/calls", auth(http.HandlerFunc(c.agents.HandleCalls)))
 		mux.Handle("/api/agents/ask", auth(invalidateSearch(http.HandlerFunc(c.agents.HandleAsk))))
+		mux.Handle("/api/agents/memory", auth(invalidateSearch(http.HandlerFunc(c.agents.HandleMemory))))
+		mux.Handle("/api/agents/selection", auth(invalidateSearch(http.HandlerFunc(c.agents.HandleSelection))))
 	}
 
 	// Deleting a page handle (or a folder of them) also deletes the page,

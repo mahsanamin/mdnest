@@ -456,6 +456,7 @@ type grantResponse struct {
 	Permission string `json:"permission"`
 	GrantedBy  *int   `json:"granted_by,omitempty"`
 	CreatedAt  string `json:"created_at"`
+	Label      string `json:"label,omitempty"`
 }
 
 func toGrantResponse(g *store.Grant) grantResponse {
@@ -465,6 +466,7 @@ func toGrantResponse(g *store.Grant) grantResponse {
 		Namespace:  g.Namespace,
 		Path:       g.Path,
 		Permission: g.Permission,
+		Label:      g.Label,
 		GrantedBy:  g.GrantedBy,
 		CreatedAt:  g.CreatedAt.Format(time.RFC3339),
 	}
@@ -478,6 +480,7 @@ func toGrantWithUserResponse(g *store.GrantWithUser) grantResponse {
 		Namespace:  g.Namespace,
 		Path:       g.Path,
 		Permission: g.Permission,
+		Label:      g.Label,
 		GrantedBy:  g.GrantedBy,
 		CreatedAt:  g.CreatedAt.Format(time.RFC3339),
 	}

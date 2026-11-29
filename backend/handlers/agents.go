@@ -45,6 +45,8 @@ type AgentsHandler struct {
 	authorize  func(http.Handler) http.Handler
 	runtime    *agentRuntime
 	openrouter *agentOpenRouter
+	changed    func(string)
+	askGrants  AskChatGrantStore
 	users      store.UserStore
 	singleUser string
 	mutation   sync.Mutex // serializes definition changes with folder moves and secondary writers
@@ -373,6 +375,18 @@ func (h *AgentsHandler) Guard(next http.Handler) http.Handler {
 				h.mutation.Unlock()
 			}
 		}()
+		// Broker requests validate their actual job/source/destination themselves.
+		// Their query path is not a generic note mutation, and must not borrow a
+		// definition lock across caller-auth replay or a selection-chat lock.
+		bounded := r.URL.Path == "/api/chat" && r.Header.Get(AgentCallHeader) != ""
+		switch r.URL.Path {
+		case "/api/agents/runner", "/api/agents/claim", "/api/agents/result", "/api/agents/calls", "/api/agents/ask", "/api/agents/memory", "/api/agents/selection":
+			bounded = true
+		}
+		if bounded {
+			next.ServeHTTP(w, r)
+			return
+		}
 		// Buffer definition-note bodies before taking either lock. Every path
 		// then takes the definition lock before the note lock, never the reverse.
 		if (r.URL.Path == "/api/note" || r.URL.Path == "/api/agents") && (r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch) {

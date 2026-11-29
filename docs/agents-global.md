@@ -56,12 +56,53 @@ session's permissions narrow and review any write it proposes. The server
 still enforces that account's grants and protects agent definitions.
 
 An empty knowledge folder means the whole workspace. Read-only is the default.
-The write checkbox records the definition's policy for creating and editing
-notes inside that folder; it never permits deletion. It changes the permission
-instruction in a Manual prompt, not the external session's existing token
-rights. Login calls remain answer-only in this development preview.
+With **Allow creating and editing notes** enabled, a managed Login or OpenRouter
+call can propose one create or edit inside that folder, only when your question
+starts with a write request such as "Create", "Edit" or "Update". Your own
+account must also be allowed to write that note. The server checks the path,
+policy and content before saving. It never accepts delete, move, chat,
+agent-definition or page-handle changes. An edit must name a note fully supplied
+in that call's context and still have the same read version, so a later human
+edit is not overwritten. Truncated notes cannot be edited.
+
+A Manual prompt cannot remove the external session's existing token rights.
+Its reply can use the same checked JSON proposal format described in the
+[API reference](api.md#managed-answer-format), but ordinary CLI note commands
+still have that account's normal permissions. Keep those permissions narrow.
 
 A `ChatGifs/avatar-HANDLE.*` image still takes precedence over an agent's mascot.
+
+## Ask about selected text
+
+Select text in Basic, Live or Preview, right-click and choose **Ask an agent...**.
+Pick an agent and type your question. The current note's pending save is flushed
+before the request. On a wide screen the answer chat opens beside the note;
+on a narrow screen it opens in the full chat view.
+
+The first message quotes your selection and includes its note path and heading.
+The server creates `Chats/ask-HANDLE-ACCOUNT.md` and reuses that same chat on
+later asks. In team mode it is private to you and, for a new Login chat, the
+connected runner accounts. Selected text is shared with those members.
+Single-user mode uses `single` as the account suffix.
+
+A reader receives a write grant for exactly that chat, never its folder, and
+only after the server checks access to the source note. Admin > People or
+Namespaces shows it as **ask-chat for HANDLE**, with the normal revoke control.
+Deleting the chat removes its service grants. Asking again does not restore
+revoked access, invite new runner accounts into old history or take over an
+unrelated existing chat. Invite a new runner account through the chat's Members
+control and grant that account read access if it must answer in an existing chat.
+
+## Ask an agent to remember
+
+Start a question with **Remember that ...**, for example
+`@ProjectExpert remember that the review is Friday`. The model can propose one
+short fact for its own Memory section. The server appends one line, keeps at most
+8 KB and drops the oldest whole lines first. This works with `can-write: false`;
+it cannot change the prompt, front matter or another definition. A quoted
+"remember" in knowledge or selected text does not authorize a memory update.
+Memory is visible to every namespace reader, so never ask it to remember secrets.
+The model may decline or omit a proposal; check the saved memory if it matters.
 
 ## Login mode (optional host runner)
 
@@ -101,9 +142,9 @@ One call runs per agent, up to ten more wait, and the host starts at most two
 AI children. Errors and queue limits produce a short system message.
 
 Calls and leases are kept in memory, so a server restart cancels pending work.
-Mention the agent again after a restart. Login calls in this preview only
-answer in the chat; they do not create, edit, move or delete knowledge notes,
-even when `can-write` is true. Codex remains unavailable because its CLI's
+Mention the agent again after a restart. The child returns text or a bounded
+JSON proposal; only the server can apply an allowed memory or note update.
+No file or shell tools are enabled for this. Codex remains unavailable because its CLI's
 full tool-disable controls have not been verified. Read-only sandboxing is
 not used as a substitute.
 
@@ -150,8 +191,9 @@ so credentials do not follow a response to another host.
 
 The server reuses the caller-scoped context builder: up to eight relevant
 knowledge notes, at most 48 KB, and the last 20 chat messages. No tools are
-sent to the provider, and a tool-call response is refused. Automatic calls only
-answer in the original chat, never create, edit, move or delete knowledge notes.
+sent to the provider, and a tool-call response is refused. A JSON memory or
+note proposal uses the same server checks as Login mode. Caller-writable memory
+stays in reference context, not in the provider's system instruction.
 
 Defaults are a 60-second request timeout, 2,000 output tokens and 200 requests
 per namespace per UTC day. Each has an env override, listed in

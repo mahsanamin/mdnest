@@ -395,7 +395,10 @@ A copied Manual prompt now includes `mdnest chat post ... --agent-call ID`.
 The same account that asked can use that id once to reply, including when it
 otherwise has only read access to the chat. It grants no general write access
 and expires after 30 minutes or a server restart. The id goes in a request
-header, not a URL, and is not printed in the command's result.
+header, not a URL, and is not printed in the command's result. A Manual reply
+may contain the [managed JSON answer](api.md#managed-answer-format) to propose
+one explicitly requested memory fact or checked note create. Login proposals
+are validated by the server; the CLI child still has no shell or file tools.
 
 `agent list` and `agent show` return definitions and whether they can run. Prompt and memory are service
 configuration visible to every namespace reader, not a place for secrets.

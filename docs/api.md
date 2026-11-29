@@ -77,6 +77,54 @@ chat and as the original agent handle. This is a narrow reply delegation, not a 
 write other messages, notes or definitions. Manual calls expire after 30 minutes. Their ids are not logged, saved in the
 chat or returned to other readers.
 
+### POST /api/agents/selection?ns=&path=&handle=
+
+`path` is the readable source note. JSON body: `{selection, heading, question}`.
+Selection and question are required, each at most 8 KB. Heading is optional
+context for rendered selections; a matching literal excerpt lets the server
+find the preceding Markdown heading. The excerpt is caller-supplied text, not
+proof that those exact bytes exist in the source.
+
+The server constructs `Chats/ask-HANDLE-USERID.md` (`single` in single-user mode),
+creates a private chat in team mode, quotes the selection with source path and
+heading, then asks the named agent. Response: the Ask response plus
+`chat: {ns, path}`. Later asks reuse that chat. An unrelated existing note/chat
+returns 409. The caller receives only an exact-file write grant, labelled
+`ask-chat for HANDLE` in Admin. New Login chats also invite connected runner
+accounts with exact-file read grants. Reuse never restores revoked access or
+adds new runner accounts to existing history. Deletion cleans service grants.
+
+### POST /api/agents/memory?ns=
+
+JSON body for a Login runner: `{id, runner, lease, fact}`. It needs the current
+running lease, recent runner heartbeat, runner management scope and chat read
+access. Manual mode instead sends `X-Mdnest-Agent-Call: ID` with `{fact}`, from
+the original account. The original question must explicitly start with a
+remember request. Only one memory update is accepted per call, to that agent's
+own Memory section. It appends a single line, caps the section at 8 KB and drops
+oldest whole lines. It never accepts an arbitrary destination, prompt or policy
+fields. The original caller's token and access are rechecked before saving.
+
+### Managed answer format
+
+The `answer` string in a runner result (or a provider's plain content) may
+contain this JSON object instead of plain reply text:
+
+```json
+{"answer":"The review is Friday.","memory":"The review is Friday.","writes":[]}
+```
+
+Memory follows the same one-fact and explicit-request checks. Alternatively,
+`writes` may contain one `{path, mode, content}` proposal. `mode` is `create`
+or `edit`, and content is at most 48 KB. It needs `can-write: true`, an explicit
+write request and the caller's current write access, with logical and resolved
+paths inside the knowledge folder. Edits must match the server-held ETag of a
+fully supplied knowledge note. No delete, move, chat, definition or page-handle
+writes. Unknown fields and combined memory plus note changes are refused before
+applying effects. Only the decoded `answer` is posted to chat. Manual replies
+can use the same object; existing-note edits require context read versions and
+are therefore unavailable through a Manual call.
+
 ### GET /api/agents/calls?ns=&path=
 
 Requires read access to that chat. Returns `{calls: [...]}` with queued,
@@ -108,8 +156,8 @@ CLI advertised by a recent runner makes a Login definition runnable. Codex
 is unavailable until full tool isolation is verified.
 
 At most one call runs per agent, with ten queued calls and a five-minute
-running lease. Answers are limited to 64 KB. Unknown result fields, including
-file operations, are refused. Automatic chat writes cannot modify agent
+running lease. Answers are limited to 64 KB. Unknown top-level result fields
+are refused. Only the bounded managed-answer format above can propose effects. Automatic chat writes cannot modify agent
 definitions, including when a chat is converted while a call runs. Calls and
 leases are in memory and do not survive a backend restart.
 

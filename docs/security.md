@@ -69,9 +69,27 @@ no prompts or provider keys. A counter-write failure refuses the call rather
 than silently bypassing the limit. Tests use fake local providers, never a real
 provider or key.
 
-Automatic calls in this preview only post answers. Result requests reject file
-operations, and a chat that becomes an agent definition cannot be overwritten
-by an in-flight answer or its error message. Manual replies may use a one-use
+Managed results accept one bounded JSON proposal, not tools or arbitrary file
+operations. Memory needs an explicit "Remember" request in the original question,
+can append only one fact to that agent's Memory section, and drops oldest whole
+lines above 8 KB. Memory is untrusted reference text, not a system instruction.
+Knowledge-note writes also need `can-write: true`, an explicit create/edit request
+and the caller's current write permission. Both the logical and resolved paths
+must stay inside the knowledge folder. Edits require the server-held read version
+of a fully supplied note; later edits and truncated context are refused. Delete,
+move, chats, agent definitions and page handles are never accepted. The host
+child still has no tools. A chat that becomes an agent definition cannot be
+overwritten by an in-flight answer or its error message.
+
+Selection asks require source-note read access before creating one private
+server-named chat per account and agent. Only exact-file, labelled grants are
+created. New Login chats include connected runner accounts, disclosed in the
+selection dialog. Reuse never restores a revoked grant or membership and never
+adds new runner accounts to old history. Admin can revoke the labelled grant;
+deleting the chat or its containing folder removes service grants but preserves
+ordinary grants. Existing unrelated chats cannot be taken over.
+
+Manual replies may use a one-use
 `agent_call` id. That id is not a credential: it is bound to the account that
 asked, the original chat and the agent handle. It expires after 30 minutes and
 grants only one marked agent answer. The id travels in a dedicated header,

@@ -58,7 +58,7 @@ for _ in $(seq 1 30); do docker exec "$PG" pg_isready -U mdnest >/dev/null 2>&1 
 docker run -d --name "$BE" --network "$NET" \
   -e AUTH_MODE=multi -e POSTGRES_HOST="$PG" -e POSTGRES_PASSWORD=pw \
   -e MDNEST_USER=admin -e MDNEST_PASSWORD=adminpass123 -e MDNEST_JWT_SECRET=e2e-multi-secret \
-  -e NOTES_DIR=/notes -e FRONTEND_ORIGIN=http://localhost -e OIDC_GROUPS_CLAIM=groups -e API_TOKEN_GROUPS_MAX_AGE=1080h \
+  -e NOTES_DIR=/notes -e ENABLE_AGENTS=true -e FRONTEND_ORIGIN=http://localhost -e OIDC_GROUPS_CLAIM=groups -e API_TOKEN_GROUPS_MAX_AGE=1080h \
   -v "$NOTES_DIR:/notes" -p 127.0.0.1:0:8080 "$IMAGE" >/dev/null
 PORT="$(docker port "$BE" 8080/tcp | head -1 | sed 's/.*://')"
 BASE="http://127.0.0.1:$PORT"
@@ -303,6 +303,77 @@ code, r = call("POST", "/api/chat/members?ns=alpha&path=Rooms/room.md", owen, {"
 check("owen adds gina to the private chat", code == 200 and any(m["username"] == "gina" for m in r["members"]), f"{code} {r}")
 code, r = call("POST", "/api/chat/members?ns=alpha&path=Rooms/room.md", owen, {"userId": ids["zed"]})
 check("adding zed is still refused", code in (403, 404), f"{code} {r}")
+
+print("── agent selections create labelled, revocable exact-file grants")
+code, r = call("POST", "/api/admin/invite", admin, {"email": "asker@e2e.local", "username": "asker", "password": "askerpass123", "role": "collaborator"})
+assert code in (200, 201), f"invite asker: {code} {r}"
+_, all_users = call("GET", "/api/admin/users", admin)
+asker_id = next(u["id"] for u in all_users if u["username"] == "asker")
+os.makedirs(os.path.join(NOTES, "alpha", "Shared"), exist_ok=True)
+with open(os.path.join(NOTES, "alpha", "Shared", "Selection.md"), "w") as f:
+    f.write("# Review\n\nSelected example words.\n")
+code, r = call("POST", "/api/admin/grants", admin, {"user_id": asker_id, "namespace": "alpha", "path": "/Shared", "permission": "read"})
+assert code == 201, f"source grant: {code} {r}"
+asker = login("asker", "askerpass123")
+definition = "---\nmdnest-agent: true\nhandle: Expert\nmode: manual\nknowledge: Shared\ncan-write: false\n---\n\n## Prompt\nExplain sample notes.\n\n## Memory\n"
+code, r = call("POST", "/api/agents?ns=alpha&path=Agents/Expert.md", admin, text=definition)
+assert code == 201, f"definition: {code} {r}"
+# A grant written by another replica must be cleaned without a local cache flag.
+os.makedirs(os.path.join(NOTES, "alpha", "Chats"), exist_ok=True)
+with open(os.path.join(NOTES, "alpha", "Chats", "ask-Cold.md"), "w") as f:
+    f.write("Only sample data.\n")
+subprocess.run(["docker", "exec", os.environ["PG"], "psql", "-q", "-U", "mdnest", "-d", "mdnest", "-c",
+                f"INSERT INTO access_grants(user_id,namespace,path,permission,label) VALUES({asker_id},'alpha','/Chats/ask-Cold.md','write','ask-chat for Cold')"], check=True, stdout=subprocess.DEVNULL)
+cold_path = "Chats/ask-Cold.md"
+if os.path.exists(os.path.join(NOTES, "alpha", "cHats", "ASK-cOLD.MD")):
+    # The root writer can delete the same plain file through another spelling.
+    cold_path = "cHats/ASK-cOLD.MD"
+code, r = call("DELETE", "/api/note?ns=alpha&path=" + cold_path, owen if cold_path != "Chats/ask-Cold.md" else asker)
+_, cold_rows = call("GET", f"/api/admin/grants?user_id={asker_id}", admin)
+check("deletion cleans a service grant inserted by another replica", code == 200 and not any(g.get("label") for g in cold_rows), f"{code} {r} {cold_rows}")
+selection_url = "/api/agents/selection?ns=alpha&path=Shared/Selection.md&handle=Expert"
+selection_body = {"selection": "Selected example words.", "question": "Explain the selection"}
+code, r = call("POST", selection_url, asker, selection_body)
+ask_path = f"Chats/ask-Expert-{asker_id}.md"
+check("a scoped reader gets the server-built ask-chat path", code == 200 and r.get("chat", {}).get("path") == ask_path, f"{code} {r}")
+check("the ask-chat is private even against a namespace admin", can_read(asker, "alpha", ask_path) and not can_read(owen, "alpha", ask_path))
+_, all_grants = call("GET", "/api/admin/grants", admin)
+labelled = [g for g in all_grants if g.get("label") == "ask-chat for Expert"]
+check("Admin grants show one labelled exact-file write grant", len(labelled) == 1 and labelled[0]["path"] == "/" + ask_path and labelled[0]["permission"] == "write", str(labelled))
+assert labelled, "missing ask grant"
+grant_id = labelled[0]["id"]
+# Linux storage permits a distinct lowercase sibling. Its deletion must not
+# revoke grants on the real capitalized Chats folder.
+if not os.path.exists(os.path.join(NOTES, "alpha", "chats")):
+    os.makedirs(os.path.join(NOTES, "alpha", "chats"))
+    with open(os.path.join(NOTES, "alpha", "chats", "lower.md"), "w") as f:
+        f.write("A distinct lowercase folder.\n")
+    code, r = call("DELETE", "/api/note?ns=alpha&path=chats", owen)
+    _, preserved = call("GET", f"/api/admin/grants?user_id={asker_id}", admin)
+    check("deleting a distinct chats/ folder preserves Chats/ grants", code == 200 and any(g.get("id") == grant_id for g in preserved), f"{code} {r} {preserved}")
+else:
+    print("  INFO case-insensitive mount: alternate-spelling cleanup checked by the cold-grant deletion")
+for query in (f"user_id={asker_id}", "namespace=alpha", f"namespace=alpha&path=/{ask_path}"):
+    code, rows = call("GET", "/api/admin/grants?" + query, admin)
+    check("grant query preserves label: " + query, code == 200 and any(g.get("id") == grant_id and g.get("label") == "ask-chat for Expert" for g in rows), f"{code} {rows}")
+code, r = call("POST", selection_url, asker, selection_body)
+_, rows = call("GET", f"/api/admin/grants?user_id={asker_id}", admin)
+check("a second ask reuses chat and grant", code == 200 and len([g for g in rows if g.get("label")]) == 1, f"{code} {r}")
+code, r = call("PUT", f"/api/admin/grants?id={grant_id}", admin, {"permission": "read"})
+check("Admin can change a labelled grant without a Scan error", code == 200, f"{code} {r}")
+call("PUT", f"/api/admin/grants?id={grant_id}", admin, {"permission": "write"})
+code, r = call("DELETE", f"/api/note?ns=alpha&path={ask_path}", asker)
+_, rows = call("GET", f"/api/admin/grants?user_id={asker_id}", admin)
+check("deleting the ask-chat removes only its service grant", code == 200 and len(rows) == 1 and rows[0]["path"] == "/Shared", f"{code} {r} {rows}")
+code, r = call("POST", selection_url, asker, selection_body)
+_, rows = call("GET", f"/api/admin/grants?user_id={asker_id}", admin)
+grant_id = next(g["id"] for g in rows if g.get("label"))
+code, r = call("DELETE", f"/api/admin/grants?id={grant_id}", admin)
+check("Admin can revoke the labelled grant", code == 200, f"{code} {r}")
+code, r = call("POST", selection_url, asker, selection_body)
+check("asking again does not restore revoked access", code == 403 and not can_read(asker, "alpha", ask_path), f"{code} {r}")
+code, r = call("POST", "/api/agents/selection?ns=alpha&path=Rooms/room.md&handle=Expert", asker, selection_body)
+check("unreadable source cannot create an ask-chat grant", code == 403, f"{code} {r}")
 
 print("── a deleted account does not open the chat")
 code, r = call("POST", "/api/chat/convert?ns=alpha&path=Solo.md&private=1", mia)

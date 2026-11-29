@@ -26,6 +26,13 @@ All notable changes to mdnest are documented here.
   OpenAI-compatible gateway URL. It limits time, output and per-namespace daily
   attempts, persists only counters in the secrets volume, refuses redirects and
   tool calls, and posts safe failure notices. Tests use a fake provider only.
+  Selected text in Basic, Live and Preview can open a private ask-chat with its
+  source path and heading. The server reuses one chat per account and agent;
+  exact-file grants are labelled and revocable in Admin. Explicit remember
+  requests can append one fact to the agent's capped Memory section. Managed
+  create/edit proposals need `can-write`, caller write access, knowledge-folder
+  containment and an unchanged read version for edits. Delete and move remain
+  refused, and no model tools are enabled.
 
 - **Helm chart: run under Pod Security "restricted" with a read-only root
   filesystem.** `backend`, `writer`, `frontend` and `mcp` take `extraVolumes`

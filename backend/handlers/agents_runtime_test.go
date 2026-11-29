@@ -40,6 +40,56 @@ func TestAgentsManualReplyExpiresAfterThirtyMinutes(t *testing.T) {
 	}
 }
 
+func TestAgentsMemoryRejectsExpiredCallsAndRunnerHeartbeats(t *testing.T) {
+	for _, kind := range []string{"manual expired", "login expired", "stale runner", "active login"} {
+		t.Run(kind, func(t *testing.T) {
+			root := t.TempDir()
+			os.MkdirAll(filepath.Join(root, "notes/Agents"), 0755)
+			mode := "login"
+			if kind == "manual expired" {
+				mode = "manual"
+			}
+			definition := "---\nmdnest-agent: true\nhandle: Expert\nmode: " + mode + "\ncli: claude\n---\n\n## Prompt\nHelp.\n\n## Memory\n"
+			filename := filepath.Join(root, "notes/Agents/Expert.md")
+			os.WriteFile(filename, []byte(definition), 0644)
+			st, _ := storage.NewLocalStorage(root)
+			h := NewAgentsHandler(st, NewNoteHandler(st))
+			h.SetExecution(nil, func(next http.Handler) http.Handler { return next })
+			now := time.Now()
+			h.runtime.now = func() time.Time { return now }
+			a, _ := parseAgent("Agents/Expert.md", definition)
+			key := runnerKey("notes", "test_runner")
+			job := &agentCall{AgentCallState: AgentCallState{ID: "memory_call", State: "running"}, ns: "notes", path: "Shared/room.md", question: "Remember the review", agent: a, caller: "single", runner: key, lease: "test_lease", started: now, created: now, headers: http.Header{}}
+			seen := now
+			switch kind {
+			case "manual expired":
+				job.State = "manual"
+				job.created = now.Add(-31 * time.Minute)
+			case "login expired":
+				job.started = now.Add(-6 * time.Minute)
+			case "stale runner":
+				seen = now.Add(-100 * time.Second)
+			}
+			h.runtime.jobs[job.ID] = job
+			h.runtime.runners[key] = agentRunner{owner: "single", seen: seen}
+			req := httptest.NewRequest("POST", "/api/agents/memory?ns=notes&path=Agents/Expert.md", strings.NewReader(`{"id":"memory_call","runner":"test_runner","lease":"test_lease","fact":"The review is Friday."}`))
+			if mode == "manual" {
+				req.Header.Set(AgentCallHeader, job.ID)
+			}
+			res := httptest.NewRecorder()
+			h.Guard(http.HandlerFunc(h.HandleMemory)).ServeHTTP(res, req)
+			data, _ := os.ReadFile(filename)
+			if kind == "active login" {
+				if res.Code != 200 || !strings.Contains(string(data), "The review is Friday.") {
+					t.Fatalf("active lease: %d %s", res.Code, res.Body.String())
+				}
+			} else if res.Code != 404 || string(data) != definition {
+				t.Fatalf("expired memory accepted: %d", res.Code)
+			}
+		})
+	}
+}
+
 func TestAgentsRunnerHeartbeatAndUnsupportedCLI(t *testing.T) {
 	h := NewAgentsHandler(nil, nil)
 	h.SetExecution(&ChatHandler{}, func(next http.Handler) http.Handler { return next })

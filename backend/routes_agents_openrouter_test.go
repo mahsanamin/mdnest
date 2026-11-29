@@ -116,6 +116,65 @@ func TestAgentsOpenRouterFakeRequestAndScope(t *testing.T) {
 		t.Fatal("unexpected provider call count")
 	}
 }
+func TestAgentsOpenRouterManagedEffectsUseTheSameGuards(t *testing.T) {
+	for _, kind := range []string{"memory", "unrequested memory", "create", "write disabled", "outside folder"} {
+		t.Run(kind, func(t *testing.T) {
+			question, memory, path := "Remember that the review is Friday", "The review is Friday.", ""
+			allowed := kind == "memory" || kind == "create"
+			if kind == "unrequested memory" {
+				question = "Explain the project"
+			}
+			if kind == "create" || kind == "write disabled" || kind == "outside folder" {
+				question, memory, path = "Create a knowledge note", "", "Shared/Provider.md"
+			}
+			if kind == "outside folder" {
+				path = "Private/Provider.md"
+			}
+			answer := managedAnswer("A bounded provider answer.", memory)
+			if path != "" {
+				answer = managedAnswer("A bounded provider answer.", "", map[string]string{"path": path, "mode": "create", "content": "Only sample data."})
+			}
+			captured := make(chan []byte, 1)
+			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body, _ := io.ReadAll(r.Body)
+				captured <- body
+				json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": answer}}}})
+			}))
+			defer provider.Close()
+			ts, caller := providerFixture(t, handlers.AgentsOpenRouterConfig{Key: "fake_provider_key", BaseURL: provider.URL, Models: []string{"chat"}, UsageDir: t.TempDir()})
+			definition := strings.Replace(agentDefinition, "mode: manual", "mode: openrouter\nmodel: chat", 1)
+			if kind == "create" || kind == "outside folder" {
+				definition = strings.Replace(definition, "can-write: false", "can-write: true", 1)
+			}
+			definition += "\nUNTRUSTED-MEMORY\n"
+			seedAgent(t, ts, "alpha", "Agents/Expert.md", definition)
+			id := askAgent(t, ts, caller, question)
+			wanted := "failed"
+			if allowed {
+				wanted = "completed"
+			}
+			waitProviderState(t, ts, caller, id, wanted)
+			var request struct {
+				Messages []struct{ Role, Content string }
+			}
+			json.Unmarshal(<-captured, &request)
+			if len(request.Messages) != 2 || strings.Contains(request.Messages[0].Content, "UNTRUSTED-MEMORY") || !strings.Contains(request.Messages[1].Content, "UNTRUSTED-MEMORY") {
+				t.Fatal("caller-writable memory became a system instruction")
+			}
+			after, _ := os.ReadFile(filepath.Join(ts.root, "alpha/Agents/Expert.md"))
+			if (kind == "memory") != strings.Contains(string(after), "The review is Friday.") {
+				t.Fatal("provider memory did not follow explicit intent")
+			}
+			if path != "" {
+				_, err := os.Stat(filepath.Join(ts.root, "alpha", path))
+				if allowed != (err == nil) {
+					t.Fatal("provider write escaped its guards")
+				}
+			}
+		})
+	}
+}
+
 func TestAgentsOpenRouterAllowlistAndMissingKeyNeverCall(t *testing.T) {
 	var called atomic.Int32
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called.Add(1); io.WriteString(w, `{}`) }))
