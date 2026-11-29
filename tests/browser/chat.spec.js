@@ -256,10 +256,17 @@ for (const viewport of [{ width: 1440, height: 900, label: 'desktop' }, { width:
       // with after=MAX_SAFE_INTEGER returned no messages and left this empty.
       await expect(dialog.getByTestId('chat-agents-here').getByTestId('chat-agent-row').filter({ hasText: 'agent' })).toContainText('Check the sample chat.');
       await expect(dialog.getByText('Add an agent', { exact: true })).toBeVisible();
-      await expect(dialog.getByTestId('chat-add-workspace')).toContainText('Workspace agent');
-      await expect(dialog.getByTestId('chat-add-workspace').getByTestId('chat-den-agent').first()).toBeVisible({ timeout: 15_000 });
-      await expect(dialog).toContainText('Your session');
+      const add = dialog.getByTestId('chat-add-workspace');
+      await expect(add).toContainText('Workspace agent');
+      await expect(add).toContainText('Lives in this namespace and answers when mentioned.');
+      await expect(add.getByTestId('chat-den-agent').filter({ hasText: `@${handle}` })).toBeVisible({ timeout: 15_000 });
+      await expect(dialog).toContainText('Bring your open Claude or Codex session into this chat.');
+      await dialog.getByRole('button', { name: 'About workspace agents' }).click();
+      await expect(dialog).toContainText('an admin manages it, it stays');
       await dialog.getByRole('button', { name: 'Your session', exact: true }).click();
+      await expect(dialog.getByTestId('chat-agents-here')).toHaveCount(0);
+      await expect(dialog.getByTestId('chat-add-workspace')).toHaveCount(0);
+      await expect(dialog.getByRole('button', { name: 'Back to agents' })).toBeVisible();
       await dialog.getByRole('radio', { name: 'Researcher' }).click();
       const prompt = dialog.getByTestId('chat-agent-prompt');
       await expect(prompt).toContainText(`mdnest chat join ${NS}/${chat} --as researcher`);
@@ -267,9 +274,31 @@ for (const viewport of [{ width: 1440, height: 900, label: 'desktop' }, { width:
       await page.screenshot({ path: testInfo.outputPath(`stepB-agents-${viewport.label}.png`), fullPage: true });
       await dialog.getByRole('button', { name: 'Show full instructions' }).click();
       await expect(prompt).toContainText('mdnest chat wait');
+      await dialog.getByRole('button', { name: 'Back to agents' }).click();
+      await expect(dialog.getByTestId('chat-agents-here')).toBeVisible();
     } finally { await cleanup(page, plain, chat, agentPath); }
   });
 }
+
+test('when every workspace agent is here, Add links to the Agent Den', async ({ page }) => {
+  test.setTimeout(90_000);
+  await signIn(page);
+  const { plain, chat, title } = await seed(page);
+  const handle = `Only-${Date.now().toString(36)}`, agentPath = `Agents/${handle}.md`;
+  try {
+    const definition = `---\nmdnest-agent: true\nhandle: ${handle}\nmode: manual\n---\n\n## Prompt\nHelp.\n\n## Memory\n`;
+    expect((await api(page, 'POST', `/api/agents?ns=${NS}&path=${encodeURIComponent(agentPath)}`, definition)).status).toBe(201);
+    expect((await api(page, 'POST', `/api/chat?ns=${NS}&path=${encodeURIComponent(chat)}`, `@${handle} hello`)).status).toBe(201);
+    await page.goto(`/#!chats/${NS}/${chat}`);
+    await expect(page.locator('.chat-room-title h2')).toHaveText(title, { timeout: 20_000 });
+    await page.getByTestId('chat-agents-toggle').click();
+    const dialog = page.getByRole('dialog', { name: 'Agents', exact: true });
+    await expect(dialog.getByTestId('chat-agents-here')).toContainText(handle);
+    // Other agents may exist in the shared test namespace. The newly added
+    // agent is already here and must never be repeated under Add.
+    await expect(dialog.getByTestId('chat-add-workspace').getByTestId('chat-den-agent').filter({ hasText: `@${handle}` })).toHaveCount(0);
+  } finally { await cleanup(page, plain, chat, agentPath); }
+});
 
 test('the Agents panel puts the typed job into the short prompt, and × or Esc closes it', async ({ page }) => {
   test.setTimeout(90_000);
@@ -344,6 +373,7 @@ test('right-click a chat to open Agents, and mention a workspace agent there', a
     await expect(page.locator('.chat-room-title h2')).toHaveText(a.title);
     expect((await page.locator('.chat-messages').boundingBox()).y).toBe(messagesTop);
     await expect(page.locator('.chat-room .chat-agent')).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Back to agents' }).click();
 
     // Mention opens the right-clicked chat and writes its @handle into that
     // chat's draft, not the chat still visible underneath the popup.
@@ -550,6 +580,7 @@ test('copying the prompt saves the agent\'s role, and wait repeats it to that ag
     await panel.getByRole('button', { name: 'Your session', exact: true }).click();
     await panel.locator('.chat-role', { hasText: 'Lead QA' }).click();
     await panel.getByRole('button', { name: 'Copy prompt' }).click();
+    await panel.getByRole('button', { name: 'Back to agents' }).click();
 
     const saved = panel.getByTestId('chat-agents-here');
     await expect(saved).toContainText('lead-qa');
@@ -595,6 +626,7 @@ test('an external CLI role appears in open Agents and its job can be edited', as
     await expect(panel.getByRole('button', { name: 'Save job', exact: true })).toBeEnabled();
     const saved = JSON.parse((await api(page, 'GET', `/api/chat?${qs}`)).text);
     expect(saved.prompts.builder).toBe(prompt);
+    await panel.getByRole('button', { name: 'Back to agents' }).click();
     await panel.getByRole('button', { name: "Edit builder's job" }).click();
     await expect(panel.getByRole('textbox', { name: 'Job', exact: true })).toHaveValue(prompt);
     await page.screenshot({ path: '../browser-results/agent-prompt-edit.png', fullPage: true });

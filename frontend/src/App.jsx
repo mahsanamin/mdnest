@@ -3310,6 +3310,7 @@ function App() {
                 account={isMulti ? userInfo?.username : null}
                 serverAlias={appConfig?.serverAlias}
                 agentsEnabled={!!appConfig?.agents?.enabled}
+                onOpenAgents={appConfig?.agents?.enabled ? openAgents : null}
                 isMobile={isMobile}
                 openChat={openChat}
                 onSelectChat={setOpenChat}
@@ -3747,6 +3748,7 @@ function App() {
                 account={isMulti ? userInfo?.username : null}
                 serverAlias={appConfig?.serverAlias}
                 agentsEnabled={!!appConfig?.agents?.enabled}
+                onOpenAgents={appConfig?.agents?.enabled ? openAgents : null}
                 isMobile={false}
                 openChat={dockedChat}
                 onSelectChat={selectDockedChat}

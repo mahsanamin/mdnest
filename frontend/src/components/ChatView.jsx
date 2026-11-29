@@ -498,8 +498,10 @@ function ChatDeleteConfirm({ chat, onCancel, onConfirm }) {
 //                  short prompt and `mdnest chat join`.
 // It reads the saved jobs itself, so it also works for a chat opened from the
 // list's right-click menu without opening it first.
-export const WORKSPACE_AGENT_HELP = 'lives in the namespace (Agent Den), mdnest runs it, anyone can @mention it, an admin manages it, it stays.';
-export const YOUR_SESSION_HELP = 'a Claude or Codex session you already have open, brought into this chat. It runs on your machine with your access, so it is right when the work needs your local files. It leaves when the work is done.';
+export const WORKSPACE_AGENT_HELP = 'Lives in this namespace and answers when mentioned.';
+export const YOUR_SESSION_HELP = 'Bring your open Claude or Codex session into this chat.';
+const WORKSPACE_AGENT_DETAILS = 'A Workspace agent lives in the namespace (Agent Den). mdnest runs it, anyone can @mention it, an admin manages it, it stays.';
+const YOUR_SESSION_DETAILS = 'Your session runs on your machine with your access, so it is right when the work needs your local files (code, a repo). It leaves when the work is done.';
 
 function agentStatusLabel(a, mentioned) {
   if (!a.runnable) return a.whyNot || 'Unavailable';
@@ -508,13 +510,14 @@ function agentStatusLabel(a, mentioned) {
   return 'Ready';
 }
 
-export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = null, agentsEnabled = false, onMention, AgentMascot = null }) {
+export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = null, agentsEnabled = false, onMention, onOpenDen, AgentMascot = null }) {
   const [roles, setRoles] = useState({}); // each session's saved job, by name (kept in the note)
   const [prompts, setPrompts] = useState({});
   const [messages, setMessages] = useState([]);
   const [den, setDen] = useState(workspaceAgents); // [] when Agents is off, otherwise the latest catalogue
   const [MascotForAgent, setMascot] = useState(() => AgentMascot); // lazy agents chunk, only when enabled
-  const [adding, setAdding] = useState(''); // '' | 'session'
+  const [adding, setAdding] = useState(''); // '' | 'session', a separate step within this dialog
+  const [infoOpen, setInfoOpen] = useState(''); // '' | 'workspace' | 'session'
   const [agentName, setAgentName] = useState('');
   const [agentJob, setAgentJob] = useState('');
   const [jobId, setJobId] = useState(''); // a preset id, or '' for none
@@ -597,6 +600,7 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
     seen.add(name.toLowerCase());
     here.push({ kind: 'session', name, job });
   }
+  const notHere = denAgents.filter((a) => !seen.has(a.handle.toLowerCase()));
   const prompt = fullPrompt
     ? agentInstructions(serverAlias, chat.ns, chat.path, agentName || 'AGENT_NAME', agentJob)
     : shortAgentPrompt(serverAlias, chat.ns, chat.path, agentName || 'AGENT_NAME', agentJob);
@@ -617,7 +621,8 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
         <strong>Agents</strong>
         <button className="chat-btn chat-btn-icon chat-agent-close" onClick={onClose} title="Close (Esc)" aria-label="Close">{closeIcon}</button>
       </div>
-      <p className="chat-agent-sub">In <b>{chat.title || chat.path}</b>. Mention an agent with <code>@name</code> to ask it something.</p>
+      <p className="chat-agent-sub">In <b>{chat.title || chat.path}</b>. {adding === 'session' ? 'Bring your own session into this chat.' : <>Mention an agent with <code>@name</code> to ask it something.</>}</p>
+      {adding === 'session' && <button type="button" className="chat-btn chat-agent-back" onClick={() => setAdding('')}><span aria-hidden="true">← </span>Back to agents</button>}
       {chat.private && (
         <p className="chat-agent-private" data-testid="chat-agent-private">
           This chat is private. A session's mdnest CLI must be signed in as a member, so check
@@ -625,16 +630,16 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
         </p>
       )}
 
-      <section className="chat-agents-here" data-testid="chat-agents-here" aria-label="In this chat">
+      {adding !== 'session' && <section className="chat-agents-here" data-testid="chat-agents-here" aria-label="In this chat">
         <div className="chat-agent-step">In this chat</div>
         {here.length === 0 && <p className="chat-agent-hint">No agents here yet. Add one below.</p>}
         {here.map((p) => (
           <div key={p.name} className="chat-agent-saved-row chat-agent-here-row" data-testid="chat-agent-row" data-name={p.name}>
             {p.kind === 'workspace' && MascotForAgent && <MascotForAgent id={p.agent.mascot} size={20} />}
             <strong style={{ color: `var(${colorForAuthor(p.name)})` }}>{p.name}</strong>
+            <span className="chat-agent-saved-role">{jobLine(p.kind === 'workspace' ? p.agent.prompt : p.job)}</span>
             <span className="chat-agent-kind">{p.kind === 'workspace' ? 'Workspace agent' : 'Your session'}</span>
             {p.kind === 'workspace' && <span className="chat-agent-state">{agentStatusLabel(p.agent, p.mentioned)}</span>}
-            <span className="chat-agent-saved-role">{jobLine(p.kind === 'workspace' ? p.agent.prompt : p.job)}</span>
             {p.kind === 'session' && (
               <>
                 <button type="button" className="chat-btn" aria-label={`Edit ${p.name}'s job`} onClick={() => editSession(p.name)}>Edit job</button>
@@ -646,17 +651,19 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
             )}
           </div>
         ))}
-      </section>
+      </section>}
 
-      <section className="chat-agents-add" aria-label="Add an agent">
+      {adding !== 'session' && <section className="chat-agents-add" aria-label="Add an agent">
         <div className="chat-agent-step">Add an agent</div>
         <div className="chat-agent-kind-choice">
           <div className="chat-agent-kind-card" data-testid="chat-add-workspace">
             <strong>Workspace agent</strong>
-            <p className="chat-agent-hint">From the Agent Den, runs on its own: {WORKSPACE_AGENT_HELP}</p>
+            <p className="chat-agent-hint">{WORKSPACE_AGENT_HELP} <button type="button" className="chat-agent-info" data-testid="agent-kind-info" aria-label="About workspace agents" aria-expanded={infoOpen === 'workspace'} onClick={() => setInfoOpen(infoOpen === 'workspace' ? '' : 'workspace')}>?</button></p>
+            {infoOpen === 'workspace' && <p className="chat-agent-hint chat-agent-info-text">{WORKSPACE_AGENT_DETAILS}</p>}
             {den === null && <p className="chat-agent-hint">Loading the Agent Den...</p>}
             {den && den.length === 0 && <p className="chat-agent-hint">No workspace agents here. An admin can add them in the Agent Den.</p>}
-            {denAgents.map((a) => (
+            {den && den.length > 0 && notHere.length === 0 && <p className="chat-agent-hint">All workspace agents are here. <button type="button" className="chat-agent-den-link" data-testid="open-agent-den" onClick={onOpenDen} disabled={!onOpenDen}>Manage them in the Agent Den</button></p>}
+            {notHere.map((a) => (
               <div key={a.handle} className="chat-den-agent" data-testid="chat-den-agent" data-name={a.handle}>
                 <span className="chat-den-agent-name">@{a.handle}</span>
                 <span className="chat-agent-hint">{a.runnable ? jobLine(a.prompt) : a.whyNot}</span>
@@ -667,11 +674,12 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
           </div>
           <div className="chat-agent-kind-card">
             <strong>Your session</strong>
-            <p className="chat-agent-hint">Copy a prompt: {YOUR_SESSION_HELP}</p>
-            {adding !== 'session' && <button type="button" className="chat-btn" onClick={() => setAdding('session')}>Your session</button>}
+            <p className="chat-agent-hint">{YOUR_SESSION_HELP} <button type="button" className="chat-agent-info" data-testid="agent-kind-info" aria-label="About your session" aria-expanded={infoOpen === 'session'} onClick={() => setInfoOpen(infoOpen === 'session' ? '' : 'session')}>?</button></p>
+            {infoOpen === 'session' && <p className="chat-agent-hint chat-agent-info-text">{YOUR_SESSION_DETAILS}</p>}
+            <button type="button" className="chat-btn" onClick={() => setAdding('session')}>Your session</button>
           </div>
         </div>
-      </section>
+      </section>}
 
       {adding === 'session' && (
         <section className="chat-agent-session" aria-label="Your session">
@@ -1327,7 +1335,7 @@ function NsPicker({ ns, namespaces, onSelectNs }) {
 // layout phones get (the list OR the conversation, with Back), since the panel
 // is too narrow for both. roomAction: one extra button in the conversation's
 // header, Pin to side panel here or Expand in the panel.
-function ChatView({ ns, namespaces, onSelectNs, account, serverAlias, agentsEnabled, isMobile, docked, roomAction, openChat, onSelectChat, onOpenNote, onDeleteChat, onClose }) {
+function ChatView({ ns, namespaces, onSelectNs, account, serverAlias, agentsEnabled, onOpenAgents, isMobile, docked, roomAction, openChat, onSelectChat, onOpenNote, onDeleteChat, onClose }) {
   const [chats, setChats] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -1557,7 +1565,8 @@ function ChatView({ ns, namespaces, onSelectNs, account, serverAlias, agentsEnab
           <ChatAgentPanel chat={dialog.chat} serverAlias={serverAlias} onClose={closeDialog}
             workspaceAgents={dialog.chat.workspaceAgents || null} agentsEnabled={!!agentsEnabled}
             AgentMascot={dialog.chat.AgentMascot || null}
-            onMention={dialog.chat.onMention} />
+            onMention={dialog.chat.onMention}
+            onOpenDen={() => { closeDialog(); onOpenAgents?.(); }} />
         </ChatDialog>
       )}
     </div>

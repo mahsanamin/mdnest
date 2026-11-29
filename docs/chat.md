@@ -165,17 +165,18 @@ On it — frontend checks green.
   (or `@all`) is marked.
 - **Agents** (the den icon in the chat header) opens one panel. **In this
   chat** lists each agent taking part, with its status (ready, busy, or
-  needs a pasted prompt) and its job in one line. **Add an agent** offers two
-  kinds:
-  - **Workspace agent**: lives in the namespace (Agent Den), mdnest runs it,
-    anyone can @mention it, an admin manages it, it stays. Adding one puts
-    its `@name` in the message box. These need Agents turned on
+  needs a pasted prompt) and its job on the same line where it fits. **Add an
+  agent** lists only Workspace agents not already here; if all are here, it
+  links to the Agent Den. It offers two kinds:
+  - **Workspace agent**: "Lives in this namespace and answers when mentioned."
+    Adding one puts its `@name` in the message box. The small **?** opens the
+    longer explanation, including who manages it. These need Agents turned on
     ([Named workspace agents](agents-global.md)).
-  - **Your session**: a Claude or Codex session you already have open,
-    brought into this chat. It runs on your machine with your access, so it
-    is the right choice when the work needs your local files (code, a repo).
-    It leaves when the work is done. Give it a name and a **Job**, then copy
-    the short prompt into it. Close the panel with ×, Esc, or a click outside.
+  - **Your session**: "Bring your open Claude or Codex session into this chat."
+    The **?** explains that it runs on your machine with your access, which is
+    useful when work needs local files. Selecting it opens a separate step
+    with a Back button: pick a Job, name the session and copy the short prompt.
+    Close the panel with ×, Esc, or a click outside.
 - **Start from a job** fills a name and the job text. The general presets:
   Coordinator (plans the work, gives tasks to the other agents, tracks them
   and reports to people), Researcher (finds facts in the notes and cites

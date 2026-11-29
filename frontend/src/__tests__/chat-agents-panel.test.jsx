@@ -49,6 +49,7 @@ it('lists who takes part in this chat, with status and their job in one line', a
   expect(rows[0].textContent).toContain('Busy');
   expect(rows[0].textContent).toContain('Plans the work.');
   expect(rows[0].querySelector('svg[data-mascot="fox"]')).not.toBeNull();
+  expect(rows[0].querySelector('.chat-agent-saved-role').parentElement).toBe(rows[0].querySelector('strong').parentElement);
   expect(rows[1].textContent).toContain('Your session');
   expect(rows[1].textContent).toContain('Review the API pull requests and flag anything touching auth.');
   expect(rows[1].textContent).not.toContain('Then do more.');
@@ -96,15 +97,30 @@ it('a mentioned Manual agent shows as needing a pasted prompt only until it answ
   expect(host.querySelector('[data-testid=chat-agent-row][data-name=NoteGuide]').textContent).toContain('Needs a pasted prompt');
 });
 
-it('Add an agent offers both kinds, explained the same way', async () => {
+it('Add an agent lists only agents not already here and keeps short explanations', async () => {
+  messages = [{ author: 'Planner', text: 'I answered.', meta: { globalAgent: 'Planner' } }];
   await render({ workspaceAgents: den });
   expect(text()).toContain('Add an agent');
-  expect(text()).toContain('Workspace agent');
-  expect(text()).toContain('lives in the namespace (Agent Den), mdnest runs it, anyone can @mention it, an admin manages it, it stays');
-  expect(text()).toContain('Your session');
-  expect(text()).toContain('a Claude or Codex session you already have open');
+  expect(text()).toContain('Lives in this namespace and answers when mentioned.');
+  expect(text()).toContain('Bring your open Claude or Codex session into this chat.');
   const fromDen = host.querySelector('[data-testid=chat-add-workspace]');
-  expect([...fromDen.querySelectorAll('[data-testid=chat-den-agent]')].map((r) => r.dataset.name)).toEqual(['NoteGuide', 'Planner', 'Offline']);
+  expect([...fromDen.querySelectorAll('[data-testid=chat-den-agent]')].map((r) => r.dataset.name)).toEqual(['NoteGuide', 'Offline']);
+  expect(fromDen.textContent).not.toContain('runs on its own: lives in the namespace');
+  const info = [...host.querySelectorAll('[data-testid=agent-kind-info]')];
+  expect(info).toHaveLength(2);
+  await act(async () => info[0].click());
+  expect(text()).toContain('an admin manages it, it stays');
+});
+
+it('when all workspace agents are in the chat, Add shows a link to Agent Den instead', async () => {
+  messages = den.map((a) => ({ author: a.handle, text: 'I answered.', meta: { globalAgent: a.handle } }));
+  const openDen = vi.fn();
+  await render({ workspaceAgents: den, onOpenDen: openDen });
+  const add = host.querySelector('[data-testid=chat-add-workspace]');
+  expect(add.querySelectorAll('[data-testid=chat-den-agent]')).toHaveLength(0);
+  expect(add.textContent).toContain('All workspace agents are here. Manage them in the Agent Den');
+  await act(async () => add.querySelector('[data-testid=open-agent-den]').click());
+  expect(openDen).toHaveBeenCalledOnce();
 });
 
 it('adding a workspace agent puts its @mention in the composer', async () => {
@@ -114,9 +130,12 @@ it('adding a workspace agent puts its @mention in the composer', async () => {
   expect(onMention).toHaveBeenCalledWith('Planner');
 });
 
-it('Your session uses Job presets and the short join prompt, with the long one behind a button', async () => {
+it('Your session is a separate step with Back, presets and the short join prompt', async () => {
   await render({ workspaceAgents: den });
   await act(async () => button('Your session').click());
+  expect(host.querySelector('[data-testid=chat-agents-here]')).toBeNull();
+  expect(host.querySelector('[data-testid=chat-add-workspace]')).toBeNull();
+  expect(host.querySelector('.chat-agent-back')).not.toBeNull();
   expect(host.querySelector('[aria-label="Job"]')).not.toBeNull();
   const jobs = [...host.querySelectorAll('[data-testid=chat-job-presets] [role=radio]')].map((b) => b.textContent);
   expect(jobs.slice(0, 5)).toEqual(['Coordinator', 'Researcher', 'Writer', 'Reviewer', 'Helper']);
@@ -131,6 +150,8 @@ it('Your session uses Job presets and the short join prompt, with the long one b
   expect(host.querySelector('[aria-label="Job"]').closest('details')).not.toBeNull();
   await act(async () => button('Show full instructions').click());
   expect(host.querySelector('[data-testid=chat-agent-prompt]').textContent).toContain('mdnest chat wait @local/notes/team.md --as coordinator --timeout 120');
+  await act(async () => host.querySelector('.chat-agent-back').click());
+  expect(host.querySelector('[data-testid=chat-agents-here]')).not.toBeNull();
 });
 
 it('still saves a role without copying, for an older chat flow', async () => {
