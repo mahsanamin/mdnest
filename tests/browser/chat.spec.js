@@ -245,12 +245,16 @@ for (const viewport of [{ width: 1440, height: 900, label: 'desktop' }, { width:
     try {
       const definition = `---\nmdnest-agent: true\nhandle: ${handle}\nmode: manual\nknowledge: \n---\n\n## Prompt\nHelp with the sample.\n\n## Memory\n`;
       expect((await api(page, 'POST', `/api/agents?ns=${NS}&path=${encodeURIComponent(agentPath)}`, definition)).status).toBe(201);
+      expect((await api(page, 'POST', `/api/chat?ns=${NS}&path=${encodeURIComponent(chat)}&as=agent`, '/role Check the sample chat.')).status).toBe(200);
       await page.goto(`/#!chats/${NS}/${chat}`);
       await expect(page.locator('.chat-room-title h2')).toHaveText(title, { timeout: 20_000 });
       await page.getByTestId('chat-agents-toggle').click();
       const dialog = page.getByRole('dialog', { name: 'Agents', exact: true });
       await expect(dialog).toBeVisible();
       await expect(dialog.getByText('In this chat', { exact: true })).toBeVisible();
+      // The seeded "agent" post is a participant in this real chat. A fetch
+      // with after=MAX_SAFE_INTEGER returned no messages and left this empty.
+      await expect(dialog.getByTestId('chat-agents-here').getByTestId('chat-agent-row').filter({ hasText: 'agent' })).toContainText('Check the sample chat.');
       await expect(dialog.getByText('Add an agent', { exact: true })).toBeVisible();
       await expect(dialog.getByTestId('chat-add-workspace')).toContainText('Workspace agent');
       await expect(dialog.getByTestId('chat-add-workspace').getByTestId('chat-den-agent').first()).toBeVisible({ timeout: 15_000 });

@@ -19,7 +19,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   roles = {};
   messages = [];
-  getChat.mockImplementation(async () => ({ agents: { ...roles }, prompts: {}, messages }));
+  getChat.mockImplementation(async (_ns, _path, after) => ({ agents: { ...roles }, prompts: {}, messages: after === 0 ? messages : [] }));
   listAgents.mockResolvedValue({ agents: den });
   saveChatAgentRole.mockImplementation(async (_ns, _path, name, role) => { roles[name] = role; });
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
@@ -42,6 +42,7 @@ it('lists who takes part in this chat, with status and their job in one line', a
   await render({ workspaceAgents: den });
   const part = host.querySelector('[data-testid=chat-agents-here]');
   expect(part.textContent).toContain('In this chat');
+  expect(getChat).toHaveBeenCalledWith('notes', 'team.md', 0);
   const rows = [...part.querySelectorAll('[data-testid=chat-agent-row]')];
   expect(rows.map((r) => r.dataset.name)).toEqual(['Planner', 'codxu']);
   expect(rows[0].textContent).toContain('Workspace agent');

@@ -531,7 +531,9 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
   const loadChat = useCallback(async () => {
     const current = ++generation.current;
     try {
-      const r = await getChat(chat.ns, chat.path, Number.MAX_SAFE_INTEGER);
+      // The panel needs the conversation to identify participants. An after
+      // cursor at MAX_SAFE_INTEGER returns no messages at all.
+      const r = await getChat(chat.ns, chat.path, 0);
       if (mounted.current && current === generation.current) { setRoles(r.agents || {}); setPrompts(r.prompts || {}); setMessages(r.messages || []); }
     } catch (e) { if (mounted.current && current === generation.current) setError(e.message); }
   }, [chat.ns, chat.path]);
