@@ -22,6 +22,10 @@ All notable changes to mdnest are documented here.
   The lockfile takes cross-spawn 7.1.2 (in the range the MCP SDK asks for), and
   the runtime image drops npm, npx and corepack, which the server never runs:
   npm 10 bundles its own cross-spawn 7.0.6 and other packages scanners report.
+- **Frontend lockfile: cross-spawn 7.1.2 and websocket-driver 0.8.3** (the
+  `npm audit --audit-level=high` CI step failed on CVE-2026-137199 and on the
+  websocket-driver denial-of-service advisories, pulled by
+  `@firebase/database` through faye-websocket).
 
 ## v4.8.17: HTML pages, local agent crews, and a calmer chat and editor
 
