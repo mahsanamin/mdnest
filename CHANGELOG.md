@@ -16,6 +16,13 @@ All notable changes to mdnest are documented here.
   installs render the same. See "Pod Security restricted" in
   [docs/kubernetes.md](docs/kubernetes.md).
 
+### Security
+
+- **MCP server image: no more cross-spawn 7.0.6 (CVE-2026-137199, Critical).**
+  The lockfile takes cross-spawn 7.1.2 (in the range the MCP SDK asks for), and
+  the runtime image drops npm, npx and corepack, which the server never runs:
+  npm 10 bundles its own cross-spawn 7.0.6 and other packages scanners report.
+
 ## v4.8.17: HTML pages, local agent crews, and a calmer chat and editor
 
 ### Added
