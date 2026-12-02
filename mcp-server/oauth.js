@@ -32,7 +32,9 @@
 //      mints an encrypted authorization code, and bounces the browser back to
 //      the MCP client's redirect URI.
 //   6. /oauth/token verifies the PKCE verifier and returns the mdnest JWT as the
-//      access token.
+//      access token, plus a refresh token when the backend issued one
+//      (SSO_REFRESH_MAX_AGE). A refresh_token grant is passed to the backend,
+//      which renews through the IdP and rotates the refresh token.
 // ---------------------------------------------------------------------------
 
 import { createHmac, timingSafeEqual, createHash, randomBytes, createCipheriv, createDecipheriv } from "node:crypto";
@@ -181,7 +183,7 @@ export function buildOAuth({ publicUrl, mcpPath, secret, ssoAuthorizeUrl, valida
     token_endpoint: `${base}/oauth/token`,
     registration_endpoint: `${base}/oauth/register`,
     response_types_supported: ["code"],
-    grant_types_supported: ["authorization_code"],
+    grant_types_supported: ["authorization_code", "refresh_token"],
     code_challenge_methods_supported: ["S256"],
     token_endpoint_auth_methods_supported: ["none"],
     scopes_supported: ["mdnest"],
@@ -271,11 +273,12 @@ export function buildOAuth({ publicUrl, mcpPath, secret, ssoAuthorizeUrl, valida
 (function(){
   var h = new URLSearchParams((location.hash||"").replace(/^#/, ""));
   var t = h.get("sso_token");
+  var rt = h.get("sso_refresh") || "";
   var e = h.get("sso_error");
   var m = document.getElementById("m");
   if (e) { m.textContent = "Sign-in failed: " + e; return; }
   if (!t) { m.textContent = "Sign-in failed: no token."; return; }
-  fetch("/oauth/finish", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: t }) })
+  fetch("/oauth/finish", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: t, refresh: rt }) })
     .then(function(r){ return r.json().then(function(j){ return { ok: r.ok, j: j }; }); })
     .then(function(x){
       if (x.ok && x.j.redirect) { location.replace(x.j.redirect); }
@@ -316,7 +319,8 @@ export function buildOAuth({ publicUrl, mcpPath, secret, ssoAuthorizeUrl, valida
       return;
     }
     clearTxCookie(res);
-    const code = seal({ tok: token, cc: tx.cc, rd: tx.rd, exp: Math.floor(Date.now() / 1000) + 120 }, key);
+    const refresh = typeof body.refresh === "string" && body.refresh ? body.refresh : undefined;
+    const code = seal({ tok: token, rt: refresh, cc: tx.cc, rd: tx.rd, exp: Math.floor(Date.now() / 1000) + 120 }, key);
     const sep = tx.rd.includes("?") ? "&" : "?";
     const redirect = `${tx.rd}${sep}code=${encodeURIComponent(code)}&state=${encodeURIComponent(tx.st || "")}`;
     json(res, 200, { redirect });
@@ -325,6 +329,10 @@ export function buildOAuth({ publicUrl, mcpPath, secret, ssoAuthorizeUrl, valida
   // POST /oauth/token
   const handleToken = async (req, res) => {
     const body = parseForm(await readBody(req), req.headers["content-type"]);
+    if (body.grant_type === "refresh_token") {
+      await handleRefresh(res, body.refresh_token);
+      return;
+    }
     if (body.grant_type !== "authorization_code") {
       json(res, 400, { error: "unsupported_grant_type" });
       return;
@@ -343,14 +351,48 @@ export function buildOAuth({ publicUrl, mcpPath, secret, ssoAuthorizeUrl, valida
       return;
     }
     // Best-effort expiry from the JWT's own exp claim.
-    let expiresIn = 3600;
-    try {
-      const claims = JSON.parse(Buffer.from(code.tok.split(".")[1], "base64url").toString("utf8"));
-      if (claims.exp) expiresIn = Math.max(60, claims.exp - Math.floor(Date.now() / 1000));
-    } catch {
-      /* keep default */
+    const exp = jwtExp(code.tok);
+    const expiresIn = exp ? Math.max(60, exp - Math.floor(Date.now() / 1000)) : 3600;
+    const reply = { access_token: code.tok, token_type: "Bearer", expires_in: expiresIn, scope: "mdnest" };
+    if (code.rt) reply.refresh_token = code.rt;
+    json(res, 200, reply);
+  };
+
+  // grant_type=refresh_token: the backend renews through the IdP and rotates
+  // the refresh token. A refused one means the user signs in again.
+  const handleRefresh = async (res, refreshToken) => {
+    if (typeof refreshToken !== "string" || !refreshToken) {
+      json(res, 400, { error: "invalid_request", error_description: "refresh_token is required" });
+      return;
     }
-    json(res, 200, { access_token: code.tok, token_type: "Bearer", expires_in: expiresIn, scope: "mdnest" });
+    let r;
+    try {
+      r = await fetch(`${validateUrl}/api/auth/sso/refresh`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+      });
+    } catch {
+      json(res, 503, { error: "temporarily_unavailable" });
+      return;
+    }
+    if (r.status === 400 || r.status === 404) {
+      // 404: refresh sessions are off on the backend.
+      json(res, 400, { error: "invalid_grant", error_description: "refresh token expired or revoked, sign in again" });
+      return;
+    }
+    if (!r.ok) {
+      json(res, 503, { error: "temporarily_unavailable" });
+      return;
+    }
+    const j = await r.json();
+    json(res, 200, {
+      access_token: j.token,
+      token_type: "Bearer",
+      expires_in: j.expires_in,
+      refresh_token: j.refresh_token,
+      scope: "mdnest",
+    });
   };
 
   // POST /oauth/register  (Dynamic Client Registration — public PKCE clients)
@@ -361,7 +403,7 @@ export function buildOAuth({ publicUrl, mcpPath, secret, ssoAuthorizeUrl, valida
       client_id: `mcp-${b64url(createHmac("sha256", key).update(JSON.stringify(redirectUris) + Date.now()).digest()).slice(0, 24)}`,
       client_id_issued_at: Math.floor(Date.now() / 1000),
       redirect_uris: redirectUris,
-      grant_types: ["authorization_code"],
+      grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],
       token_endpoint_auth_method: "none",
     });
@@ -409,14 +451,57 @@ export function buildOAuth({ publicUrl, mcpPath, secret, ssoAuthorizeUrl, valida
   };
 
   // Write a 401 that points the client at the protected-resource metadata.
-  const challenge = (res, jsonRpcError) => {
+  // invalid: the presented token is expired or refused (RFC 6750 invalid_token),
+  // so the client refreshes or signs in again instead of failing tool calls.
+  const challenge = (res, jsonRpcError, invalid = false) => {
+    const error = invalid ? 'error="invalid_token", ' : "";
     res.writeHead(401, {
       "Content-Type": "application/json",
       "Cache-Control": "no-store",
-      "WWW-Authenticate": `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource"`,
+      "WWW-Authenticate": `Bearer ${error}resource_metadata="${base}/.well-known/oauth-protected-resource"`,
     });
     res.end(jsonRpcError);
   };
 
-  return { handle, bearer, challenge };
+  // Tokens the backend answered 401 for, until their own expiry. A replica
+  // learns it from the first refused call and challenges the next request.
+  const refused = new Map();
+  const tokenKey = (token) => createHash("sha256").update(token).digest("base64url");
+
+  // usable: false when the token is past its exp or was refused by the backend.
+  // A token that is not a JWT has no exp here; the backend decides.
+  const usable = (token) => {
+    const now = Math.floor(Date.now() / 1000);
+    const exp = jwtExp(token);
+    if (exp && exp <= now) return false;
+    const until = refused.get(tokenKey(token));
+    if (until === undefined) return true;
+    if (until > now) return false;
+    refused.delete(tokenKey(token));
+    return true;
+  };
+
+  const markRefused = (token) => {
+    const now = Math.floor(Date.now() / 1000);
+    if (refused.size >= 10000) {
+      for (const [k, until] of refused) if (until <= now) refused.delete(k);
+      if (refused.size >= 10000) refused.delete(refused.keys().next().value);
+    }
+    refused.set(tokenKey(token), jwtExp(token) || now + 12 * 3600);
+  };
+
+  return { handle, bearer, challenge, usable, markRefused };
+}
+
+// jwtExp reads the exp claim of a JWT without verifying it (the backend
+// verifies every request); undefined when token is not a JWT.
+function jwtExp(token) {
+  try {
+    const parts = String(token).split(".");
+    if (parts.length !== 3) return undefined;
+    const exp = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")).exp;
+    return typeof exp === "number" ? exp : undefined;
+  } catch {
+    return undefined;
+  }
 }

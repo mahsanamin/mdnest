@@ -52,6 +52,9 @@ type SSOHandler struct {
 	// groupSnapshots, when set, records the IdP groups of each login so the
 	// user's API tokens can use them (TokenHandler.UseOwnerGroups).
 	groupSnapshots store.OIDCGroupStore
+	// refresh, when set, gives logins handed to an allowlisted return origin
+	// a refresh session (EnableRefresh).
+	refresh *ssoRefresh
 }
 
 // RecordGroups keeps the IdP groups of each SSO login in s.
@@ -124,6 +127,10 @@ func (h *SSOHandler) HandleStart(w http.ResponseWriter, r *http.Request) {
 	returnOrigin := ""
 	if ro := r.URL.Query().Get("return_origin"); ro != "" && h.returnOriginAllowed(ro) {
 		returnOrigin = strings.TrimRight(strings.TrimSpace(ro), "/")
+	}
+	// The frontend is the default target: not a bridge login (no refresh scopes).
+	if returnOrigin == h.frontendURL {
+		returnOrigin = ""
 	}
 	authURL, cookieValue, err := h.client.BuildAuthURL(from, returnOrigin)
 	if err != nil {
@@ -219,11 +226,56 @@ func (h *SSOHandler) HandleCallback(w http.ResponseWriter, r *http.Request) {
 
 	// SSO mode skips 2FA — the IdP owns MFA. Mint the full mdnest JWT
 	// directly. `totp_enabled` is always false in this mode.
+	// The same snapshot for the user's API tokens; an empty one too (left every group).
+	if h.groupSnapshots != nil {
+		if err := h.groupSnapshots.SaveOIDCGroups(user.ID, claims.Groups); err != nil {
+			log.Printf("sso: recording the groups of user %d: %v", user.ID, err)
+		}
+	}
+	signed, err := h.mintToken(user, claims)
+	if err != nil {
+		log.Printf("sso jwt sign: %v", err)
+		h.redirectWithError(w, r, "/", "sso_internal")
+		return
+	}
+
+	log.Printf("sso login: %s (user_id=%d)", user.Username, user.ID)
+
+	// Redirect the browser to the frontend with the token in the URL
+	// fragment. Fragments aren't sent to the server on subsequent requests
+	// and won't leak into referer headers from third parties, which makes
+	// them a reasonable transport for a one-shot token handoff.
 	//
-	// `sub` falls back through username → IdP display name → email so the
-	// frontend always has something human-readable to show, even when the
-	// users row was created via a minimal SQL INSERT (username NULL because
-	// migration 005 made it nullable).
+	// When the flow was initiated by an allowlisted return origin (the MCP
+	// OAuth bridge), hand the token to that origin's callback instead of the
+	// web UI. The origin was validated at /start and is carried, signed,
+	// inside the state cookie — we re-check it here as defense in depth.
+	http.Redirect(w, r, h.handoffURL(user.ID, claims, signed), http.StatusFound)
+}
+
+// handoffURL is where the browser goes with the new JWT. Only a login for an
+// allowlisted return origin (the MCP bridge) also gets a refresh token, never
+// the web UI.
+func (h *SSOHandler) handoffURL(userID int, claims *sso.VerifiedClaims, signed string) string {
+	redirect := h.handoffBase(claims.ReturnOrigin) + h.safeFrom(claims.From) + "#sso_token=" + url.QueryEscape(signed)
+	if h.refresh != nil && claims.RefreshToken != "" && h.returnOrigins[claims.ReturnOrigin] {
+		if rt, err := h.startRefreshSession(userID, claims.RefreshToken); err != nil {
+			log.Printf("sso: starting a refresh session for user %d: %v", userID, err)
+		} else {
+			redirect += "&sso_refresh=" + url.QueryEscape(rt)
+		}
+	}
+	return redirect
+}
+
+// mintToken signs the SSO session JWT for user with the IdP claims of this
+// login or refresh.
+//
+// `sub` falls back through username → IdP display name → email so the
+// frontend always has something human-readable to show, even when the
+// users row was created via a minimal SQL INSERT (username NULL because
+// migration 005 made it nullable).
+func (h *SSOHandler) mintToken(user *store.User, claims *sso.VerifiedClaims) (string, error) {
 	sub := user.Username
 	if sub == "" {
 		sub = claims.Name
@@ -248,32 +300,7 @@ func (h *SSOHandler) HandleCallback(w http.ResponseWriter, r *http.Request) {
 	if len(claims.Groups) > 0 {
 		token.Claims.(jwt.MapClaims)["groups"] = claims.Groups
 	}
-	// The same snapshot for the user's API tokens; an empty one too (left every group).
-	if h.groupSnapshots != nil {
-		if err := h.groupSnapshots.SaveOIDCGroups(user.ID, claims.Groups); err != nil {
-			log.Printf("sso: recording the groups of user %d: %v", user.ID, err)
-		}
-	}
-	signed, err := token.SignedString(h.secret)
-	if err != nil {
-		log.Printf("sso jwt sign: %v", err)
-		h.redirectWithError(w, r, "/", "sso_internal")
-		return
-	}
-
-	log.Printf("sso login: %s (user_id=%d)", user.Username, user.ID)
-
-	// Redirect the browser to the frontend with the token in the URL
-	// fragment. Fragments aren't sent to the server on subsequent requests
-	// and won't leak into referer headers from third parties, which makes
-	// them a reasonable transport for a one-shot token handoff.
-	//
-	// When the flow was initiated by an allowlisted return origin (the MCP
-	// OAuth bridge), hand the token to that origin's callback instead of the
-	// web UI. The origin was validated at /start and is carried, signed,
-	// inside the state cookie — we re-check it here as defense in depth.
-	redirect := h.handoffBase(claims.ReturnOrigin) + h.safeFrom(claims.From) + "#sso_token=" + url.QueryEscape(signed)
-	http.Redirect(w, r, redirect, http.StatusFound)
+	return token.SignedString(h.secret)
 }
 
 func (h *SSOHandler) safeFrom(from string) string {

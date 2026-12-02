@@ -244,6 +244,46 @@ Requires all of:
 In OAuth mode no process-wide `MDNEST_TOKEN` is needed. Cookies are marked
 `Secure` automatically when `MCP_PUBLIC_URL` is `https://`.
 
+#### When the token expires
+
+The token a client gets is the user's SSO session token, valid 12 hours. Once
+it has expired, or once the backend has refused it, `/mcp` answers `401` with
+`WWW-Authenticate: Bearer error="invalid_token", resource_metadata="..."`, so
+the client renews it or runs the sign-in again instead of failing tool calls.
+
+#### Staying signed in (refresh tokens)
+
+*Optional: set `SSO_REFRESH_MAX_AGE` on the backend.* Without it, a client
+signs in again every 12 hours. With it, the token response also carries a
+refresh token, and the client renews its token on its own (`grant_type=refresh_token`)
+until the maximum age is reached.
+
+| Backend env | Default | Meaning |
+|---|---|---|
+| `SSO_REFRESH_MAX_AGE` | *(off)* | Go duration, e.g. `720h`: how long after the sign-in a client may keep renewing. Needs `SSO_ALLOWED_RETURN_ORIGINS` (the MCP server's origin). |
+| `SSO_REFRESH_SCOPES` | `offline_access` | Extra scopes asked of the IdP, only for sign-ins started by the MCP server, so that the IdP issues a refresh token. Comma or space separated. |
+
+How it works:
+
+- Each renewal goes to the IdP with its own refresh token, then mints a new
+  12-hour token with the groups the IdP returns at that moment. Disabling the
+  account or revoking the user's sessions at the IdP ends the renewals. So do
+  deleting or blocking the user in mdnest, and rotating `MDNEST_JWT_SECRET`.
+- Both refresh tokens change on every renewal. A refresh token used twice ends
+  the session.
+- The backend keeps a hash of the mdnest refresh token and the IdP's refresh
+  token encrypted (table `sso_refresh_sessions`).
+- The web UI never gets a refresh token: its sign-in does not change.
+- If the IdP returns no refresh token (it does not know the scope, or the
+  client in the IdP is not allowed offline access), nothing changes: the
+  client signs in again every 12 hours.
+
+IdP notes: Keycloak, Microsoft Entra ID and Okta issue a refresh token for
+`offline_access`. On Keycloak, the user needs the `offline_access` role (in the
+default roles), and the offline session idle and max settings of the realm
+also apply. Google does not use this scope: leave `SSO_REFRESH_MAX_AGE` unset
+there.
+
 ---
 
 ## 5. Configuration reference
