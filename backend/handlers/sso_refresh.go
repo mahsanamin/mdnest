@@ -37,8 +37,13 @@ type ssoRefresh struct {
 // EnableRefresh lets a login handed to an allowlisted return origin (the MCP
 // OAuth bridge) start a refresh session that lasts at most maxAge. The IdP's
 // refresh token is encrypted with a key derived from the JWT secret, so
-// rotating the secret ends every session, like it ends every JWT.
+// rotating the secret ends every session, like it ends every JWT. An empty or
+// default secret is refused: IdP refresh tokens sealed under a key anyone can
+// derive are not sealed (git backup refuses the same case).
 func (h *SSOHandler) EnableRefresh(s store.RefreshSessionStore, maxAge time.Duration) error {
+	if secret := strings.TrimSpace(string(h.secret)); secret == "" || secret == "changeme" {
+		return errors.New("MDNEST_JWT_SECRET is empty or the default, so IdP refresh tokens cannot be sealed at rest: set a high-entropy MDNEST_JWT_SECRET")
+	}
 	mac := hmac.New(sha256.New, h.secret)
 	mac.Write([]byte("mdnest sso refresh token encryption"))
 	block, err := aes.NewCipher(mac.Sum(nil))

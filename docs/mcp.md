@@ -260,7 +260,7 @@ until the maximum age is reached.
 
 | Backend env | Default | Meaning |
 |---|---|---|
-| `SSO_REFRESH_MAX_AGE` | *(off)* | Go duration, e.g. `720h`: how long after the sign-in a client may keep renewing. Needs `SSO_ALLOWED_RETURN_ORIGINS` (the MCP server's origin). |
+| `SSO_REFRESH_MAX_AGE` | *(off)* | Go duration, e.g. `720h`: how long after the sign-in a client may keep renewing. Needs `SSO_ALLOWED_RETURN_ORIGINS` (the MCP server's origin) and a non-default `MDNEST_JWT_SECRET`: the backend refuses to start without one, because the IdP's refresh tokens are encrypted with a key derived from it. |
 | `SSO_REFRESH_SCOPES` | `offline_access` | Extra scopes asked of the IdP, only for sign-ins started by the MCP server, so that the IdP issues a refresh token. Comma or space separated. |
 
 How it works:

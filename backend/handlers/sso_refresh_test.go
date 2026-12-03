@@ -25,6 +25,9 @@ type fakeRefreshStore struct {
 	byID     map[string]*store.RefreshSession
 	previous map[string]string // session id -> previous token hash
 	failFind bool
+	// beforeRotate runs at the start of RotateRefreshSession: a renewal on
+	// another replica that wins the race.
+	beforeRotate func()
 }
 
 func newFakeRefreshStore() *fakeRefreshStore {
@@ -50,6 +53,9 @@ func (f *fakeRefreshStore) FindRefreshSession(hash string) (*store.RefreshSessio
 }
 
 func (f *fakeRefreshStore) RotateRefreshSession(id, oldHash, newHash string, idp []byte) (bool, error) {
+	if f.beforeRotate != nil {
+		f.beforeRotate()
+	}
 	s, ok := f.byID[id]
 	if !ok || s.TokenHash != oldHash {
 		return false, nil
@@ -240,6 +246,24 @@ func TestSSORefresh_ReplayEndsTheSession(t *testing.T) {
 
 // Every reason the session must end answers invalid_grant (the client signs
 // in again) and deletes the session.
+// Two renewals with the same token (two replicas, or a stolen copy): the one
+// that loses the conditional rotation gets no JWT and no refresh token.
+func TestSSORefresh_LosingTheRotationRaceGetsNothing(t *testing.T) {
+	f := newRefreshFixture(t)
+	rt := f.start(t)
+	f.store.beforeRotate = func() {
+		f.store.beforeRotate = nil
+		for id, s := range f.store.byID {
+			f.store.previous[id], s.TokenHash = s.TokenHash, hashToken("mdnrt_won_elsewhere")
+		}
+	}
+	w := f.refresh(rt)
+	reply := decodeReply(t, w)
+	if w.Code != http.StatusBadRequest || reply.Error != "invalid_grant" || reply.Token != "" || reply.RefreshToken != "" {
+		t.Fatalf("lost the rotation race: %d %s, want 400 invalid_grant and no token", w.Code, w.Body.String())
+	}
+}
+
 func TestSSORefresh_EndsTheSession(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -363,5 +387,20 @@ func TestSSOHandoff_RefreshTokenOnlyForTheBridge(t *testing.T) {
 				t.Errorf("a session was stored without being handed off")
 			}
 		})
+	}
+}
+
+// The IdP refresh tokens are sealed with a key derived from the JWT secret, so
+// an empty or default secret would seal them under a key anyone can derive.
+// Refresh sessions must then stay off, like git backup without a sealing key.
+func TestEnableRefreshRefusesGuessableSecret(t *testing.T) {
+	for _, secret := range []string{"", "changeme", "  "} {
+		h := NewSSOHandler(nil, &refreshUsers{users: map[int]*store.User{}}, secret, testFrontend, true, []string{"https://mcp.example.com"}, false)
+		if err := h.EnableRefresh(newFakeRefreshStore(), time.Hour); err == nil {
+			t.Errorf("secret %q: refresh sessions enabled, want an error", secret)
+		}
+		if h.refresh != nil {
+			t.Errorf("secret %q: refresh sessions on after the error", secret)
+		}
 	}
 }

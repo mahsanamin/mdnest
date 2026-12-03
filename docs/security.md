@@ -147,9 +147,10 @@ holds: the new token carries the groups the IdP returns at that moment, and a
 disabled account or revoked IdP sessions end the renewals. Deleting or blocking
 the user, reaching `SSO_REFRESH_MAX_AGE`, or rotating `MDNEST_JWT_SECRET` end
 them too. Only a hash of the mdnest refresh token is stored; the IdP's refresh
-token is stored encrypted with a key derived from `MDNEST_JWT_SECRET`. Both
-rotate on every renewal, and a refresh token presented twice ends the session.
-The web UI never gets a refresh token.
+token is stored encrypted with a key derived from `MDNEST_JWT_SECRET`, so the
+backend refuses to start with `SSO_REFRESH_MAX_AGE` set while that secret is
+still the default. Both rotate on every renewal, and a refresh token presented
+twice ends the session. The web UI never gets a refresh token.
 
 The JWT is **signed**, not encrypted. Anyone with the token can read its claims. `MDNEST_JWT_SECRET` is the HMAC key — keep it secret, rotate it if you suspect compromise (rotating invalidates every active session immediately).
 
