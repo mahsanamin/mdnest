@@ -1012,6 +1012,8 @@ Any `<!-- mdnest:<uuid> -->` note-ID marker in the body is removed *(v4.6.2+)*. 
 
 Parent directories are created automatically if they do not exist.
 
+A path ending in `.html` or `.htm` gets `400` *(v4.8.18+)*: the notes tree does not show HTML files, so the note would look lost. Publish HTML with `PUT /api/pages` instead (see HTML pages below).
+
 **Example:**
 
 ```bash

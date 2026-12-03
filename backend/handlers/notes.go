@@ -343,6 +343,13 @@ func (h *NoteHandler) createNote(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"invalid path"}`, http.StatusBadRequest)
 		return
 	}
+	// An .html note is saved but never shown: the tree and `mdnest list` show
+	// only text types (tree.go textExtensions), so agents writing a report
+	// this way saw an empty folder and lost the file. HTML belongs in a page.
+	if ext := strings.ToLower(path.Ext(relPath)); ext == ".html" || ext == ".htm" {
+		http.Error(w, `{"error":"a note cannot be an .html file: it would not show in the notes tree. Publish HTML as a page instead (mdnest page publish @alias/namespace/folder/name report.html, or the MCP tool publish_page); it shows as folder/name.page.md. If HTML pages are off on this server, write a Markdown note (.md)."}`, http.StatusBadRequest)
+		return
+	}
 	// Create shares the note lock with posts/configuration/PUT/PATCH. The
 	// absence check and first write must be one operation within this writer,
 	// or concurrent crew/note creation can truncate a newly initialized room.
