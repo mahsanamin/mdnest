@@ -6,6 +6,10 @@ import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 const dir=await mkdtemp(join(tmpdir(),'mdnest-mcp-test-'));
+// until polls check every 20 ms and returns its first truthy result, or the
+// last one after ms. A launched process takes about 0.6 s to finish on a
+// laptop, so a fixed number of tries fails on any slower machine.
+const until=async(check,ms=10000)=>{const end=Date.now()+ms;for(;;){const v=await check();if(v||Date.now()>end)return v;await new Promise(r=>setTimeout(r,20));}};
 
 const requests=[];
 const backend=createServer(async(req,res)=>{
@@ -55,7 +59,7 @@ try {
     r=await enabledClient.callTool({name:'mdnest_chat_crew_spawn',arguments:{namespace:'notes',path:'new.md',goal:'test',agents:[{handle:'builder',trait:'Build'}],max_turns:999,timeout:'1h'}});
     assert.ok(!r.isError,r.content[0].text);
     const launch=JSON.parse(r.content[0].text);let status;
-    for(let i=0;i<30;i++){status=JSON.parse((await enabledClient.callTool({name:'mdnest_chat_crew_status',arguments:{launch_id:launch.launch_id}})).content[0].text);if(status.exit_code!==undefined)break;await new Promise(r=>setTimeout(r,20));}
+    await until(async()=>{status=JSON.parse((await enabledClient.callTool({name:'mdnest_chat_crew_status',arguments:{launch_id:launch.launch_id}})).content[0].text);return status.exit_code!==undefined;});
     assert.equal(status.exit_code,0);
     const {config}=JSON.parse(await readFile(captured,'utf8'));
     assert.equal(config.max_turns,2);assert.equal(config.timeout,'1000ms');
@@ -64,7 +68,7 @@ try {
     await writeFile(launcher,`#!${process.execPath}\nimport('node:fs').then(fs=>{fs.appendFileSync(${JSON.stringify(pidLog)},JSON.stringify({pid:process.pid,profileHome:process.env.HOME})+'\\n');setInterval(()=>{},100);});`,{mode:0o700});
     const launched=await Promise.all(Array.from({length:6},(_,i)=>enabledClient.callTool({name:'mdnest_chat_crew_spawn',arguments:{namespace:'notes',path:'concurrent'+i+'.md',goal:'test',agents:[{handle:'builder',trait:'Build: quotes\\nand lines'}]}})));
     assert.equal(launched.filter(r=>!r.isError).length,4,'concurrent local crew limit');
-    for(let i=0;i<30;i++){try{if((await readFile(pidLog,'utf8')).trim().split('\n').length===4)break;}catch{}await new Promise(r=>setTimeout(r,20));}
+    await until(async()=>{try{return (await readFile(pidLog,'utf8')).trim().split('\n').length===4;}catch{return false;}});
     const owned=(await readFile(pidLog,'utf8')).trim().split('\n').map(JSON.parse);
     assert.equal(owned.length,4);
     process.kill(enabledTransport.pid,'SIGTERM');
