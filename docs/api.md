@@ -181,6 +181,18 @@ Location: <FRONTEND_ORIGIN>/#sso_error=<code>
 
 The frontend consumes the fragment on load (`localStorage.setItem('mdnest_token', …)`), strips the hash, and proceeds normally. 2FA is not prompted in SSO mode — the IdP owns MFA.
 
+#### POST /api/auth/sso/refresh
+*Optional: mounted only with `SSO_REFRESH_MAX_AGE` and `SSO_ALLOWED_RETURN_ORIGINS` set.* Called by the MCP OAuth server for a `refresh_token` grant. A sign-in started for an `SSO_ALLOWED_RETURN_ORIGINS` origin gets `&sso_refresh=<refresh token>` after `sso_token` in the callback fragment, when the IdP issued a refresh token. Each call renews at the IdP, rotates the refresh token and returns a new 12-hour JWT.
+
+**Request:** `{"refresh_token": "mdnrt_..."}`
+
+**Response 200:** `{"token": "<jwt>", "refresh_token": "mdnrt_...", "expires_in": 43200}`. The old refresh token no longer works; presenting it again ends the session.
+
+| Status | Meaning |
+|--------|---------|
+| `400 {"error":"invalid_grant"}` | Unknown, replayed or expired refresh token, user deleted or blocked, or the IdP refused: sign in again. |
+| `503 {"error":"temporarily_unavailable"}` | The IdP or the database could not be reached; the refresh token is still valid. |
+
 ---
 
 ### API Tokens: /api/auth/tokens

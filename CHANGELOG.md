@@ -15,6 +15,19 @@ All notable changes to mdnest are documented here.
   `frontend.containerPort` lets nginx listen on an unprivileged port. Existing
   installs render the same. See "Pod Security restricted" in
   [docs/kubernetes.md](docs/kubernetes.md).
+- **MCP OAuth: stay signed in** *(Optional: set `SSO_REFRESH_MAX_AGE` on the
+  backend)*. MCP clients that sign in through the MCP server get a refresh
+  token and renew their 12-hour token on their own, instead of reconnecting
+  every 12 hours. Each renewal goes through the IdP, so groups stay current and
+  a disabled account stops renewing. See "Staying signed in" in
+  [docs/mcp.md](docs/mcp.md). (#174)
+
+### Fixed
+
+- **MCP OAuth: an expired token now gets an HTTP 401.** The MCP server answered
+  every tool call with an error instead, so clients never signed in again on
+  their own. It now answers `401` with `error="invalid_token"`, for an expired
+  token and for one the backend has refused. (#174)
 
 ### Security
 
