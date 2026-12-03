@@ -3797,6 +3797,9 @@ How:
   linked with relative paths). A single `.html` file works too. The HTML page
   shows in the notes tree as `folder/name.page.md`. Publishing to the same
   path replaces it.
+- Never save HTML with `mdnest create` or `mdnest write` at a `.html` path.
+  The server refuses it, because the notes tree and `mdnest list` show only
+  text files, so the file would look lost. Use `mdnest page publish`.
 - `mdnest read` on a `*.page.md` file prints the file, then the HTML page's
   text. Read that to learn what an HTML page says.
 - `mdnest page list @alias/namespace` lists HTML pages; add a word to search

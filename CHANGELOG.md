@@ -24,6 +24,11 @@ All notable changes to mdnest are documented here.
 
 ### Fixed
 
+- **Creating a note at a `.html` path is refused.** The server saved it, but
+  the notes tree and `mdnest list` show only text files, so an agent's HTML
+  report looked lost. The error now says to use `mdnest page publish` (MCP:
+  `publish_page`), which shows the page as `name.page.md`. The agent guide
+  says the same.
 - **MCP OAuth: an expired token now gets an HTTP 401.** The MCP server answered
   every tool call with an error instead, so clients never signed in again on
   their own. It now answers `401` with `error="invalid_token"`, for an expired
