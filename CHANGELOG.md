@@ -4,6 +4,50 @@ All notable changes to mdnest are documented here.
 
 ---
 
+## v4.8.18: MCP clients stay signed in, Helm under Pod Security restricted, and a Critical cross-spawn fix
+
+### Added
+
+- **Helm chart: run under Pod Security "restricted" with a read-only root
+  filesystem.** `backend`, `writer`, `frontend` and `mcp` take `extraVolumes`
+  and `extraVolumeMounts`, the writer takes its own `podSecurityContext` and
+  `securityContext` (it keeps the backend ones when they are empty), and
+  `frontend.containerPort` lets nginx listen on an unprivileged port. Existing
+  installs render the same. See "Pod Security restricted" in
+  [docs/kubernetes.md](docs/kubernetes.md).
+- **MCP OAuth: stay signed in** *(Optional: set `SSO_REFRESH_MAX_AGE` on the
+  backend)*. MCP clients that sign in through the MCP server get a refresh
+  token and renew their 12-hour token on their own, instead of reconnecting
+  every 12 hours. Each renewal goes through the IdP, so groups stay current and
+  a disabled account stops renewing. See "Staying signed in" in
+  [docs/mcp.md](docs/mcp.md). (#174)
+
+### Fixed
+
+- **Frontend: DOMPurify 3.5.1** (GHSA-qm7q-q8h9-jg8q, GHSA-hrxw-jjj6-2g2j,
+  High). Both are a bypass of DOMPurify's `SAFE_FOR_TEMPLATES` option, which
+  mdnest does not use, so mdnest was not exposed. The update clears the audit.
+- **Creating a note at a `.html` path is refused.** The server saved it, but
+  the notes tree and `mdnest list` show only text files, so an agent's HTML
+  report looked lost. The error now says to use `mdnest page publish` (MCP:
+  `publish_page`), which shows the page as `name.page.md`. The agent guide
+  says the same.
+- **MCP OAuth: an expired token now gets an HTTP 401.** The MCP server answered
+  every tool call with an error instead, so clients never signed in again on
+  their own. It now answers `401` with `error="invalid_token"`, for an expired
+  token and for one the backend has refused. (#174)
+
+### Security
+
+- **MCP server image: no more cross-spawn 7.0.6 (CVE-2026-137199, Critical).**
+  The lockfile takes cross-spawn 7.1.2 (in the range the MCP SDK asks for), and
+  the runtime image drops npm, npx and corepack, which the server never runs:
+  npm 10 bundles its own cross-spawn 7.0.6 and other packages scanners report.
+- **Frontend lockfile: cross-spawn 7.1.2 and websocket-driver 0.8.3** (the
+  `npm audit --audit-level=high` CI step failed on CVE-2026-137199 and on the
+  websocket-driver denial-of-service advisories, pulled by
+  `@firebase/database` through faye-websocket).
+
 ## v4.8.17: HTML pages, local agent crews, and a calmer chat and editor
 
 ### Added

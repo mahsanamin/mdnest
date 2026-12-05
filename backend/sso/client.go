@@ -44,6 +44,10 @@ type Config struct {
 	Scopes         []string // defaults to ["openid","email","profile"]
 	CookieSecret   []byte   // used to HMAC the state cookie (reuses JWT secret)
 	GroupsClaim    string   // optional ID-token claim holding the user's group IDs (e.g. "groups"); empty = disabled
+	// RefreshScopes are added to the scopes of a login started for another
+	// return origin (the MCP OAuth bridge), so the IdP issues a refresh token
+	// (e.g. "offline_access"). Empty = such logins ask for the usual scopes.
+	RefreshScopes []string
 }
 
 // Client wraps the OIDC provider + OAuth2 config. Safe for concurrent use.
@@ -151,11 +155,16 @@ func (c *Client) BuildAuthURL(from, returnOrigin string) (authURL, cookieValue s
 	signed := signCookiePayload(payload, c.cfg.CookieSecret)
 
 	challenge := oauth2.S256ChallengeFromVerifier(verifier)
-	authURL = c.oauth2.AuthCodeURL(state,
+	opts := []oauth2.AuthCodeOption{
 		oidc.Nonce(nonce),
 		oauth2.SetAuthURLParam("code_challenge", challenge),
 		oauth2.SetAuthURLParam("code_challenge_method", "S256"),
-	)
+	}
+	if returnOrigin != "" && len(c.cfg.RefreshScopes) > 0 {
+		scopes := append(append([]string{}, c.oauth2.Scopes...), c.cfg.RefreshScopes...)
+		opts = append(opts, oauth2.SetAuthURLParam("scope", strings.Join(scopes, " ")))
+	}
+	authURL = c.oauth2.AuthCodeURL(state, opts...)
 	return authURL, signed, nil
 }
 
@@ -172,6 +181,7 @@ type VerifiedClaims struct {
 	Groups        []string // IdP group IDs from the configured GroupsClaim; empty when disabled or absent
 	From          string   // where the original request wanted to land
 	ReturnOrigin  string   // optional allowlisted origin for the handoff (MCP OAuth bridge); empty for normal login
+	RefreshToken  string   // the IdP's refresh token, when it issued one
 }
 
 // ExchangeCallback validates the callback query parameters, exchanges the
@@ -205,6 +215,42 @@ func (c *Client) ExchangeCallback(ctx context.Context, cookieValue, state, code 
 	if err != nil {
 		return nil, fmt.Errorf("oauth2 exchange: %w", err)
 	}
+	vc, err := c.verifyTokenResponse(ctx, tok, sc.Nonce)
+	if err != nil {
+		return nil, err
+	}
+	vc.From = sc.From
+	vc.ReturnOrigin = sc.ReturnOrigin
+	return vc, nil
+}
+
+// ErrRefreshRefused means the IdP refused the refresh token (revoked, expired,
+// user disabled): the session is over. Any other Refresh error may be temporary.
+var ErrRefreshRefused = errors.New("the IdP refused the refresh token")
+
+// Refresh redeems an IdP refresh token and returns the verified claims of the
+// new ID token, carrying the IdP's next refresh token (the same one when the
+// IdP does not rotate them).
+func (c *Client) Refresh(ctx context.Context, refreshToken string) (*VerifiedClaims, error) {
+	tok, err := c.oauth2.TokenSource(ctx, &oauth2.Token{RefreshToken: refreshToken}).Token()
+	if err != nil {
+		var re *oauth2.RetrieveError
+		if errors.As(err, &re) && (re.ErrorCode == "invalid_grant" || re.Response != nil && re.Response.StatusCode < 500 && re.Response.StatusCode != http.StatusTooManyRequests) {
+			return nil, fmt.Errorf("%w: %v", ErrRefreshRefused, err)
+		}
+		return nil, fmt.Errorf("oauth2 refresh: %w", err)
+	}
+	// No nonce on a refreshed ID token (OIDC Core 12.2).
+	vc, err := c.verifyTokenResponse(ctx, tok, "")
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrRefreshRefused, err)
+	}
+	return vc, nil
+}
+
+// verifyTokenResponse verifies the ID token of a token response and applies
+// the identity rules. An empty nonce skips the nonce check (refresh).
+func (c *Client) verifyTokenResponse(ctx context.Context, tok *oauth2.Token, nonce string) (*VerifiedClaims, error) {
 	rawIDToken, ok := tok.Extra("id_token").(string)
 	if !ok || rawIDToken == "" {
 		return nil, errors.New("no id_token in token response")
@@ -213,7 +259,7 @@ func (c *Client) ExchangeCallback(ctx context.Context, cookieValue, state, code 
 	if err != nil {
 		return nil, fmt.Errorf("id_token verify: %w", err)
 	}
-	if idToken.Nonce != sc.Nonce {
+	if nonce != "" && idToken.Nonce != nonce {
 		return nil, errors.New("id_token nonce mismatch")
 	}
 
@@ -233,8 +279,7 @@ func (c *Client) ExchangeCallback(ctx context.Context, cookieValue, state, code 
 		Picture:       claims.Picture,
 		Subject:       idToken.Subject,
 		Groups:        c.extractGroups(idToken),
-		From:          sc.From,
-		ReturnOrigin:  sc.ReturnOrigin,
+		RefreshToken:  tok.RefreshToken,
 	}, nil
 }
 

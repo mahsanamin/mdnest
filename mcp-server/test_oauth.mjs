@@ -93,6 +93,7 @@ async function run() {
   });
   j = await r.json();
   ok("token -> access_token = mdnest JWT", r.ok && j.access_token === JWT && j.token_type === "Bearer", JSON.stringify(j).slice(0, 80));
+  ok("no refresh token when the backend issued none", !("refresh_token" in j));
 
   // 5b. token exchange with WRONG verifier must fail
   r = await fetch(`${MCP_BASE}/oauth/token`, {

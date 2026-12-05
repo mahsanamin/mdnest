@@ -280,6 +280,7 @@ func main() {
 	var firebaseClient *firebase.Client
 	var ssoClient *sso.Client
 	ssoDisablePasswordLogin := false
+	var ssoRefreshMaxAge time.Duration
 	if multiMode {
 		switch userProvider {
 		case "firebase":
@@ -299,6 +300,20 @@ func main() {
 			totpStore = store.NewPostgresTOTPStore(userStore)
 			redirect := env("SSO_REDIRECT_URL", strings.TrimRight(frontendOrigin, "/")+"/api/auth/sso/callback")
 			domains := parseAllowedDomains(env("SSO_ALLOWED_DOMAINS", ""))
+			// SSO_REFRESH_MAX_AGE (Go duration, e.g. 720h): MCP OAuth clients may
+			// renew their token through the IdP for that long after the sign-in.
+			// Unset or 0 = no refresh tokens (sign in again every 12 h).
+			var refreshScopes []string
+			if v := env("SSO_REFRESH_MAX_AGE", ""); v != "" {
+				d, err := time.ParseDuration(v)
+				if err != nil || d < 0 {
+					log.Fatalf("invalid SSO_REFRESH_MAX_AGE %q: want a Go duration such as 720h", v)
+				}
+				ssoRefreshMaxAge = d
+			}
+			if ssoRefreshMaxAge > 0 {
+				refreshScopes = strings.Fields(strings.ReplaceAll(env("SSO_REFRESH_SCOPES", "offline_access"), ",", " "))
+			}
 			client, err := sso.NewClient(context.Background(), sso.Config{
 				IssuerURL:      env("SSO_ISSUER_URL", ""),
 				ClientID:       env("SSO_CLIENT_ID", ""),
@@ -307,6 +322,7 @@ func main() {
 				AllowedDomains: domains,
 				CookieSecret:   []byte(jwtSecret),
 				GroupsClaim:    env("OIDC_GROUPS_CLAIM", ""),
+				RefreshScopes:  refreshScopes,
 			})
 			if err != nil {
 				log.Fatalf("failed to init SSO client: %v", err)
@@ -851,6 +867,16 @@ func main() {
 		)
 		if oidcGroupStore != nil {
 			ssoHandler.RecordGroups(oidcGroupStore)
+		}
+		if ssoRefreshMaxAge > 0 {
+			if len(ssoReturnOrigins) == 0 {
+				log.Println("WARNING: SSO_REFRESH_MAX_AGE needs SSO_ALLOWED_RETURN_ORIGINS (the MCP OAuth bridge), ignored")
+			} else if err := ssoHandler.EnableRefresh(store.NewPostgresRefreshSessionStore(db), ssoRefreshMaxAge); err != nil {
+				log.Fatalf("SSO refresh sessions: %v", err)
+			} else {
+				mux.HandleFunc("/api/auth/sso/refresh", ssoHandler.HandleRefresh)
+				log.Printf("MCP OAuth clients may renew their SSO token through the IdP for %s after sign-in", ssoRefreshMaxAge)
+			}
 		}
 		mux.HandleFunc("/api/auth/sso/start", ssoHandler.HandleStart)
 		mux.HandleFunc("/api/auth/sso/callback", ssoHandler.HandleCallback)

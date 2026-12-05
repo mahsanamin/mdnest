@@ -116,6 +116,7 @@ async function api(path, options = {}, _retried = false) {
     headers["Authorization"] = `Bearer ${reqToken}`;
   }
   const res = await fetch(`${BASE_URL}${path}`, { ...options, headers });
+  if (res.status === 401) authStore.getStore()?.onRefused?.();
   // Only the process-wide service token can be silently re-minted on 401.
   // A per-request user token that expired must surface the 401 to the caller.
   if (res.status === 401 && !_retried && !authStore.getStore()?.token) {
@@ -2651,7 +2652,7 @@ async function startHttp() {
     return timingSafeEqual(a, b);
   };
 
-  const handlePost = async (req, res, userToken) => {
+  const handlePost = async (req, res, userToken, onRefused) => {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     let body;
@@ -2674,7 +2675,7 @@ async function startHttp() {
     // own token to the backend. In OAuth mode this is the user's JWT; in bearer
     // mode it is the configured static token. For stdio userToken is undefined
     // and api() falls back to the process-wide token.
-    await authStore.run({ token: userToken }, () => transport.handleRequest(req, res, body));
+    await authStore.run({ token: userToken, onRefused }, () => transport.handleRequest(req, res, body));
   };
 
   const httpServer = createHttpServer((req, res) => {
@@ -2699,12 +2700,19 @@ async function startHttp() {
 
     if (req.method === "POST") {
       let userToken;
+      let onRefused;
       if (oauth) {
         userToken = oauth.bearer(req);
         if (!userToken) {
           oauth.challenge(res, jsonError(null, -32001, "Authentication required"));
           return;
         }
+        if (!oauth.usable(userToken)) {
+          oauth.challenge(res, jsonError(null, -32001, "Token expired or revoked"), true);
+          return;
+        }
+        const token = userToken;
+        onRefused = () => oauth.markRefused(token);
       } else {
         // bearer mode: require the configured static mdnest API token.
         const presented = bearerFromReq(req);
@@ -2719,7 +2727,7 @@ async function startHttp() {
         }
         userToken = API_TOKEN;
       }
-      handlePost(req, res, userToken).catch((err) => {
+      handlePost(req, res, userToken, onRefused).catch((err) => {
         console.error("MCP request error:", err);
         if (!res.headersSent) {
           res.writeHead(500, { "Content-Type": "application/json" });

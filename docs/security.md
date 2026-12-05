@@ -139,6 +139,19 @@ so the password alone got past TOTP.
 If you need to revoke someone *now*, rotate `MDNEST_JWT_SECRET` — that
 invalidates every active session immediately.
 
+**MCP refresh sessions** *(v4.8.18+, optional: `SSO_REFRESH_MAX_AGE`)*. A
+client signed in through the MCP OAuth server also gets a refresh token and
+renews its 12-hour token without a new sign-in. Each renewal redeems the IdP's
+own refresh token first, so the 12-hour bound on groups and offboarding still
+holds: the new token carries the groups the IdP returns at that moment, and a
+disabled account or revoked IdP sessions end the renewals. Deleting or blocking
+the user, reaching `SSO_REFRESH_MAX_AGE`, or rotating `MDNEST_JWT_SECRET` end
+them too. Only a hash of the mdnest refresh token is stored; the IdP's refresh
+token is stored encrypted with a key derived from `MDNEST_JWT_SECRET`, so the
+backend refuses to start with `SSO_REFRESH_MAX_AGE` set while that secret is
+still the default. Both rotate on every renewal, and a refresh token presented
+twice ends the session. The web UI never gets a refresh token.
+
 The JWT is **signed**, not encrypted. Anyone with the token can read its claims. `MDNEST_JWT_SECRET` is the HMAC key — keep it secret, rotate it if you suspect compromise (rotating invalidates every active session immediately).
 
 ### API tokens
