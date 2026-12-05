@@ -4,6 +4,8 @@ All notable changes to mdnest are documented here.
 
 ---
 
+## v4.8.19 (in progress)
+
 ## v4.8.18: MCP clients stay signed in, Helm under Pod Security restricted, and a Critical cross-spawn fix
 
 ### Added
