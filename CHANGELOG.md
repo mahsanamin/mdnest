@@ -24,6 +24,9 @@ All notable changes to mdnest are documented here.
 
 ### Fixed
 
+- **Frontend: DOMPurify 3.5.1** (GHSA-qm7q-q8h9-jg8q, GHSA-hrxw-jjj6-2g2j,
+  High). Both are a bypass of DOMPurify's `SAFE_FOR_TEMPLATES` option, which
+  mdnest does not use, so mdnest was not exposed. The update clears the audit.
 - **Creating a note at a `.html` path is refused.** The server saved it, but
   the notes tree and `mdnest list` show only text files, so an agent's HTML
   report looked lost. The error now says to use `mdnest page publish` (MCP:
