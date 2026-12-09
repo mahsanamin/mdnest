@@ -6,6 +6,19 @@ All notable changes to mdnest are documented here.
 
 ## v4.8.19 (in progress)
 
+### Added
+
+- **Table of contents: `[TOC]`.** A line holding only `[TOC]` shows a nested
+  list of links to the note's headings, in the preview and in the Live editor,
+  and keeps up as headings change. A click scrolls to the heading, also the
+  right one of two with the same text. `[TOC:3]` stops at level 3. The file
+  keeps the literal `[TOC]` line. See "Table of contents" in
+  [docs/user-guide.md](docs/user-guide.md).
+- **Outline side panel.** The toolbar's Outline button lists the open note's
+  headings in the side panel. A click scrolls to one, and the section being
+  read is highlighted as you scroll. Offered where the side panel fits, not on
+  a phone. See "Outline" in [docs/user-guide.md](docs/user-guide.md).
+
 ## v4.8.18: MCP clients stay signed in, Helm under Pod Security restricted, and a Critical cross-spawn fix
 
 ### Added

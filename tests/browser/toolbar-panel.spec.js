@@ -1,5 +1,5 @@
-// The toolbar's Chats | Pages | Stickies group, on the right: one place for
-// all three. Each opens the side panel on its tab (or, where the panel does
+// The toolbar's Outline | Chats | Pages | Stickies group, on the right: one place for
+// all of them. Each opens the side panel on its tab (or, where the panel does
 // not fit, its view full screen), shows pressed while it is showing, and
 // closes it when clicked again. The left of the bar keeps only note
 // controls. Pages appears only with ENABLE_PAGES (pages.spec.js and
@@ -14,9 +14,14 @@ const NS = process.env.MDNEST_TEST_NS || 'testing_workspace';
 // The toolbar's panel buttons the server's config promises, in order. Chats
 // and Pages render only once the app has loaded /api/config, so a read right
 // after page load can miss them; wait for each before reading the group.
+// Outline comes first beside an open note wherever the panel fits (the editor
+// keeps 400px next to the narrowest panel, 260px: sidePanel.js).
 async function panelButtonsReady(page) {
   const cfg = await page.evaluate(async () => (await fetch('/api/config')).json());
+  const wide = await page.evaluate(() => window.innerWidth > 768
+    && window.innerWidth - (document.querySelector('.sidebar')?.getBoundingClientRect().width || 0) - 400 >= 260);
   const want = [
+    ...(wide ? ['toolbar-outline'] : []),
     ...(cfg.chat ? ['toolbar-chats'] : []),
     ...(cfg.pages && cfg.pages.enabled ? ['toolbar-pages'] : []),
     'toolbar-stickies',
@@ -126,7 +131,7 @@ test('a narrow toolbar keeps the icons, drops the labels, and names them in tool
     await expect(b).toBeVisible();
     await expect(b.locator('.toolbar-panel-label')).toBeHidden();
     expect(await b.getAttribute('title')).toBeTruthy();
-    expect(await b.getAttribute('aria-label')).toMatch(/^(Chats|Pages|Stickies)$/);
+    expect(await b.getAttribute('aria-label')).toMatch(/^(Outline|Chats|Pages|Stickies)$/);
   }
   await expect(page.locator('.toolbar-more-btn')).toBeVisible();
   expect(await overlaps(page)).toEqual([]);
