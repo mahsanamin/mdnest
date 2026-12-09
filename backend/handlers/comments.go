@@ -153,6 +153,21 @@ func (h *CommentsHandler) createComment(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	// A reply joins its thread: the UI only shows replies to a top-level
+	// comment, so a reply to a reply or to a missing comment would be lost.
+	if req.ParentID != "" {
+		existing, _ := h.readComments(ctx, ns, noteID)
+		root := threadRoot(existing, req.ParentID)
+		if root < 0 {
+			http.Error(w, `{"error":"parent comment not found"}`, http.StatusNotFound)
+			return
+		}
+		req.ParentID = existing[root].ID
+		req.RangeStart = existing[root].RangeStart
+		req.RangeEnd = existing[root].RangeEnd
+		req.AnchorText = existing[root].AnchorText
+	}
+
 	commentID, _ := GenerateNoteID() // Reuse UUID generator for comment IDs
 	comment := Comment{
 		ID:         "c_" + commentID[:8],
@@ -215,37 +230,35 @@ func (h *CommentsHandler) updateComment(w http.ResponseWriter, r *http.Request) 
 
 	uc := middleware.UserFromContext(r.Context())
 
-	found := false
-	for i, c := range comments {
-		if c.ID == commentID {
-			if req.Body != nil {
-				// Only the author may edit a comment's text — rewriting
-				// words attributed to someone else is an integrity issue.
-				// Resolve/reopen stays open to everyone (handled below).
-				if uc == nil || c.AuthorID != uc.ID {
-					http.Error(w, `{"error":"only the author can edit this comment"}`, http.StatusForbidden)
-					return
-				}
-				body := strings.TrimSpace(*req.Body)
-				if body == "" {
-					http.Error(w, `{"error":"comment body is required"}`, http.StatusBadRequest)
-					return
-				}
-				comments[i].Body = body
-				now := time.Now().UTC().Format(time.RFC3339)
-				comments[i].EditedAt = &now
-			}
-			if req.Resolved != nil {
-				comments[i].Resolved = *req.Resolved
-			}
-			found = true
-			break
-		}
-	}
-
-	if !found {
+	i := findComment(comments, commentID)
+	if i < 0 {
 		http.Error(w, `{"error":"comment not found"}`, http.StatusNotFound)
 		return
+	}
+	if req.Body != nil {
+		// Only the author may edit a comment's text — rewriting
+		// words attributed to someone else is an integrity issue.
+		// Resolve/reopen stays open to everyone (handled below).
+		if uc == nil || comments[i].AuthorID != uc.ID {
+			http.Error(w, `{"error":"only the author can edit this comment"}`, http.StatusForbidden)
+			return
+		}
+		body := strings.TrimSpace(*req.Body)
+		if body == "" {
+			http.Error(w, `{"error":"comment body is required"}`, http.StatusBadRequest)
+			return
+		}
+		comments[i].Body = body
+		now := time.Now().UTC().Format(time.RFC3339)
+		comments[i].EditedAt = &now
+	}
+	if req.Resolved != nil {
+		// Replies take their thread's state, so resolving a reply resolves its thread.
+		target := i
+		if root := threadRoot(comments, commentID); root >= 0 {
+			target = root
+		}
+		comments[target].Resolved = *req.Resolved
 	}
 
 	if err := h.writeComments(ctx, ns, noteID, comments); err != nil {
@@ -283,20 +296,19 @@ func (h *CommentsHandler) deleteComment(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	now := time.Now().UTC().Format(time.RFC3339)
-	found := false
-	for i, c := range comments {
-		if c.ID == commentID {
-			comments[i].DeletedAt = &now
-			found = true
-			break
-		}
-	}
-
-	if !found {
+	i := findComment(comments, commentID)
+	if i < 0 {
 		http.Error(w, `{"error":"comment not found"}`, http.StatusNotFound)
 		return
 	}
+	// Same rule as the web UI: the author, or an admin, deletes a comment.
+	uc := middleware.UserFromContext(r.Context())
+	if uc == nil || (comments[i].AuthorID != uc.ID && uc.Role != "admin" && uc.Role != "superadmin") {
+		http.Error(w, `{"error":"only the author or an admin can delete this comment"}`, http.StatusForbidden)
+		return
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	comments[i].DeletedAt = &now
 
 	if err := h.writeComments(ctx, ns, noteID, comments); err != nil {
 		http.Error(w, `{"error":"failed to delete comment"}`, http.StatusInternalServerError)
@@ -305,6 +317,29 @@ func (h *CommentsHandler) deleteComment(w http.ResponseWriter, r *http.Request) 
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+}
+
+// findComment returns the index of the live (not deleted) comment with this id, or -1.
+func findComment(comments []Comment, id string) int {
+	for i, c := range comments {
+		if c.ID == id && c.DeletedAt == nil {
+			return i
+		}
+	}
+	return -1
+}
+
+// threadRoot returns the index of the top-level comment of id's thread, or -1
+// when id or its top-level comment is missing or deleted.
+func threadRoot(comments []Comment, id string) int {
+	i := findComment(comments, id)
+	if i >= 0 && comments[i].ParentID != "" {
+		i = findComment(comments, comments[i].ParentID)
+	}
+	if i >= 0 && comments[i].ParentID != "" {
+		return -1
+	}
+	return i
 }
 
 // readComments reads all comments from the JSONL file.

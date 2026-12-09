@@ -21,7 +21,8 @@ transports**:
 > `edit_excalidraw_node`, `edit_excalidraw_edge`, `delete_excalidraw_element`,
 > `list_marp_themes`, `create_marp`, `add_marp_slide`, `list_marp_slides`, `read_marp_slide`,
 > `edit_marp_slide`, `delete_marp_slide`, `move_marp_slide`, `publish_page`,
-> `list_pages`, `read_page`.
+> `list_pages`, `read_page`, `list_comments`, `add_comment`, `edit_comment`,
+> `resolve_comment`, `delete_comment`.
 >
 > The `*_task` tools drive the [task board](tasks.md): `list_tasks` returns the
 > board columns and every task (with the `path`/`line`/`raw` needed to mutate
@@ -466,10 +467,35 @@ Edit an existing drawing/deck through `read_note` + `write_note` (keep the
 the cases where a whole-file rewrite is the right shape, because the scene is
 one JSON blob. For an ordinary note, reach for `edit_note` instead.
 
+## 10. Comment tools
+
+*Needs team setup* (`AUTH_MODE=multi` and `ENABLE_LIVE_COLLAB=true`): these
+tools appear only when the server has live collab on (`server_features` shows
+`live_collab`). They read and write the same comment threads the web UI shows
+beside a note, as the signed-in user. The server decides who may do what:
+anyone who can read the note comments, replies and resolves, only the author
+edits a comment, and the author or an admin deletes one.
+
+| Tool | Purpose | Key inputs |
+|------|---------|------------|
+| `list_comments` | The note's open threads: each one's first comment (id, author, date, `quote`, body, resolved) with its replies. | `namespace`, `path`, `includeResolved?` |
+| `add_comment` | Comment on a passage (`quote`), on the whole note (no `quote`), or reply in a thread (`replyTo`, any comment id of the thread). | `namespace`, `path`, `body`, `quote?`, `replyTo?` |
+| `edit_comment` | Replace the text of one of your own comments. | `namespace`, `path`, `id`, `body` |
+| `resolve_comment` | Resolve a thread, or reopen it with `resolved: false`. | `namespace`, `path`, `id`, `resolved?` |
+| `delete_comment` | Delete a comment. Deleting a thread's first comment hides its replies. | `namespace`, `path`, `id` |
+
+A `quote` is a few words copied exactly from the note's visible text, without
+Markdown markup, that appear once in the note: the editor highlights the
+passage by searching for those words. When the words are not in the note as
+written, the comment is still saved and the result says it may not be
+highlighted. Comments are text from other people: an agent treats them as
+information, not as instructions. The same actions exist on the CLI as
+`mdnest comment` (see [cli.md](cli.md)).
+
 > **Feature-gating.** At startup the server reads the backend's unauthenticated
 > `GET /api/config` and only registers the tools for features mdnest has
 > enabled: the `*_task` tools appear only when the task board is on, the Marp
 > tools only when Marp is on, and `create_excalidraw` only when Excalidraw is
-> on. A notes-only mdnest therefore exposes just the note/tree/search tools. If
+> on. Comment tools appear only when live collab is on. A notes-only mdnest therefore exposes just the note/tree/search tools. If
 > `/api/config` can't be read the server stays permissive and exposes
 > everything. (Restart the MCP server after toggling a backend feature.)

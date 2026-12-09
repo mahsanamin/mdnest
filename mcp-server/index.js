@@ -87,7 +87,7 @@ async function authenticate() {
 // registered when the backend has them enabled — an operator running notes-only
 // mdnest sees no task/drawing/slide tools. If /api/config can't be read we stay
 // permissive (expose everything) rather than hide a working feature.
-const features = { taskBoard: true, marp: true, excalidraw: true, chat: true, pages: true };
+const features = { taskBoard: true, marp: true, excalidraw: true, chat: true, pages: true, comments: true };
 async function loadFeatures() {
   try {
     const res = await fetch(`${BASE_URL}/api/config`);
@@ -98,9 +98,11 @@ async function loadFeatures() {
     features.excalidraw = !!cfg.excalidraw;
     features.chat = !!cfg.chat;
     features.pages = !!cfg.pages?.enabled;
+    // The backend registers /api/comments only with live collab on.
+    features.comments = !!cfg.liveCollab;
   } catch (err) {
     console.error(`Could not read /api/config (${err.message}); exposing all tools.`);
-    features.taskBoard = features.marp = features.excalidraw = features.chat = features.pages = true;
+    features.taskBoard = features.marp = features.excalidraw = features.chat = features.pages = features.comments = true;
   }
 }
 
@@ -760,7 +762,7 @@ function createServer() {
 // instead of from a failed call. Same fields as `mdnest features --json`.
 server.tool(
   "server_features",
-  "Which optional features this mdnest server has on: pages (HTML pages), pages_scripts (scripts run), pages_in_git (new publishes saved with the notes in git), chat, task_board, excalidraw, marp, live_collab. Check it before offering or using one of them; when pages is off, write a Markdown note instead.",
+  "Which optional features this mdnest server has on: pages (HTML pages), pages_scripts (scripts run), pages_in_git (new publishes saved with the notes in git), chat, task_board, excalidraw, marp, live_collab (shared editing and comments). Check it before offering or using one of them; when pages is off, write a Markdown note instead.",
   {},
   async () => {
     try {
@@ -949,6 +951,151 @@ server.tool(
       return { content: [{ type: "text", text: JSON.stringify(data) }] };
     } catch (err) {
       return { content: [{ type: "text", text: `Error: ${err.message}` }], isError: true };
+    }
+  }
+);
+
+// ---------------------------------------------------------------------------
+// Comments (team mode with ENABLE_LIVE_COLLAB). Threads of comments beside a
+// note, the same ones the web UI shows. The backend decides who may do what:
+// anyone who can read the note comments and resolves, only the author edits,
+// the author or an admin deletes.
+// ---------------------------------------------------------------------------
+const commentsURL = (namespace, path, id) =>
+  `/api/comments?${chatQS(namespace, path)}${id ? `&id=${encodeURIComponent(id)}` : ""}`;
+const jsonBody = (data) => ({ headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+const textResult = (text, isError = false) => ({ content: [{ type: "text", text }], ...(isError ? { isError } : {}) });
+async function commentsCall(url, options) {
+  const res = await api(url, options);
+  const text = await res.text().catch(() => "");
+  if (!res.ok) return { error: textResult(`Error ${res.status}: ${text}`, true) };
+  return { data: text ? JSON.parse(text) : null };
+}
+
+// Top-level comments with their replies, oldest first, as the web UI groups
+// them. Replies whose thread was deleted are not shown there, so not here.
+function commentThreads(comments) {
+  const brief = (c) => ({
+    id: c.id, author: c.author, createdAt: c.createdAt,
+    ...(c.editedAt ? { editedAt: c.editedAt } : {}), body: c.body,
+  });
+  const threads = comments.filter((c) => !c.parentId).map((c) => ({
+    ...brief(c), resolved: !!c.resolved, ...(c.anchorText ? { quote: c.anchorText } : {}), replies: [],
+  }));
+  const byId = new Map(threads.map((t) => [t.id, t]));
+  for (const c of comments) if (c.parentId && byId.has(c.parentId)) byId.get(c.parentId).replies.push(brief(c));
+  return threads;
+}
+
+if (features.comments) server.tool(
+  "list_comments",
+  "List the comment threads on a note: each thread's first comment (id, author, date, the quoted text it is about, body) with its replies. Open threads only unless includeResolved is true.",
+  {
+    namespace: z.string().describe("Namespace name"),
+    path: z.string().describe("Path to the note within the namespace"),
+    includeResolved: z.boolean().optional().describe("Also return resolved threads (default false)"),
+  },
+  async ({ namespace, path, includeResolved }) => {
+    try {
+      const { data, error } = await commentsCall(commentsURL(namespace, path));
+      if (error) return error;
+      const threads = commentThreads(data || []);
+      const shown = includeResolved ? threads : threads.filter((t) => !t.resolved);
+      const hidden = threads.length - shown.length;
+      return textResult(JSON.stringify({ threads: shown, ...(hidden ? { resolvedHidden: hidden } : {}) }, null, 2));
+    } catch (err) {
+      return textResult(`Error: ${err.message}`, true);
+    }
+  }
+);
+
+if (features.comments) server.tool(
+  "add_comment",
+  "Comment on a note, as the signed-in user. Pass quote to attach the comment to a passage: a few words copied exactly from the note's visible text, without Markdown markup (no ** or backticks), unique in the note. Without quote it is a comment on the whole note. Pass replyTo (a comment id from list_comments) to answer in that thread instead.",
+  {
+    namespace: z.string().describe("Namespace name"),
+    path: z.string().describe("Path to the note within the namespace"),
+    body: z.string().min(1).describe("Comment text"),
+    quote: z.string().min(2).optional().describe("Exact passage of the note the comment is about"),
+    replyTo: z.string().optional().describe("Id of a comment of the thread to reply in"),
+  },
+  async ({ namespace, path, body, quote, replyTo }) => {
+    try {
+      const req = { body };
+      let warning = "";
+      if (replyTo) {
+        req.parentId = replyTo;
+      } else if (quote) {
+        req.anchorText = quote;
+        const note = await api(`/api/note?${chatQS(namespace, path)}`);
+        if (!note.ok) return textResult(`Error ${note.status}: ${await note.text().catch(() => "")}`, true);
+        const at = (await note.text()).indexOf(quote);
+        // The editor highlights the occurrence nearest to rangeStart.
+        req.rangeStart = Math.max(at, 0);
+        req.rangeEnd = req.rangeStart + quote.length;
+        if (at < 0) warning = "\nWarning: the quote is not in the note as written, so it may not be highlighted. Quote the note's words exactly, without Markdown markup.";
+      }
+      const { data, error } = await commentsCall(commentsURL(namespace, path), { method: "POST", ...jsonBody(req) });
+      if (error) return error;
+      return textResult(JSON.stringify(data, null, 2) + warning);
+    } catch (err) {
+      return textResult(`Error: ${err.message}`, true);
+    }
+  }
+);
+
+if (features.comments) server.tool(
+  "edit_comment",
+  "Replace the text of one of your own comments (only its author can edit it).",
+  {
+    namespace: z.string().describe("Namespace name"),
+    path: z.string().describe("Path to the note within the namespace"),
+    id: z.string().describe("Comment id from list_comments"),
+    body: z.string().min(1).describe("New comment text"),
+  },
+  async ({ namespace, path, id, body }) => {
+    try {
+      const { error } = await commentsCall(commentsURL(namespace, path, id), { method: "PATCH", ...jsonBody({ body }) });
+      return error || textResult(`Comment ${id} edited.`);
+    } catch (err) {
+      return textResult(`Error: ${err.message}`, true);
+    }
+  }
+);
+
+if (features.comments) server.tool(
+  "resolve_comment",
+  "Resolve a comment thread, or reopen it with resolved:false. Any comment id of the thread works.",
+  {
+    namespace: z.string().describe("Namespace name"),
+    path: z.string().describe("Path to the note within the namespace"),
+    id: z.string().describe("Comment id from list_comments"),
+    resolved: z.boolean().optional().describe("false reopens the thread (default true)"),
+  },
+  async ({ namespace, path, id, resolved = true }) => {
+    try {
+      const { error } = await commentsCall(commentsURL(namespace, path, id), { method: "PATCH", ...jsonBody({ resolved }) });
+      return error || textResult(`Thread of ${id} ${resolved ? "resolved" : "reopened"}.`);
+    } catch (err) {
+      return textResult(`Error: ${err.message}`, true);
+    }
+  }
+);
+
+if (features.comments) server.tool(
+  "delete_comment",
+  "Delete a comment (its author or an admin only). Deleting a thread's first comment hides its replies too. Prefer resolve_comment to close a discussion.",
+  {
+    namespace: z.string().describe("Namespace name"),
+    path: z.string().describe("Path to the note within the namespace"),
+    id: z.string().describe("Comment id from list_comments"),
+  },
+  async ({ namespace, path, id }) => {
+    try {
+      const { error } = await commentsCall(commentsURL(namespace, path, id), { method: "DELETE" });
+      return error || textResult(`Comment ${id} deleted.`);
+    } catch (err) {
+      return textResult(`Error: ${err.message}`, true);
     }
   }
 );

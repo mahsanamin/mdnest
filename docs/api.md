@@ -1787,7 +1787,7 @@ Create a comment or reply.
 ```
 
 - Omit or empty-string `parentId` for a top-level thread.
-- Set `parentId` to an existing comment's `id` to post a reply. Replies typically copy the parent's `rangeStart`/`rangeEnd`/`anchorText` so they share an anchor.
+- Set `parentId` to an existing comment's `id` to post a reply. The reply goes in that comment's thread (a reply to a reply goes to the thread's first comment) and takes the thread's `rangeStart`/`rangeEnd`/`anchorText`. A missing or deleted parent is `404`.
 - `body` is required.
 
 **Response:** the created comment (201 Created).
@@ -1815,9 +1815,11 @@ Update a comment — typically to toggle resolved state, optionally to edit the 
 
 **Response:** `{"status":"ok"}`.
 
+Anyone who can read the note resolves or reopens a thread. A reply takes its thread's state, so `resolved` on a reply's `id` resolves or reopens its thread. Only the author edits `body` (`403` otherwise). A deleted comment is `404`.
+
 ### DELETE /api/comments?id=\<comment-id\>
 
-Soft-delete a comment. The JSONL file is rewritten with a `deletedAt` timestamp on the matching entry; subsequent GET calls filter it out.
+Soft-delete a comment. The JSONL file is rewritten with a `deletedAt` timestamp on the matching entry; subsequent GET calls filter it out. Only the author, an `admin` or a `superadmin` deletes a comment (`403` otherwise), the same rule as the web UI.
 
 **Query parameters:**
 

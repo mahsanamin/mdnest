@@ -383,6 +383,14 @@ Click **Reply** on any open thread to continue the conversation under the main c
 
 Every note carries an invisible `<!-- mdnest:<uuid> -->` marker at its bottom that's stripped on GET and re-injected on save. Comments are stored at `<namespace>/.mdnest/comments/<uuid>.jsonl`. Moving or renaming a file preserves the UUID inside the content, so its comment history follows it — no broken links.
 
+### Comments from the CLI and AI agents
+
+The same threads can be read and written with `mdnest comment` (see
+[cli.md](cli.md)) and, for AI agents, with the MCP tools `list_comments`,
+`add_comment`, `edit_comment`, `resolve_comment` and `delete_comment` (see
+[mcp.md](mcp.md)). They follow the same rules as the sidebar. A comment added
+this way shows the next time the note is opened.
+
 ---
 
 ## Stickies *(v4.5.0+)*

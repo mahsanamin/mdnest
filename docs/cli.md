@@ -420,6 +420,35 @@ mdnest search @work/engineering "database"
 mdnest search engineering "meeting"
 ```
 
+### Comments *(needs team setup: `AUTH_MODE=multi` and `ENABLE_LIVE_COLLAB=true`)*
+
+```bash
+mdnest comment list    @work/engineering/plan.md                  # open threads, replies under them
+mdnest comment list    @work/engineering/plan.md --all            # resolved threads too
+mdnest comment list    @work/engineering/plan.md --json           # raw API JSON
+mdnest comment add     @work/engineering/plan.md "Which Friday?" --quote "on Friday"
+mdnest comment add     @work/engineering/plan.md "Looks good"     # on the whole note
+mdnest comment add     @work/engineering/plan.md "The 12th" --reply-to c_1a2b3c4d
+mdnest comment edit    @work/engineering/plan.md c_1a2b3c4d "Which Friday, the 12th?"
+mdnest comment resolve @work/engineering/plan.md c_1a2b3c4d
+mdnest comment reopen  @work/engineering/plan.md c_1a2b3c4d
+mdnest comment delete  @work/engineering/plan.md c_1a2b3c4d
+```
+
+The same comment threads the web UI shows beside a note. `list` prints each
+thread's id, author, date and state, the passage it is about, its text and its
+replies. Text can come from stdin with `-`, as for notes. `--quote` attaches
+the comment to a passage: copy a few words exactly from the note's visible
+text, without Markdown markup, that appear once in the note. When the words are
+not in the note as written, the CLI warns that the comment may not be
+highlighted and saves it anyway. `--reply-to` and `resolve` take any comment id
+of the thread.
+
+Anyone who can read the note comments, replies and resolves. Only the author
+edits a comment; the author or an admin deletes one. A server without live
+collab answers "this server has comments off". `mdnest features` shows it as
+`live_collab`.
+
 ### Chat *(on by default; server `ENABLE_CHAT=false` turns it off)*
 
 A chat is a note tagged `mdnest-chat: true`; each post is appended to it.
