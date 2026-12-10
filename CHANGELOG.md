@@ -6,6 +6,28 @@ All notable changes to mdnest are documented here.
 
 ## v4.8.19 (in progress)
 
+### Added
+
+- **Comments from the CLI and MCP** *(needs team setup: `ENABLE_LIVE_COLLAB`)*.
+  `mdnest comment list|add|edit|resolve|reopen|delete` and the MCP tools
+  `list_comments`, `add_comment`, `edit_comment`, `resolve_comment` and
+  `delete_comment` read and write the comment threads beside a note, as the
+  signed-in user and with the same rules as the web UI. A comment can quote a
+  passage of the note, cover the whole note, or reply in a thread. See
+  "Comments" in [docs/cli.md](docs/cli.md) and "Comment tools" in
+  [docs/mcp.md](docs/mcp.md).
+
+### Fixed
+
+- **Comments: the server applies the web UI's delete rule.** The web UI offers
+  Delete only to a comment's author and to admins, but `DELETE /api/comments`
+  accepted it from anyone who could read the note. It now answers `403` to
+  everyone else.
+- **Comments: replies always land in their thread.** A reply to a reply, or to
+  a deleted comment, was saved but never shown. A reply now goes to its
+  thread's first comment (`404` when there is none), and resolving a reply
+  resolves its thread.
+
 ## v4.8.18: MCP clients stay signed in, Helm under Pod Security restricted, and a Critical cross-spawn fix
 
 ### Added

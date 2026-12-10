@@ -565,6 +565,102 @@ run_transfer_suite() {
   eq "disposition: no control chars" "ab.md"     "$(disposition_filename "attachment; filename*=UTF-8''a%1Bb.md" x)"
 }
 
+# ── comments ────────────────────────────────────────────────────────────────
+# `mdnest comment list` renders the server's JSON in awk only, so it must read
+# the same on every machine. The JSON is written the way Go encodes it: \u003c
+# for <, \u0026 for &, \n inside a body, raw UTF-8 for everything else.
+COMMENTS_JSON='[{"id":"c_1","authorId":1,"author":"alice","rangeStart":12,"rangeEnd":18,"anchorText":"Friday","body":"Too early?\nSay \"why\" \u003cplease\u003e \u0026 thanks","createdAt":"2026-12-01T10:00:00Z","resolved":false},{"id":"c_2","parentId":"c_1","authorId":2,"author":"bob","rangeStart":12,"rangeEnd":18,"anchorText":"Friday","body":"Fine, café and caf\u00e9","createdAt":"2026-12-01T11:00:00Z","resolved":false,"editedAt":"2026-12-01T11:05:00Z"},{"id":"c_3","authorId":2,"author":"bob","rangeStart":0,"rangeEnd":0,"anchorText":"","body":"Old topic","createdAt":"2026-11-01T09:30:00Z","resolved":true},{"id":"c_4","parentId":"c_gone","authorId":2,"author":"bob","rangeStart":0,"rangeEnd":0,"anchorText":"","body":"orphan","createdAt":"2026-11-02T09:30:00Z","resolved":false}]'
+
+run_comment_format_suite() {
+  echo "── comment list rendering ($1) ──"
+  local open='c_1  alice  2026-12-01 10:00 UTC  open
+  on "Friday"
+  Too early?
+  Say "why" <please> & thanks
+    c_2  bob  2026-12-01 11:00 UTC  (edited)
+      Fine, café and café'
+  eq "comments: open threads, replies under them" "$open
+
+1 resolved thread not shown; add --all to see it." "$(printf '%s' "$COMMENTS_JSON" | format_comments 0)"
+  eq "comments: --all adds the resolved thread" "$open
+
+c_3  bob  2026-11-01 09:30 UTC  resolved
+  Old topic" "$(printf '%s' "$COMMENTS_JSON" | format_comments 1)"
+  eq "comments: none" "No comments." "$(printf '[]' | format_comments 0)"
+  eq "comments: only resolved ones" "No open comments.
+1 resolved thread not shown; add --all to see it." \
+     "$(printf '%s' '[{"id":"c_3","author":"bob","body":"x","createdAt":"2026-11-01T09:30:00Z","resolved":true}]' | format_comments 0)"
+}
+
+# Runs `mdnest comment ...` with curl stubbed: the request goes to $CURL_LOG
+# (method, URL, body), the answer is $STUB_COMMENTS (body, newline, status) and
+# a note read answers "Ship it on Friday.".
+comment_run() {
+  local home; home="$(srv_home t=http://127.0.0.1:1)"
+  : > "$CURL_LOG"
+  (
+    # The CLI runs without set -u (api's optional arguments rely on it).
+    set +u
+    SERVERS_DIR="$home/.config/mdnest/servers"
+    curl() {
+      local method=GET body="" url="" resp=$'{"id":"c_new"}\n201'
+      if [ -n "${STUB_COMMENTS:-}" ]; then resp="$STUB_COMMENTS"; fi
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          -X) method="$2"; shift ;;
+          --data-raw) body="$2"; shift ;;
+          http*) url="$1" ;;
+        esac
+        shift
+      done
+      if [[ "$url" == */api/note\?* ]]; then printf 'Ship it on Friday.\n\n200'; return 0; fi
+      printf '%s %s\n%s\n' "$method" "${url#http://127.0.0.1:1}" "$body" >> "$CURL_LOG"
+      printf '%s' "$resp"
+    }
+    cmd_comment "$@"
+  )
+}
+
+run_comment_request_suite() {
+  echo "── comment requests ──"
+  local out
+  CURL_LOG="$SHIM_DIR/curl.log"
+  out="$(comment_run add @t/team/plan.md "Which Friday?" --quote "on Friday" 2>&1)"
+  eq "comment add: says what it did" "Added comment c_new on team/plan.md" "$out"
+  eq "comment add: anchors the quote where it is" 'POST /api/comments?ns=team&path=plan.md
+{"body":"Which Friday?","anchorText":"on Friday","rangeStart":8,"rangeEnd":17}' "$(cat "$CURL_LOG")"
+
+  out="$(comment_run add @t/team/plan.md "x" --quote "**Friday**" 2>&1 >/dev/null)"
+  case "$out" in *"Warning: the quote is not in the note"*) ok "comment add: a quote not in the note warns" ;;
+    *) bad "comment add: a quote not in the note warns" "got [$out]" ;; esac
+  eq "comment add: ...and is still sent" '{"body":"x","anchorText":"**Friday**","rangeStart":0,"rangeEnd":10}' "$(sed -n 2p "$CURL_LOG")"
+
+  comment_run add @t/team/plan.md 'say "hi"' --reply-to c_1 >/dev/null 2>&1
+  eq "comment add --reply-to: posts in the thread" '{"body":"say \"hi\"","parentId":"c_1"}' "$(sed -n 2p "$CURL_LOG")"
+
+  printf 'two\nlines' | comment_run edit @t/team/plan.md c_1 - >/dev/null 2>&1
+  eq "comment edit: text from stdin" 'PATCH /api/comments?ns=team&path=plan.md&id=c_1
+{"body":"two\nlines"}' "$(cat "$CURL_LOG")"
+
+  comment_run resolve @t/team/plan.md c_1 >/dev/null 2>&1
+  eq "comment resolve" '{"resolved":true}' "$(sed -n 2p "$CURL_LOG")"
+  out="$(comment_run reopen @t/team/plan.md c_1 2>&1)"
+  eq "comment reopen" '{"resolved":false}' "$(sed -n 2p "$CURL_LOG")"
+  eq "comment reopen: says what it did" "Reopened the thread of comment c_1" "$out"
+  comment_run delete @t/team/plan.md c_1 >/dev/null 2>&1
+  eq "comment delete" "DELETE /api/comments?ns=team&path=plan.md&id=c_1" "$(sed -n 1p "$CURL_LOG")"
+
+  local rc=0
+  out="$(STUB_COMMENTS=$'{"error":"only the author can edit this comment"}\n403' comment_run edit @t/team/plan.md c_1 "y" 2>&1)" || rc=$?
+  eq "comment edit: the server's refusal, readable" "Error (403): only the author can edit this comment" "$out"
+  eq "comment edit: refusal exits 1" "1" "$rc"
+  out="$(STUB_COMMENTS=$'404 page not found\n404' comment_run list @t/team/plan.md 2>&1)"
+  eq "comment list: comments off says so" "Error: this server has comments off (they need team mode and ENABLE_LIVE_COLLAB=true)." "$out"
+  rc=0; comment_run resolve @t/team/plan.md >/dev/null 2>&1 || rc=$?
+  eq "comment resolve: no id is a usage error" "1" "$rc"
+  eq "comment resolve: no id sends nothing" "" "$(cat "$CURL_LOG")"
+}
+
 run_errexit_lint() {
   echo "── errexit lint (mdnest, install-cli.sh) ──"
   # install-cli.sh is linted too: it runs under `set -e` and is no longer a
@@ -1106,6 +1202,7 @@ else
   echo "── (python3 not present — skipping the python3 pass) ──"
 fi
 run_list_suite "list rendering"
+run_comment_format_suite "python3"
 run_splice_suite
 run_transfer_suite "python3"
 
@@ -1159,6 +1256,7 @@ run_suite "fallback (no python3/jq)"
 # Same listings again with no parser at all: the rendering must be identical,
 # since it is awk-only. A difference here means a python3/jq tier crept back in.
 run_list_suite "list rendering (no python3/jq)"
+run_comment_format_suite "no python3/jq"
 # Pure bash, so it must be identical with and without a parser — a difference
 # here means a python3/jq/sed tier crept into the splicing.
 run_splice_suite
@@ -1177,6 +1275,7 @@ run_approval_suite
 run_agent_suite
 run_color_suite
 run_agent_offer_suite
+run_comment_request_suite
 run_errexit_lint
 
 echo
