@@ -19,6 +19,8 @@
 //   - wikilinkDecorationPlugin: Obsidian-style [[wikilinks]] get a
 //     link-colored highlight and a Ctrl/Cmd+Click affordance
 //     (decoration-based; markdown bytes unchanged on serialize).
+//   - tocPlugin: a [TOC] paragraph is followed by a live table of contents
+//     (a widget decoration; the paragraph and its bytes are untouched).
 //   - LiveToolbar — the persistent top toolbar shown above the editor
 //     (Undo, Redo, formatting, insert, table commands).
 
@@ -46,6 +48,8 @@ import {
   addColAfterCommand,
   toggleStrikethroughCommand,
 } from '@milkdown/preset-gfm';
+import { parseTocMarker, buildToc, tocElement, handleTocClick } from '../toc.js';
+import { parseRoute, formatRoute } from '../hashRoute.js';
 
 // ===== Comment-highlight plugin =====
 
@@ -414,6 +418,78 @@ export const wikilinkDecorationPlugin = $prose(() => {
     props: {
       decorations(state) {
         return wikilinkDecorationKey.getState(state);
+      },
+    },
+  });
+});
+
+// ===== Table of contents =====
+//
+// A paragraph that is only [TOC] (or [TOC:3]) keeps its text, so the saved
+// bytes and every position (comment anchors included) stay as they are; the
+// list is a widget drawn after it, rebuilt from the heading nodes on each
+// change. Headings inside code blocks are code, not heading nodes.
+
+const tocKey = new PluginKey('note-toc');
+
+export function findTocMarkers(doc) {
+  const markers = [];
+  const headings = [];
+  doc.descendants((node, pos) => {
+    if (node.type.name === 'heading') {
+      headings.push({ level: node.attrs.level, text: node.textContent });
+      return false;
+    }
+    if (node.type.spec.code) return false;
+    if (node.type.name === 'paragraph') {
+      const m = parseTocMarker(node.textContent);
+      if (m) markers.push({ from: pos, to: pos + node.nodeSize, depth: m.depth });
+      return false;
+    }
+    return true;
+  });
+  return { markers, headings };
+}
+
+// The note's own address plus the heading, for a modified click on an entry.
+function tocHref(text) {
+  const { ns, path } = parseRoute(window.location.hash);
+  return ns && path ? formatRoute({ ns, path, heading: text }) : '#';
+}
+
+function buildTocDecorations(doc) {
+  const { markers, headings } = findTocMarkers(doc);
+  if (markers.length === 0) return DecorationSet.empty;
+  const decorations = [];
+  for (const { from, to, depth } of markers) {
+    const entries = buildToc(headings, depth);
+    decorations.push(Decoration.node(from, to, { class: 'toc-marker' }));
+    decorations.push(Decoration.widget(to, (view) => {
+      const nav = tocElement(view.dom.ownerDocument, entries, tocHref);
+      nav.contentEditable = 'false';
+      nav.addEventListener('mousedown', (e) => e.preventDefault());
+      nav.addEventListener('click', (e) => handleTocClick(e, view.dom));
+      return nav;
+    }, { side: -1, ignoreSelection: true, stopEvent: () => true, key: `toc:${depth}:${JSON.stringify(entries)}` }));
+  }
+  return DecorationSet.create(doc, decorations);
+}
+
+export const tocPlugin = $prose(() => {
+  return new Plugin({
+    key: tocKey,
+    state: {
+      init(_, state) {
+        return buildTocDecorations(state.doc);
+      },
+      apply(tr, old) {
+        if (!tr.docChanged) return old.map(tr.mapping, tr.doc);
+        return buildTocDecorations(tr.doc);
+      },
+    },
+    props: {
+      decorations(state) {
+        return tocKey.getState(state);
       },
     },
   });

@@ -16,6 +16,16 @@ All notable changes to mdnest are documented here.
   passage of the note, cover the whole note, or reply in a thread. See
   "Comments" in [docs/cli.md](docs/cli.md) and "Comment tools" in
   [docs/mcp.md](docs/mcp.md).
+- **Table of contents: `[TOC]`.** A line holding only `[TOC]` shows a nested
+  list of links to the note's headings, in the preview and in the Live editor,
+  and keeps up as headings change. A click scrolls to the heading, also the
+  right one of two with the same text. `[TOC:3]` stops at level 3. The file
+  keeps the literal `[TOC]` line. See "Table of contents" in
+  [docs/user-guide.md](docs/user-guide.md).
+- **Outline side panel.** The toolbar's Outline button lists the open note's
+  headings in the side panel. A click scrolls to one, and the section being
+  read is highlighted as you scroll. Offered where the side panel fits, not on
+  a phone. See "Outline" in [docs/user-guide.md](docs/user-guide.md).
 
 ### Fixed
 

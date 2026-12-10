@@ -4,6 +4,13 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 // keeps its two round bubbles and Stickies its yellow note (theme tokens), so
 // people who know them still do; Pages is a browser window holding </>.
 const PANEL_ICONS = {
+  outline: (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+      <line x1="4" y1="6" x2="20" y2="6"/>
+      <line x1="8" y1="12" x2="20" y2="12"/>
+      <line x1="8" y1="18" x2="20" y2="18"/>
+    </svg>
+  ),
   chats: (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <defs><mask id="panel-chats-dots"><rect width="24" height="24" fill="#fff"/><circle cx="6.3" cy="14" r="1.2" fill="#000"/><circle cx="9.6" cy="14" r="1.2" fill="#000"/><circle cx="12.9" cy="14" r="1.2" fill="#000"/></mask></defs>
@@ -309,7 +316,7 @@ function Toolbar({ currentPath, onToggleSidebar, onRevealInTree, onChangePasswor
           the person and the workspace, not the open note. App builds the list
           (panelButtons), so a button appears only when its feature is on. */}
       {panelButtons && panelButtons.length > 0 && (
-        <div className="toolbar-panel-group" role="group" aria-label="Chats, pages and stickies">
+        <div className="toolbar-panel-group" role="group" aria-label="Side panel">
           {panelButtons.map((b) => (
             <button
               key={b.id}

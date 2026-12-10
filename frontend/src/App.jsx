@@ -56,6 +56,8 @@ import AdminPanel from './components/AdminPanel.jsx';
 import PresenceBar from './components/PresenceBar.jsx';
 import HeadingLinks from './components/HeadingLinks.jsx';
 import { findHeading } from './headingLink.js';
+import { outlineScroller } from './outline.js';
+import OutlinePanel from './components/OutlinePanel.jsx';
 import CommentSidebar from './components/CommentSidebar.jsx';
 import StickiesPanel from './components/StickiesPanel.jsx';
 import { canDockChat, canDockPages, sidePanelBounds, sidePanelWidth } from './sidePanel.js';
@@ -409,7 +411,7 @@ function App() {
     // across the upgrade.
     if (localStorage.getItem('mdnest_stickies_open') !== '1') return 'closed';
     const last = localStorage.getItem('mdnest_side_panel_tab');
-    return last === 'chat' || last === 'pages' ? last : 'stickies';
+    return last === 'chat' || last === 'pages' || last === 'outline' ? last : 'stickies';
   });
   // The chat docked in the panel ({ns, path} | null = the chat list), kept
   // apart from openChat (the full-screen one) so expanding and pinning are
@@ -1606,6 +1608,8 @@ function App() {
   // While it is set it replaces the remembered scroll position.
   const pendingHeadingRef = useRef(null);
   const splitViewRef = useRef(null);
+  const getSplitView = useCallback(() => splitViewRef.current, []);
+  const getOutlineScroller = useCallback(() => outlineScroller(editorWrapperRef.current, previewWrapperRef.current), []);
 
   // Update URL hash
   useEffect(() => {
@@ -2052,17 +2056,33 @@ function App() {
   // The Pages tab (HTML pages on): a compact list beside the note. A Pages
   // tab remembered from before pages were turned off shows Stickies.
   const pagesDocked = sidePanel === 'pages' && pagesEnabled && !!selectedNs;
-  const panelShown = sidePanel === 'stickies' || chatDocked || sidePanel === 'pages';
-  const panelTabs = [chatCanDock && !chatsOpen && 'chat', 'stickies', pagesEnabled && selectedNs && 'pages'].filter(Boolean);
+  // The Outline tab: the open note's headings. Only beside a note that shows
+  // them, so it steps aside for the board, chats, pages, drawings and decks,
+  // and comes back with the note.
+  const outlineAvailable = !isMobile && !!currentPath && !showTaskBoard && !chatsOpen && !pagesViewShown
+    && !pageHandleActive && !excalidrawActive && !marpActive && canDockPages(viewportWidth, sidebarWidth);
+  const outlineDocked = sidePanel === 'outline' && outlineAvailable;
+  const panelShown = sidePanel === 'stickies' || chatDocked || sidePanel === 'pages' || outlineDocked;
+  const panelTabs = [outlineAvailable && 'outline', chatCanDock && !chatsOpen && 'chat', 'stickies', pagesEnabled && selectedNs && 'pages'].filter(Boolean);
   // Where the narrow Pages list fits beside the note (never on a phone).
   const pagesCanDock = !isMobile && canDockPages(viewportWidth, sidebarWidth);
 
-  // The toolbar's Chats | Pages | Stickies group. Each opens the side panel on
+  // The toolbar's Outline | Chats | Pages | Stickies group. Each opens the side panel on
   // its tab; where the panel cannot fit (a phone, a narrow window) it opens the
   // view full screen instead. The button for what is showing is pressed, and
   // clicking it again closes that. Opening any of them closes the comments,
   // which own the same edge.
   const panelButtons = [
+    outlineAvailable && {
+      id: 'outline',
+      label: 'Outline',
+      title: 'Headings of this note, in the side panel',
+      active: outlineDocked,
+      onClick: () => {
+        if (outlineDocked) { setSidePanel('closed'); return; }
+        openSidePanel('outline');
+      },
+    },
     chatEnabled && {
       id: 'chats',
       label: 'Chats',
@@ -3640,9 +3660,16 @@ function App() {
           saveState={stickySaveState}
           loadState={stickiesLoad}
           onRetry={loadStickies}
-          tab={chatDocked ? 'chat' : pagesDocked ? 'pages' : 'stickies'}
+          tab={chatDocked ? 'chat' : pagesDocked ? 'pages' : outlineDocked ? 'outline' : 'stickies'}
           tabs={panelTabs}
           onTab={panelTabs.length > 1 ? setSidePanel : null}
+          outline={outlineDocked && (
+            <OutlinePanel
+              getContainer={getSplitView}
+              getScroller={getOutlineScroller}
+              refreshKey={`${selectedNs}/${currentPath}|${viewMode}|${editorModeForNote}`}
+            />
+          )}
           onExpandTab={(t) => {
             if (t === 'pages') setPagesActive(true);
             else if (dockedChat) expandChat(dockedChat);
