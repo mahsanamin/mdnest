@@ -114,6 +114,7 @@ boot_shard() {
     -e ENABLE_LIVE_COLLAB=true \
     -e ENABLE_AGENT_APPROVALS=true \
     -e ENABLE_AGENTS=true \
+    -e AGENTS_ALLOW_TRUSTED_RUNNERS=true \
     -v "$NOTES_DIR:/notes" "$BE_IMAGE" >/dev/null
 
   log "Starting frontend (nginx) on an ephemeral host port"
