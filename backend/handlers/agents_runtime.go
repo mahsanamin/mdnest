@@ -919,8 +919,11 @@ func (h *AgentsHandler) HandleResult(w http.ResponseWriter, r *http.Request) {
 	rt.mu.Unlock()
 	if input.Error != "" || strings.TrimSpace(input.Answer) == "" || len(input.Answer) > agentAnswerLimit {
 		reason := "the CLI could not produce an answer"
-		if input.Error == "timeout" {
+		switch input.Error {
+		case "timeout":
 			reason = "the CLI timed out"
+		case "cancelled":
+			reason = "the runner stopped before answering; mention the agent again"
 		}
 		h.fail(job.ID, reason)
 		agentJSON(w, map[string]bool{"ok": true})

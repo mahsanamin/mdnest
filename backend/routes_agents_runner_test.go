@@ -557,3 +557,19 @@ func TestAgentsDeleteRefusesAFolderNamedLikeANote(t *testing.T) {
 		t.Fatal("the folder's note is gone")
 	}
 }
+
+// A runner stopped on purpose says so in the chat, instead of blaming the CLI.
+func TestAgentsStoppedRunnerSaysSoInTheChat(t *testing.T) {
+	ts, caller, runner := runnerFixture(t, "Shared")
+	registerAgentRunner(t, ts, runner)
+	askAgent(t, ts, caller, "Explain the shared notes")
+	call := claimAgent(t, ts, runner)
+	body, _ := json.Marshal(map[string]string{"id": call.ID, "lease": call.Lease, "runner": testAgentRunner, "error": "cancelled"})
+	if code, response := ts.do(runner, "POST", "/api/agents/result?ns=alpha", strings.NewReader(string(body)), "application/json"); code != 200 {
+		t.Fatalf("result: %d %s", code, response)
+	}
+	data, _ := os.ReadFile(filepath.Join(ts.root, "alpha/Shared/agent-room.md"))
+	if !strings.Contains(string(data), "Expert could not answer: the runner stopped before answering") {
+		t.Fatalf("a stopped runner was reported as a CLI failure:\n%s", data)
+	}
+}
