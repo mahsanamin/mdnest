@@ -398,6 +398,8 @@ func (h *AgentsHandler) enqueueChain(r *http.Request, ns, p string, m ChatMessag
 	time.AfterFunc(rt.timeout*(agentQueueLimit+1), func() { h.failState(id, "the call waited too long in the queue", "queued") })
 	if a.Mode == "openrouter" {
 		h.startOpenRouter(ns, a.Handle)
+	} else {
+		h.watchLoginCall(id)
 	}
 	return state
 }
@@ -1168,4 +1170,67 @@ func (s *agentKnowledgeStorage) Open(ctx context.Context, ns, p string) (io.Read
 		return nil, storage.ErrNotExist
 	}
 	return s.Storage.Open(ctx, ns, p)
+}
+
+// agentRunnerGone is how long a runner may miss heartbeats (sent every 30 s)
+// before its calls are given up. The same 90 s rule marks it not connected.
+const agentRunnerGone = 90 * time.Second
+
+// checkLostRunners fails the calls a vanished runner can no longer answer, so a
+// runner killed without a word is reported in the chat within about two
+// minutes, not after the 5 minute lease or the hour-long queue limit. A
+// running call whose runner stopped heartbeating fails; a queued login call
+// fails once it has waited 90 s with no live runner for its CLI.
+func (h *AgentsHandler) checkLostRunners() {
+	if h.runtime == nil {
+		return
+	}
+	rt := h.runtime
+	type lost struct{ id, reason, state string }
+	var out []lost
+	rt.mu.Lock()
+	now := rt.now()
+	live := func(key string) bool {
+		r, ok := rt.runners[key]
+		return ok && now.Sub(r.seen) < agentRunnerGone
+	}
+	served := func(ns, cli string) bool {
+		for key, r := range rt.runners {
+			if strings.HasPrefix(key, ns+"\x00") && now.Sub(r.seen) < agentRunnerGone && r.clis[cli] {
+				return true
+			}
+		}
+		return false
+	}
+	for _, id := range rt.order {
+		j := rt.jobs[id]
+		if j == nil || j.agent.Mode != "login" {
+			continue
+		}
+		switch {
+		case j.State == "running" && !live(j.runner):
+			out = append(out, lost{id, "the runner stopped before answering; mention the agent again", "running"})
+		case j.State == "queued" && now.Sub(j.created) >= agentRunnerGone && !served(j.ns, j.agent.CLI):
+			out = append(out, lost{id, "no runner is connected any more; mention the agent again once one is", "queued"})
+		}
+	}
+	rt.mu.Unlock()
+	for _, l := range out {
+		h.failState(l.id, l.reason, l.state)
+	}
+}
+
+// watchLoginCall checks for a lost runner every 30 s while the call is open.
+func (h *AgentsHandler) watchLoginCall(id string) {
+	time.AfterFunc(30*time.Second, func() {
+		h.checkLostRunners()
+		rt := h.runtime
+		rt.mu.Lock()
+		j := rt.jobs[id]
+		open := j != nil && (j.State == "queued" || j.State == "running")
+		rt.mu.Unlock()
+		if open {
+			h.watchLoginCall(id)
+		}
+	})
 }

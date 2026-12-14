@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -171,5 +172,71 @@ func TestAgentsServerLeaseTimeoutPostsFailure(t *testing.T) {
 		case <-deadline.C:
 			t.Fatal("a lost runner lease did not post its timeout failure")
 		}
+	}
+}
+
+// A runner that dies without a word (kill -9, lost network) must not leave a
+// call "thinking" for the full 5 minute lease or "queued" for most of an hour.
+func TestAgentsLostRunnerFailsItsCallsAfterHeartbeat(t *testing.T) {
+	root := t.TempDir()
+	ns := "notes"
+	os.MkdirAll(filepath.Join(root, ns, "Agents"), 0755)
+	os.MkdirAll(filepath.Join(root, ns, "Shared"), 0755)
+	definition := "---\nmdnest-agent: true\nhandle: Expert\nmode: login\ncli: claude\nknowledge: Shared\n---\n\n## Prompt\nHelp.\n\n## Memory\n"
+	os.WriteFile(filepath.Join(root, ns, "Agents/Expert.md"), []byte(definition), 0644)
+	os.WriteFile(filepath.Join(root, ns, "Shared/room.md"), []byte("---\nmdnest-chat: true\n---\n"), 0644)
+	st, _ := storage.NewLocalStorage(root)
+	chat := NewChatHandler(st, func(_ *http.Request, n []string) []string { return n }, func(*http.Request, string, string) bool { return true }, "owner", false)
+	h := NewAgentsHandler(st, NewNoteHandler(st))
+	h.SetExecution(chat, func(next http.Handler) http.Handler { return next })
+	var mu sync.Mutex
+	now := time.Now()
+	h.runtime.now = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	request := func(handler http.HandlerFunc, url, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRecorder()
+		h.Guard(handler).ServeHTTP(r, httptest.NewRequest("POST", url, strings.NewReader(body)))
+		return r
+	}
+	if r := request(h.HandleRunner, "/api/agents/runner?ns=notes", `{"id":"runner_lost_1234567890","clis":["claude"]}`); r.Code != 200 {
+		t.Fatal(r.Body.String())
+	}
+	for _, q := range []string{"First question", "Second question"} {
+		if r := request(h.HandleAsk, "/api/agents/ask?ns=notes&path=Shared/room.md&handle=Expert", q); r.Code != 200 {
+			t.Fatal(r.Body.String())
+		}
+	}
+	if r := request(h.HandleClaim, "/api/agents/claim?ns=notes", `{"runner":"runner_lost_1234567890"}`); r.Code != 200 || !strings.Contains(r.Body.String(), `"lease"`) {
+		t.Fatal(r.Body.String())
+	}
+	// The runner stops sending heartbeats. 100 s later it counts as gone.
+	mu.Lock()
+	now = now.Add(100 * time.Second)
+	mu.Unlock()
+	h.checkLostRunners()
+	states := h.CallStates(nil, ns, "Shared/room.md")
+	if len(states) != 2 || states[0].State != "failed" || states[1].State != "failed" {
+		t.Fatalf("calls of a lost runner kept waiting: %+v", states)
+	}
+	data, _ := os.ReadFile(filepath.Join(root, ns, "Shared/room.md"))
+	if strings.Count(string(data), "Expert could not answer") != 2 || !strings.Contains(string(data), "runner stopped") || !strings.Contains(string(data), "no runner is connected") {
+		t.Fatalf("lost runner did not tell the chat:\n%s", data)
+	}
+}
+
+// A live runner keeps its running and queued calls.
+func TestAgentsLiveRunnerKeepsItsCalls(t *testing.T) {
+	h := NewAgentsHandler(nil, nil)
+	h.SetExecution(nil, func(next http.Handler) http.Handler { return next })
+	now := time.Now()
+	h.runtime.now = func() time.Time { return now }
+	key := runnerKey("notes", "runner_live_1234567890")
+	h.runtime.runners[key] = agentRunner{owner: "single", clis: map[string]bool{"claude": true}, seen: now.Add(-60 * time.Second)}
+	a := Agent{Handle: "Expert", Mode: "login", CLI: "claude"}
+	h.runtime.jobs["run"] = &agentCall{AgentCallState: AgentCallState{ID: "run", Handle: "Expert", State: "running"}, ns: "notes", agent: a, runner: key, created: now.Add(-200 * time.Second), started: now.Add(-100 * time.Second)}
+	h.runtime.jobs["wait"] = &agentCall{AgentCallState: AgentCallState{ID: "wait", Handle: "Expert", State: "queued"}, ns: "notes", agent: a, created: now.Add(-200 * time.Second)}
+	h.runtime.order = []string{"run", "wait"}
+	h.checkLostRunners()
+	if h.runtime.jobs["run"].State != "running" || h.runtime.jobs["wait"].State != "queued" {
+		t.Fatal("a live runner's calls were failed")
 	}
 }
