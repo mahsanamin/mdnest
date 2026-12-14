@@ -53,8 +53,14 @@ type AgentsHandler struct {
 	askGrants  AskChatGrantStore
 	users      store.UserStore
 	singleUser string
+	// allowTrusted is AGENTS_ALLOW_TRUSTED_RUNNERS: only the install owner may
+	// let a runner use the host's normal CLI tools and home folder.
+	allowTrusted bool
 	mutation   sync.Mutex // serializes definition changes with folder moves and secondary writers
 }
+
+// SetAllowTrustedRunners is the install owner's switch for `agent serve --trusted`.
+func (h *AgentsHandler) SetAllowTrustedRunners(on bool) { h.allowTrusted = on }
 
 func (h *AgentsHandler) SetIdentityLookup(users store.UserStore, singleUser string) {
 	h.users, h.singleUser = users, singleUser
@@ -234,6 +240,10 @@ func (h *AgentsHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		p, ok := SafeRelPath(r.URL.Query().Get("path"))
 		if !ok || !agentFolder(p) || !strings.HasSuffix(strings.ToLower(p), ".md") {
 			chatJSONError(w, 400, "agent path must be a Markdown note under Agents/")
+			return
+		}
+		if info, err := h.store.Stat(r.Context(), ns, p); err == nil && info.IsDir {
+			chatJSONError(w, 409, "this path is a folder, not an agent note")
 			return
 		}
 		before, readErr := h.store.ReadFile(r.Context(), ns, p)

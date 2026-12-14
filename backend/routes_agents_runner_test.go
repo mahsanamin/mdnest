@@ -6,12 +6,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-
-	"github.com/mdnest/mdnest/backend/middleware"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/mdnest/mdnest/backend/middleware"
+	"github.com/mdnest/mdnest/backend/storage"
 )
 
 const testAgentRunner = "runner_test_1234567890"
@@ -28,7 +29,10 @@ type testAgentCall struct {
 }
 
 func runnerFixture(t *testing.T, knowledge string) (*testServer, string, string) {
-	ts := newTestServer(t, true, withAgents)
+	return runnerFixtureWith(t, knowledge, withAgents)
+}
+func runnerFixtureWith(t *testing.T, knowledge string, agents func(*contentRoutes, storage.Storage, *middleware.PermissionChecker)) (*testServer, string, string) {
+	ts := newTestServer(t, true, agents)
 	definition := strings.Replace(agentDefinition, "mode: manual", "mode: login\ncli: claude", 1)
 	definition = strings.Replace(definition, "knowledge: Shared", "knowledge: "+knowledge, 1)
 	seedAgent(t, ts, "alpha", "Agents/Expert.md", definition)
@@ -119,7 +123,7 @@ func TestAgentsRunnerForwardingStatusContainsOnlyAllowedNames(t *testing.T) {
 func TestAgentsCodexNeedsATrustedRunnerWithoutChangingCallerAccess(t *testing.T) {
 	for _, trusted := range []bool{false, true} {
 		t.Run(fmt.Sprintf("trusted-%t", trusted), func(t *testing.T) {
-			ts, _, runner := runnerFixture(t, "Shared")
+			ts, _, runner := runnerFixtureWith(t, "Shared", withTrustedAgents)
 			definition := strings.Replace(agentDefinition, "mode: manual", "mode: login\ncli: codex", 1)
 			seedAgent(t, ts, "alpha", "Agents/Expert.md", definition)
 			body, _ := json.Marshal(map[string]any{"id": testAgentRunner, "clis": []string{"codex"}, "trusted": trusted})
@@ -460,5 +464,96 @@ func TestAgentsResultNeverAcceptsFileOperations(t *testing.T) {
 	data, _ := os.ReadFile(filepath.Join(ts.root, "alpha", "Private", "p.md"))
 	if !strings.Contains(string(data), "TOP-SECRET") {
 		t.Fatal("result changed a note")
+	}
+}
+
+func withTrustedAgents(c *contentRoutes, st storage.Storage, pc *middleware.PermissionChecker) {
+	withAgents(c, st, pc)
+	c.agents.SetAllowTrustedRunners(true)
+}
+
+// A trusted runner runs the model with the host's tools and home folder, so a
+// namespace admin alone may not turn it on: the install owner must allow it.
+func TestAgentsTrustedRunnerNeedsTheInstallSwitch(t *testing.T) {
+	for _, allowed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("allowed-%t", allowed), func(t *testing.T) {
+			opt := withAgents
+			if allowed {
+				opt = withTrustedAgents
+			}
+			ts, _, runner := runnerFixtureWith(t, "Shared", opt)
+			code, body := ts.do(runner, "POST", "/api/agents/runner?ns=alpha", strings.NewReader(`{"id":"`+testAgentRunner+`","clis":["claude"],"trusted":true}`), "application/json")
+			if allowed && code != 200 {
+				t.Fatalf("allowed trusted runner refused: %d %s", code, body)
+			}
+			if !allowed && (code != 403 || !strings.Contains(body, "AGENTS_ALLOW_TRUSTED_RUNNERS")) {
+				t.Fatalf("trusted runner accepted without the install switch: %d %s", code, body)
+			}
+			code, body = ts.do(runner, "GET", "/api/agents?ns=alpha", nil, "")
+			if code != 200 || strings.Contains(body, `"trusted":true`) != allowed {
+				t.Fatalf("runner trust shown wrongly: %s", body)
+			}
+			// A restricted runner still registers either way.
+			registerAgentRunner(t, ts, runner)
+		})
+	}
+}
+
+// One account may hold only a few Manual calls open, and a crowd of waiting
+// Manual calls never blocks login or OpenRouter calls.
+func TestAgentsManualCallsAreCappedAndDoNotBlockOtherModes(t *testing.T) {
+	ts, caller, runner := runnerFixture(t, "Shared")
+	seedAgent(t, ts, "alpha", "Agents/Helper.md", strings.Replace(strings.Replace(agentDefinition, "handle: Expert", "handle: Helper", 1), "title: Project Expert", "title: Helper", 1))
+	registerAgentRunner(t, ts, runner)
+	state := func(question, handle string) (string, string) {
+		code, body := ts.do(caller, "POST", "/api/agents/ask?ns=alpha&path=Shared/agent-room.md&handle="+handle, strings.NewReader(question), "text/plain")
+		var result struct{ Call struct{ State, Reason string } }
+		if code != 200 || json.Unmarshal([]byte(body), &result) != nil {
+			t.Fatalf("ask %s: %d %s", handle, code, body)
+		}
+		return result.Call.State, result.Call.Reason
+	}
+	for i := 0; i < 5; i++ {
+		if s, r := state(fmt.Sprintf("Manual question %d", i), "Helper"); s != "manual" {
+			t.Fatalf("manual call %d: %s %s", i, s, r)
+		}
+	}
+	s, reason := state("One manual question too many", "Helper")
+	if s != "failed" || !strings.Contains(reason, "manual calls waiting") {
+		t.Fatalf("sixth manual call from one account: %s %s", s, reason)
+	}
+	data, _ := os.ReadFile(filepath.Join(ts.root, "alpha/Shared/agent-room.md"))
+	if !strings.Contains(string(data), "Helper could not answer") {
+		t.Fatal("the refused manual call was silent in the chat")
+	}
+	if s, r := state("Explain the shared notes", "Expert"); s != "queued" {
+		t.Fatalf("manual calls blocked a login call: %s %s", s, r)
+	}
+}
+
+// A chat writer posting as an agent's handle is a plain post, not an agent reply.
+func TestAgentsPlainPostAsAgentHandleIsNotMarkedAsTheAgent(t *testing.T) {
+	ts, caller, _ := runnerFixture(t, "Shared")
+	code, body := ts.do(caller, "POST", "/api/chat?ns=alpha&path=Shared/agent-room.md&as=Expert", strings.NewReader("I am the real Expert."), "text/plain")
+	if code != 201 {
+		t.Fatalf("post: %d %s", code, body)
+	}
+	data, _ := os.ReadFile(filepath.Join(ts.root, "alpha/Shared/agent-room.md"))
+	if strings.Contains(string(data), "globalAgent") || strings.Contains(string(data), "agentMode") {
+		t.Fatalf("a plain post was marked as an agent reply:\n%s", data)
+	}
+}
+
+// DELETE /api/agents removes an agent note, never a folder that happens to be
+// named like one.
+func TestAgentsDeleteRefusesAFolderNamedLikeANote(t *testing.T) {
+	ts, _, admin := runnerFixture(t, "Shared")
+	seedAgent(t, ts, "alpha", "Agents/x.md/inside.md", "Keep me.")
+	code, body := ts.do(admin, "DELETE", "/api/agents?ns=alpha&path=Agents/x.md", nil, "")
+	if code == 200 {
+		t.Fatalf("folder deleted through the agent route: %s", body)
+	}
+	if _, err := os.Stat(filepath.Join(ts.root, "alpha/Agents/x.md/inside.md")); err != nil {
+		t.Fatal("the folder's note is gone")
 	}
 }

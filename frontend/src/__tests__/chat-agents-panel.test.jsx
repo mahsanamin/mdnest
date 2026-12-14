@@ -38,7 +38,7 @@ it('is titled Agents and never says Global', async () => {
 
 it('lists who takes part in this chat, with status and their job in one line', async () => {
   roles.codxu = 'Review the API pull requests and flag anything touching auth. Then do more.';
-  messages = [{ author: 'Planner', meta: { globalAgent: 'Planner' }, text: 'hi' }, { author: 'ahsan', text: 'hello' }];
+  messages = [{ author: 'Planner', meta: { globalAgent: 'Planner', agentMode: 'login' }, text: 'hi' }, { author: 'ahsan', text: 'hello' }];
   await render({ workspaceAgents: den });
   const part = host.querySelector('[data-testid=chat-agents-here]');
   expect(part.textContent).toContain('In this chat');
@@ -71,7 +71,7 @@ it('does no catalogue work when Agents is off', async () => {
 });
 
 it('refreshes live workspace status while the panel stays open', async () => {
-  messages = [{ author: 'Planner', meta: { globalAgent: 'Planner' }, text: 'hi' }];
+  messages = [{ author: 'Planner', meta: { globalAgent: 'Planner', agentMode: 'login' }, text: 'hi' }];
   await render({ workspaceAgents: den });
   const row = host.querySelector('[data-testid=chat-agent-row][data-name=Planner]');
   expect(row.textContent).toContain('Busy');
@@ -86,7 +86,7 @@ it('a mentioned Manual agent shows as needing a pasted prompt only until it answ
   await render({ workspaceAgents: den });
   const row = host.querySelector('[data-testid=chat-agent-row][data-name=NoteGuide]');
   expect(row.textContent).toContain('Needs a pasted prompt');
-  messages = [...messages, { author: 'NoteGuide', text: 'Here is the answer.', meta: { globalAgent: 'NoteGuide' } }];
+  messages = [...messages, { author: 'NoteGuide', text: 'Here is the answer.', meta: { globalAgent: 'NoteGuide', agentMode: 'login' } }];
   await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
   expect(host.querySelector('[data-testid=chat-agent-row][data-name=NoteGuide]').textContent).toContain('Ready');
   expect(host.querySelector('[data-testid=chat-agent-row][data-name=NoteGuide]').textContent).not.toContain('Needs a pasted prompt');
@@ -98,7 +98,7 @@ it('a mentioned Manual agent shows as needing a pasted prompt only until it answ
 });
 
 it('Add an agent lists only agents not already here and keeps short explanations', async () => {
-  messages = [{ author: 'Planner', text: 'I answered.', meta: { globalAgent: 'Planner' } }];
+  messages = [{ author: 'Planner', text: 'I answered.', meta: { globalAgent: 'Planner', agentMode: 'login' } }];
   await render({ workspaceAgents: den });
   expect(text()).toContain('Add an agent');
   expect(text()).toContain('Lives in this namespace and answers when mentioned.');
@@ -113,7 +113,7 @@ it('Add an agent lists only agents not already here and keeps short explanations
 });
 
 it('when all workspace agents are in the chat, Add shows a link to Agent Den instead', async () => {
-  messages = den.map((a) => ({ author: a.handle, text: 'I answered.', meta: { globalAgent: a.handle } }));
+  messages = den.map((a) => ({ author: a.handle, text: 'I answered.', meta: { globalAgent: a.handle, agentMode: 'login' } }));
   const openDen = vi.fn();
   await render({ workspaceAgents: den, onOpenDen: openDen });
   const add = host.querySelector('[data-testid=chat-add-workspace]');

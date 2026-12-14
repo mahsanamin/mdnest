@@ -589,7 +589,7 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
   const seen = new Set();
   for (const a of denAgents) {
     const key = a.handle.toLowerCase();
-    const lastPosted = messages.findLastIndex((m) => m.author?.toLowerCase() === key && m.meta?.globalAgent);
+    const lastPosted = messages.findLastIndex((m) => m.author?.toLowerCase() === key && m.meta?.globalAgent && m.meta?.agentMode);
     const lastMention = messages.findLastIndex((m) => m.author?.toLowerCase() !== key && mentionsName(m.text, a.handle) && !/(^|[^\w@])@(all|everyone)\b/i.test(m.text || ''));
     if (lastPosted < 0 && lastMention < 0) continue;
     seen.add(key);
@@ -1031,7 +1031,7 @@ function ChatRoom({ chat, account, serverAlias, agentsEnabled, onOpenNote, onBac
                     const av = avatarFor(gifs, name);
                     return av
                       ? <img className="chat-avatar" src={gifUrl(chat.ns, av)} alt="" loading="lazy" />
-                      : agentUI && globalAgent(name) ? <agentUI.Mascot id={globalAgent(name).mascot} state={m.type === 'error' ? 'could-not-answer' : 'answering'} size={32} />
+                      : agentUI && (m.meta?.agentMode || m.meta?.globalAgentError) && globalAgent(name) ? <agentUI.Mascot id={globalAgent(name).mascot} state={m.type === 'error' ? 'could-not-answer' : 'answering'} size={32} />
                       : <span className="chat-avatar chat-avatar-initial" style={{ background: `var(${colorForAuthor(m.author)})` }} aria-hidden="true">{initialOf(m.author)}</span>;
                   })()}
                   <span className="chat-msg-author" style={{ color: `var(${colorForAuthor(m.author)})` }}

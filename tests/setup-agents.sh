@@ -27,7 +27,11 @@ grep -qx 'AGENTS_OPENROUTER_MODELS=chat,smart' "$SANDBOX/.env"
 grep -qx 'AGENTS_OPENROUTER_TIMEOUT_SECONDS=12' "$SANDBOX/.env"
 grep -qx 'AGENTS_OPENROUTER_MAX_TOKENS=100' "$SANDBOX/.env"
 grep -qx 'AGENTS_OPENROUTER_DAILY_LIMIT=3' "$SANDBOX/.env"
+if grep -q '^AGENTS_ALLOW_TRUSTED_RUNNERS=' "$SANDBOX/.env"; then printf '%s\n' 'FAIL: trusted runners allowed without the setting' >&2; exit 1; fi
+printf 'AGENTS_ALLOW_TRUSTED_RUNNERS=true\n' >> "$SANDBOX/mdnest.conf"
+(cd "$SANDBOX" && bash setup.sh >/dev/null)
+grep -qx 'AGENTS_ALLOW_TRUSTED_RUNNERS=true' "$SANDBOX/.env"
 grep -q 'target: /run/secrets/mdnest-agents-openrouter-key' "$SANDBOX/docker-compose.yml"
 grep -q 'read_only: true' "$SANDBOX/docker-compose.yml"
 if grep -q 'fake-provider-key' "$SANDBOX/.env" "$SANDBOX/docker-compose.yml"; then printf '%s\n' 'FAIL: a key value was copied instead of mounting its file' >&2; exit 1; fi
-printf '%s\n' 'PASS: provider settings reach .env and the key file is mounted read-only without copying its value'
+printf '%s\n' 'PASS: provider settings and the trusted-runner switch reach .env and the key file is mounted read-only without copying its value'

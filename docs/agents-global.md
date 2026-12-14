@@ -200,6 +200,10 @@ mdnest agent install-service @work/engineering --trusted --print
 **Trusted runner: runs with this machine's full user access; only turn this on
 where everyone who can use the agents is trusted.**
 
+The server accepts a trusted runner only when the install owner sets
+`AGENTS_ALLOW_TRUSTED_RUNNERS=true` (see [setup](setup.md)). Without it,
+`--trusted` is refused at registration and the runner does not connect.
+
 With `--trusted`, Claude and Codex use the operator's real HOME, normal sign-in
 and environment, user configuration, and the CLI's own default tools, sandbox
 and approvals in non-interactive mode. No sandbox or permission-bypass flag is

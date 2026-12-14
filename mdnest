@@ -2226,7 +2226,7 @@ async function serveGlobalAgents(args) {
   async function request(group,route,method='GET',body,cleanup=false) {
     const q=new URLSearchParams();if(group.ns)q.set('ns',group.ns);
     const res=await fetch(`${group.url}/api/${route}${q.size?'?'+q:''}`,{method,headers:{Authorization:`Bearer ${group.token}`,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),signal:cleanup?AbortSignal.timeout(5000):AbortSignal.any([controller.signal,AbortSignal.timeout(15000)])});
-    if(!res.ok)throw Object.assign(Error(`Server returned HTTP ${res.status}`),{status:res.status});
+    if(!res.ok){let why='';try{why=String((await res.json()).error||'').slice(0,200);}catch{}throw Object.assign(Error(`Server returned HTTP ${res.status}${why?' ('+why+')':''}`),{status:res.status});}
     return res.json();
   }
   const groups=[];
@@ -2290,8 +2290,8 @@ async function serveGlobalAgents(args) {
   let clis=await capabilities(), heartbeatBusy=false;
   if(!clis.length)console.error(trusted?'No signed-in Claude or Codex CLI is available for the trusted runner.':'No signed-in, restricted Claude CLI is available. Sign into Claude on this host.');
   else console.error(trusted?'Trusted CLI sign-in available: '+clis.join(', '):'An isolated Claude sign-in is available.');
-  async function heartbeat(){if(heartbeatBusy||stopped)return;heartbeatBusy=true;try{for(const group of groups){try{await request(group,'agents/runner','POST',{id:group.id,clis,...(forwardedEnv.length?{forwardedEnv}:{}),...(trusted?{trusted:true}:{})});group.ready=true;}catch{group.ready=false;}}}finally{heartbeatBusy=false;}}
-  await heartbeat();if(!groups.some(group=>group.ready))throw Error('No namespace accepted the runner registration; check the server version and admin account');const heartbeatTimer=setInterval(()=>heartbeat(),30000);
+  async function heartbeat(){if(heartbeatBusy||stopped)return;heartbeatBusy=true;try{for(const group of groups){try{await request(group,'agents/runner','POST',{id:group.id,clis,...(forwardedEnv.length?{forwardedEnv}:{}),...(trusted?{trusted:true}:{})});group.ready=true;group.error='';}catch(e){group.ready=false;group.error=e?.message||'';}}}finally{heartbeatBusy=false;}}
+  await heartbeat();if(!groups.some(group=>group.ready))throw Error('No namespace accepted the runner registration; check the server version and admin account'+(groups.find(group=>group.error)?': '+groups.find(group=>group.error).error:''));const heartbeatTimer=setInterval(()=>heartbeat(),30000);
   let probeBusy=false,probeTask=Promise.resolve();const probeTimer=setInterval(()=>{if(probeBusy||stopped)return;probeBusy=true;probeTask=(async()=>{try{clis=await capabilities();await heartbeat();}finally{probeBusy=false;}})();},30000);
   async function answer(group,job) {
     let dir,answer='',failure='';

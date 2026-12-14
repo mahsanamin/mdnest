@@ -63,6 +63,7 @@ services:
       # AGENTS_OPENROUTER_TIMEOUT_SECONDS: "60"
       # AGENTS_OPENROUTER_MAX_TOKENS: "2000"
       # AGENTS_OPENROUTER_DAILY_LIMIT: "200"
+      # AGENTS_ALLOW_TRUSTED_RUNNERS: "true" # lets `mdnest agent serve --trusted` connect; off by default
       # ENABLE_EXCALIDRAW: "true"     # .excalidraw.md drawings
       # ENABLE_MARP: "true"           # Marp slide decks
       # ENABLE_PAGES: "true"          # View-only HTML pages; also add the pages volume below

@@ -147,18 +147,24 @@ func TestAgentsMemoryNeedsExplicitCallerIntentAndPreservesDefinition(t *testing.
 		})
 	}
 }
-func TestAgentsManualMemoryIsBoundToTheOriginalAccountAndDefinition(t *testing.T) {
+// A Manual reply comes from the asker's own session, and any reader can ask.
+// It may not write into the memory every later call of the agent reads.
+func TestAgentsManualReplyCannotWriteMemory(t *testing.T) {
 	ts, caller, runner := runnerFixture(t, "Shared")
 	seedAgent(t, ts, "alpha", "Agents/Expert.md", agentDefinition)
-	code, body := ts.do(caller, "POST", "/api/agents/ask?ns=alpha&path=Shared/agent-room.md&handle=Expert", strings.NewReader("Remember that the review is Friday"), "")
-	var result struct{ Call struct{ ID string } }
-	if code != 200 || json.Unmarshal([]byte(body), &result) != nil || result.Call.ID == "" {
-		t.Fatalf("manual call: %d %s", code, body)
+	ask := func() string {
+		code, body := ts.do(caller, "POST", "/api/agents/ask?ns=alpha&path=Shared/agent-room.md&handle=Expert", strings.NewReader("Remember that the review is Friday"), "")
+		var result struct{ Call struct{ ID string } }
+		if code != 200 || json.Unmarshal([]byte(body), &result) != nil || result.Call.ID == "" {
+			t.Fatalf("manual call: %d %s", code, body)
+		}
+		return result.Call.ID
 	}
-	post := func(token, ns string) int {
-		req, _ := http.NewRequest("POST", ts.srv.URL+"/api/agents/memory?ns="+ns, strings.NewReader(`{"fact":"The review is Friday."}`))
+	id := ask()
+	post := func(token, ns, url, body string) int {
+		req, _ := http.NewRequest("POST", ts.srv.URL+url, strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+token)
-		req.Header.Set("X-Mdnest-Agent-Call", result.Call.ID)
+		req.Header.Set("X-Mdnest-Agent-Call", id)
 		response, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -167,21 +173,44 @@ func TestAgentsManualMemoryIsBoundToTheOriginalAccountAndDefinition(t *testing.T
 		io.Copy(io.Discard, response.Body)
 		return response.StatusCode
 	}
-	if code := post(runner, "alpha"); code != 404 {
-		t.Fatalf("another account remembered: %d", code)
+	for _, token := range []string{runner, caller} {
+		if code := post(token, "alpha", "/api/agents/memory?ns=alpha", `{"fact":"The review is Friday."}`); code != 404 {
+			t.Fatalf("manual memory endpoint accepted: %d", code)
+		}
 	}
-	if code := post(caller, "beta"); code != 404 {
-		t.Fatalf("memory crossed namespaces: %d", code)
-	}
-	if code := post(caller, "alpha"); code != 200 {
-		t.Fatalf("own memory: %d", code)
-	}
-	if code := post(caller, "alpha"); code != 404 {
-		t.Fatalf("memory replay: %d", code)
+	// The same fact inside a managed Manual reply is refused as well.
+	if code := post(caller, "alpha", "/api/chat?ns=alpha&path=Shared/agent-room.md&as=Expert", `{"answer":"Noted.","memory":"The review is Friday."}`); code != 403 {
+		t.Fatalf("manual reply with memory accepted: %d", code)
 	}
 	data, _ := os.ReadFile(filepath.Join(ts.root, "alpha/Agents/Expert.md"))
-	if strings.Count(string(data), "The review is Friday.") != 1 || !strings.Contains(string(data), "can-write: false") {
-		t.Fatal("memory changed more than its own one fact")
+	if strings.Contains(string(data), "The review is Friday.") {
+		t.Fatal("a Manual reply wrote agent memory")
+	}
+}
+
+// Memory reaches every later caller, so asking to remember needs write access
+// to the agent's knowledge folder; a read-only member cannot plant it.
+func TestAgentsMemoryNeedsWriteOnTheKnowledgeFolder(t *testing.T) {
+	for _, who := range []string{"reader", "writer"} {
+		t.Run(who, func(t *testing.T) {
+			ts, caller, runner := runnerFixture(t, "Shared")
+			if who == "reader" {
+				caller = jwtFor(t, uidGus, "collaborator", nil)
+			}
+			registerAgentRunner(t, ts, runner)
+			askAgent(t, ts, caller, "Remember that the review is Friday")
+			call := claimAgent(t, ts, runner)
+			encoded, _ := json.Marshal(map[string]string{"id": call.ID, "runner": testAgentRunner, "lease": call.Lease, "fact": "The review is Friday."})
+			code, _ := ts.do(runner, "POST", "/api/agents/memory?ns=alpha", strings.NewReader(string(encoded)), "application/json")
+			data, _ := os.ReadFile(filepath.Join(ts.root, "alpha/Agents/Expert.md"))
+			stored := strings.Contains(string(data), "The review is Friday.")
+			if who == "reader" && (code == 200 || stored) {
+				t.Fatalf("a read-only caller wrote agent memory: %d", code)
+			}
+			if who == "writer" && (code != 200 || !stored) {
+				t.Fatalf("a knowledge writer could not add memory: %d", code)
+			}
+		})
 	}
 }
 

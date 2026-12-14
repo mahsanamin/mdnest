@@ -65,7 +65,9 @@ explicit trusted runner.
 
 **Trusted runner: runs with this machine's full user access; only turn this on
 where everyone who can use the agents is trusted.** `mdnest agent serve --trusted`
-is off by default. It runs the signed-in Claude or Codex CLI with the operator's
+is off by default, and the server refuses a trusted runner unless the install
+owner sets `AGENTS_ALLOW_TRUSTED_RUNNERS=true`. A namespace admin cannot turn it
+on alone. It runs the signed-in Claude or Codex CLI with the operator's
 real HOME, normal environment, user configuration and native default tools,
 sandbox and approvals in non-interactive mode. No sandbox or approval-bypass
 flag is used. The working directory is fresh and temporary; the five-minute

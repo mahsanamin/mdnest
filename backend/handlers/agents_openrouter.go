@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"net"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -65,6 +66,9 @@ func (h *AgentsHandler) SetOpenRouter(cfg AgentsOpenRouterConfig) {
 	parsed, err := url.Parse(cfg.BaseURL)
 	if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
 		provider.unavailable = "the provider base URL is invalid"
+	} else if parsed.Scheme == "http" && !agentLoopbackHost(parsed.Hostname()) {
+		// The key is sent on every call; plain HTTP is only for a local proxy.
+		provider.unavailable = "the provider base URL must use https (http is allowed only for localhost)"
 	}
 	provider.client = &http.Client{Timeout: cfg.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	if cfg.UsageDir != "" {
@@ -295,4 +299,12 @@ func (h *AgentsHandler) runOpenRouter(job agentCall) {
 func agentProviderContext(supplied agentContext) string {
 	data, _ := json.Marshal(map[string]any{"canWrite": supplied.CanWrite, "knowledgeFolder": supplied.KnowledgeFolder, "memory": supplied.Memory, "question": supplied.Question, "chatPath": supplied.ChatPath, "messages": supplied.Messages, "knowledge": supplied.Knowledge, "files": supplied.Files})
 	return string(data)
+}
+
+func agentLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }

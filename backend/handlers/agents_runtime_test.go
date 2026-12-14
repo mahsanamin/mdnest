@@ -240,3 +240,15 @@ func TestAgentsLiveRunnerKeepsItsCalls(t *testing.T) {
 		t.Fatal("a live runner's calls were failed")
 	}
 }
+
+// The provider key travels with every call, so plain HTTP is only accepted for
+// a proxy on the same machine.
+func TestAgentsOpenRouterRefusesClearTextRemoteURL(t *testing.T) {
+	for url, ok := range map[string]bool{"https://openrouter.ai/api/v1": true, "http://127.0.0.1:9999/v1": true, "http://localhost:9999/v1": true, "http://[::1]:9999/v1": true, "http://gateway.example.com/v1": false, "http://10.0.0.5/v1": false} {
+		h := NewAgentsHandler(nil, nil)
+		h.SetOpenRouter(AgentsOpenRouterConfig{Key: "sk-test", BaseURL: url, Models: []string{"m"}})
+		if (h.openrouter.unavailable == "") != ok {
+			t.Errorf("%s: unavailable=%q", url, h.openrouter.unavailable)
+		}
+	}
+}

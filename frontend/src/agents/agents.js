@@ -69,6 +69,12 @@ export function timeAgo(iso, now = Date.now()) {
 // CLI). On the page it is hidden where it would repeat the card: for the
 // person whose card offers Copy prompt (their call has an id), and for
 // everyone once that agent has answered after the question.
+// Only the server's agent call paths set agentMode. A person posting with the
+// agent's handle as their display name is not the agent.
+export function isAgentReply(m) {
+  return !!(m?.meta?.globalAgent && m?.meta?.agentMode);
+}
+
 export function hideManualNotice(message, messages, calls = []) {
   if (message?.meta?.agentNoticeKind !== 'manual-waiting') return false;
   const handle = String(message.meta.agentNotice || '').toLowerCase();
@@ -77,7 +83,7 @@ export function hideManualNotice(message, messages, calls = []) {
     (c.state === 'manual' && c.id) || c.state === 'failed' || c.state === 'completed'
   ))) return true;
   const at = messages.findIndex((m) => m.id === question);
-  return at >= 0 && messages.slice(at + 1).some((m) => m.author?.toLowerCase() === handle && m.meta?.globalAgent);
+  return at >= 0 && messages.slice(at + 1).some((m) => m.author?.toLowerCase() === handle && isAgentReply(m));
 }
 
 export function agentCallView(agent, call) {
@@ -102,8 +108,8 @@ export function manualPrompt(agent, alias, ns, path, question, callId = '') {
     '', `Knowledge folder: ${folder}`, `List its notes: mdnest list ${folder}`,
     `Read the chat: mdnest chat read ${target} --as ${shellQuote(agent.handle)}`,
     `Reply with content on stdin: mdnest chat post ${target} - --as ${shellQuote(agent.handle)}${callId ? ` --agent-call ${shellQuote(callId)}` : ''}`,
-    '', 'You may submit a JSON object as the reply text: {"answer":"Your reply", "memory":"", "writes":[]}. Only answer is posted in chat.',
-    'Only if the actual question starts with a remember request, put one short fact in memory. This appends only to your own Memory section, even when note writes are off. Never edit the definition directly. Memory is visible to everyone who can use this agent, so do not store secrets.',
+    '', 'You may submit a JSON object as the reply text: {"answer":"Your reply", "writes":[]}. Only answer is posted in chat.',
+    'Keep memory empty: a reply pasted from your own session cannot change the agent\'s memory. Never edit the definition directly.',
     agent.canWrite ? 'Only if the actual question starts with a create/write request, writes may contain one {"path":"folder/new.md","mode":"create","content":"Markdown"} inside the knowledge folder. The server checks your account and policy. Manual replies have no server-held read versions, so do not propose existing-note edits or bypass this using ordinary note-write commands. Never combine memory and a note change.' : 'Keep writes empty. Do not use ordinary note-write commands to bypass this policy.',
     '', 'Question:', question,
   ].join('\n');

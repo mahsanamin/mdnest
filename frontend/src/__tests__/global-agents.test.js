@@ -14,10 +14,12 @@ it('the Manual waiting note is hidden where the card shows, and once the agent a
   expect(hideManualNotice(note, msgs, [{ handle: 'NoteGuide', messageId: 'm_q', state: 'failed', id: '' }])).toBe(true);
   expect(hideManualNotice(note, msgs, [{ handle: 'NoteGuide', messageId: 'm_q', state: 'completed', id: '' }])).toBe(true);
   // Once NoteGuide answered, nobody needs the note.
-  const answer = { id: 'm_a', author: 'NoteGuide', meta: { globalAgent: 'NoteGuide' }, text: 'The milestone is a preview review.' };
+  const answer = { id: 'm_a', author: 'NoteGuide', meta: { globalAgent: 'NoteGuide', agentMode: 'manual' }, text: 'The milestone is a preview review.' };
   expect(hideManualNotice(note, [...msgs, answer], [])).toBe(true);
   // A person posting as NoteGuide is not an answer.
   expect(hideManualNotice(note, [...msgs, { id: 'm_x', author: 'NoteGuide', meta: {}, text: 'x' }], [])).toBe(false);
+  // Only the server sets agentMode, so an old-style mark alone is not an answer.
+  expect(hideManualNotice(note, [...msgs, { id: 'm_y', author: 'NoteGuide', meta: { globalAgent: 'NoteGuide' }, text: 'x' }], [])).toBe(false);
   // Other notes are never hidden by this rule.
   expect(hideManualNotice({ ...note, meta: { agentNotice: 'NoteGuide' } }, msgs, [])).toBe(false);
 });

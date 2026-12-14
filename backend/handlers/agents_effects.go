@@ -50,7 +50,9 @@ func (h *AgentsHandler) HandleMemory(w http.ResponseWriter, r *http.Request) {
 	authorized := false
 	if j != nil && j.ns == ns && !j.memoryUsed {
 		if manual != "" {
-			authorized = j.State == "manual" && j.caller == runnerOwner(r) && j.agent.Mode == "manual" && rt.now().Sub(j.created) < agentManualTTL
+			// A Manual reply comes from any reader's own session; it may not
+			// write into the memory that every later call of the agent reads.
+			authorized = false
 		} else {
 			key := runnerKey(ns, input.Runner)
 			registration, ok := rt.runners[key]
@@ -171,6 +173,9 @@ func (h *AgentsHandler) applyManagedAnswer(caller *http.Request, j *agentCall, r
 	// write, rather than leaving a partial update when the second one fails.
 	if result.Memory != "" && len(result.Writes) != 0 {
 		return "", errors.New("request memory and note changes in separate calls")
+	}
+	if result.Memory != "" && j.agent.Mode == "manual" {
+		return "", errors.New("a manual reply cannot add to agent memory")
 	}
 	if result.Memory != "" && (!agentCanRemember(j) || j.memoryUsed) {
 		return "", errors.New("memory was not requested by the caller")
@@ -381,6 +386,15 @@ func withAgentMemory(content, memory string) string {
 func (h *AgentsHandler) appendAgentMemory(caller *http.Request, j *agentCall, fact string) error {
 	if !agentCanRemember(j) {
 		return errors.New("memory was not requested")
+	}
+	// Memory goes into every later call of this agent, so the person asking
+	// must be able to change the agent's knowledge (or manage agents).
+	root, ok := SafeRelPath(j.agent.Knowledge)
+	if j.agent.Knowledge == "" {
+		root, ok = "", true
+	}
+	if !ok || (!agentAdmin(caller, j.ns) && !agentCanWrite(caller, j.ns, root)) {
+		return errors.New("only someone who can write the agent's knowledge folder can add to its memory")
 	}
 	p, ok := SafeRelPath(j.agent.Path)
 	if !ok || !agentFolder(p) {

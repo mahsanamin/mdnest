@@ -562,6 +562,7 @@ func main() {
 			agentsHandler.SetAskGrantStore(asks)
 		}
 		agentsHandler.SetIdentityLookup(userStore, env("MDNEST_USER", "admin"))
+		agentsHandler.SetAllowTrustedRunners(env("AGENTS_ALLOW_TRUSTED_RUNNERS", "false") == "true")
 		key := strings.TrimSpace(env("AGENTS_OPENROUTER_KEY", ""))
 		if file := strings.TrimSpace(env("AGENTS_OPENROUTER_KEY_FILE", "")); file != "" {
 			data, err := os.ReadFile(file)

@@ -23,6 +23,12 @@ const agentQueueLimit = 10
 const agentPendingLimit = 200
 const agentAnswerLimit = 64 << 10
 const agentManualTTL = 30 * time.Minute
+
+// Manual calls wait up to agentManualTTL for a pasted prompt, so they are
+// capped per account and per namespace and never use the slots that login
+// and OpenRouter calls need.
+const agentManualPerCaller = 5
+const agentManualPerNamespace = 50
 const AgentCallHeader = "X-Mdnest-Agent-Call"
 
 // Calls and runner leases are transient. Notes remain the only durable conversation.
@@ -376,7 +382,7 @@ func (h *AgentsHandler) enqueueChain(r *http.Request, ns, p string, m ChatMessag
 	rt.mu.Lock()
 	waiting, active := 0, 0
 	for _, job := range rt.jobs {
-		if job.State == "queued" || job.State == "running" || job.State == "finishing" || job.State == "manual" {
+		if job.State == "queued" || job.State == "running" || job.State == "finishing" {
 			active++
 			if job.ns == ns && strings.EqualFold(job.Handle, a.Handle) && job.State == "queued" {
 				waiting++
@@ -429,16 +435,32 @@ func (h *AgentsHandler) manualCallChain(r *http.Request, ns, p string, m ChatMes
 	}
 	rt := h.runtime
 	rt.mu.Lock()
-	pending := 0
+	pending, inNS, mine := 0, 0, 0
 	for _, job := range rt.jobs {
-		if job.finished.IsZero() {
-			pending++
+		if job.State != "manual" {
+			continue
+		}
+		pending++
+		if job.ns == ns {
+			inNS++
+		}
+		if job.caller == j.caller {
+			mine++
 		}
 	}
-	if pending >= agentPendingLimit {
+	reason := ""
+	switch {
+	case mine >= agentManualPerCaller:
+		reason = "you already have " + strconv.Itoa(agentManualPerCaller) + " manual calls waiting for a pasted prompt; answer one or wait 30 minutes"
+	case inNS >= agentManualPerNamespace || pending >= agentPendingLimit:
+		reason = "busy, try again"
+	}
+	if reason != "" {
 		rt.mu.Unlock()
 		state.State = "failed"
-		state.Reason = "busy, try again"
+		state.Reason = reason
+		j.AgentCallState = state
+		h.systemFailure(j, reason)
 		return state
 	}
 	rt.pruneLocked()
@@ -679,6 +701,10 @@ func (h *AgentsHandler) HandleRunner(w http.ResponseWriter, r *http.Request) {
 		chatJSONError(w, 400, "invalid runner id")
 		return
 	}
+	if input.Trusted && r.Method == http.MethodPost && !h.allowTrusted {
+		chatJSONError(w, 403, "trusted runners are turned off on this server (AGENTS_ALLOW_TRUSTED_RUNNERS)")
+		return
+	}
 	rt := h.runtime
 	key := runnerKey(ns, input.ID)
 	owner := runnerOwner(r)
@@ -756,22 +782,30 @@ func (h *AgentsHandler) HandleClaim(w http.ResponseWriter, r *http.Request) {
 		chatJSONError(w, 403, "runner is not registered")
 		return
 	}
-	var selected *agentCall
+	// Pick candidates under the lock, check the runner's read access (a
+	// database query in multi mode) without it, then claim under it again.
+	type candidate struct{ id, path string }
+	var candidates []candidate
 	for _, id := range rt.order {
-		j := rt.jobs[id]
-		if j == nil || j.ns != ns || j.State != "queued" || j.agent.Mode != "login" || !registered.clis[j.agent.CLI] {
-			continue
+		if j := rt.jobs[id]; rt.claimableLocked(ns, j, registered) {
+			candidates = append(candidates, candidate{id, j.path})
 		}
-		busy := false
-		for _, other := range rt.jobs {
-			if other.ns == ns && strings.EqualFold(other.Handle, j.Handle) && (other.State == "running" || other.State == "finishing") {
-				busy = true
+	}
+	rt.mu.Unlock()
+	readable := map[string]bool{}
+	for _, c := range candidates {
+		if _, done := readable[c.path]; !done {
+			readable[c.path] = agentCanRead(r, ns, c.path)
+		}
+	}
+	rt.mu.Lock()
+	var selected *agentCall
+	if current, ok := rt.runners[key]; ok && current.owner == registered.owner {
+		for _, c := range candidates {
+			if j := rt.jobs[c.id]; readable[c.path] && rt.claimableLocked(ns, j, current) {
+				selected = j
 				break
 			}
-		}
-		if !busy && agentCanRead(r, ns, j.path) {
-			selected = j
-			break
 		}
 	}
 	if selected == nil {
@@ -827,6 +861,19 @@ func (h *AgentsHandler) HandleClaim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	agentJSON(w, map[string]any{"call": map[string]any{"id": job.ID, "lease": job.lease, "agent": job.agent, "context": context, "timeoutSeconds": 300}})
+}
+// claimableLocked says whether runner may take j now: a queued login call for
+// one of its CLIs, while no other call of the same agent is running.
+func (rt *agentRuntime) claimableLocked(ns string, j *agentCall, runner agentRunner) bool {
+	if j == nil || j.ns != ns || j.State != "queued" || j.agent.Mode != "login" || !runner.clis[j.agent.CLI] {
+		return false
+	}
+	for _, other := range rt.jobs {
+		if other.ns == ns && strings.EqualFold(other.Handle, j.Handle) && (other.State == "running" || other.State == "finishing") {
+			return false
+		}
+	}
+	return true
 }
 func (h *AgentsHandler) HandleResult(w http.ResponseWriter, r *http.Request) {
 	ns := RequireNamespaceStore(r.Context(), h.store, w, r)
@@ -1043,7 +1090,7 @@ func (h *AgentsHandler) buildContext(caller, runner *http.Request, j *agentCall,
 		author := "person"
 		if strings.EqualFold(m.Author, a.Handle) {
 			author = a.Handle
-		} else if handle, ok := m.Meta["globalAgent"].(string); ok && strings.EqualFold(handle, m.Author) {
+		} else if handle, ok := m.Meta["globalAgent"].(string); ok && strings.EqualFold(handle, m.Author) && m.Meta["agentMode"] != nil {
 			author = "agent " + m.Author
 		} else if strings.EqualFold(m.Author, "System") && m.Via == "" {
 			author = "System"
