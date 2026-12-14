@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"log"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -68,6 +69,7 @@ type agentRuntime struct {
 	timeout      time.Duration
 	contextSlots chan struct{}
 	activity     map[string]agentActivity // last answer and error, per ns + handle
+	closed       bool                     // shutdown started: no new calls
 }
 
 func newAgentRuntime() *agentRuntime {
@@ -380,6 +382,14 @@ func (h *AgentsHandler) enqueueChain(r *http.Request, ns, p string, m ChatMessag
 	}
 	rt := h.runtime
 	rt.mu.Lock()
+	if rt.closed {
+		rt.mu.Unlock()
+		state.State = "failed"
+		state.Reason = "the server is restarting; mention the agent again in a minute"
+		j.AgentCallState = state
+		h.systemFailure(j, state.Reason)
+		return state
+	}
 	waiting, active := 0, 0
 	for _, job := range rt.jobs {
 		if job.State == "queued" || job.State == "running" || job.State == "finishing" {
@@ -450,6 +460,8 @@ func (h *AgentsHandler) manualCallChain(r *http.Request, ns, p string, m ChatMes
 	}
 	reason := ""
 	switch {
+	case rt.closed:
+		reason = "the server is restarting; mention the agent again in a minute"
 	case mine >= agentManualPerCaller:
 		reason = "you already have " + strconv.Itoa(agentManualPerCaller) + " manual calls waiting for a pasted prompt; answer one or wait 30 minutes"
 	case inNS >= agentManualPerNamespace || pending >= agentPendingLimit:
@@ -1283,4 +1295,40 @@ func (h *AgentsHandler) watchLoginCall(id string) {
 			h.watchLoginCall(id)
 		}
 	})
+}
+
+// FailOpenCalls runs at graceful shutdown, after the HTTP server stopped
+// taking requests. Calls live only in memory, so each open one (queued,
+// running, or a Manual call waiting for a paste) posts its could-not-answer
+// message now, while the caller's identity is still at hand. It stops waiting
+// after deadline so shutdown cannot hang, and refuses new calls from then on.
+// A hard crash still loses open calls; see docs/agents-global.md.
+func (h *AgentsHandler) FailOpenCalls(deadline time.Duration) int {
+	if h.runtime == nil {
+		return 0
+	}
+	rt := h.runtime
+	type open struct{ id, state string }
+	var calls []open
+	rt.mu.Lock()
+	rt.closed = true
+	for _, id := range rt.order {
+		if j := rt.jobs[id]; j != nil && (j.State == "queued" || j.State == "running" || j.State == "manual") {
+			calls = append(calls, open{id, j.State})
+		}
+	}
+	rt.mu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for _, c := range calls {
+			h.failState(c.id, "the server restarted; mention the agent again", c.state)
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(deadline):
+		log.Printf("agents: shutdown deadline reached while reporting %d open calls", len(calls))
+	}
+	return len(calls)
 }

@@ -252,3 +252,51 @@ func TestAgentsOpenRouterRefusesClearTextRemoteURL(t *testing.T) {
 		}
 	}
 }
+
+// Calls live in memory. On a graceful shutdown (docker restart, a deploy) each
+// open call tells its chat, so no mention is left without an answer.
+func TestAgentsShutdownFailsOpenCallsInTheirChats(t *testing.T) {
+	root := t.TempDir()
+	ns := "notes"
+	os.MkdirAll(filepath.Join(root, ns, "Agents"), 0755)
+	os.MkdirAll(filepath.Join(root, ns, "Shared"), 0755)
+	login := "---\nmdnest-agent: true\nhandle: Expert\nmode: login\ncli: claude\nknowledge: Shared\n---\n\n## Prompt\nHelp.\n\n## Memory\n"
+	manual := "---\nmdnest-agent: true\nhandle: Guide\nmode: manual\nknowledge: Shared\n---\n\n## Prompt\nHelp.\n\n## Memory\n"
+	os.WriteFile(filepath.Join(root, ns, "Agents/Expert.md"), []byte(login), 0644)
+	os.WriteFile(filepath.Join(root, ns, "Agents/Guide.md"), []byte(manual), 0644)
+	for _, room := range []string{"one", "two"} {
+		os.WriteFile(filepath.Join(root, ns, "Shared/"+room+".md"), []byte("---\nmdnest-chat: true\n---\n"), 0644)
+	}
+	st, _ := storage.NewLocalStorage(root)
+	chat := NewChatHandler(st, func(_ *http.Request, n []string) []string { return n }, func(*http.Request, string, string) bool { return true }, "owner", false)
+	h := NewAgentsHandler(st, NewNoteHandler(st))
+	h.SetExecution(chat, func(next http.Handler) http.Handler { return next })
+	request := func(handler http.HandlerFunc, url, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRecorder()
+		h.Guard(handler).ServeHTTP(r, httptest.NewRequest("POST", url, strings.NewReader(body)))
+		return r
+	}
+	if r := request(h.HandleRunner, "/api/agents/runner?ns=notes", `{"id":"runner_shutdown_1234567890","clis":["claude"]}`); r.Code != 200 {
+		t.Fatal(r.Body.String())
+	}
+	for _, ask := range []string{"Expert&path=Shared/one.md", "Expert&path=Shared/two.md", "Guide&path=Shared/two.md"} {
+		if r := request(h.HandleAsk, "/api/agents/ask?ns=notes&handle="+ask, "A question"); r.Code != 200 {
+			t.Fatal(r.Body.String())
+		}
+	}
+	if r := request(h.HandleClaim, "/api/agents/claim?ns=notes", `{"runner":"runner_shutdown_1234567890"}`); r.Code != 200 || !strings.Contains(r.Body.String(), `"lease"`) {
+		t.Fatal(r.Body.String())
+	}
+	if n := h.FailOpenCalls(2 * time.Second); n != 3 {
+		t.Fatalf("shutdown failed %d open calls, want 3", n)
+	}
+	one, _ := os.ReadFile(filepath.Join(root, ns, "Shared/one.md"))
+	two, _ := os.ReadFile(filepath.Join(root, ns, "Shared/two.md"))
+	if strings.Count(string(one), "the server restarted") != 1 || !strings.Contains(string(two), "Expert could not answer: the server restarted") || !strings.Contains(string(two), "Guide could not answer: the server restarted") {
+		t.Fatalf("open calls were not reported at shutdown:\n%s\n%s", one, two)
+	}
+	// Nothing new is queued once shutdown has started.
+	if r := request(h.HandleAsk, "/api/agents/ask?ns=notes&handle=Expert&path=Shared/one.md", "Late question"); !strings.Contains(r.Body.String(), "restarting") {
+		t.Fatalf("a call was queued after the shutdown sweep: %s", r.Body.String())
+	}
+}

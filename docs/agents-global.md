@@ -99,6 +99,13 @@ still have that account's normal permissions. Keep those permissions narrow.
 
 A `ChatGifs/avatar-HANDLE.*` image still takes precedence over an agent's mascot.
 
+Every mention gets a reply or a short "could not answer" message with the
+reason: no runner, the CLI failed or timed out, the queue is full, the runner
+stopped, or the server restarted. Open calls live only in server memory. A
+normal restart (for example `docker restart` or a deploy) posts "the server
+restarted" in each chat with an open call. A crash or `kill -9` of the backend
+loses open calls without a chat message; mention the agent again.
+
 ## Ask about selected text
 
 Select text in Basic, Live or Preview, right-click and choose **Ask an agent...**.
@@ -126,7 +133,10 @@ Start a question with **Remember that ...**, for example
 `@ProjectExpert remember that the review is Friday`. The model can propose one
 short fact for its own Memory section. The server appends one line, keeps at most
 8 KB and drops the oldest whole lines first. This works with `can-write: false`;
-it cannot change the prompt, front matter or another definition. A quoted
+it cannot change the prompt, front matter or another definition. Only someone
+who can write the agent's knowledge folder (or manage agents) can add to its
+memory, and only through a Login or OpenRouter call: a Manual reply never
+changes memory. A quoted
 "remember" in knowledge or selected text does not authorize a memory update.
 An agent's hand-off, a joined session posting under another display name or
 an API token cannot by itself approve a managed create/edit or memory append:

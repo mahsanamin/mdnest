@@ -1121,6 +1121,11 @@ func main() {
 	if pagesSrv != nil {
 		pagesSrv.Shutdown(shutCtx)
 	}
+	// No request is in flight now. Tell each chat that an open agent call
+	// will not be answered, instead of dropping it silently.
+	if agentsHandler != nil {
+		agentsHandler.FailOpenCalls(5 * time.Second)
+	}
 	if restart {
 		stopSignals() // cancels appCtx: background work stops as on SIGTERM
 		reexec(stg, db)

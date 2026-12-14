@@ -102,9 +102,11 @@ adds new runner accounts to existing history. Deletion cleans service grants.
 
 JSON body for a Login runner: `{id, runner, lease, fact}`. It needs the current
 running lease, recent runner heartbeat, runner management scope and chat read
-access. Manual mode instead sends `X-Mdnest-Agent-Call: ID` with `{fact}`, from
-the original account. The original question must explicitly start with a
-remember request. Only one memory update is accepted per call, to that agent's
+access. Manual calls cannot write memory (neither here nor in a managed
+reply), because the pasted session belongs to whoever asked. The original
+question must explicitly start with a remember request, and the person who
+asked must be able to write the agent's knowledge folder (the whole namespace
+when it is empty) or manage agents. Only one memory update is accepted per call, to that agent's
 own Memory section. It appends a single line, caps the section at 8 KB and drops
 oldest whole lines. It never accepts an arbitrary destination, prompt or policy
 fields. The original caller's token and access are rechecked before saving.
