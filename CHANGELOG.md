@@ -4,7 +4,41 @@ All notable changes to mdnest are documented here.
 
 ---
 
-## v4.8.18 (in progress)
+## v4.8.19 (in progress)
+
+### Added
+
+- **Comments from the CLI and MCP** *(needs team setup: `ENABLE_LIVE_COLLAB`)*.
+  `mdnest comment list|add|edit|resolve|reopen|delete` and the MCP tools
+  `list_comments`, `add_comment`, `edit_comment`, `resolve_comment` and
+  `delete_comment` read and write the comment threads beside a note, as the
+  signed-in user and with the same rules as the web UI. A comment can quote a
+  passage of the note, cover the whole note, or reply in a thread. See
+  "Comments" in [docs/cli.md](docs/cli.md) and "Comment tools" in
+  [docs/mcp.md](docs/mcp.md).
+- **Table of contents: `[TOC]`.** A line holding only `[TOC]` shows a nested
+  list of links to the note's headings, in the preview and in the Live editor,
+  and keeps up as headings change. A click scrolls to the heading, also the
+  right one of two with the same text. `[TOC:3]` stops at level 3. The file
+  keeps the literal `[TOC]` line. See "Table of contents" in
+  [docs/user-guide.md](docs/user-guide.md).
+- **Outline side panel.** The toolbar's Outline button lists the open note's
+  headings in the side panel. A click scrolls to one, and the section being
+  read is highlighted as you scroll. Offered where the side panel fits, not on
+  a phone. See "Outline" in [docs/user-guide.md](docs/user-guide.md).
+
+### Fixed
+
+- **Comments: the server applies the web UI's delete rule.** The web UI offers
+  Delete only to a comment's author and to admins, but `DELETE /api/comments`
+  accepted it from anyone who could read the note. It now answers `403` to
+  everyone else.
+- **Comments: replies always land in their thread.** A reply to a reply, or to
+  a deleted comment, was saved but never shown. A reply now goes to its
+  thread's first comment (`404` when there is none), and resolving a reply
+  resolves its thread.
+
+## v4.8.18: MCP clients stay signed in, Helm under Pod Security restricted, and a Critical cross-spawn fix
 
 ### Added
 
@@ -57,6 +91,38 @@ All notable changes to mdnest are documented here.
   `frontend.containerPort` lets nginx listen on an unprivileged port. Existing
   installs render the same. See "Pod Security restricted" in
   [docs/kubernetes.md](docs/kubernetes.md).
+- **MCP OAuth: stay signed in** *(Optional: set `SSO_REFRESH_MAX_AGE` on the
+  backend)*. MCP clients that sign in through the MCP server get a refresh
+  token and renew their 12-hour token on their own, instead of reconnecting
+  every 12 hours. Each renewal goes through the IdP, so groups stay current and
+  a disabled account stops renewing. See "Staying signed in" in
+  [docs/mcp.md](docs/mcp.md). (#174)
+
+### Fixed
+
+- **Frontend: DOMPurify 3.5.1** (GHSA-qm7q-q8h9-jg8q, GHSA-hrxw-jjj6-2g2j,
+  High). Both are a bypass of DOMPurify's `SAFE_FOR_TEMPLATES` option, which
+  mdnest does not use, so mdnest was not exposed. The update clears the audit.
+- **Creating a note at a `.html` path is refused.** The server saved it, but
+  the notes tree and `mdnest list` show only text files, so an agent's HTML
+  report looked lost. The error now says to use `mdnest page publish` (MCP:
+  `publish_page`), which shows the page as `name.page.md`. The agent guide
+  says the same.
+- **MCP OAuth: an expired token now gets an HTTP 401.** The MCP server answered
+  every tool call with an error instead, so clients never signed in again on
+  their own. It now answers `401` with `error="invalid_token"`, for an expired
+  token and for one the backend has refused. (#174)
+
+### Security
+
+- **MCP server image: no more cross-spawn 7.0.6 (CVE-2026-137199, Critical).**
+  The lockfile takes cross-spawn 7.1.2 (in the range the MCP SDK asks for), and
+  the runtime image drops npm, npx and corepack, which the server never runs:
+  npm 10 bundles its own cross-spawn 7.0.6 and other packages scanners report.
+- **Frontend lockfile: cross-spawn 7.1.2 and websocket-driver 0.8.3** (the
+  `npm audit --audit-level=high` CI step failed on CVE-2026-137199 and on the
+  websocket-driver denial-of-service advisories, pulled by
+  `@firebase/database` through faye-websocket).
 
 ## v4.8.17: HTML pages, local agent crews, and a calmer chat and editor
 

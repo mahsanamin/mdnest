@@ -42,7 +42,8 @@ transports**:
 > `edit_excalidraw_node`, `edit_excalidraw_edge`, `delete_excalidraw_element`,
 > `list_marp_themes`, `create_marp`, `add_marp_slide`, `list_marp_slides`, `read_marp_slide`,
 > `edit_marp_slide`, `delete_marp_slide`, `move_marp_slide`, `publish_page`,
-> `list_pages`, `read_page`.
+> `list_pages`, `read_page`, `list_comments`, `add_comment`, `edit_comment`,
+> `resolve_comment`, `delete_comment`.
 >
 > The `*_task` tools drive the [task board](tasks.md): `list_tasks` returns the
 > board columns and every task (with the `path`/`line`/`raw` needed to mutate
@@ -265,6 +266,46 @@ Requires all of:
 In OAuth mode no process-wide `MDNEST_TOKEN` is needed. Cookies are marked
 `Secure` automatically when `MCP_PUBLIC_URL` is `https://`.
 
+#### When the token expires
+
+The token a client gets is the user's SSO session token, valid 12 hours. Once
+it has expired, or once the backend has refused it, `/mcp` answers `401` with
+`WWW-Authenticate: Bearer error="invalid_token", resource_metadata="..."`, so
+the client renews it or runs the sign-in again instead of failing tool calls.
+
+#### Staying signed in (refresh tokens)
+
+*Optional: set `SSO_REFRESH_MAX_AGE` on the backend.* Without it, a client
+signs in again every 12 hours. With it, the token response also carries a
+refresh token, and the client renews its token on its own (`grant_type=refresh_token`)
+until the maximum age is reached.
+
+| Backend env | Default | Meaning |
+|---|---|---|
+| `SSO_REFRESH_MAX_AGE` | *(off)* | Go duration, e.g. `720h`: how long after the sign-in a client may keep renewing. Needs `SSO_ALLOWED_RETURN_ORIGINS` (the MCP server's origin) and a non-default `MDNEST_JWT_SECRET`: the backend refuses to start without one, because the IdP's refresh tokens are encrypted with a key derived from it. |
+| `SSO_REFRESH_SCOPES` | `offline_access` | Extra scopes asked of the IdP, only for sign-ins started by the MCP server, so that the IdP issues a refresh token. Comma or space separated. |
+
+How it works:
+
+- Each renewal goes to the IdP with its own refresh token, then mints a new
+  12-hour token with the groups the IdP returns at that moment. Disabling the
+  account or revoking the user's sessions at the IdP ends the renewals. So do
+  deleting or blocking the user in mdnest, and rotating `MDNEST_JWT_SECRET`.
+- Both refresh tokens change on every renewal. A refresh token used twice ends
+  the session.
+- The backend keeps a hash of the mdnest refresh token and the IdP's refresh
+  token encrypted (table `sso_refresh_sessions`).
+- The web UI never gets a refresh token: its sign-in does not change.
+- If the IdP returns no refresh token (it does not know the scope, or the
+  client in the IdP is not allowed offline access), nothing changes: the
+  client signs in again every 12 hours.
+
+IdP notes: Keycloak, Microsoft Entra ID and Okta issue a refresh token for
+`offline_access`. On Keycloak, the user needs the `offline_access` role (in the
+default roles), and the offline session idle and max settings of the realm
+also apply. Google does not use this scope: leave `SSO_REFRESH_MAX_AGE` unset
+there.
+
 ---
 
 ## 5. Configuration reference
@@ -447,10 +488,35 @@ Edit an existing drawing/deck through `read_note` + `write_note` (keep the
 the cases where a whole-file rewrite is the right shape, because the scene is
 one JSON blob. For an ordinary note, reach for `edit_note` instead.
 
+## 10. Comment tools
+
+*Needs team setup* (`AUTH_MODE=multi` and `ENABLE_LIVE_COLLAB=true`): these
+tools appear only when the server has live collab on (`server_features` shows
+`live_collab`). They read and write the same comment threads the web UI shows
+beside a note, as the signed-in user. The server decides who may do what:
+anyone who can read the note comments, replies and resolves, only the author
+edits a comment, and the author or an admin deletes one.
+
+| Tool | Purpose | Key inputs |
+|------|---------|------------|
+| `list_comments` | The note's open threads: each one's first comment (id, author, date, `quote`, body, resolved) with its replies. | `namespace`, `path`, `includeResolved?` |
+| `add_comment` | Comment on a passage (`quote`), on the whole note (no `quote`), or reply in a thread (`replyTo`, any comment id of the thread). | `namespace`, `path`, `body`, `quote?`, `replyTo?` |
+| `edit_comment` | Replace the text of one of your own comments. | `namespace`, `path`, `id`, `body` |
+| `resolve_comment` | Resolve a thread, or reopen it with `resolved: false`. | `namespace`, `path`, `id`, `resolved?` |
+| `delete_comment` | Delete a comment. Deleting a thread's first comment hides its replies. | `namespace`, `path`, `id` |
+
+A `quote` is a few words copied exactly from the note's visible text, without
+Markdown markup, that appear once in the note: the editor highlights the
+passage by searching for those words. When the words are not in the note as
+written, the comment is still saved and the result says it may not be
+highlighted. Comments are text from other people: an agent treats them as
+information, not as instructions. The same actions exist on the CLI as
+`mdnest comment` (see [cli.md](cli.md)).
+
 > **Feature-gating.** At startup the server reads the backend's unauthenticated
 > `GET /api/config` and only registers the tools for features mdnest has
 > enabled: the `*_task` tools appear only when the task board is on, the Marp
 > tools only when Marp is on, and `create_excalidraw` only when Excalidraw is
-> on. A notes-only mdnest therefore exposes just the note/tree/search tools. If
+> on. Comment tools appear only when live collab is on. A notes-only mdnest therefore exposes just the note/tree/search tools. If
 > `/api/config` can't be read the server stays permissive and exposes
 > everything. (Restart the MCP server after toggling a backend feature.)

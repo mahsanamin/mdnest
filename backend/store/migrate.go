@@ -372,7 +372,25 @@ var migrations = []struct {
 		`,
 	},
 	{
-		name: "020_access_grant_labels",
+		// MCP OAuth refresh sessions (SSO_REFRESH_MAX_AGE): the hash of the
+		// mdnest refresh token and the IdP's refresh token, encrypted.
+		name: "020_create_sso_refresh_sessions",
+		sql: `
+			CREATE TABLE IF NOT EXISTS sso_refresh_sessions (
+				id                  TEXT PRIMARY KEY,
+				user_id             INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+				token_hash          TEXT NOT NULL UNIQUE,
+				previous_token_hash TEXT,
+				idp_refresh_token   BYTEA NOT NULL,
+				created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+				last_used_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+				expires_at          TIMESTAMPTZ NOT NULL
+			);
+			CREATE INDEX IF NOT EXISTS sso_refresh_sessions_previous ON sso_refresh_sessions (previous_token_hash);
+		`,
+	},
+	{
+		name: "021_access_grant_labels",
 		sql:  `ALTER TABLE access_grants ADD COLUMN IF NOT EXISTS label TEXT NOT NULL DEFAULT '';`,
 	},
 }

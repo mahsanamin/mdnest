@@ -12,15 +12,16 @@ import {
 
 const RESIZE_STEP = 16; // px per arrow key on the resize handle
 
-const TAB_LABELS = { chat: 'Chat', stickies: 'Stickies', pages: 'Pages' };
+const TAB_LABELS = { chat: 'Chat', stickies: 'Stickies', pages: 'Pages', outline: 'Outline' };
 
 // The right-edge side panel. Its first job was the sticky board as a drawer,
 // the quick way in for jotting one down without leaving the note you are
 // reading; the full-screen corkboard (StickiesBoard) is the same cards laid
 // out spatially, and the Expand button swaps between them. When chat can dock
 // here, the panel can also show Chat (`chat` is what it shows), and with HTML
-// pages on, Pages (`pages`). `tabs` lists what it can show; `tab` picks one.
-// The panel has no tab bar of its own: the toolbar's Chats | Pages | Stickies
+// pages on, Pages (`pages`), and beside a note, its Outline (`outline`).
+// `tabs` lists what it can show; `tab` picks one.
+// The panel has no tab bar of its own: the toolbar's Outline | Chats | Pages | Stickies
 // buttons switch it, so the header only names what is showing. One panel
 // rather than a second drawer: two panels on one edge would have to fight over
 // the same strip of screen.
@@ -30,7 +31,7 @@ const TAB_LABELS = { chat: 'Chat', stickies: 'Stickies', pages: 'Pages' };
 function StickiesPanel({
   stickies, onChange, onClose, onExpand, saveState, loadState, onRetry,
   width, minWidth = 260, maxWidth = 760, onWidthChange,
-  tab = 'stickies', onTab, chat, pages, tabs: offered,
+  tab = 'stickies', onTab, chat, pages, outline, tabs: offered,
   // The ⤢ button on the Chat and Pages tabs: their full-screen views. On the
   // Chat tab it is offered only while the chat list shows (an open chat
   // carries its own expand button).
@@ -41,7 +42,9 @@ function StickiesPanel({
   const tabs = onTab && offered && offered.length > 1 ? offered : null;
   const showChat = tab === 'chat' && !!tabs && tabs.includes('chat');
   const showPages = tab === 'pages' && !!tabs && tabs.includes('pages');
-  const showStickies = !showChat && !showPages;
+  const showOutline = tab === 'outline' && !!tabs && tabs.includes('outline');
+  const showStickies = !showChat && !showPages && !showOutline;
+  const shownTab = showChat ? 'chat' : showPages ? 'pages' : showOutline ? 'outline' : 'stickies';
 
   const full = isBoardFull(stickies);
 
@@ -72,7 +75,7 @@ function StickiesPanel({
 
   return (
     <div
-      className={`stickies-panel${showChat ? ' side-panel-chat' : ''}${showPages ? ' side-panel-pages' : ''}`}
+      className={`stickies-panel${showChat ? ' side-panel-chat' : ''}${showPages ? ' side-panel-pages' : ''}${showOutline ? ' side-panel-outline' : ''}`}
       style={width ? { width } : undefined}
       onKeyDown={onKeyDown}
       data-testid="side-panel"
@@ -145,8 +148,8 @@ function StickiesPanel({
       )}
 
       <div className="stickies-header">
-        <h3 data-testid="side-panel-title" data-tab={showChat ? 'chat' : showPages ? 'pages' : 'stickies'}>
-          {TAB_LABELS[showChat ? 'chat' : showPages ? 'pages' : 'stickies']}
+        <h3 data-testid="side-panel-title" data-tab={shownTab}>
+          {TAB_LABELS[shownTab]}
         </h3>
         {onExpandTab && ((showChat && expandChatInPanel) || showPages) && (
           <button
@@ -195,7 +198,7 @@ function StickiesPanel({
         className="side-panel-body"
         id="side-panel-body"
       >
-        {showChat ? chat : showPages ? pages : <>
+        {showChat ? chat : showPages ? pages : showOutline ? outline : <>
           <div className="stickies-add-row">
             <button
               className="stickies-add"

@@ -2076,6 +2076,87 @@ pre:hover .code-copy-btn {
   text-decoration: underline;
 }
 
+/* [TOC]: the table of contents drawn from the note's headings, in Preview
+   and as a widget after the marker paragraph in the Live editor. */
+.note-toc {
+  margin: var(--space-3) 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius);
+  background: var(--surface);
+  user-select: none;
+}
+.note-toc-title {
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: var(--space-1);
+}
+.note-toc-empty {
+  color: var(--text-faint);
+  font-style: italic;
+}
+.note-toc ul {
+  list-style: none;
+  margin: 0;
+  padding-left: var(--space-4);
+}
+.note-toc > ul {
+  padding-left: 0;
+}
+.note-toc li {
+  margin: 2px 0;
+}
+.note-toc a.toc-link {
+  color: var(--accent);
+  text-decoration: none;
+  cursor: pointer;
+}
+.note-toc a.toc-link:hover {
+  text-decoration: underline;
+}
+/* The literal [TOC] line stays editable in the Live editor, but quiet. */
+.milkdown .toc-marker {
+  color: var(--text-faint);
+  font-size: 0.85em;
+}
+
+/* The side panel's Outline tab: the open note's headings. */
+.outline-panel ul {
+  list-style: none;
+  margin: 0;
+  padding: var(--space-2) 0;
+}
+.outline-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  border-left: 2px solid transparent;
+  border-radius: 0;
+  padding: 4px var(--space-2);
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.outline-item.outline-h1 { font-weight: 600; color: var(--text); }
+.outline-item:hover { background: var(--surface-2); color: var(--text); }
+.outline-item.active {
+  border-left-color: var(--accent);
+  background: var(--accent-wash);
+  color: var(--text);
+}
+.outline-empty {
+  padding: var(--space-5) var(--space-3);
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
 @media print {
   .comment-highlight {
     background-color: transparent !important;

@@ -331,6 +331,18 @@ Location: <FRONTEND_ORIGIN>/#sso_error=<code>
 
 The frontend consumes the fragment on load (`localStorage.setItem('mdnest_token', …)`), strips the hash, and proceeds normally. 2FA is not prompted in SSO mode — the IdP owns MFA.
 
+#### POST /api/auth/sso/refresh
+*Optional: mounted only with `SSO_REFRESH_MAX_AGE` and `SSO_ALLOWED_RETURN_ORIGINS` set.* Called by the MCP OAuth server for a `refresh_token` grant. A sign-in started for an `SSO_ALLOWED_RETURN_ORIGINS` origin gets `&sso_refresh=<refresh token>` after `sso_token` in the callback fragment, when the IdP issued a refresh token. Each call renews at the IdP, rotates the refresh token and returns a new 12-hour JWT.
+
+**Request:** `{"refresh_token": "mdnrt_..."}`
+
+**Response 200:** `{"token": "<jwt>", "refresh_token": "mdnrt_...", "expires_in": 43200}`. The old refresh token no longer works; presenting it again ends the session.
+
+| Status | Meaning |
+|--------|---------|
+| `400 {"error":"invalid_grant"}` | Unknown, replayed or expired refresh token, user deleted or blocked, or the IdP refused: sign in again. |
+| `503 {"error":"temporarily_unavailable"}` | The IdP or the database could not be reached; the refresh token is still valid. |
+
 ---
 
 ### API Tokens: /api/auth/tokens
@@ -1150,6 +1162,8 @@ Any `<!-- mdnest:<uuid> -->` note-ID marker in the body is removed *(v4.6.2+)*. 
 
 Parent directories are created automatically if they do not exist.
 
+A path ending in `.html` or `.htm` gets `400` *(v4.8.18+)*: the notes tree does not show HTML files, so the note would look lost. Publish HTML with `PUT /api/pages` instead (see HTML pages below).
+
 **Example:**
 
 ```bash
@@ -1923,7 +1937,7 @@ Create a comment or reply.
 ```
 
 - Omit or empty-string `parentId` for a top-level thread.
-- Set `parentId` to an existing comment's `id` to post a reply. Replies typically copy the parent's `rangeStart`/`rangeEnd`/`anchorText` so they share an anchor.
+- Set `parentId` to an existing comment's `id` to post a reply. The reply goes in that comment's thread (a reply to a reply goes to the thread's first comment) and takes the thread's `rangeStart`/`rangeEnd`/`anchorText`. A missing or deleted parent is `404`.
 - `body` is required.
 
 **Response:** the created comment (201 Created).
@@ -1951,9 +1965,11 @@ Update a comment — typically to toggle resolved state, optionally to edit the 
 
 **Response:** `{"status":"ok"}`.
 
+Anyone who can read the note resolves or reopens a thread. A reply takes its thread's state, so `resolved` on a reply's `id` resolves or reopens its thread. Only the author edits `body` (`403` otherwise). A deleted comment is `404`.
+
 ### DELETE /api/comments?id=\<comment-id\>
 
-Soft-delete a comment. The JSONL file is rewritten with a `deletedAt` timestamp on the matching entry; subsequent GET calls filter it out.
+Soft-delete a comment. The JSONL file is rewritten with a `deletedAt` timestamp on the matching entry; subsequent GET calls filter it out. Only the author, an `admin` or a `superadmin` deletes a comment (`403` otherwise), the same rule as the web UI.
 
 **Query parameters:**
 

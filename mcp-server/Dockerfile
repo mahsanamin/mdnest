@@ -11,6 +11,12 @@ FROM node:22-alpine
 WORKDIR /app
 ENV NODE_ENV=production
 
+# The server runs with node alone. npm and corepack ship their own dependency
+# trees (npm 10 bundles cross-spawn 7.0.6, CVE-2026-137199) that scanners
+# report against this image.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+      /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
+
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json index.js oauth.js ./
 

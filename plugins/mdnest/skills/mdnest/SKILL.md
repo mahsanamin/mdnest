@@ -1,6 +1,6 @@
 ---
 name: mdnest
-description: Use for any work with mdnest notes through the mdnest CLI. That covers reading, creating, writing, editing, appending, moving, listing or searching notes on an mdnest server, opening an mdnest:// link or an @alias/namespace/path.md path, reading or posting in mdnest chats and crews, and publishing or reading mdnest HTML pages (*.page.md). Use it whenever the user mentions mdnest or their mdnest notes, pastes an mdnest link, or asks to save something to their notes when mdnest is the notes tool.
+description: Use for any work with mdnest notes through the mdnest CLI. That covers reading, creating, writing, editing, appending, moving, listing or searching notes on an mdnest server, opening an mdnest:// link or an @alias/namespace/path.md path, reading or posting in mdnest chats and crews, reading or adding comments on notes, and publishing or reading mdnest HTML pages (*.page.md). Use it whenever the user mentions mdnest or their mdnest notes, pastes an mdnest link, or asks to save something to their notes when mdnest is the notes tool.
 ---
 
 # mdnest

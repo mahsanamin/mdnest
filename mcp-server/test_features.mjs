@@ -62,6 +62,8 @@ async function run() {
   // backend whose /api/chat* routes would 404.
   ok("chat tools hidden (chat off)", !names.some((n) => n.endsWith("_chat") || n === "list_chats"), names.filter((n) => n.includes("chat")).join(",") || "none");
   ok("pages tools hidden (pages off)", !has("publish_page") && !has("list_pages") && !has("read_page"));
+  // Gated OFF (liveCollab absent): /api/comments is not registered.
+  ok("comment tools hidden (live collab off)", !names.some((n) => n.endsWith("_comment") || n === "list_comments"), names.filter((n) => n.includes("comment")).join(",") || "none");
   ok("marp tools hidden (marp off)", !has("create_marp") && !has("add_marp_slide") && !has("list_marp_themes"), names.filter((n) => n.includes("marp")).join(",") || "none");
   // server_features is always on and reports the backend's settings, so an
   // agent can decide (for example: pages off, so write a Markdown note).

@@ -187,3 +187,35 @@ func TestStripAllNoteIDs_EquivalentAndLinear(t *testing.T) {
 		t.Fatalf("4x the markers took %.1fx the time (%v vs %v); the strip is not linear", ratio, large, small)
 	}
 }
+
+// An .html note was saved but hidden from the tree and `mdnest list`, so an
+// agent's report looked lost. Create refuses it and names the page route.
+func TestCreateNote_RefusesHTML(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "alpha"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stg, err := storage.NewLocalStorage(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := NewNoteHandler(stg)
+	for _, name := range []string{"report.html", "dir/Report.HTM"} {
+		w := httptest.NewRecorder()
+		h.Handle(w, httptest.NewRequest(http.MethodPost, "/api/note?ns=alpha&path="+name, strings.NewReader("<h1>x</h1>")))
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("%s: status %d, want 400", name, w.Code)
+		}
+		if !strings.Contains(w.Body.String(), "page publish") {
+			t.Fatalf("%s: error does not point to pages: %s", name, w.Body.String())
+		}
+		if _, err := os.Stat(filepath.Join(root, "alpha", name)); err == nil {
+			t.Fatalf("%s was written", name)
+		}
+	}
+	w := httptest.NewRecorder()
+	h.Handle(w, httptest.NewRequest(http.MethodPost, "/api/note?ns=alpha&path=report.md", strings.NewReader("# x\n")))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("report.md: %d", w.Code)
+	}
+}
