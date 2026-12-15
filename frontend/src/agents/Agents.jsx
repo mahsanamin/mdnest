@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { copyPlainText } from '../mermaid-text.js';
 import { shellQuote } from '../chat.js';
 import { listAgents, saveAgent, askAgent, askSelection } from './agentsApi.js';
-import { agentNote, manualPrompt, agentCallView, agentTargets, agentStatusLine } from './agents.js';
+import { getTree } from '../api.js';
+import { agentNote, manualPrompt, agentCallView, agentTargets, agentStatusLine, knowledgeFolders, knowledgeOptions, normalizeKnowledge } from './agents.js';
 import { mascots, mascotStates } from './mascots/index.js';
 import { JOB_PRESETS, applyJob, jobById } from '../chatRoles.js';
 import { sanitizeSvg } from '../sanitize.js';
@@ -142,6 +143,54 @@ const emptyAgent = { handle: '', title: '', mascot: 'owl', mode: 'manual', cli: 
 // The same job presets as the chat's Agents panel (chatRoles.js). Picking one
 // fills the job text and records the preset, which is how a Coordinator is
 // marked (it then receives @all in chats).
+// Knowledge folder picker: a combobox over the workspace's folders (the tree
+// the admin can read), with type-to-search, arrows, Enter and Escape.
+function KnowledgePicker({ ns, value, onChange }) {
+  const [folders, setFolders] = useState(null);
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [active, setActive] = useState(0);
+  const listRef = useRef(null);
+  useEffect(() => {
+    let live = true;
+    getTree(ns).then((t) => { if (live) setFolders(knowledgeFolders(t)); }).catch(() => { if (live) setFolders([]); });
+    return () => { live = false; };
+  }, [ns]);
+  const current = normalizeKnowledge(value);
+  const options = useMemo(() => knowledgeOptions(folders || [], open ? query : '', current), [folders, open, query, current]);
+  const missing = folders !== null && current !== '' && !folders.some((f) => f.value === current);
+  useEffect(() => { listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView?.({ block: 'nearest' }); }, [active, open]);
+  const pick = (option) => { onChange(option.value); setOpen(false); setQuery(''); };
+  const show = () => { if (!open) { setOpen(true); setQuery(''); setActive(Math.max(0, options.findIndex((o) => o.value === current))); } };
+  const keyDown = (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!open) { show(); return; }
+      setActive((i) => Math.min(options.length - 1, Math.max(0, i + (e.key === 'ArrowDown' ? 1 : -1))));
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (open && options[active]) pick(options[active]); else show();
+    } else if (e.key === 'Escape' && open) {
+      e.preventDefault(); e.stopPropagation(); setOpen(false); setQuery('');
+    }
+  };
+  const label = current === '' ? 'Whole workspace' : current + (missing ? ' (missing)' : '');
+  return <div className="agents-knowledge">
+    <input role="combobox" aria-label="Knowledge folder" aria-expanded={open} aria-controls="agents-knowledge-list" aria-autocomplete="list"
+      aria-activedescendant={open && options[active] ? `agents-knowledge-${active}` : undefined}
+      value={open ? query : label} placeholder={open ? 'Type to search folders' : ''} autoComplete="off"
+      onFocus={show} onClick={show} onBlur={() => { setOpen(false); setQuery(''); }}
+      onChange={(e) => { setQuery(e.target.value); setActive(0); if (!open) setOpen(true); }} onKeyDown={keyDown} />
+    {open && <ul id="agents-knowledge-list" role="listbox" ref={listRef} className="agents-knowledge-list">
+      {folders === null && <li className="agents-knowledge-empty">Loading folders...</li>}
+      {folders !== null && options.length === 0 && <li className="agents-knowledge-empty">No folder matches "{query.trim()}".</li>}
+      {options.map((o, i) => <li key={o.value || '(whole)'} id={`agents-knowledge-${i}`} role="option" aria-selected={o.value === current} data-active={i === active}
+        onMouseDown={(e) => { e.preventDefault(); pick(o); }} onMouseEnter={() => setActive(i)}>{o.label}{o.missing && <em> (missing)</em>}</li>)}
+    </ul>}
+    {missing && <small className="agents-knowledge-missing" role="status">This folder no longer exists. Pick another one or keep it.</small>}
+  </div>;
+}
+
 function JobPresets({ form, setForm }) {
   return <fieldset className="agents-job-presets"><legend>Start from a job</legend>
     <div className="agents-job-list" role="radiogroup" aria-label="Start from a job">
@@ -209,7 +258,7 @@ export default function Agents({ ns, onClose, onSaved }) {
         <label>Run mode<select value={form.mode} onChange={(e) => field('mode', e.target.value)}><option value="manual">Manual (copy a prompt)</option><option value="login">Login (host runner)</option><option value="openrouter">OpenRouter</option><option value="">Off</option>{!['manual','login','openrouter',''].includes(form.mode) && <option value={form.mode}>{form.mode} (unknown)</option>}</select></label>
         {form.mode === 'login' && <label>CLI<select value={form.cli} onChange={(e) => field('cli', e.target.value)}><option value="claude">Claude</option><option value="codex">Codex</option></select></label>}
         {form.mode === 'openrouter' && <label>Model<input value={form.model} onChange={(e) => field('model', e.target.value)} placeholder="A model from the install's allowlist" /></label>}
-        <label>Knowledge folder<input value={form.knowledge} onChange={(e) => field('knowledge', e.target.value)} placeholder="Empty means the whole workspace" /><small>Only notes the caller can read will be used.</small></label>
+        <div className="agents-field"><span id="agents-knowledge-label">Knowledge folder</span><KnowledgePicker ns={ns} value={form.knowledge} onChange={(v) => field('knowledge', v)} /><small>Only notes the caller can read will be used.</small></div>
       </div>
       <fieldset><legend>Mascot</legend><div className="agents-mascots">{mascotChoices.map((id) => <button type="button" key={id} aria-label={id} aria-pressed={form.mascot === id} title={id} onClick={() => field('mascot', id)}><Mascot id={id} size={32} /></button>)}</div><Mascot id={form.mascot} size={96} /></fieldset>
       <JobPresets form={form} setForm={setForm} />

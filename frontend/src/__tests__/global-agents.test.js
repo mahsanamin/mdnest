@@ -98,3 +98,26 @@ it('manual writable mode still refuses delete, move and definition edits', () =>
   expect(prompt).toContain("'@work/notes/A folder; touch nope'");
   expect(prompt).toContain('Never delete or move notes or change an agent definition');
 });
+
+it('the knowledge picker lists readable folders, searches them, and keeps a missing saved folder', async () => {
+  const { knowledgeFolders, knowledgeOptions } = await import('../agents/agents.js');
+  const tree = { children: [
+    { type: 'folder', name: 'Projects', children: [{ type: 'folder', name: 'Alpha', children: [] }, { type: 'file', name: 'a.md' }] },
+    { type: 'folder', name: 'Shared', children: [] },
+    { type: 'file', name: 'root.md' },
+  ] };
+  const folders = knowledgeFolders(tree);
+  expect(folders.map((f) => f.value)).toEqual(['Projects', 'Projects/Alpha', 'Shared']);
+  // Whole workspace is first and saved as the empty value.
+  expect(knowledgeOptions(folders, '', '')[0]).toEqual({ value: '', label: 'Whole workspace' });
+  expect(knowledgeOptions(folders, '', '').map((o) => o.value)).toEqual(['', 'Projects', 'Projects/Alpha', 'Shared']);
+  // Typing filters by path, best name match first, and hides Whole workspace unless it matches.
+  expect(knowledgeOptions(folders, 'alp', '').map((o) => o.value)).toEqual(['Projects/Alpha']);
+  expect(knowledgeOptions(folders, 'proj alpha', '').map((o) => o.value)).toEqual(['Projects/Alpha']);
+  expect(knowledgeOptions(folders, 'whole', '').map((o) => o.value)).toEqual(['']);
+  expect(knowledgeOptions(folders, 'nothing-here', '')).toEqual([]);
+  // A saved folder that is gone stays offered, marked missing, never cleared.
+  const gone = knowledgeOptions(folders, '', '/Old/Notes/');
+  expect(gone[1]).toEqual({ value: 'Old/Notes', label: 'Old/Notes', missing: true });
+  expect(knowledgeOptions(folders, '', 'Shared').some((o) => o.missing)).toBe(false);
+});

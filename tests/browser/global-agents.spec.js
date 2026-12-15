@@ -73,6 +73,10 @@ test('admin creates an agent, sees it in mentions, and copies a manual prompt', 
   runners.push(metadataRunner);
   expect((await api(page, 'POST', `agents/runner?ns=${NS}`, JSON.stringify({ id: metadataRunner, clis: [], forwardedEnv: ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL'] }))).status).toBe(200);
   paths.push(`Agents/${handle}.md`);
+  // A folder to pick as the knowledge folder by searching for it.
+  const folder = `KnowledgePick-${id}/Reference`;
+  paths.push(`${folder}/readme.md`, folder, `KnowledgePick-${id}`);
+  expect((await api(page, 'POST', `note?ns=${NS}&path=${encodeURIComponent(`${folder}/readme.md`)}`, '# Reference\n')).status).toBe(201);
   await page.getByRole('button', { name: 'Agent Den', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Agent Den' })).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Agent Den' })).toContainText('uses explicitly forwarded credentials');
@@ -85,9 +89,22 @@ test('admin creates an agent, sees it in mentions, and copies a manual prompt', 
   await page.getByLabel('Title', { exact: true }).fill(title);
   await page.getByRole('textbox', { name: 'Job', exact: true }).fill(prompt);
   await page.getByRole('button', { name: 'fox', exact: true }).click();
+  const knowledge = page.getByRole('combobox', { name: 'Knowledge folder', exact: true });
+  await expect(knowledge).toHaveValue('Whole workspace');
+  await knowledge.click();
+  const folderList = page.getByRole('listbox');
+  await expect(folderList.getByRole('option').first()).toHaveText('Whole workspace');
+  await knowledge.fill(`pick-${id} refer`);
+  await expect(folderList.getByRole('option')).toHaveText([folder]);
+  await page.screenshot({ path: testInfo.outputPath('agent-den-knowledge-picker.png') });
+  await knowledge.press('Enter');
+  await expect(knowledge).toHaveValue(folder);
   await page.getByRole('button', { name: 'Save agent', exact: true }).click();
   await expect(page.getByText('Agent saved.')).toBeVisible();
+  const savedNote = await api(page, 'GET', `note?ns=${NS}&path=${encodeURIComponent(`Agents/${handle}.md`)}`);
+  expect(savedNote.text).toContain(`knowledge: "${folder}"`);
   await page.getByRole('button', { name: `Edit ${handle}`, exact: true }).click();
+  await expect(page.getByRole('combobox', { name: 'Knowledge folder', exact: true })).toHaveValue(folder);
   await expect(page.getByLabel('Title', { exact: true })).toHaveValue(title);
   await expect(page.getByRole('textbox', { name: 'Job', exact: true })).toHaveValue(prompt);
   await page.getByRole('button', { name: 'Save agent', exact: true }).click();

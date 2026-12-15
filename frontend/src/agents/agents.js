@@ -1,4 +1,5 @@
 import { shellQuote } from '../chat.js';
+import { filterFolders } from '../transfer.js';
 
 // Reserved section headings inside a field are escaped so the note stays
 // editable Markdown without treating part of a prompt as the Memory section.
@@ -113,4 +114,35 @@ export function manualPrompt(agent, alias, ns, path, question, callId = '') {
     agent.canWrite ? 'Only if the actual question starts with a create/write request, writes may contain one {"path":"folder/new.md","mode":"create","content":"Markdown"} inside the knowledge folder. The server checks your account and policy. Manual replies have no server-held read versions, so do not propose existing-note edits or bypass this using ordinary note-write commands. Never combine memory and a note change.' : 'Keep writes empty. Do not use ordinary note-write commands to bypass this policy.',
     '', 'Question:', question,
   ].join('\n');
+}
+
+// The Knowledge folder choices for the Agent Den editor: "Whole workspace"
+// (saved as the empty value) first, then every folder in the tree the admin
+// can read (the server already filtered it), narrowed by the typed query the
+// same way the Move dialog searches. A saved folder that is no longer in the
+// tree stays offered, marked missing, so opening an agent never clears it.
+export function knowledgeFolders(tree) {
+  const out = [];
+  const walk = (nodes, prefix) => {
+    for (const node of nodes || []) {
+      if (node.type !== 'folder' && node.type !== 'directory') continue;
+      const path = prefix ? `${prefix}/${node.name}` : node.name;
+      out.push({ path: `/${path}`, name: node.name, value: path });
+      walk(node.children, path);
+    }
+  };
+  walk(tree?.children, '');
+  return out;
+}
+
+export const normalizeKnowledge = (value) => String(value || '').trim().replace(/^\/+|\/+$/g, '');
+
+export function knowledgeOptions(folders, query, saved) {
+  const current = normalizeKnowledge(saved);
+  const missing = current !== '' && !folders.some((f) => f.value === current);
+  const all = missing ? [{ path: `/${current}`, name: current.split('/').pop(), value: current, missing: true }, ...folders] : folders;
+  const whole = { value: '', label: 'Whole workspace' };
+  const q = String(query || '').trim();
+  const shown = filterFolders(all, q).map((f) => ({ value: f.value, label: f.value, missing: !!f.missing }));
+  return !q || whole.label.toLowerCase().includes(q.toLowerCase()) ? [whole, ...shown] : shown;
 }

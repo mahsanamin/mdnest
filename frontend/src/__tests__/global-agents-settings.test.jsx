@@ -6,7 +6,7 @@ import Settings from '../components/Settings.jsx';
 import Agents, { AgentsSettings, Mascot, AgentCalls } from '../agents/Agents.jsx';
 import { listAgents } from '../agents/agentsApi.js';
 
-vi.mock('../api.js', async (original) => ({ ...await original(), getWorkspaceStatus: vi.fn(async () => ({})), listTokens: vi.fn(async () => []) }));
+vi.mock('../api.js', async (original) => ({ ...await original(), getWorkspaceStatus: vi.fn(async () => ({})), listTokens: vi.fn(async () => []), getTree: vi.fn(async () => ({ children: [{ type: 'folder', name: 'Projects', children: [{ type: 'folder', name: 'Alpha', children: [] }] }, { type: 'folder', name: 'Shared', children: [] }] })) }));
 vi.mock('../agents/agentsApi.js', () => ({ listAgents: vi.fn(), saveAgent: vi.fn(), askAgent: vi.fn(), askSelection: vi.fn() }));
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 let host, root;
@@ -77,4 +77,36 @@ it('shows the current runner status and pasteable commands without any credentia
   expect(host.textContent).toContain("mdnest agent install-service '@work/team notes'");
   expect(host.textContent).toContain('Codex is unavailable');
   expect(listAgents).toHaveBeenCalledWith('team notes');
+});
+
+it('the knowledge picker opens an agent whose folder is gone, and picks a folder with the keyboard', async () => {
+  const { saveAgent } = await import('../agents/agentsApi.js');
+  saveAgent.mockResolvedValue({});
+  listAgents.mockResolvedValue({ canManage: true, runner: { connected: true, clis: ['claude'] }, agents: [{ path: 'Agents/Expert.md', handle: 'Expert', title: 'Expert', mascot: 'fox', mode: 'manual', knowledge: 'Old/Gone', prompt: 'Help.', memory: '', runnable: true }] });
+  await act(async () => root.render(<Agents ns="notes" onClose={() => {}} />));
+  await act(async () => host.querySelector('[aria-label="Edit Expert"]').click());
+  const input = host.querySelector('input[role="combobox"]');
+  expect(input.value).toBe('Old/Gone (missing)');
+  expect(host.textContent).toContain('This folder no longer exists');
+  const type = async (value) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const key = async (k) => act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })));
+  await act(async () => input.focus());
+  expect([...host.querySelectorAll('[role="option"]')].map((o) => o.textContent)).toEqual(['Whole workspace', 'Old/Gone (missing)', 'Projects', 'Projects/Alpha', 'Shared']);
+  await type('alp');
+  expect([...host.querySelectorAll('[role="option"]')].map((o) => o.textContent)).toEqual(['Projects/Alpha']);
+  // Escape closes the list without closing the dialog or changing the value.
+  await key('Escape');
+  expect(host.querySelector('[role="listbox"]')).toBeNull();
+  expect(host.querySelector('[role="dialog"]')).not.toBeNull();
+  expect(input.value).toBe('Old/Gone (missing)');
+  await type('s');
+  await key('ArrowDown');
+  await key('Enter');
+  expect(input.value).toBe('Shared');
+  expect(host.textContent).not.toContain('This folder no longer exists');
+  await act(async () => host.querySelector('form').requestSubmit());
+  expect(saveAgent.mock.calls[0][2]).toContain('knowledge: "Shared"');
 });

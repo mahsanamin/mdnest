@@ -6,7 +6,14 @@
 .agents-dialog p { line-height: 1.5; }
 .agents-dialog form > label { display: flex; flex-direction: column; gap: 8px; margin: 16px 0; }
 .agents-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.agents-fields label { display: flex; flex-direction: column; gap: 8px; }
+.agents-fields label, .agents-fields .agents-field { display: flex; flex-direction: column; gap: 8px; }
+.agents-knowledge { position: relative; display: flex; flex-direction: column; gap: 4px; }
+.agents-knowledge-list { position: absolute; top: 100%; left: 0; right: 0; z-index: 5; max-height: 240px; overflow-y: auto; margin: 4px 0 0; padding: 4px 0; list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 6px 18px var(--shadow-color-strong); }
+.agents-knowledge-list li { padding: 6px 10px; cursor: pointer; overflow-wrap: anywhere; }
+.agents-knowledge-list li[data-active="true"] { background: var(--accent-wash); }
+.agents-knowledge-list li[aria-selected="true"] { font-weight: 600; }
+.agents-knowledge-list .agents-knowledge-empty { cursor: default; opacity: 0.7; }
+.agents-knowledge-missing { color: var(--warning); }
 .agents-dialog input:not([type=checkbox]), .agents-dialog textarea, .agents-dialog select { min-width: 0; width: 100%; box-sizing: border-box; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; padding: 10px; }
 .agents-dialog textarea { resize: vertical; }
 .agents-dialog fieldset { border: 1px solid var(--border); margin: 20px 0; border-radius: 8px; padding: 12px; }

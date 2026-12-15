@@ -20,7 +20,7 @@ crews.
    when you can read that chat), how many calls are queued, when it last
    answered, and its last error.
 2. Choose **Create agent**. This needs workspace-admin or superadmin access.
-3. Pick a handle, title, mascot and run mode. Set the knowledge folder and **Job**. Use **Start from a job** to pick Coordinator, Researcher, Writer, Reviewer or Helper; the full text stays editable.
+3. Pick a handle, title, mascot and run mode. Pick the knowledge folder from the workspace's folders (type to search; **Whole workspace** is the default) and set the **Job**. If a saved folder was later moved or deleted, the editor still shows it, marked missing, until you pick another. Use **Start from a job** to pick Coordinator, Researcher, Writer, Reviewer or Helper; the full text stays editable.
 4. Save. The definition is an ordinary note, such as `Agents/ProjectExpert.md`.
 
 Everyone who can use this agent can see its job and memory. Don't put

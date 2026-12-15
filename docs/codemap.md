@@ -126,7 +126,7 @@ frontend/
     agents/Agents.jsx        # Lazy workspace agent list/editor, selection question dialog, chat avatars and Manual copy-prompt cards. Uses the real mascots/index.js catalogue, with an unknown id falling back to owl. Imported only with agents enabled. ETags come from the catalogue so superadmins can manage definitions without general note-read grants.
     agents/Agents.css        # Token-only responsive agent forms, catalogue cards, mascots and manual-call cards.
     agents/agentsApi.js      # Agent catalogue and management calls through api.js request(), kept out of the main bundle.
-    agents/agents.js         # Pure flat front-matter serialization and scoped, one-reply Manual prompt text.
+    agents/agents.js         # Pure flat front-matter serialization, scoped one-reply Manual prompt text, and the Knowledge folder picker's options (tree folders, Move-dialog search, a missing saved folder kept and marked).
     __tests__/chat-agents-panel.test.jsx # The chat Agents panel: titled Agents with no "Global", In this chat (status, one-line job, Manual needs a pasted prompt), Add an agent with Workspace agent / Your session explained, Mention into the composer, Job presets with the short join prompt and Show full instructions.
     __tests__/chat-jobs.test.js # Job presets (five general plus the Software team group), one-line descriptions, applyJob keeps typed text.
     __tests__/agent-den-toolbar.test.jsx # Agent Den renders only with Agents on and a workspace, names and explains itself, sits before the panel group, has the same labelled ⋯ entry that returns focus to ⋯, and its icon has no raw colours.
