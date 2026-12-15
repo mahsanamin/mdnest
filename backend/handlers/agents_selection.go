@@ -59,6 +59,7 @@ type agentSelectionCreateKey struct{}
 type AskChatGrantStore interface {
 	CreateAskChatGrant(userID int, namespace, path, permission, handle string, grantedBy *int) (*store.Grant, error)
 	DeleteAskChatGrants(namespace, prefix string) error
+	GetGrantsForPath(namespace, path string) ([]store.GrantWithUser, error)
 }
 
 func (h *AgentsHandler) SetAskGrantStore(grants AskChatGrantStore) {
@@ -165,6 +166,11 @@ func (h *AgentsHandler) openAskChat(w http.ResponseWriter, r *http.Request, ns, 
 		// An administrator's revocation must not be silently undone on reuse.
 		if !agentCanRead(r, ns, p) || !agentCanWrite(r, ns, p) {
 			middleware.DenyJSON(w)
+			return false
+		}
+		// Someone else may have made this chat and invited the caller into it.
+		if uc != nil && h.askChatRecord(uc.ID, ns, p, a.Handle) == nil {
+			chatJSONError(w, 409, "the existing chat is not this private ask chat")
 			return false
 		}
 	}
