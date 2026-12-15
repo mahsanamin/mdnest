@@ -26,6 +26,8 @@ in `none`. `absent` questions pass when the answer says the notes do not hold
 it. Read the answers in the `--out` file before you trust a score: the check is
 only a text match, and a model answers a little differently each time.
 
+`--rescore before.json` grades saved answers again without calling a model.
+
 `--max-calls` is the server's daily limit. One OpenRouter question can use two
 calls, because the model may ask for more notes once. The run stops after three
 failed calls in a row.

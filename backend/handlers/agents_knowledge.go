@@ -68,6 +68,7 @@ func init() {
 type agentTerm struct {
 	text   string
 	weight float64
+	whole  bool // text is the whole question, to find the notes it names
 }
 
 // agentStem drops a common English ending, so "certificates" finds
@@ -93,13 +94,16 @@ func agentTerms(question string, earlier []string) []agentTerm {
 			}
 			if word = agentStem(word); !seen[word] && len(out) < agentQueryTerms {
 				seen[word] = true
-				out = append(out, agentTerm{word, weight})
+				out = append(out, agentTerm{text: word, weight: weight})
 			}
 		}
 	}
 	// The handle is how the agent is called, not what the question is about.
 	if strings.HasPrefix(question, "@") {
 		_, question, _ = strings.Cut(question, " ")
+	}
+	if strings.TrimSpace(question) != "" {
+		out = append(out, agentTerm{text: strings.ToLower(question), weight: 1, whole: true})
 	}
 	add(question, 1)
 	for i := len(earlier) - 1; i >= 0; i-- {
@@ -114,7 +118,7 @@ type agentNote struct {
 	size  int64
 	mod   time.Time
 	score float64
-	hits  []int // per term: 0 no, 1 in the text, 3 in the path or a heading
+	hits  []int // per term: 0 no, 1 in the text, 3 in the path or a heading, 6 the question names the note, 20 by its path
 	chat  bool
 }
 type agentScan struct {
@@ -233,7 +237,15 @@ func (n *agentNote) match(ctx context.Context, scope *agentKnowledgeStorage, ns 
 		}
 	}
 	for t, term := range terms {
-		if strings.Contains(where, term.text) {
+		if term.whole {
+			p := strings.ToLower(n.path)
+			name := strings.TrimSuffix(path.Base(p), ".md")
+			if strings.Contains(term.text, p) {
+				n.hits[t] = 20
+			} else if len(name) >= 4 && strings.Contains(term.text, name) {
+				n.hits[t] = 6
+			}
+		} else if strings.Contains(where, term.text) {
 			n.hits[t] = 3
 		} else if strings.Contains(text, term.text) {
 			n.hits[t] = 1

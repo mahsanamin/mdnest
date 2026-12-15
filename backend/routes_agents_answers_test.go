@@ -322,6 +322,7 @@ func TestAgentsOnlyNotesSuppliedWholeCanBeEdited(t *testing.T) {
 			seedAgent(t, ts, "alpha", "Shared/long.md", "# Long\n\n"+strings.Repeat("Filler line.\n\n", 5000))
 			seedAgent(t, ts, "alpha", "Shared/zz-other.md", "Human text.")
 			ageNote(t, ts, "Shared/zz-other.md", 1000*time.Hour)
+			ageNote(t, ts, "Shared/target.md", 900*time.Hour) // not saved by being new
 			askAgent(t, ts, caller, "Edit the note Shared/target.md")
 			call := claimAgent(t, ts, runner)
 			if code, body := agentNotes(ts, runner, call); code != 200 || !strings.Contains(body, `"editable":true`) || !strings.Contains(body, tt.path) {
@@ -332,5 +333,20 @@ func TestAgentsOnlyNotesSuppliedWholeCanBeEdited(t *testing.T) {
 				t.Fatalf("%d %s", code, body)
 			}
 		})
+	}
+}
+
+// A reasoning model can spend the whole limit before its first word. The chat
+// must say so, or the owner can not know which setting to raise.
+func TestAgentsProviderSaysWhenTheOutputLimitWasReached(t *testing.T) {
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"choices":[{"finish_reason":"length","message":{"content":""}}]}`)
+	}))
+	defer provider.Close()
+	ts, caller := providerFixture(t, handlers.AgentsOpenRouterConfig{Key: "fake_provider_key", BaseURL: provider.URL, Models: []string{"chat"}, UsageDir: t.TempDir()})
+	id := askAgent(t, ts, caller, "Where is the plan?")
+	waitProviderState(t, ts, caller, id, "failed")
+	if room := chatflowFile(t, ts, "Shared/agent-room.md"); !strings.Contains(room, "output limit before it answered") {
+		t.Fatal(room)
 	}
 }

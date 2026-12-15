@@ -327,11 +327,15 @@ func (p *agentOpenRouter) ask(parent context.Context, model string, messages []a
 			} `json:"message"`
 		} `json:"choices"`
 	}
-	if json.Unmarshal(body, &reply) != nil || len(reply.Choices) != 1 || strings.TrimSpace(reply.Choices[0].Message.Content) == "" || len(reply.Choices[0].Message.ToolCalls) > 0 {
-		return "", errors.New("the provider returned no plain-text answer")
-	}
-	if reply.Choices[0].FinishReason == "length" {
+	if json.Unmarshal(body, &reply) == nil && len(reply.Choices) == 1 && reply.Choices[0].FinishReason == "length" {
 		log.Printf("agents: a provider reply was cut at the %d token limit (AGENTS_OPENROUTER_MAX_TOKENS)", p.config.MaxTokens)
+		// Reasoning models can use the whole limit before they write a word.
+		if strings.TrimSpace(reply.Choices[0].Message.Content) == "" {
+			return "", errors.New("the model reached its output limit before it answered")
+		}
+	}
+	if len(reply.Choices) != 1 || strings.TrimSpace(reply.Choices[0].Message.Content) == "" || len(reply.Choices[0].Message.ToolCalls) > 0 {
+		return "", errors.New("the provider returned no plain-text answer")
 	}
 	if len(reply.Choices[0].Message.Content) > agentAnswerLimit {
 		return "", errors.New("the provider answer was too long")
@@ -340,7 +344,7 @@ func (p *agentOpenRouter) ask(parent context.Context, model string, messages []a
 }
 
 // The provider has no tools, so it may ask for notes by name once.
-const agentNeedFilesInstruction = " If the supplied notes are not enough and names in the files list look likely to hold the answer, or a note you need is cut, reply instead with only {\"needFiles\":[\"path\"]}, at most 4 paths exactly as listed. You can do this once; then you must answer."
+const agentNeedFilesInstruction = " The files list is names only: you have not read those notes, so never say you searched them. Before you say the answer is not in the notes, look at those names. If any could hold the answer, or a note you need is cut, reply instead with only {\"needFiles\":[\"path\"]}, at most 4 paths exactly as listed. You can do this once; then you must answer."
 
 func agentNeededFiles(answer string) ([]string, bool) {
 	text := strings.TrimSpace(answer)
