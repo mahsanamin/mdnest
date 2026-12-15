@@ -166,7 +166,7 @@ func TestAgentsCodexNeedsATrustedRunnerWithoutChangingCallerAccess(t *testing.T)
 }
 
 func TestAgentsLoginCallerScopedAndOneReply(t *testing.T) {
-	ts, caller, runner := runnerFixture(t, "")
+	ts, caller, runner := runnerFixture(t, "Shared // Private")
 	registerAgentRunner(t, ts, runner)
 	code, listing := ts.do(caller, "GET", "/api/agents?ns=alpha", nil, "")
 	if code != 200 || !strings.Contains(listing, `"runnable":true`) {
@@ -286,7 +286,7 @@ func TestAgentsManualReaderReplyIsOneUseAndCallerBound(t *testing.T) {
 }
 
 func TestAgentsRunnerAlsoNeedsReadAccess(t *testing.T) {
-	ts, _, _ := runnerFixture(t, "")
+	ts, _, _ := runnerFixture(t, "Shared // Private")
 	caller := jwtFor(t, uidOwen, "collaborator", nil)
 	restrictedRunner := jwtFor(t, uidPat, "superadmin", nil)
 	registerAgentRunner(t, ts, restrictedRunner)
@@ -322,7 +322,7 @@ func TestAgentsCallerTokenRevokedBeforeClaim(t *testing.T) {
 }
 
 func TestAgentsCallerRevokedBeforeClaim(t *testing.T) {
-	ts, caller, runner := runnerFixture(t, "")
+	ts, caller, runner := runnerFixture(t, "Shared // Private")
 	registerAgentRunner(t, ts, runner)
 	askAgent(t, ts, caller, "Explain notes")
 	ts.grants.revoke(uidPat)

@@ -243,7 +243,7 @@ for (const viewport of [{ width: 1440, height: 900, label: 'desktop' }, { width:
     const handle = `Panel-${Date.now().toString(36)}`;
     const agentPath = `Agents/${handle}.md`;
     try {
-      const definition = `---\nmdnest-agent: true\nhandle: ${handle}\nmode: manual\nknowledge: \n---\n\n## Prompt\nHelp with the sample.\n\n## Memory\n`;
+      const definition = `---\nmdnest-agent: true\nhandle: ${handle}\nmode: manual\nknowledge: Agents\n---\n\n## Prompt\nHelp with the sample.\n\n## Memory\n`;
       expect((await api(page, 'POST', `/api/agents?ns=${NS}&path=${encodeURIComponent(agentPath)}`, definition)).status).toBe(201);
       expect((await api(page, 'POST', `/api/chat?ns=${NS}&path=${encodeURIComponent(chat)}&as=agent`, '/role Check the sample chat.')).status).toBe(200);
       await page.goto(`/#!chats/${NS}/${chat}`);
@@ -286,7 +286,7 @@ test('when every workspace agent is here, Add links to the Agent Den', async ({ 
   const { plain, chat, title } = await seed(page);
   const handle = `Only-${Date.now().toString(36)}`, agentPath = `Agents/${handle}.md`;
   try {
-    const definition = `---\nmdnest-agent: true\nhandle: ${handle}\nmode: manual\n---\n\n## Prompt\nHelp.\n\n## Memory\n`;
+    const definition = `---\nmdnest-agent: true\nhandle: ${handle}\nmode: manual\nknowledge: Agents\n---\n\n## Prompt\nHelp.\n\n## Memory\n`;
     expect((await api(page, 'POST', `/api/agents?ns=${NS}&path=${encodeURIComponent(agentPath)}`, definition)).status).toBe(201);
     expect((await api(page, 'POST', `/api/chat?ns=${NS}&path=${encodeURIComponent(chat)}`, `@${handle} hello`)).status).toBe(201);
     await page.goto(`/#!chats/${NS}/${chat}`);
@@ -354,7 +354,7 @@ test('right-click a chat to open Agents, and mention a workspace agent there', a
   const b = await seed(page);
   const handle = `Right-${Date.now().toString(36)}`, agentPath = `Agents/${handle}.md`;
   try {
-    const definition = `---\nmdnest-agent: true\nhandle: ${handle}\nmode: manual\n---\n\n## Prompt\nHelp.\n\n## Memory\n`;
+    const definition = `---\nmdnest-agent: true\nhandle: ${handle}\nmode: manual\nknowledge: Agents\n---\n\n## Prompt\nHelp.\n\n## Memory\n`;
     expect((await api(page, 'POST', `/api/agents?ns=${NS}&path=${encodeURIComponent(agentPath)}`, definition)).status).toBe(201);
     await page.goto(`/#!chats/${NS}/${a.chat}`);
     await expect(page.locator('.chat-room-title h2')).toHaveText(a.title, { timeout: 20_000 });

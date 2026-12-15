@@ -3,7 +3,7 @@ import { copyPlainText } from '../mermaid-text.js';
 import { shellQuote } from '../chat.js';
 import { listAgents, saveAgent, askAgent, askSelection } from './agentsApi.js';
 import { getTree } from '../api.js';
-import { agentNote, manualPrompt, agentCallView, agentTargets, agentStatusLine, knowledgeFolders, knowledgeOptions, normalizeKnowledge } from './agents.js';
+import { agentNote, manualPrompt, agentCallView, agentTargets, agentStatusLine, knowledgeFolders, knowledgeOptions, splitKnowledge, joinKnowledge, addKnowledge, knowledgeWarning, noteCount } from './agents.js';
 import { mascots, mascotStates } from './mascots/index.js';
 import { JOB_PRESETS, applyJob, jobById } from '../chatRoles.js';
 import { sanitizeSvg } from '../sanitize.js';
@@ -140,57 +140,81 @@ export function AskSelection({ ns, path, selection, heading, onBeforeAsk, onAske
 
 const emptyAgent = { handle: '', title: '', mascot: 'owl', mode: 'manual', cli: 'claude', model: '', knowledge: '', canWrite: false, prompt: '', memory: '', job: '' };
 
-// The same job presets as the chat's Agents panel (chatRoles.js). Picking one
-// fills the job text and records the preset, which is how a Coordinator is
-// marked (it then receives @all in chats).
-// Knowledge folder picker: a combobox over the workspace's folders (the tree
-// the admin can read), with type-to-search, arrows, Enter and Escape.
+// Knowledge folder picker: picked folders as removable chips, and a combobox
+// over the workspace's folders (the tree the admin can read) that adds another.
 function KnowledgePicker({ ns, value, onChange }) {
   const [folders, setFolders] = useState(null);
+  const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [active, setActive] = useState(0);
-  const listRef = useRef(null);
+  const [active, setActive] = useState(-1);
+  const [said, setSaid] = useState('');
+  const listRef = useRef(null), inputRef = useRef(null);
   useEffect(() => {
     let live = true;
-    getTree(ns).then((t) => { if (live) setFolders(knowledgeFolders(t)); }).catch(() => { if (live) setFolders([]); });
+    setFolders(null); setFailed(false);
+    getTree(ns).then((t) => { if (live) setFolders(knowledgeFolders(t)); }).catch(() => { if (live) setFailed(true); });
     return () => { live = false; };
   }, [ns]);
-  const current = normalizeKnowledge(value);
-  const options = useMemo(() => knowledgeOptions(folders || [], open ? query : '', current), [folders, open, query, current]);
-  const missing = folders !== null && current !== '' && !folders.some((f) => f.value === current);
+  const picked = useMemo(() => splitKnowledge(value), [value]);
+  const options = useMemo(() => knowledgeOptions(folders || [], query, picked), [folders, query, picked]);
   useEffect(() => { listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView?.({ block: 'nearest' }); }, [active, open]);
-  const pick = (option) => { onChange(option.value); setOpen(false); setQuery(''); };
-  const show = () => { if (!open) { setOpen(true); setQuery(''); setActive(Math.max(0, options.findIndex((o) => o.value === current))); } };
+  // Nothing is active until an arrow key or typing, so Enter on a list that
+  // just opened never picks a folder by accident.
+  const show = () => { if (!open) { setOpen(true); setActive(-1); } };
+  const hide = () => { setOpen(false); setQuery(''); };
+  const pick = (folder) => {
+    const next = addKnowledge(picked, folder.value);
+    if (next.picked !== picked) onChange(joinKnowledge(next.picked));
+    setSaid(next.note); hide();
+  };
+  const remove = (folder) => {
+    onChange(joinKnowledge(picked.filter((p) => p !== folder))); setSaid('');
+    inputRef.current?.focus(); hide();
+  };
   const keyDown = (e) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      if (!open) { show(); return; }
-      setActive((i) => Math.min(options.length - 1, Math.max(0, i + (e.key === 'ArrowDown' ? 1 : -1))));
+      e.preventDefault(); show();
+      setActive((i) => Math.min(options.length - 1, Math.max(0, open ? i + (e.key === 'ArrowDown' ? 1 : -1) : 0)));
     } else if (e.key === 'Enter') {
       e.preventDefault();
       if (open && options[active]) pick(options[active]); else show();
     } else if (e.key === 'Escape' && open) {
-      e.preventDefault(); e.stopPropagation(); setOpen(false); setQuery('');
+      e.preventDefault(); e.stopPropagation(); hide();
     }
   };
-  const label = current === '' ? 'Whole workspace' : current + (missing ? ' (missing)' : '');
+  const missing = (folder) => folders !== null && !folders.some((f) => f.value === folder);
+  const note = failed ? 'Could not load the folders.'
+    : folders === null ? 'Loading folders...'
+    : folders.length === 0 ? 'This workspace has no folders yet. Put its notes in a folder first: an agent only reads from folders.'
+    : options.length === 0 ? (query.trim() ? `No folder matches "${query.trim()}".` : 'Every folder is picked.') : '';
+  const warning = folders ? knowledgeWarning(folders, picked) : '';
   return <div className="agents-knowledge">
-    <input role="combobox" aria-label="Knowledge folder" aria-expanded={open} aria-controls="agents-knowledge-list" aria-autocomplete="list"
-      aria-activedescendant={open && options[active] ? `agents-knowledge-${active}` : undefined}
-      value={open ? query : label} placeholder={open ? 'Type to search folders' : ''} autoComplete="off"
-      onFocus={show} onClick={show} onBlur={() => { setOpen(false); setQuery(''); }}
-      onChange={(e) => { setQuery(e.target.value); setActive(0); if (!open) setOpen(true); }} onKeyDown={keyDown} />
-    {open && <ul id="agents-knowledge-list" role="listbox" ref={listRef} className="agents-knowledge-list">
-      {folders === null && <li className="agents-knowledge-empty">Loading folders...</li>}
-      {folders !== null && options.length === 0 && <li className="agents-knowledge-empty">No folder matches "{query.trim()}".</li>}
-      {options.map((o, i) => <li key={o.value || '(whole)'} id={`agents-knowledge-${i}`} role="option" aria-selected={o.value === current} data-active={i === active}
-        onMouseDown={(e) => { e.preventDefault(); pick(o); }} onMouseEnter={() => setActive(i)}>{o.label}{o.missing && <em> (missing)</em>}</li>)}
+    {picked.length > 0 && <ul className="agents-knowledge-picked" aria-label="Picked folders">
+      {picked.map((p) => <li key={p} data-missing={missing(p)}><span>{p}{missing(p) && ' (missing)'}</span><button type="button" aria-label={`Remove ${p}`} onClick={() => remove(p)}>×</button></li>)}
     </ul>}
-    {missing && <small className="agents-knowledge-missing" role="status">This folder no longer exists. Pick another one or keep it.</small>}
+    <div className="agents-knowledge-search">
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M7 12A5 5 0 1 0 7 2a5 5 0 0 0 0 10zM10.8 10.8 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
+      <input ref={inputRef} role="combobox" aria-label="Knowledge folders" aria-expanded={open} aria-controls="agents-knowledge-list" aria-autocomplete="list"
+        aria-activedescendant={open && options[active] ? `agents-knowledge-${active}` : undefined}
+        aria-describedby="agents-knowledge-help" value={query} placeholder={`Search folders in ${ns}`} autoComplete="off"
+        onFocus={show} onClick={show} onBlur={hide}
+        onChange={(e) => { setQuery(e.target.value); setActive(0); setSaid(''); setOpen(true); }} onKeyDown={keyDown} />
+      {open && <ul id="agents-knowledge-list" role="listbox" aria-label="Folders" ref={listRef} className="agents-knowledge-list">
+        {options.map((o, i) => <li key={o.value} id={`agents-knowledge-${i}`} role="option" aria-selected={false} data-active={i === active}
+          onMouseDown={(e) => { e.preventDefault(); pick(o); }} onMouseEnter={() => setActive(i)}><span>{o.value}</span> <small>{noteCount(o.notes)}</small></li>)}
+        {note && <li role="presentation" className="agents-knowledge-empty">{note}</li>}
+      </ul>}
+    </div>
+    {said && <small role="status">{said}</small>}
+    {picked.some(missing) && <small className="agents-knowledge-warning" role="status">A missing folder is skipped. Remove it, or keep it if it will come back.</small>}
+    {warning && <small className="agents-knowledge-warning" role="status" data-testid="agents-knowledge-size">{warning}</small>}
   </div>;
 }
 
+// The same job presets as the chat's Agents panel (chatRoles.js). Picking one
+// fills the job text and records the preset, which is how a Coordinator is
+// marked (it then receives @all in chats).
 function JobPresets({ form, setForm }) {
   return <fieldset className="agents-job-presets"><legend>Start from a job</legend>
     <div className="agents-job-list" role="radiogroup" aria-label="Start from a job">
@@ -231,7 +255,7 @@ export default function Agents({ ns, onClose, onSaved }) {
   };
   const edit = async (a) => {
     setBusy(true); setError(''); setSaved('');
-    try { setForm({ ...a }); } catch (e) { setError(e.message); }
+    try { setForm({ ...a, knowledge: joinKnowledge(splitKnowledge(a.knowledge)) }); } catch (e) { setError(e.message); }
     finally { setBusy(false); }
   };
   const field = (key, value) => setForm((f) => ({ ...f, [key]: value }));
@@ -258,14 +282,14 @@ export default function Agents({ ns, onClose, onSaved }) {
         <label>Run mode<select value={form.mode} onChange={(e) => field('mode', e.target.value)}><option value="manual">Manual (copy a prompt)</option><option value="login">Login (host runner)</option><option value="openrouter">OpenRouter</option><option value="">Off</option>{!['manual','login','openrouter',''].includes(form.mode) && <option value={form.mode}>{form.mode} (unknown)</option>}</select></label>
         {form.mode === 'login' && <label>CLI<select value={form.cli} onChange={(e) => field('cli', e.target.value)}><option value="claude">Claude</option><option value="codex">Codex</option></select></label>}
         {form.mode === 'openrouter' && <label>Model<input value={form.model} onChange={(e) => field('model', e.target.value)} placeholder="A model from the install's allowlist" /></label>}
-        <div className="agents-field"><span id="agents-knowledge-label">Knowledge folder</span><KnowledgePicker ns={ns} value={form.knowledge} onChange={(v) => field('knowledge', v)} /><small>Only notes the caller can read will be used.</small></div>
+        <div className="agents-field"><span>Knowledge folders</span><KnowledgePicker ns={ns} value={form.knowledge} onChange={(v) => field('knowledge', v)} /><small id="agents-knowledge-help">The folders in this workspace the agent reads notes from, up to 5. It only uses notes the person asking can read.</small></div>
       </div>
       <fieldset><legend>Mascot</legend><div className="agents-mascots">{mascotChoices.map((id) => <button type="button" key={id} aria-label={id} aria-pressed={form.mascot === id} title={id} onClick={() => field('mascot', id)}><Mascot id={id} size={32} /></button>)}</div><Mascot id={form.mascot} size={96} /></fieldset>
       <JobPresets form={form} setForm={setForm} />
       <label>Job<textarea rows={8} value={form.prompt} onChange={(e) => field('prompt', e.target.value)} /></label>
       <label>Memory<textarea rows={4} value={form.memory} onChange={(e) => field('memory', e.target.value)} maxLength={8192} /></label>
-      <label className="agents-checkbox"><input type="checkbox" checked={form.canWrite} onChange={(e) => field('canWrite', e.target.checked)} />Allow creating and editing notes inside the knowledge folder. Never allow delete.</label>
-      <footer><button className="chat-btn" type="button" disabled={busy} onClick={() => { if (window.confirm('Discard the unsaved agent form?')) setForm(null); }}>Cancel</button><button className="chat-btn agents-primary" disabled={busy}>{busy ? 'Saving...' : 'Save agent'}</button></footer>
+      <label className="agents-checkbox"><input type="checkbox" checked={form.canWrite} onChange={(e) => field('canWrite', e.target.checked)} />Allow creating and editing notes inside the knowledge folders. Never allow delete.</label>
+      <footer><button className="chat-btn" type="button" disabled={busy} onClick={() => { if (window.confirm('Discard the unsaved agent form?')) setForm(null); }}>Cancel</button>{!form.knowledge && <span id="agents-save-why" role="status">Pick at least one knowledge folder to save.</span>}<button className="chat-btn agents-primary" aria-describedby={form.knowledge ? undefined : 'agents-save-why'} disabled={busy || !form.knowledge}>{busy ? 'Saving...' : 'Save agent'}</button></footer>
     </form> : <>
       <p>Call an agent by mentioning its handle in a chat. It uses the caller's access.</p>
       <ForwardedCredentials runner={data?.runner} /><TrustedRunner runner={data?.runner} />

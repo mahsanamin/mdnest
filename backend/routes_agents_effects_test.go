@@ -36,7 +36,7 @@ func TestAgentsManagedWriteNeedsFlagScopeAndCallerPermission(t *testing.T) {
 		{"traversal", "Shared", "Shared/../Private/Managed.md", "create", true, false},
 		{"delete", "Shared", "Shared/a.md", "delete", true, false},
 		{"move", "Shared", "Shared/a.md", "move", true, false},
-		{"definition", "", "Agents/New.md", "create", true, false},
+		{"definition", "Agents", "Agents/New.md", "create", true, false},
 	}
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {

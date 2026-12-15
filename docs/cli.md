@@ -398,7 +398,7 @@ five-minute timeout/process-group cleanup. `install-service --trusted` stores
 **Trusted runner: runs with this machine's full user access; only turn this on
 where everyone who can use the agents is trusted.** Backend access checks still
 apply, but native tools can use broader files, credentials and network access,
-regardless of the agent's knowledge folder or managed-write policy. See
+regardless of the agent's knowledge folders or managed-write policy. See
 [trusted runner](agents-global.md#trusted-runner-explicit-opt-in).
 
 `serve --pass-env ANTHROPIC_AUTH_TOKEN,ANTHROPIC_BASE_URL` explicitly forwards

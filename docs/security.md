@@ -76,7 +76,7 @@ removed. Service configuration can opt in with `MDNEST_AGENT_TRUSTED=true`.
 
 Caller/chat checks and the context read intersection still apply to backend
 requests, with no extra caller role requirement. They do not confine native
-host tools. Neither `can-write: false` nor the knowledge folder prevents those
+host tools. Neither `can-write: false` nor the knowledge folders prevent those
 tools from reading, changing or deleting other user files, or using the user's
 credentials and network access. A note can try to steer a model into doing
 that. This mode is appropriate only when every person able to use the agents
@@ -106,7 +106,9 @@ can append only one fact to that agent's Memory section, and drops oldest whole
 lines above 8 KB. Memory is untrusted reference text, not a system instruction.
 Knowledge-note writes also need `can-write: true`, an explicit create/edit request
 and the caller's current write permission. Both the logical and resolved paths
-must stay inside the knowledge folder. Edits require the server-held read version
+must stay inside one of the knowledge folders. Every agent needs at least one
+folder and the workspace root is refused, so no agent reads or writes a whole
+workspace; a definition without a folder does not run. Edits require the server-held read version
 of a fully supplied note; later edits and truncated context are refused. Delete,
 move, chats, agent definitions and page handles are never accepted. The default restricted host
 child still has no tools; an explicitly trusted runner has the broader native

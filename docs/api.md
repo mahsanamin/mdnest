@@ -42,14 +42,17 @@ The list also includes `runner: {connected, clis}` for this namespace. A
 heartbeat expires after 90 seconds. This status exposes no credentials.
 
 Each definition contains `path`, `handle`, `title`, `mascot`, `mode`, `cli`,
-`model`, `knowledge`, `canWrite`, `prompt`, `memory`, `job` (the preset, for
+`model`, `knowledgeFolders` (a list), `knowledge` (the same folders as the one
+front matter line, joined by ` // `), `canWrite`, `prompt`, `memory`, `job` (the preset, for
 example `coordinator`), `runnable`, `whyNot` and `etag`. In the list each also
 has `status: {state, answering, queued, lastAnswer, lastError}`: `state` is
 `ready`, `busy` or `unavailable`; `answering` is the current question only when
 the reader can read the chat it came from. No call ids are included. Prompt and
 memory are public to namespace readers; do not store secrets
 in them. Unknown modes are never run. Login definitions without a runner and
-OpenRouter definitions without configuration report a reason.
+OpenRouter definitions without configuration report a reason. So does any
+definition without a valid knowledge folder (`choose a knowledge folder`) or
+whose folders are all missing.
 
 Add `handle=ProjectExpert` to get one definition, or `format=text` for terminal
 output. A missing handle returns 404. Text output escapes terminal controls.
@@ -59,7 +62,10 @@ output. A missing handle returns 404. Text output escapes terminal controls.
 Namespace-admin or superadmin management of definition notes. POST creates,
 PUT replaces and DELETE removes. POST and PUT take the Markdown definition as
 the body, with `mdnest-agent: true` front matter. PUT accepts `If-Match` using
-the definition's `etag`, so a stale edit returns 409. Ordinary notes cannot be
+the definition's `etag`, so a stale edit returns 409. The definition needs one
+to five knowledge folders. An empty value, the workspace root, a folder listed
+twice, a folder inside another listed one or a sixth folder returns 400 with the
+reason, here and through every other write API. Ordinary notes cannot be
 overwritten through this management endpoint. It does not grant general note
 access to a superadmin without note grants.
 
@@ -105,8 +111,8 @@ running lease, recent runner heartbeat, runner management scope and chat read
 access. Manual calls cannot write memory (neither here nor in a managed
 reply), because the pasted session belongs to whoever asked. The original
 question must explicitly start with a remember request, and the person who
-asked must be able to write the agent's knowledge folder (the whole namespace
-when it is empty) or manage agents. Only one memory update is accepted per call, to that agent's
+asked must be able to write at least one of the agent's knowledge folders or
+manage agents. Only one memory update is accepted per call, to that agent's
 own Memory section. It appends a single line, caps the section at 8 KB and drops
 oldest whole lines. It never accepts an arbitrary destination, prompt or policy
 fields. The original caller's token and access are rechecked before saving.
@@ -124,7 +130,7 @@ Memory follows the same one-fact and explicit-request checks. Alternatively,
 `writes` may contain one `{path, mode, content}` proposal. `mode` is `create`
 or `edit`, and content is at most 48 KB. It needs `can-write: true`, an explicit
 write request and the caller's current write access, with logical and resolved
-paths inside the knowledge folder. Edits must match the server-held ETag of a
+paths inside one of the knowledge folders. Edits must match the server-held ETag of a
 fully supplied knowledge note. No delete, move, chat, definition or page-handle
 writes. Unknown fields and combined memory plus note changes are refused before
 applying effects. Only the decoded `answer` is posted to chat. Manual replies

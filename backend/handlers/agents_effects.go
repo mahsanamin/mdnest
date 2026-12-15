@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -100,7 +101,7 @@ func sameAgentPolicy(a, b Agent) bool {
 	b.Runnable = false
 	a.WhyNot = ""
 	b.WhyNot = ""
-	return a == b
+	return reflect.DeepEqual(a, b)
 }
 func agentUserIntent(question string) string {
 	text := strings.TrimSpace(strings.ToLower(question))
@@ -200,38 +201,30 @@ func (h *AgentsHandler) applyManagedAnswer(caller *http.Request, j *agentCall, r
 	}
 	return result.Answer, nil
 }
-func agentWithin(p, root string) bool {
-	return root == "" || p == root || strings.HasPrefix(p, root+"/")
-}
 func (h *AgentsHandler) agentWritePath(caller *http.Request, j *agentCall, requested string) (string, error) {
 	p, ok := SafeRelPath(requested)
 	if !ok || p != requested || !strings.HasSuffix(strings.ToLower(p), ".md") {
 		return "", errors.New("invalid managed note path")
 	}
-	root := j.agent.Knowledge
-	if root != "" {
-		root, ok = SafeRelPath(root)
-		if !ok {
-			return "", errors.New("invalid knowledge folder")
-		}
+	roots, err := agentKnowledgeFolders(j.agent.Knowledge)
+	if err != nil {
+		return "", err
 	}
-	if !agentWithin(p, root) || agentFolder(p) {
-		return "", errors.New("note is outside the writable knowledge folder")
+	root := agentFolderOf(p, roots)
+	if root == "" || agentFolder(p) {
+		return "", errors.New("note is outside the writable knowledge folders")
 	}
 	if lr, ok := h.store.(storage.LinkResolver); ok {
 		actual, err := lr.ResolveLinks(caller.Context(), j.ns, p)
 		if err != nil {
 			return "", errors.New("invalid managed note path")
 		}
-		resolvedRoot := root
-		if root != "" {
-			resolvedRoot, err = lr.ResolveLinks(caller.Context(), j.ns, root)
-			if err != nil {
-				return "", errors.New("invalid knowledge folder")
-			}
+		resolvedRoot, err := lr.ResolveLinks(caller.Context(), j.ns, root)
+		if err != nil {
+			return "", errors.New("invalid knowledge folder")
 		}
 		if !agentWithin(actual, resolvedRoot) || agentFolder(actual) {
-			return "", errors.New("linked note is outside the writable knowledge folder")
+			return "", errors.New("linked note is outside the writable knowledge folders")
 		}
 	}
 	pc := middleware.CheckerFrom(caller.Context())
@@ -388,13 +381,17 @@ func (h *AgentsHandler) appendAgentMemory(caller *http.Request, j *agentCall, fa
 		return errors.New("memory was not requested")
 	}
 	// Memory goes into every later call of this agent, so the person asking
-	// must be able to change the agent's knowledge (or manage agents).
-	root, ok := SafeRelPath(j.agent.Knowledge)
-	if j.agent.Knowledge == "" {
-		root, ok = "", true
+	// must be able to change some of the agent's knowledge (or manage agents).
+	roots, err := agentKnowledgeFolders(j.agent.Knowledge)
+	if err != nil {
+		return err
 	}
-	if !ok || (!agentAdmin(caller, j.ns) && !agentCanWrite(caller, j.ns, root)) {
-		return errors.New("only someone who can write the agent's knowledge folder can add to its memory")
+	allowed := agentAdmin(caller, j.ns)
+	for _, root := range roots {
+		allowed = allowed || agentCanWrite(caller, j.ns, root)
+	}
+	if !allowed {
+		return errors.New("only someone who can write one of the agent's knowledge folders can add to its memory")
 	}
 	p, ok := SafeRelPath(j.agent.Path)
 	if !ok || !agentFolder(p) {

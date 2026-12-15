@@ -12,7 +12,7 @@ const backend = createServer((req, res) => {
   req.resume();
   req.on('end', () => {
     if (url.pathname === '/api/config') { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ chat: true, agents: { enabled, modes: enabled ? ['manual', 'login'] : [] } })); return; }
-    if (url.pathname === '/api/agents' && req.method === 'GET') { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ agents: [{ handle: 'Expert', mode: 'manual', prompt: 'Help', memory: 'Public memory' }], canManage: false })); return; }
+    if (url.pathname === '/api/agents' && req.method === 'GET') { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ agents: [{ handle: 'Expert', mode: 'manual', prompt: 'Help', memory: 'Public memory', knowledge: 'Shared // Plans', knowledgeFolders: ['Shared', 'Plans'], runnable: true, whyNot: '' }, { handle: 'NoFolder', mode: 'manual', knowledge: '', knowledgeFolders: [], runnable: false, whyNot: 'choose a knowledge folder' }], canManage: false })); return; }
     if (url.pathname === '/api/agents/ask') { res.end(JSON.stringify({ call: { id: askMode === 'manual' ? 'call_manual' : 'call_login', handle: 'Expert', messageId: 'm_question', state: askMode === 'manual' ? 'manual' : 'queued' }, agent: { handle: 'Expert', mode: askMode, prompt: 'Help', memory: 'Public memory', knowledge: 'Shared' } })); return; }
     if (url.pathname === '/api/agents/calls') { res.end(JSON.stringify({ calls: [{ id: 'call_login', handle: 'Expert', messageId: 'm_question', state: 'completed' }] })); return; }
     if (url.pathname === '/api/chat' && req.method === 'GET') { res.end(JSON.stringify({ messages: [{ author: 'Expert', text: 'A fake scoped answer.', reply_to: 'm_question', meta: { agentCall: 'call_login' } }] })); return; }
@@ -39,6 +39,9 @@ try {
   const listing = await client.callTool({ name: 'list_agents', arguments: { namespace: 'notes' } });
   assert.notEqual(listing.isError, true);
   assert.match(listing.content[0].text, /Public memory/);
+  const [expert, noFolder] = JSON.parse(listing.content[0].text).agents;
+  assert.deepEqual(expert.knowledgeFolders, ['Shared', 'Plans']);
+  assert.equal(noFolder.whyNot, 'choose a knowledge folder');
   const features = await client.callTool({ name: 'server_features', arguments: {} });
   assert.deepEqual(JSON.parse(features.content[0].text).agent_modes, ['manual', 'login']);
   assert.ok(tools.tools.some((t) => t.name === 'ask_agent'));

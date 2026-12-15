@@ -22,7 +22,7 @@ func providerFixture(t *testing.T, cfg handlers.AgentsOpenRouterConfig) (*testSe
 		c.agents.SetOpenRouter(cfg)
 	})
 	definition := strings.Replace(agentDefinition, "mode: manual", "mode: openrouter\nmodel: chat", 1)
-	definition = strings.Replace(definition, "knowledge: Shared", "knowledge: ", 1)
+	definition = strings.Replace(definition, "knowledge: Shared", "knowledge: Shared // Private", 1)
 	seedAgent(t, ts, "alpha", "Agents/Expert.md", definition)
 	seedAgent(t, ts, "alpha", "Shared/agent-room.md", "---\nmdnest-chat: true\n---\n")
 	return ts, jwtFor(t, uidPat, "collaborator", nil)

@@ -9,6 +9,7 @@ import (
 	"path"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -27,10 +28,12 @@ type Agent struct {
 	Mode      string `json:"mode"`
 	CLI       string `json:"cli"`
 	Model     string `json:"model"`
-	Knowledge string `json:"knowledge"`
-	CanWrite  bool   `json:"canWrite"`
-	Prompt    string `json:"prompt"`
-	Memory    string `json:"memory"`
+	Knowledge string `json:"knowledge"` // the front matter line, folders joined by " // "
+	// KnowledgeFolders is the same line as a list.
+	KnowledgeFolders []string `json:"knowledgeFolders"`
+	CanWrite         bool     `json:"canWrite"`
+	Prompt           string   `json:"prompt"`
+	Memory           string   `json:"memory"`
 	// Job is the preset the definition was started from (coordinator,
 	// researcher, ...). A Coordinator receives @all in a chat.
 	Job      string       `json:"job,omitempty"`
@@ -56,7 +59,7 @@ type AgentsHandler struct {
 	// allowTrusted is AGENTS_ALLOW_TRUSTED_RUNNERS: only the install owner may
 	// let a runner use the host's normal CLI tools and home folder.
 	allowTrusted bool
-	mutation   sync.Mutex // serializes definition changes with folder moves and secondary writers
+	mutation     sync.Mutex // serializes definition changes with folder moves and secondary writers
 }
 
 // SetAllowTrustedRunners is the install owner's switch for `agent serve --trusted`.
@@ -73,6 +76,99 @@ func NewAgentsHandler(st storage.Storage, note *NoteHandler) *AgentsHandler {
 func agentFolder(p string) bool {
 	p = strings.TrimPrefix(path.Clean("/"+p), "/")
 	return strings.EqualFold(strings.SplitN(p, "/", 2)[0], "Agents")
+}
+
+// errAgentNeedsFolder is both the save error and the "not runnable" reason.
+var errAgentNeedsFolder = errors.New("choose a knowledge folder")
+
+const (
+	agentFolderLimit = 5
+	// A folder name may hold a comma or a bar, but a clean path never has two
+	// slashes in a row, so this can always be split back into the same folders.
+	agentFolderSeparator = "//"
+)
+
+// splitAgentKnowledge reads the one-line front matter value
+// ("Projects // Shared/Docs") as written, without judging it.
+func splitAgentKnowledge(value string) []string {
+	folders := []string{}
+	for _, folder := range strings.Split(value, agentFolderSeparator) {
+		if folder = strings.TrimSpace(folder); folder != "" {
+			folders = append(folders, folder)
+		}
+	}
+	return folders
+}
+
+// agentKnowledgeFolders returns the only folders an agent may read. Every
+// agent needs at least one: empty or the workspace root never means
+// "everything". Each read, managed write and memory check scopes itself with
+// this list and agentFolderOf, so they cannot drift apart.
+func agentKnowledgeFolders(value string) ([]string, error) {
+	var roots []string
+	for _, folder := range splitAgentKnowledge(value) {
+		if cleaned := path.Clean(folder); cleaned == "." || cleaned == "/" {
+			return nil, errAgentNeedsFolder
+		}
+		root, ok := SafeRelPath(folder)
+		if !ok {
+			return nil, errors.New("invalid knowledge folder")
+		}
+		for _, other := range roots {
+			switch {
+			case root == other:
+				return nil, errors.New("the knowledge folder " + root + " is listed twice")
+			case agentWithin(root, other):
+				return nil, errors.New("the knowledge folder " + root + " is already inside " + other + "; keep only " + other)
+			case agentWithin(other, root):
+				return nil, errors.New("the knowledge folder " + other + " is already inside " + root + "; keep only " + root)
+			}
+		}
+		roots = append(roots, root)
+	}
+	if len(roots) == 0 {
+		return nil, errAgentNeedsFolder
+	}
+	if len(roots) > agentFolderLimit {
+		return nil, errors.New("an agent can have at most " + strconv.Itoa(agentFolderLimit) + " knowledge folders")
+	}
+	return roots, nil
+}
+
+func agentWithin(p, root string) bool {
+	return root != "" && (p == root || strings.HasPrefix(p, root+"/"))
+}
+
+// agentFolderOf returns the knowledge folder p lies in, or "" when it is
+// outside all of them.
+func agentFolderOf(p string, roots []string) string {
+	for _, root := range roots {
+		if agentWithin(p, root) {
+			return root
+		}
+	}
+	return ""
+}
+
+// withKnowledge stops an agent whose knowledge folders are all gone. One
+// missing folder is fine, the others are used.
+func (h *AgentsHandler) withKnowledge(ctx context.Context, ns string, a Agent) Agent {
+	roots, err := agentKnowledgeFolders(a.Knowledge)
+	if err != nil || !a.Runnable {
+		return a
+	}
+	for _, root := range roots {
+		info, err := h.store.Stat(ctx, ns, root)
+		if (err == nil && info.IsDir) || (err != nil && !errors.Is(err, storage.ErrNotExist)) {
+			return a
+		}
+	}
+	a.Runnable = false
+	a.WhyNot = "the knowledge folder was not found"
+	if len(roots) > 1 {
+		a.WhyNot = "none of the knowledge folders were found"
+	}
+	return a
 }
 
 func IsAgentNote(p, content string) bool {
@@ -137,7 +233,7 @@ func parseAgent(p, content string) (Agent, bool) {
 	_, cleanContent := ExtractNoteID(content)
 	fm, body, _ := splitFrontMatter(cleanContent)
 	value := func(key string) string { return agentFrontMatterValue(fm, key) }
-	a := Agent{Path: p, Handle: value("handle"), Title: value("title"), Mascot: value("mascot"), Mode: value("mode"), CLI: value("cli"), Model: value("model"), Knowledge: value("knowledge"), CanWrite: value("can-write") == "true", Prompt: agentSection(body, "Prompt"), Memory: agentSection(body, "Memory"), Job: strings.ToLower(value("job"))}
+	a := Agent{Path: p, Handle: value("handle"), Title: value("title"), Mascot: value("mascot"), Mode: value("mode"), CLI: value("cli"), Model: value("model"), Knowledge: value("knowledge"), KnowledgeFolders: splitAgentKnowledge(value("knowledge")), CanWrite: value("can-write") == "true", Prompt: agentSection(body, "Prompt"), Memory: agentSection(body, "Memory"), Job: strings.ToLower(value("job"))}
 	if a.Title == "" {
 		a.Title = a.Handle
 	}
@@ -160,9 +256,9 @@ func parseAgent(p, content string) (Agent, bool) {
 		a.Runnable = false
 		a.WhyNot = "invalid handle"
 	}
-	if _, ok := SafeRelPath(a.Knowledge); a.Knowledge != "" && !ok {
+	if _, err := agentKnowledgeFolders(a.Knowledge); err != nil {
 		a.Runnable = false
-		a.WhyNot = "invalid knowledge folder"
+		a.WhyNot = err.Error()
 	}
 	_, clean := ExtractNoteID(content)
 	a.ETag = contentETag([]byte(canonicalForETag(clean)))
@@ -203,7 +299,7 @@ func (h *AgentsHandler) list(r *http.Request, ns string) []Agent {
 		data, err := h.store.ReadFile(r.Context(), ns, p)
 		if err == nil {
 			if a, ok := parseAgent(p, string(data)); ok {
-				out = append(out, h.runnable(ns, a))
+				out = append(out, h.withKnowledge(r.Context(), ns, h.runnable(ns, a)))
 			}
 		}
 		return nil
@@ -306,7 +402,11 @@ func (h *AgentsHandler) Handle(w http.ResponseWriter, r *http.Request) {
 			if a.Runnable {
 				state = "ready"
 			}
-			io.WriteString(w, terminalSafe("@"+a.Handle+"  "+a.Title+"  ("+a.Mode+")  "+state)+"\n")
+			line := "@" + a.Handle + "  " + a.Title + "  (" + a.Mode + ")  " + state
+			if len(a.KnowledgeFolders) > 0 {
+				line += "  [" + strings.Join(a.KnowledgeFolders, " "+agentFolderSeparator+" ") + "]"
+			}
+			io.WriteString(w, terminalSafe(line)+"\n")
 		}
 		return
 	}
@@ -472,8 +572,8 @@ func agentEditAllowed(w http.ResponseWriter, r *http.Request, ns, p, before, aft
 			chatJSONError(w, 400, "agent handle must be 2 to 32 letters, digits or hyphens")
 			return false
 		}
-		if _, ok := SafeRelPath(a.Knowledge); a.Knowledge != "" && !ok {
-			chatJSONError(w, 400, "invalid knowledge folder")
+		if _, err := agentKnowledgeFolders(a.Knowledge); err != nil {
+			chatJSONError(w, 400, err.Error())
 			return false
 		}
 		// Uniqueness must include definitions the admin cannot read. Only the

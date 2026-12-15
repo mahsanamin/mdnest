@@ -1,12 +1,12 @@
 package handlers
 
 import (
-	"net"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -154,9 +154,9 @@ func (h *AgentsHandler) openRouterRunnable(a Agent) Agent {
 		a.Runnable = false
 		a.WhyNot = "invalid handle"
 	}
-	if _, ok := SafeRelPath(a.Knowledge); a.Knowledge != "" && !ok {
+	if _, err := agentKnowledgeFolders(a.Knowledge); err != nil {
 		a.Runnable = false
-		a.WhyNot = "invalid knowledge folder"
+		a.WhyNot = err.Error()
 	}
 	return a
 }
@@ -297,7 +297,7 @@ func (h *AgentsHandler) runOpenRouter(job agentCall) {
 	h.runtime.mu.Unlock()
 }
 func agentProviderContext(supplied agentContext) string {
-	data, _ := json.Marshal(map[string]any{"canWrite": supplied.CanWrite, "knowledgeFolder": supplied.KnowledgeFolder, "memory": supplied.Memory, "question": supplied.Question, "chatPath": supplied.ChatPath, "messages": supplied.Messages, "knowledge": supplied.Knowledge, "files": supplied.Files})
+	data, _ := json.Marshal(map[string]any{"canWrite": supplied.CanWrite, "knowledgeFolders": supplied.KnowledgeFolders, "memory": supplied.Memory, "question": supplied.Question, "chatPath": supplied.ChatPath, "messages": supplied.Messages, "knowledge": supplied.Knowledge, "files": supplied.Files})
 	return string(data)
 }
 

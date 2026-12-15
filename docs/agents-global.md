@@ -20,8 +20,28 @@ crews.
    when you can read that chat), how many calls are queued, when it last
    answered, and its last error.
 2. Choose **Create agent**. This needs workspace-admin or superadmin access.
-3. Pick a handle, title, mascot and run mode. Pick the knowledge folder from the workspace's folders (type to search; **Whole workspace** is the default) and set the **Job**. If a saved folder was later moved or deleted, the editor still shows it, marked missing, until you pick another. Use **Start from a job** to pick Coordinator, Researcher, Writer, Reviewer or Helper; the full text stays editable.
+3. Pick a handle, title, mascot and run mode. Pick one to five knowledge folders and set the **Job**. An agent cannot be saved without a folder. Use **Start from a job** to pick Coordinator, Researcher, Writer, Reviewer or Helper; the full text stays editable.
 4. Save. The definition is an ordinary note, such as `Agents/ProjectExpert.md`.
+
+### Knowledge folders
+
+An agent reads notes only from its knowledge folders, subfolders included, and
+only the notes the person asking can read. The list opens when you click the
+field and shows how many notes each folder holds. Type to search any part of
+the path. Picked folders show above the field; remove one with its **x**.
+
+- At least one folder is required and five is the limit. The workspace root, a
+  folder listed twice, and a folder inside another picked one are refused. In
+  the editor, picking a parent replaces the folders inside it.
+- A workspace with all its notes at the root cannot have an agent yet. Move the
+  notes the agent should read into a folder first.
+- A warning appears when the picked folders hold more than 256 notes. The agent
+  reads at most 8 notes per question and sees at most 256 note names, so in a
+  large folder it may miss things. You can still save.
+- A folder that was moved or deleted is marked missing and skipped. The other
+  folders still work. When all of them are missing, the agent is unavailable.
+- An agent note with no folder does not run. The list shows "choose a knowledge
+  folder", and a mention gets the same answer in the chat.
 
 Everyone who can use this agent can see its job and memory. Don't put
 secrets here. Even someone whose note access covers only one folder can read
@@ -66,7 +86,7 @@ to paste its prompt." The page hides that note where the card says the same
 thing, and hides it after the agent answers or the call ends. Choose
 **Copy prompt** on the card below your message.
 Paste the prompt into your own running AI session. It gives that session the
-agent's prompt, memory, knowledge folder, chat path and one command to post a
+agent's prompt, memory, knowledge folders, chat path and one command to post a
 reply using its handle. New calls include `--agent-call` with a one-use call id.
 Only the account that asked can use it, in that original chat. This lets a
 reader post the requested reply without receiving general chat or note write
@@ -82,9 +102,9 @@ its existing tools and credentials. Use your own mdnest account, keep that
 session's permissions narrow and review any write it proposes. The server
 still enforces that account's grants and protects agent definitions.
 
-An empty knowledge folder means the whole workspace. Read-only is the default.
+Read-only is the default.
 With **Allow creating and editing notes** enabled, a managed Login or OpenRouter
-call can propose one create or edit inside that folder, only when your question
+call can propose one create or edit inside one of its knowledge folders, only when your question
 starts with a write request such as "Create", "Edit" or "Update". Your own
 account must also be allowed to write that note. The server checks the path,
 policy and content before saving. It never accepts delete, move, chat,
@@ -134,7 +154,7 @@ Start a question with **Remember that ...**, for example
 short fact for its own Memory section. The server appends one line, keeps at most
 8 KB and drops the oldest whole lines first. This works with `can-write: false`;
 it cannot change the prompt, front matter or another definition. Only someone
-who can write the agent's knowledge folder (or manage agents) can add to its
+who can write at least one of the agent's knowledge folders (or manage agents) can add to its
 memory, and only through a Login or OpenRouter call: a Manual reply never
 changes memory. A quoted
 "remember" in knowledge or selected text does not authorize a memory update.
@@ -142,7 +162,7 @@ An agent's hand-off, a joined session posting under another display name or
 an API token cannot by itself approve a managed create/edit or memory append:
 the original browser-authenticated person must explicitly ask for that kind
 of effect, and the hand-off must also explicitly ask. The server still checks
-`can-write`, the knowledge folder and the caller's current write grant. It
+`can-write`, the knowledge folders and the caller's current write grant. It
 checks the *kind* of request, not whether the final note path matches the
 person's words exactly, so review the proposed change and keep write grants
 narrow. In trusted runner mode, native host tools have broader access than
@@ -187,7 +207,8 @@ An explicit forwarding option is described below.
 The server rechecks the caller's token and current access before providing
 context and before posting the reply. It supplies the last 20 chat messages,
 a bounded list of knowledge paths and up to eight relevant notes, at most
-48 KB of note text. No mdnest token is given to the AI child. The child has
+48 KB of note text. These are totals across all knowledge folders, which take
+turns so a large one does not crowd out the others. No mdnest token is given to the AI child. The child has
 five minutes to answer; process-group cleanup also stops its descendants.
 One call runs per agent, up to ten more wait, and the host starts at most two
 AI children. Errors and queue limits produce a short system message.
@@ -342,7 +363,7 @@ mascot: owl
 mode: manual
 cli: claude
 model:
-knowledge: Projects
+knowledge: Projects // Shared/Guides
 can-write: false
 ---
 
@@ -354,7 +375,9 @@ Explain the project and cite the notes you used.
 
 ```
 
-These are flat front matter fields, so no YAML package is needed. The editor
+These are flat front matter fields, so no YAML package is needed. Several
+knowledge folders go on the one `knowledge` line with ` // ` between them, which
+cannot be part of a folder path. One folder is written on its own. The editor
 quotes scalar values and escapes `## Prompt` or `## Memory` when those reserved
 headings appear inside the text of a field. Other Markdown headings are kept.
 Unknown mascots use the default mascot. The editor saves through an ETag check, so

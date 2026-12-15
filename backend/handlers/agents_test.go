@@ -160,7 +160,7 @@ func TestAgentsDefinitionLockPrecedesNoteLock(t *testing.T) {
 	ns := t.Name()
 	p := "Agents/Expert.md"
 	os.MkdirAll(filepath.Join(root, ns, "Agents"), 0755)
-	content := "---\nmdnest-agent: true\nhandle: Expert\nmode: manual\n---\n\n## Prompt\nHelp.\n"
+	content := "---\nmdnest-agent: true\nhandle: Expert\nmode: manual\nknowledge: Shared\n---\n\n## Prompt\nHelp.\n"
 	os.WriteFile(filepath.Join(root, ns, p), []byte(content), 0644)
 	base, _ := storage.NewLocalStorage(root)
 	st := &agentPausedRead{Storage: base, entered: make(chan struct{}), release: make(chan struct{})}
@@ -199,7 +199,7 @@ func TestAgentsPromptAndQuotedFieldsRoundTrip(t *testing.T) {
 }
 
 func TestAgentsParseAndList(t *testing.T) {
-	content := "---\nmdnest-agent: true\nhandle: Expert\nmode: manual\n---\n\n## Prompt\nHelp.\n"
+	content := "---\nmdnest-agent: true\nhandle: Expert\nmode: manual\nknowledge: Shared\n---\n\n## Prompt\nHelp.\n"
 	a, ok := parseAgent("Agents/Expert.md", content)
 	if !ok || !a.Runnable || a.Prompt != "Help." {
 		t.Fatalf("parse: %v %+v", ok, a)

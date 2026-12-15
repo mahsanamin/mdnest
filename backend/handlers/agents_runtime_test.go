@@ -50,7 +50,7 @@ func TestAgentsMemoryRejectsExpiredCallsAndRunnerHeartbeats(t *testing.T) {
 			if kind == "manual expired" {
 				mode = "manual"
 			}
-			definition := "---\nmdnest-agent: true\nhandle: Expert\nmode: " + mode + "\ncli: claude\n---\n\n## Prompt\nHelp.\n\n## Memory\n"
+			definition := "---\nmdnest-agent: true\nhandle: Expert\nmode: " + mode + "\ncli: claude\nknowledge: Shared\n---\n\n## Prompt\nHelp.\n\n## Memory\n"
 			filename := filepath.Join(root, "notes/Agents/Expert.md")
 			os.WriteFile(filename, []byte(definition), 0644)
 			st, _ := storage.NewLocalStorage(root)
@@ -97,7 +97,7 @@ func TestAgentsRunnerHeartbeatAndUnsupportedCLI(t *testing.T) {
 	now := time.Now()
 	h.runtime.now = func() time.Time { return now }
 	h.runtime.runners[runnerKey("notes", "r_test")] = agentRunner{clis: map[string]bool{"claude": true, "codex": true}, seen: now.Add(-30 * time.Second)}
-	a := Agent{Handle: "Expert", Mode: "login", CLI: "claude"}
+	a := Agent{Handle: "Expert", Mode: "login", CLI: "claude", Knowledge: "Shared"}
 	if !h.runnable("notes", a).Runnable || len(h.Modes()) != 2 {
 		t.Fatal("live runner not reflected in availability")
 	}
@@ -116,7 +116,7 @@ func TestAgentsConnectedRunnerWithoutIsolatedSigninHasHonestReason(t *testing.T)
 	h := NewAgentsHandler(nil, nil)
 	h.SetExecution(&ChatHandler{}, func(next http.Handler) http.Handler { return next })
 	h.runtime.runners[runnerKey("notes", "signed_out")] = agentRunner{clis: map[string]bool{}, seen: time.Now()}
-	a := h.runnable("notes", Agent{Handle: "Expert", Mode: "login", CLI: "claude"})
+	a := h.runnable("notes", Agent{Handle: "Expert", Mode: "login", CLI: "claude", Knowledge: "Shared"})
 	if a.Runnable || !strings.Contains(a.WhyNot, "connected runner") || !strings.Contains(a.WhyNot, "isolated") || strings.Contains(a.WhyNot, "no runner connected") {
 		t.Fatalf("misleading readiness reason: %q", a.WhyNot)
 	}
@@ -231,7 +231,7 @@ func TestAgentsLiveRunnerKeepsItsCalls(t *testing.T) {
 	h.runtime.now = func() time.Time { return now }
 	key := runnerKey("notes", "runner_live_1234567890")
 	h.runtime.runners[key] = agentRunner{owner: "single", clis: map[string]bool{"claude": true}, seen: now.Add(-60 * time.Second)}
-	a := Agent{Handle: "Expert", Mode: "login", CLI: "claude"}
+	a := Agent{Handle: "Expert", Mode: "login", CLI: "claude", Knowledge: "Shared"}
 	h.runtime.jobs["run"] = &agentCall{AgentCallState: AgentCallState{ID: "run", Handle: "Expert", State: "running"}, ns: "notes", agent: a, runner: key, created: now.Add(-200 * time.Second), started: now.Add(-100 * time.Second)}
 	h.runtime.jobs["wait"] = &agentCall{AgentCallState: AgentCallState{ID: "wait", Handle: "Expert", State: "queued"}, ns: "notes", agent: a, created: now.Add(-200 * time.Second)}
 	h.runtime.order = []string{"run", "wait"}
@@ -298,5 +298,41 @@ func TestAgentsShutdownFailsOpenCallsInTheirChats(t *testing.T) {
 	// Nothing new is queued once shutdown has started.
 	if r := request(h.HandleAsk, "/api/agents/ask?ns=notes&handle=Expert&path=Shared/one.md", "Late question"); !strings.Contains(r.Body.String(), "restarting") {
 		t.Fatalf("a call was queued after the shutdown sweep: %s", r.Body.String())
+	}
+}
+
+// Behind the "not runnable" check, every reader and writer refuses an agent
+// with no folder by itself, so none can widen to the whole workspace.
+func TestAgentsWithoutAFolderReadAndWriteNothing(t *testing.T) {
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, "notes/Agents"), 0755)
+	os.WriteFile(filepath.Join(root, "notes/room.md"), []byte("---\nmdnest-chat: true\n---\n"), 0644)
+	os.WriteFile(filepath.Join(root, "notes/root.md"), []byte("root note"), 0644)
+	st, _ := storage.NewLocalStorage(root)
+	h := NewAgentsHandler(st, NewNoteHandler(st))
+	for _, knowledge := range []string{"", "/", ".", " // "} {
+		definition := "---\nmdnest-agent: true\nhandle: Expert\nmode: login\ncli: claude\nknowledge: " + knowledge + "\ncan-write: true\n---\n\n## Prompt\nHelp.\n\n## Memory\n"
+		os.WriteFile(filepath.Join(root, "notes/Agents/Expert.md"), []byte(definition), 0644)
+		a, _ := parseAgent("Agents/Expert.md", definition)
+		chain := agentChain{humanRememberOK: true, humanWriteOK: true}
+		j := &agentCall{ns: "notes", path: "room.md", question: "Remember the root note", agent: a, chain: chain}
+		req := httptest.NewRequest("GET", "/api/agents?ns=notes", nil)
+		if got, err := h.buildContext(req, req, j, a); err == nil || len(got.Knowledge) != 0 || len(got.Files) != 0 {
+			t.Fatalf("%q: context built: %v %+v", knowledge, err, got)
+		}
+		if p, err := h.agentWritePath(req, j, "new.md"); err == nil {
+			t.Fatalf("%q: may write %s", knowledge, p)
+		}
+		if err := h.appendAgentMemory(req, j, "A fact."); err == nil {
+			t.Fatalf("%q: memory was written", knowledge)
+		}
+	}
+	none := &agentKnowledgeStorage{Storage: st, read: func(string) bool { return true }}
+	if files := NewSearchHandler(none).getFiles(t.Context(), "notes"); len(files) != 0 {
+		t.Fatalf("no folders still listed %v", files)
+	}
+	if f, err := none.Open(t.Context(), "notes", "root.md"); err == nil {
+		f.Close()
+		t.Fatal("no folders still opened a note")
 	}
 }

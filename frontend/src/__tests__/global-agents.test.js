@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { agentNote, manualPrompt, agentCallView, agentTargets, agentStatusLine, hideManualNotice } from '../agents/agents.js';
+import { agentNote, manualPrompt, agentCallView, agentTargets, agentStatusLine, hideManualNotice, knowledgeFolders, knowledgeOptions, splitKnowledge, joinKnowledge, addKnowledge, knowledgeWarning, KNOWLEDGE_NOTE_WARNING } from '../agents/agents.js';
 
 it('the Manual waiting note is hidden where the card shows, and once the agent answered', () => {
   const question = { id: 'm_q', author: 'ahsan', text: '@NoteGuide explain' };
@@ -99,25 +99,50 @@ it('manual writable mode still refuses delete, move and definition edits', () =>
   expect(prompt).toContain('Never delete or move notes or change an agent definition');
 });
 
-it('the knowledge picker lists readable folders, searches them, and keeps a missing saved folder', async () => {
-  const { knowledgeFolders, knowledgeOptions } = await import('../agents/agents.js');
+it('manual prompt names every knowledge folder, and is refused without one', () => {
+  const prompt = manualPrompt({ ...agent, knowledge: 'Projects // Sales, EU' }, 'work', 'notes', 'Chats/team.md', 'Help');
+  expect(prompt).toContain("notes under @work/notes/Projects or '@work/notes/Sales, EU'.");
+  expect(prompt).toContain('mdnest list @work/notes/Projects\n');
+  expect(prompt).toContain("mdnest list '@work/notes/Sales, EU'\n");
+  for (const knowledge of ['', '/', '.', ' // ']) expect(() => manualPrompt({ ...agent, knowledge }, 'work', 'notes', 'Chats/team.md', 'Help')).toThrow('Choose a knowledge folder');
+});
+
+it('the knowledge picker lists folders with their note counts and searches any part of the path', () => {
   const tree = { children: [
-    { type: 'folder', name: 'Projects', children: [{ type: 'folder', name: 'Alpha', children: [] }, { type: 'file', name: 'a.md' }] },
+    { type: 'folder', name: 'Projects', children: [{ type: 'folder', name: 'Alpha', children: [{ type: 'file', name: 'b.md' }, { type: 'file', name: 'photo.png' }] }, { type: 'file', name: 'a.md' }] },
     { type: 'folder', name: 'Shared', children: [] },
     { type: 'file', name: 'root.md' },
   ] };
   const folders = knowledgeFolders(tree);
-  expect(folders.map((f) => f.value)).toEqual(['Projects', 'Projects/Alpha', 'Shared']);
-  // Whole workspace is first and saved as the empty value.
-  expect(knowledgeOptions(folders, '', '')[0]).toEqual({ value: '', label: 'Whole workspace' });
-  expect(knowledgeOptions(folders, '', '').map((o) => o.value)).toEqual(['', 'Projects', 'Projects/Alpha', 'Shared']);
-  // Typing filters by path, best name match first, and hides Whole workspace unless it matches.
-  expect(knowledgeOptions(folders, 'alp', '').map((o) => o.value)).toEqual(['Projects/Alpha']);
-  expect(knowledgeOptions(folders, 'proj alpha', '').map((o) => o.value)).toEqual(['Projects/Alpha']);
-  expect(knowledgeOptions(folders, 'whole', '').map((o) => o.value)).toEqual(['']);
-  expect(knowledgeOptions(folders, 'nothing-here', '')).toEqual([]);
-  // A saved folder that is gone stays offered, marked missing, never cleared.
-  const gone = knowledgeOptions(folders, '', '/Old/Notes/');
-  expect(gone[1]).toEqual({ value: 'Old/Notes', label: 'Old/Notes', missing: true });
-  expect(knowledgeOptions(folders, '', 'Shared').some((o) => o.missing)).toBe(false);
+  // Notes in subfolders count, other files do not.
+  expect(folders.map((f) => [f.value, f.notes])).toEqual([['Projects', 2], ['Projects/Alpha', 1], ['Shared', 0]]);
+  const found = (query, picked = []) => knowledgeOptions(folders, query, picked).map((o) => o.value);
+  expect(found('')).toEqual(['Projects', 'Projects/Alpha', 'Shared']);
+  expect(found('alp')).toEqual(['Projects/Alpha']);
+  expect(found('proj alpha')).toEqual(['Projects/Alpha']);
+  expect(found('jects/al')).toEqual(['Projects/Alpha']);
+  expect(found('whole')).toEqual([]);
+  expect(found('', ['Shared'])).toEqual(['Projects', 'Projects/Alpha']);
+});
+
+it('knowledge folders round-trip on one line and follow the server rules', () => {
+  expect(splitKnowledge('Projects')).toEqual(['Projects']);
+  const picked = ['Sales, EU', 'Q1 | Q2'];
+  expect(splitKnowledge(joinKnowledge(picked))).toEqual(picked);
+  expect(splitKnowledge('/ // . // Shared/ // Shared')).toEqual(['Shared']);
+  expect(addKnowledge(['A'], 'B')).toEqual({ picked: ['A', 'B'], note: '' });
+  expect(addKnowledge(['A'], 'A/B')).toEqual({ picked: ['A'], note: 'A/B is already inside A.' });
+  expect(addKnowledge(['A'], 'A-b').picked).toEqual(['A', 'A-b']);
+  expect(addKnowledge(['A/B', 'C', 'A/D'], 'A')).toEqual({ picked: ['C', 'A'], note: 'A already includes A/B, A/D.' });
+  const five = ['A', 'B', 'C', 'D', 'E'];
+  expect(addKnowledge(five, 'F')).toEqual({ picked: five, note: 'An agent can have at most 5 folders. Remove one first.' });
+});
+
+it('warns only past the number of notes the server can list', () => {
+  const folders = [{ value: 'A', notes: KNOWLEDGE_NOTE_WARNING }, { value: 'B', notes: 984 }, { value: 'C', notes: 257 }];
+  expect(KNOWLEDGE_NOTE_WARNING).toBe(256);
+  expect(knowledgeWarning(folders, [])).toBe('');
+  expect(knowledgeWarning(folders, ['A'])).toBe('');
+  expect(knowledgeWarning(folders, ['C'])).toContain('This folder holds 257 notes.');
+  expect(knowledgeWarning(folders, ['A', 'B'])).toBe('These folders hold 1,240 notes. The agent reads at most 8 notes per question, so it may miss things. Narrower folders give better answers.');
 });

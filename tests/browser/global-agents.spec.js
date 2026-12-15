@@ -64,6 +64,37 @@ test('agents off loads no agent code or catalogue, even when opening a chat', as
   expect(requests.filter((url) => /\/api\/agents|\/assets\/Agents[^/]*\.(js|css)/i.test(url))).toEqual([]);
 });
 
+test('the knowledge picker says when the workspace has no folders', async ({ page }) => {
+  await signIn(page);
+  // The test workspace always has folders, so only this answer is replaced.
+  await page.route(/\/api\/tree\?/, (route) => route.fulfill({ json: { name: NS, type: 'folder', children: [] } }));
+  await page.getByRole('button', { name: 'Agent Den', exact: true }).click();
+  await page.getByRole('button', { name: 'Create agent', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Knowledge folders', exact: true }).click();
+  await expect(page.getByRole('listbox').getByRole('option')).toHaveCount(0);
+  await expect(page.getByRole('listbox')).toContainText('This workspace has no folders yet.');
+  await expect(page.getByRole('button', { name: 'Save agent', exact: true })).toBeDisabled();
+});
+
+test('a very large knowledge folder warns but can still be saved', async ({ page }, testInfo) => {
+  await signIn(page);
+  const id = Date.now().toString(36), handle = `Large-${id}`, folder = `KnowledgeLarge-${id}`;
+  paths.push(`Agents/${handle}.md`);
+  // Only the tree is replaced: 1,240 real notes would slow every other spec.
+  const notes = Array.from({ length: 1240 }, (_, i) => ({ name: `n${i}.md`, type: 'file', path: `/${folder}/n${i}.md` }));
+  await page.route(/\/api\/tree\?/, (route) => route.fulfill({ json: { name: NS, type: 'folder', children: [{ name: folder, type: 'folder', path: `/${folder}`, children: notes }] } }));
+  await page.getByRole('button', { name: 'Agent Den', exact: true }).click();
+  await page.getByRole('button', { name: 'Create agent', exact: true }).click();
+  await page.getByLabel('Handle', { exact: true }).fill(handle);
+  await page.getByRole('combobox', { name: 'Knowledge folders', exact: true }).click();
+  await page.getByRole('listbox').getByRole('option').filter({ hasText: '1,240 notes' }).click();
+  await expect(page.getByTestId('agents-knowledge-size')).toContainText('This folder holds 1,240 notes. The agent reads at most 8 notes per question');
+  await page.getByTestId('agents-knowledge-size').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('agent-den-knowledge-large.png') });
+  await page.getByRole('button', { name: 'Save agent', exact: true }).click();
+  await expect(page.getByText('Agent saved.')).toBeVisible();
+});
+
 test('admin creates an agent, sees it in mentions, and copies a manual prompt', async ({ page }, testInfo) => {
   test.setTimeout(90_000);
   await signIn(page);
@@ -75,7 +106,9 @@ test('admin creates an agent, sees it in mentions, and copies a manual prompt', 
   paths.push(`Agents/${handle}.md`);
   // A folder to pick as the knowledge folder by searching for it.
   const folder = `KnowledgePick-${id}/Reference`;
-  paths.push(`${folder}/readme.md`, folder, `KnowledgePick-${id}`);
+  const second = `KnowledgePick-${id}/Second`;
+  paths.push(`${folder}/readme.md`, `${second}/other.md`, folder, second, `KnowledgePick-${id}`);
+  expect((await api(page, 'POST', `note?ns=${NS}&path=${encodeURIComponent(`${second}/other.md`)}`, '# Second\n')).status).toBe(201);
   expect((await api(page, 'POST', `note?ns=${NS}&path=${encodeURIComponent(`${folder}/readme.md`)}`, '# Reference\n')).status).toBe(201);
   await page.getByRole('button', { name: 'Agent Den', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Agent Den' })).toBeVisible();
@@ -89,22 +122,44 @@ test('admin creates an agent, sees it in mentions, and copies a manual prompt', 
   await page.getByLabel('Title', { exact: true }).fill(title);
   await page.getByRole('textbox', { name: 'Job', exact: true }).fill(prompt);
   await page.getByRole('button', { name: 'fox', exact: true }).click();
-  const knowledge = page.getByRole('combobox', { name: 'Knowledge folder', exact: true });
-  await expect(knowledge).toHaveValue('Whole workspace');
-  await knowledge.click();
+  // A folder is required: Save stays off until one is picked.
+  const save = page.getByRole('button', { name: 'Save agent', exact: true });
+  await expect(save).toBeDisabled();
+  await expect(page.getByText('Pick at least one knowledge folder to save.')).toBeVisible();
+  await save.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('agent-den-save-blocked.png') });
+  const knowledge = page.getByRole('combobox', { name: 'Knowledge folders', exact: true });
+  await expect(page.getByText('It only uses notes the person asking can read.')).toBeVisible();
+  // The list opens on focus and on click, before anything is typed.
   const folderList = page.getByRole('listbox');
-  await expect(folderList.getByRole('option').first()).toHaveText('Whole workspace');
+  await knowledge.focus();
+  await expect(folderList.getByRole('option').filter({ hasText: folder })).toHaveText(`${folder} 1 note`);
+  await expect(folderList.getByRole('option', { name: /readme/ })).toHaveCount(0);
+  await expect(folderList).not.toContainText('Whole workspace');
+  await expect(knowledge).toHaveAttribute('placeholder', `Search folders in ${NS}`);
+  await knowledge.press('Escape');
+  await expect(folderList).toHaveCount(0);
+  await knowledge.click();
+  await expect(folderList.getByRole('option').first()).toBeInViewport();
+  await page.screenshot({ path: testInfo.outputPath('agent-den-knowledge-open.png') });
   await knowledge.fill(`pick-${id} refer`);
-  await expect(folderList.getByRole('option')).toHaveText([folder]);
-  await page.screenshot({ path: testInfo.outputPath('agent-den-knowledge-picker.png') });
+  await expect(folderList.getByRole('option')).toHaveText([`${folder} 1 note`]);
   await knowledge.press('Enter');
-  await expect(knowledge).toHaveValue(folder);
+  const picked = page.getByRole('list', { name: 'Picked folders' }).getByRole('listitem');
+  await expect(picked).toHaveCount(1);
+  await knowledge.fill(`pick-${id} second`);
+  await knowledge.press('Enter');
+  await expect(picked).toHaveCount(2);
+  await expect(picked.first()).toContainText(folder);
+  await expect(picked.last()).toContainText(second);
+  await page.screenshot({ path: testInfo.outputPath('agent-den-knowledge-picked.png') });
+  await expect(save).toBeEnabled();
   await page.getByRole('button', { name: 'Save agent', exact: true }).click();
   await expect(page.getByText('Agent saved.')).toBeVisible();
   const savedNote = await api(page, 'GET', `note?ns=${NS}&path=${encodeURIComponent(`Agents/${handle}.md`)}`);
-  expect(savedNote.text).toContain(`knowledge: "${folder}"`);
+  expect(savedNote.text).toContain(`knowledge: "${folder} // ${second}"`);
   await page.getByRole('button', { name: `Edit ${handle}`, exact: true }).click();
-  await expect(page.getByRole('combobox', { name: 'Knowledge folder', exact: true })).toHaveValue(folder);
+  await expect(page.getByRole('list', { name: 'Picked folders' }).getByRole('listitem')).toHaveCount(2);
   await expect(page.getByLabel('Title', { exact: true })).toHaveValue(title);
   await expect(page.getByRole('textbox', { name: 'Job', exact: true })).toHaveValue(prompt);
   await page.getByRole('button', { name: 'Save agent', exact: true }).click();
@@ -146,7 +201,7 @@ for (const mode of ['basic', 'live', 'preview']) {
     paths.push(`__agent-selection-${id}`, `Agents/${handle}.md`, `Chats/ask-${handle}-single.md`);
     const text = '# Project\n\n## Review\n\nReview the preview on Friday.\n';
     expect((await api(page, 'POST', `note?ns=${NS}&path=${encodeURIComponent(path)}`, text)).status).toBe(201);
-    expect((await api(page, 'POST', `agents?ns=${NS}&path=Agents/${handle}.md`, `---\nmdnest-agent: true\nhandle: ${handle}\nmode: manual\n---\n\n## Prompt\nExplain the selected text.\n\n## Memory\n`)).status).toBe(201);
+    expect((await api(page, 'POST', `agents?ns=${NS}&path=Agents/${handle}.md`, `---\nmdnest-agent: true\nhandle: ${handle}\nmode: manual\nknowledge: __agent-selection-${id}\n---\n\n## Prompt\nExplain the selected text.\n\n## Memory\n`)).status).toBe(201);
     await page.evaluate(([ns, path, mode]) => {
       localStorage.setItem('mdnest_editor_mode', mode === 'basic' ? 'basic' : 'live');
       localStorage.setItem('mdnest_view_mode', mode === 'preview' ? 'preview' : 'editor');
@@ -199,8 +254,9 @@ test('Agent Den creates a Coordinator from a job preset and saves its job id', a
   test.setTimeout(90_000);
   await signIn(page);
   const id = Date.now().toString(36), handle = `Coord-${id}`;
-  const path = `Agents/${handle}.md`;
-  paths.push(path);
+  const path = `Agents/${handle}.md`, folder = `__coord-${id}`;
+  paths.push(path, folder);
+  expect((await api(page, 'POST', `note?ns=${NS}&path=${folder}/plan.md`, '# Plan\n')).status).toBe(201);
   await page.getByRole('button', { name: 'Agent Den', exact: true }).click();
   const den = page.getByRole('dialog', { name: 'Agent Den', exact: true });
   await den.getByRole('button', { name: 'Create agent', exact: true }).click();
@@ -209,6 +265,8 @@ test('Agent Den creates a Coordinator from a job preset and saves its job id', a
   await expect(den.getByRole('textbox', { name: 'Job', exact: true })).toHaveValue(/You coordinate this chat/);
   await expect(den.getByText('Plans the work, gives tasks to the other agents, tracks them and reports to people.')).toBeVisible();
   await den.getByLabel('Handle', { exact: true }).fill(handle);
+  await den.getByRole('combobox', { name: 'Knowledge folders', exact: true }).fill(folder);
+  await den.getByRole('option').filter({ hasText: folder }).click();
   await den.getByRole('button', { name: 'Save agent', exact: true }).click();
   await expect(den.getByText('Agent saved.')).toBeVisible();
   const note = await api(page, 'GET', `agents?ns=${NS}&handle=${handle}`);
