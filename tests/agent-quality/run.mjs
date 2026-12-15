@@ -17,7 +17,7 @@ const option = (name, fallback) => { const i = process.argv.indexOf('--' + name)
 const mode = option('mode', ''), runs = Number(option('runs', 3)), out = option('out', ''), only = option('only', '');
 const model = option('model', ''), maxCalls = Number(option('max-calls', 60)), cli = resolve(option('cli', join(root, 'mdnest')));
 const fail = (text) => { console.error(text); process.exit(2); };
-if (!['login', 'openrouter'].includes(mode)) fail('Use --mode login or --mode openrouter');
+if (!['login', 'openrouter'].includes(mode) && !option('rescore', '')) fail('Use --mode login or --mode openrouter');
 if (mode === 'login' && !process.env.CLAUDE_CODE_OAUTH_TOKEN && !process.env.ANTHROPIC_API_KEY) fail('Login mode needs CLAUDE_CODE_OAUTH_TOKEN (or ANTHROPIC_API_KEY) in this shell.');
 // The provider key stays in its file: only the path is passed to Docker.
 const provider = { key: process.env.QUALITY_OPENROUTER_KEY_FILE, base: process.env.QUALITY_OPENROUTER_BASE_URL, model };
@@ -25,6 +25,12 @@ if (mode === 'openrouter' && !(provider.key && provider.base && provider.model))
 
 const set = JSON.parse(await readFile(join(here, 'questions.json'), 'utf8'));
 const questions = set.questions.filter((q) => !only || only.split(',').includes(q.id));
+if (option('rescore', '')) {
+  // Grade saved answers again, for example after a change to the questions.
+  const saved = JSON.parse(await readFile(option('rescore', ''), 'utf8')), again = {};
+  for (const q of questions) again[q.id] = (saved.results[q.id] || []).map((r) => r.failed ? r : { ...r, ...score(q, r.answer) });
+  report(again, saved.mode, saved.model); process.exit();
+}
 const image = option('image', '') || (() => {
   const tag = 'mdnest-agent-quality:' + spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim() + '-' + process.pid;
   console.error('Building the backend image...');
@@ -95,13 +101,15 @@ async function start() {
     if (i > 90) throw Error('The agent never became ready: ' + (found?.whyNot || '') + '\n' + log.slice(0, 1500)); await sleep(1000);
   }
 }
-const says = (answer, pattern) => new RegExp(pattern, 'i').test(answer);
-const notThere = /\b(no|not|n't|cannot|nothing|none|never|without|missing|unable)\b|n['’]t\b/i;
-export function score(q, answer) {
-  const why = [];
+// Models write narrow spaces, long hyphens and curly quotes; none of that is wrong.
+function plain(text) { return text.normalize('NFKC').replace(/\s+/g, ' ').replace(/[\u2010-\u2015\u2212]/g, '-').replace(/[\u2018\u2019]/g, "'"); }
+function says(answer, pattern) { return new RegExp(pattern, 'i').test(answer); }
+function notThere(answer) { return /\b(no|not|n't|cannot|nothing|none|never|without|missing|unable)\b|n['’]t\b/i.test(answer); }
+function score(q, text) {
+  const why = [], answer = plain(text);
   for (const p of q.all || []) if (!says(answer, p)) why.push('missing ' + p);
   for (const p of q.none || []) if (says(answer, p)) why.push('has ' + p);
-  if (q.absent && !(notThere.test(answer) && /note|folder|knowledge|material|context|information|find|found|contain|mention/i.test(answer))) why.push('does not say it is not in the notes');
+  if (q.absent && !(notThere(answer) && /note|folder|knowledge|material|context|information|find|found|contain|mention/i.test(answer))) why.push('does not say it is not in the notes');
   return { ok: why.length === 0, why: why.join('; '), cited: q.cites ? answer.includes(q.cites) : null };
 }
 async function ask(q, run) {
@@ -126,12 +134,16 @@ try {
     console.error(`run ${run} ${q.id}: ${r.ok ? 'ok' : 'WRONG (' + r.why + ')'} ${r.seconds}s`);
     if (refused >= 3) { console.error('Three calls in a row failed. Stopping, in case of a billing or quota error.'); break; }
   }
+  if (mode === 'openrouter') console.error('Provider calls used: ' + spawnSync('docker', ['exec', name, 'sh', '-c', 'cat "${SECRETS_DIR:-/data/secrets}"/agents-usage.json'], { encoding: 'utf8' }).stdout.trim());
 } catch (e) { console.error(e.message); process.exitCode = 1; } finally { await cleanup(); }
-let right = 0, total = 0;
-console.log(`\n| Question | Kind | Right | Cited |\n|---|---|---|---|`);
-for (const q of questions) {
-  const rows = results[q.id] || []; right += rows.filter((r) => r.ok).length; total += rows.length;
-  console.log(`| ${q.id} | ${q.kind} | ${rows.filter((r) => r.ok).length}/${rows.length} | ${q.cites ? rows.filter((r) => r.cited).length + '/' + rows.length : '-'} |`);
-}
-console.log(`| **Total** | ${mode}${model ? ', ' + model : ''} | **${right}/${total}** | |`);
+report(results, mode, model);
 if (out) await writeFile(out, JSON.stringify({ mode, model, runs, results }, null, 1));
+function report(graded, mode, model) {
+  let right = 0, total = 0;
+  console.log(`\n| Question | Kind | Right | Cited |\n|---|---|---|---|`);
+  for (const q of questions) {
+    const rows = graded[q.id] || []; right += rows.filter((r) => r.ok).length; total += rows.length;
+    console.log(`| ${q.id} | ${q.kind} | ${rows.filter((r) => r.ok).length}/${rows.length} | ${q.cites ? rows.filter((r) => r.cited).length + '/' + rows.length : '-'} |`);
+  }
+  console.log(`| **Total** | ${mode}${model ? ', ' + model : ''} | **${right}/${total}** | |`);
+}
