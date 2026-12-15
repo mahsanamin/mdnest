@@ -137,7 +137,8 @@ type chatResponse struct {
 	// AskAgent names the one workspace agent an ask-chat belongs to, so the
 	// page shows cards only for it (agents_chatflow.go). Agents on only.
 	AskAgent string `json:"askAgent,omitempty"`
-	// AskPrivate is false when an ask-chat was opened up to the workspace.
+	// AskPrivate is true in the caller's own private ask-chat, the only place
+	// where a message that names nobody goes to AskAgent (ownAskChat).
 	AskPrivate bool `json:"askPrivate,omitempty"`
 }
 
@@ -306,13 +307,8 @@ func (h *ChatHandler) read(w http.ResponseWriter, r *http.Request) {
 	askAgent, askPrivate := "", false
 	if h.globalAgents != nil {
 		agentCalls = h.globalAgents.CallStates(r, ns, relPath)
-		if askAgent = askChatOwner(string(data)); askAgent != "" {
-			askPrivate = h.members == nil
-			if h.members != nil {
-				members, err := h.members.Members(ns, "/"+relPath)
-				askPrivate = err == nil && len(members) > 0
-			}
-		}
+		askAgent = askChatOwner(string(data))
+		askPrivate = h.ownAskChat(r, ns, relPath, string(data))
 		allowed := middleware.UserFromContext(r.Context()) == nil
 		if pc := middleware.CheckerFrom(r.Context()); pc != nil {
 			allowed = pc.CheckWrite(r, ns, "/"+relPath)
@@ -442,6 +438,11 @@ func (h *ChatHandler) post(w http.ResponseWriter, r *http.Request) {
 		delete(options.Meta, "globalAgentError")
 		delete(options.Meta, "agentCall")
 		delete(options.Meta, "agentMode")
+		// Likewise the server's own notes: the page hides some of them and
+		// puts a button under others.
+		delete(options.Meta, "agentNotice")
+		delete(options.Meta, "agentNoticeKind")
+		delete(options.Meta, "agentElsewhere")
 	}
 	doc, status, errMsg := h.appendStructuredMessage(r, ns, relPath, label, via, text, options)
 	if status != 0 {

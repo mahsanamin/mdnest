@@ -505,7 +505,7 @@ func (h *AgentsHandler) Guard(next http.Handler) http.Handler {
 		// definition lock across caller-auth replay or a selection-chat lock.
 		bounded := r.URL.Path == "/api/chat" && r.Header.Get(AgentCallHeader) != ""
 		switch r.URL.Path {
-		case "/api/agents/runner", "/api/agents/claim", "/api/agents/result", "/api/agents/calls", "/api/agents/ask", "/api/agents/memory", "/api/agents/selection":
+		case "/api/agents/runner", "/api/agents/claim", "/api/agents/result", "/api/agents/calls", "/api/agents/ask", "/api/agents/memory", "/api/agents/selection", "/api/agents/ask-chat":
 			bounded = true
 		}
 		if bounded {

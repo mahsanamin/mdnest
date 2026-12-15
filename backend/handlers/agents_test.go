@@ -66,7 +66,7 @@ func TestAgentsBoundedProtocolDoesNotBorrowDefinitionLocks(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := NewAgentsHandler(st, NewNoteHandler(st))
-	for _, path := range []string{"/api/agents/memory", "/api/agents/result", "/api/agents/selection", "/api/agents/claim", "/api/agents/ask", "/api/chat"} {
+	for _, path := range []string{"/api/agents/memory", "/api/agents/result", "/api/agents/selection", "/api/agents/ask-chat", "/api/agents/claim", "/api/agents/ask", "/api/chat"} {
 		t.Run(path, func(t *testing.T) {
 			request := httptest.NewRequest("POST", path+"?ns=notes&path=Agents/room.md", strings.NewReader("{}"))
 			if path == "/api/chat" {

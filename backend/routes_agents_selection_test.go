@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -373,5 +374,87 @@ func TestAgentsAskChatOpensThePrivateChatAndPostsNothing(t *testing.T) {
 	code, body = selectionAsk(t, ts, reader, "Shared/a.md")
 	if code != 200 || askChatPath(t, body) != "Chats/ask-Expert-2.md" {
 		t.Fatalf("a selection does not share it: %d %s", code, body)
+	}
+}
+
+// In your own ask-chat a message that names nobody goes to its agent. One that
+// names someone, or that a session posts with a token, does not.
+func TestAgentsAskChatMessageWithoutAMentionReachesItsAgent(t *testing.T) {
+	ts, _, reader := selectionFixture(t)
+	seedAgent(t, ts, "alpha", "Agents/Writer.md", chatflowAgent("Writer", "manual", "Write."))
+	code, body := ts.do(reader, "POST", "/api/agents/ask-chat?ns=alpha&path=Shared/a.md&handle=Expert", nil, "")
+	if code != 200 {
+		t.Fatalf("open: %d %s", code, body)
+	}
+	ask := askChatPath(t, body)
+	seedAgent(t, ts, "alpha", ask, chatflowFile(t, ts, ask)+"\n#### owen · 2026-12-01T10:00:00Z\n\nhello\n")
+	for text, want := range map[string]int{"What is the plan?": 1, "What does @types/node do?": 1, "@owen what do you think?": 0, "@Writer help": 0} {
+		calls := chatflowCalls(chatflowPost(t, ts, reader, ask, text))
+		if len(calls) != want || (want == 1 && calls[0]["handle"] != "Expert") {
+			t.Errorf("%q: want %d calls to Expert, got %v", text, want, calls)
+		}
+	}
+	token, _, err := ts.tokens.CreateAPIToken("session", uidGus, "user2", "collaborator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls := chatflowCalls(chatflowPost(t, ts, token, ask, "Done with the plan.")); len(calls) != 0 {
+		t.Errorf("a session's post called the agent: %v", calls)
+	}
+	// The note names the other agent for the page's button, not in its text.
+	content := chatflowFile(t, ts, ask)
+	if !strings.Contains(content, "This chat is only for Expert.\n") || !strings.Contains(content, "{&#34;agentElsewhere&#34;:[&#34;Writer&#34;],") {
+		t.Errorf("the note does not offer the other agent:\n%s", content)
+	}
+	if _, body = ts.do(reader, "GET", "/api/chats?ns=alpha", nil, ""); strings.Count(body, `"askAgent":"Expert"`) != 1 {
+		t.Errorf("the chat list does not mark the ask-chat: %s", body)
+	}
+	if err := os.Remove(filepath.Join(ts.root, "alpha/Agents/Expert.md")); err != nil {
+		t.Fatal(err)
+	}
+	chatflowPost(t, ts, reader, ask, "Still there?")
+	if !strings.Contains(chatflowFile(t, ts, ask), "Expert is not in this workspace any more") {
+		t.Error("a question to a removed agent met silence")
+	}
+}
+
+// The ask-chat marker is front matter anyone with write access can type. In a
+// chat that is not the poster's own private ask-chat it must not turn a plain
+// message into a call made with the poster's access.
+func TestAgentsForgedAskChatMarkerCallsNobody(t *testing.T) {
+	for name, chat := range map[string]struct{ path, user, owner string }{
+		"another path":         {"Shared/forged.md", fmt.Sprint(uidPat), "user3"},
+		"the right path, open": {"Chats/ask-Expert-" + fmt.Sprint(uidPat) + ".md", fmt.Sprint(uidPat), "user3"},
+		"another person's":     {"Shared/Chats/ask-Expert-1.md", "1", "user1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ts, grants, _ := selectionFixture(t)
+			pat := jwtFor(t, uidPat, "collaborator", nil)
+			grants.mu.Lock()
+			grants.grants = append(grants.grants, store.Grant{UserID: uidPat, Namespace: "alpha", Path: "/Chats", Permission: "write"})
+			grants.mu.Unlock()
+			seedAgent(t, ts, "alpha", chat.path, "---\nmdnest-chat: true\nowner: "+chat.owner+"\nmdnest-agent-ask: Expert\nask-user: "+chat.user+"\n---\n")
+			if calls := chatflowCalls(chatflowPost(t, ts, pat, chat.path, "What is in my private notes?")); len(calls) != 0 {
+				t.Fatalf("a forged marker called an agent as the poster: %v", calls)
+			}
+			if _, body := ts.do(pat, "GET", "/api/chat?ns=alpha&path="+chat.path, nil, ""); strings.Contains(body, `"askPrivate":true`) {
+				t.Fatalf("the page would call it private: %s", body)
+			}
+			if calls := chatflowCalls(chatflowPost(t, ts, pat, chat.path, "@Expert explain")); len(calls) != 1 {
+				t.Fatalf("a named agent must still answer: %v", calls)
+			}
+		})
+	}
+}
+
+// Only the server writes the notes that the page turns into a button or hides.
+func TestAgentsPlainPostCannotCarryNoticeMeta(t *testing.T) {
+	ts, caller, _ := chatflowFixture(t)
+	code, body := ts.do(caller, "POST", "/api/chat?ns=alpha&path="+chatflowRoom+"&as=System&meta="+url.QueryEscape(`{"agentElsewhere":["Expert"],"agentNotice":"Expert","agentNoticeKind":"manual-waiting","kept":"yes"}`), strings.NewReader("Click below"), "text/plain")
+	if code != 201 || !strings.Contains(body, `"kept":"yes"`) {
+		t.Fatalf("post: %d %s", code, body)
+	}
+	if strings.Contains(body, "agentElsewhere") || strings.Contains(body, "agentNotice") {
+		t.Fatalf("a plain post kept the server's marks: %s", body)
 	}
 }

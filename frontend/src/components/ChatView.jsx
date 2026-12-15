@@ -624,7 +624,7 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
         <strong>Agents</strong>
         <button className="chat-btn chat-btn-icon chat-agent-close" onClick={onClose} title="Close (Esc)" aria-label="Close">{closeIcon}</button>
       </div>
-      <p className="chat-agent-sub">In <b>{chat.title || chat.path}</b>. {adding === 'session' ? 'Bring your own session into this chat.' : askAgent ? `Type a question and ${askAgent} answers. No @name needed.` : <>Mention an agent with <code>@name</code> to ask it something.</>}</p>
+      <p className="chat-agent-sub">In <b>{chat.title || chat.path}</b>. {adding === 'session' ? 'Bring your own session into this chat.' : askAgent && chat.askDirect ? `Type a question and ${askAgent} answers. No @name needed.` : <>Mention an agent with <code>@name</code> to ask it something.</>}</p>
       {adding === 'session' && <button type="button" className="chat-btn chat-agent-back" onClick={() => setAdding('')}><span aria-hidden="true">← </span>Back to agents</button>}
       {chat.private && !askAgent && (
         <p className="chat-agent-private" data-testid="chat-agent-private">
@@ -776,6 +776,7 @@ function ChatRoom({ chat, account, serverAlias, agentsEnabled, onOpenNote, onOpe
   const [working, setWorking] = useState([]); // who said they are busy, from the server
   const [contexts, setContexts] = useState({}); // each agent's last /context report, by name
   const askAgent = agentsEnabled ? doc?.askAgent || '' : ''; // the one agent of an ask-chat
+  const askDirect = !!askAgent && doc.askPrivate; // your own ask-chat: no @name needed
   const [agents, setAgents] = useState({}); // each agent's saved role, by name (kept in the note)
   const [messages, setMessages] = useState([]);
   const [error, setError] = useState('');
@@ -962,7 +963,7 @@ function ChatRoom({ chat, account, serverAlias, agentsEnabled, onOpenNote, onOpe
         // Same target rule as the server: @all goes to the Coordinator or
         // first ready agent, and an ask-chat never reaches another agent.
         const named = agentUI?.agentTargets?.(globalAgents, text, askAgent) || [];
-        const targets = named.length || !askAgent || mentionsSomeone(text) ? named : globalAgents.filter((a) => a.handle.toLowerCase() === askAgent.toLowerCase());
+        const targets = named.length || !askDirect || mentionsSomeone(text) ? named : globalAgents.filter((a) => a.handle.toLowerCase() === askAgent.toLowerCase());
         if (targets.length !== 1 || !agentUI) throw new Error('This chat is read-only. Mention one workspace agent to ask it a question.');
         const asked = await agentUI.askAgent(chat.ns, chat.path, targets[0].handle, text);
         r = { message: asked.message, agentCalls: [asked.call] };
@@ -1066,7 +1067,7 @@ function ChatRoom({ chat, account, serverAlias, agentsEnabled, onOpenNote, onOpe
                 <Html className="chat-bubble" html={renderMessage(m.text, chat.ns, gifs)} />
               )}
               {agentUI && <agentUI.AgentCalls message={m} agents={globalAgents} calls={agentCalls} crew={doc?.crew} askOwner={doc?.askAgent || ''} chat={chat} serverAlias={serverAlias} />}
-              {agentUI && doc?.canPost !== false && m.meta?.agentElsewhere && <agentUI.AskElsewhere message={m} messages={messages} agents={globalAgents} chat={chat} onOpen={onOpenChat} />}
+              {agentUI && doc?.canPost !== false && m.meta?.agentElsewhere && !m.via && messages.some((q) => q.id === m.reply_to && isOwnMessage(q, account, effectiveAs)) && <agentUI.AskElsewhere message={m} messages={messages} agents={globalAgents} chat={chat} onOpen={onOpenChat} />}
             </div>
           );
         })}
@@ -1097,7 +1098,7 @@ function ChatRoom({ chat, account, serverAlias, agentsEnabled, onOpenNote, onOpe
       if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
     });
   };
-  const openAgents = () => onDialog?.('agent', { workspaceAgents: globalAgents, onMention: mentionAgent, AgentMascot: agentUI?.Mascot || null, askAgent });
+  const openAgents = () => onDialog?.('agent', { workspaceAgents: globalAgents, onMention: mentionAgent, AgentMascot: agentUI?.Mascot || null, askAgent, askDirect });
   const applySuggestion = (name) => {
     const r = completeMention(draft, caret, name);
     setDraft(r.text);
@@ -1155,7 +1156,7 @@ function ChatRoom({ chat, account, serverAlias, agentsEnabled, onOpenNote, onOpe
         {onBack && <button className="chat-btn chat-back" onClick={onBack} aria-label="Back to chats">‹</button>}
         <div className="chat-room-title">
           <h2>{doc?.title || chat.path}</h2>
-          {askAgent && <p className="chat-ask-banner" data-testid="chat-ask-banner">{doc.askPrivate ? 'Private chat' : 'Chat'} with {askAgent}. Other agents do not answer here.</p>}
+          {askAgent && <p className="chat-ask-banner" data-testid="chat-ask-banner">{askDirect ? 'Private chat' : 'Chat'} with {askAgent}. Other agents do not answer here.</p>}
           <button className="chat-room-path" onClick={() => onOpenNote(chat.ns, chat.path)} title="Open the note behind this chat">
             {chat.ns}/{chat.path}
           </button>
@@ -1296,7 +1297,7 @@ function ChatRoom({ chat, account, serverAlias, agentsEnabled, onOpenNote, onOpe
             ref={draftRef}
             className="chat-draft"
             rows={2}
-            placeholder={askAgent ? `Ask ${askAgent}` : doc?.title ? `Message ${doc.title}` : 'Message'}
+            placeholder={askDirect ? `Ask ${askAgent}` : doc?.title ? `Message ${doc.title}` : 'Message'}
             title="Enter to send, Shift+Enter for a new line"
             value={draft}
             onChange={(e) => { setDraft(e.target.value); setCaret(e.target.selectionStart); }}
