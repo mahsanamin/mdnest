@@ -491,6 +491,48 @@ func TestAgentsAskChatPlantedByAnotherMemberIsNotYours(t *testing.T) {
 	}
 }
 
+// Deleting a chat keeps its member list. Someone who made a chat at your
+// ask-chat path and deleted it must not be in the real one made later.
+func TestAgentsAskChatDropsLeftoverMembers(t *testing.T) {
+	for name, withVictim := range map[string]bool{"victim was invited": true, "victim was not": false} {
+		t.Run(name, func(t *testing.T) {
+			ts, grants, victim := selectionFixture(t)
+			attacker := jwtFor(t, uidPat, "collaborator", nil)
+			grants.mu.Lock()
+			grants.grants = append(grants.grants, store.Grant{UserID: uidPat, Namespace: "alpha", Path: "/Chats", Permission: "write"})
+			grants.mu.Unlock()
+			ask := fmt.Sprintf("Chats/ask-Expert-%d.md", uidGus)
+			q := "/api/chat/convert?ns=alpha&path=" + ask + "&private=1"
+			if withVictim {
+				q += fmt.Sprintf("&members=%d", uidGus)
+			}
+			if code, body := ts.do(attacker, "POST", q, nil, ""); code >= 300 {
+				t.Fatalf("convert: %d %s", code, body)
+			}
+			if code, body := ts.do(attacker, "DELETE", "/api/note?ns=alpha&path="+ask, nil, ""); code >= 300 {
+				t.Fatalf("delete: %d %s", code, body)
+			}
+			code, body := selectionAsk(t, ts, victim, "Shared/a.md")
+			if !withVictim {
+				// Joining the old list would open the old chat's history.
+				if code != 409 {
+					t.Fatalf("want 409, got %d %s", code, body)
+				}
+				return
+			}
+			if code != 200 {
+				t.Fatalf("selection: %d %s", code, body)
+			}
+			if code, body = ts.do(attacker, "GET", "/api/chat?ns=alpha&path="+ask, nil, ""); code != 403 {
+				t.Fatalf("the leftover member reads the new ask-chat: %d %s", code, body)
+			}
+			if calls := chatflowCalls(chatflowPost(t, ts, victim, ask, "What is the plan?")); len(calls) != 1 {
+				t.Fatalf("the victim's own chat does not answer: %v", calls)
+			}
+		})
+	}
+}
+
 // A colleague you invite into your ask-chat reads everything in it, so from
 // then on the agent must be named.
 func TestAgentsAskChatWithAGuestNeedsAMention(t *testing.T) {
