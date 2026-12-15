@@ -3,7 +3,6 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"reflect"
 	"strings"
@@ -140,10 +139,10 @@ func parseManagedAnswer(raw string) (managedAgentAnswer, error) {
 	if !answer && !memory && !writes {
 		return managedAgentAnswer{Answer: raw}, nil
 	}
-	decoder := json.NewDecoder(strings.NewReader(text))
-	decoder.DisallowUnknownFields()
+	// Unknown keys are ignored: models add their own, and only these three
+	// fields can have an effect.
 	var result managedAgentAnswer
-	if decoder.Decode(&result) != nil || decoder.Decode(new(any)) != io.EOF {
+	if json.Unmarshal([]byte(text), &result) != nil {
 		return result, errors.New("invalid managed answer")
 	}
 	if strings.TrimSpace(result.Answer) == "" || len(result.Answer) > agentAnswerLimit || len(result.Writes) > 1 {
@@ -158,6 +157,12 @@ func (h *AgentsHandler) rememberReadVersions(j *agentCall, supplied agentContext
 			versions[note.Path] = note.ETag
 		}
 	}
+	h.setReadVersions(j, versions)
+}
+
+// setReadVersions records the notes the model has in full, by version. Only
+// those can be edited.
+func (h *AgentsHandler) setReadVersions(j *agentCall, versions map[string]string) {
 	h.runtime.mu.Lock()
 	if stored := h.runtime.jobs[j.ID]; stored != nil {
 		stored.versions = versions

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -14,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/mdnest/mdnest/backend/storage"
 )
 
 // Provider configuration is install-owned. Nothing accepts a provider key from
@@ -209,48 +212,31 @@ func (h *AgentsHandler) runOpenRouter(job agentCall) {
 			return errors.New("the caller context is unavailable")
 		}
 		h.rememberReadVersions(&job, supplied)
-		payload, err := json.Marshal(map[string]any{"model": a.Model, "max_tokens": p.config.MaxTokens, "messages": []map[string]string{{"role": "system", "content": supplied.Instruction + "\nAgent prompt:\n" + supplied.Prompt}, {"role": "user", "content": agentProviderContext(supplied)}}})
+		messages := []agentProviderMessage{{"system", supplied.Instruction + agentNeedFilesInstruction + "\nAgent prompt:\n" + supplied.Prompt}, {"user", agentProviderContext(supplied)}}
+		answer, err = p.ask(caller.Context(), a.Model, messages)
 		if err != nil {
-			return errors.New("the context could not be prepared")
+			return err
 		}
-		ctx, cancel := context.WithTimeout(caller.Context(), p.config.Timeout)
-		defer cancel()
-		request, err := http.NewRequestWithContext(ctx, http.MethodPost, p.config.BaseURL+"/chat/completions", bytes.NewReader(payload))
+		wanted, asked := agentNeededFiles(answer)
+		if !asked {
+			return nil
+		}
+		// One more pass, counted like the first. Only names this call already
+		// listed are read, through the same caller check.
+		if err := p.reserve(job.ns); err != nil {
+			return err
+		}
+		extra, err := h.neededNotes(caller, &job, a, supplied, wanted)
 		if err != nil {
-			return errors.New("the provider request is invalid")
+			return errors.New("the caller context is unavailable")
 		}
-		request.Header.Set("Authorization", "Bearer "+p.config.Key)
-		request.Header.Set("Content-Type", "application/json")
-		request.Header.Set("User-Agent", "notes-agent")
-		res, err := p.client.Do(request)
+		messages = append(messages, agentProviderMessage{"assistant", answer}, agentProviderMessage{"user", extra})
+		answer, err = p.ask(caller.Context(), a.Model, messages)
 		if err != nil {
-			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				return errors.New("the provider timed out")
-			}
-			return errors.New("the provider request failed")
+			return err
 		}
-		defer res.Body.Close()
-		if res.StatusCode < 200 || res.StatusCode >= 300 {
-			return errors.New("the provider refused the request")
-		}
-		body, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-		if err != nil {
-			return errors.New("the provider response could not be read")
-		}
-		var reply struct {
-			Choices []struct {
-				Message struct {
-					Content   string            `json:"content"`
-					ToolCalls []json.RawMessage `json:"tool_calls"`
-				} `json:"message"`
-			} `json:"choices"`
-		}
-		if json.Unmarshal(body, &reply) != nil || len(reply.Choices) != 1 || strings.TrimSpace(reply.Choices[0].Message.Content) == "" || len(reply.Choices[0].Message.ToolCalls) > 0 {
-			return errors.New("the provider returned no plain-text answer")
-		}
-		answer = reply.Choices[0].Message.Content
-		if len(answer) > agentAnswerLimit {
-			return errors.New("the provider answer was too long")
+		if _, asked := agentNeededFiles(answer); asked {
+			return errors.New("the model asked for more notes instead of answering")
 		}
 		return nil
 	})
@@ -296,8 +282,124 @@ func (h *AgentsHandler) runOpenRouter(job agentCall) {
 	current.agent = Agent{}
 	h.runtime.mu.Unlock()
 }
+
+type agentProviderMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
+// ask sends one request and returns the text of the reply.
+func (p *agentOpenRouter) ask(parent context.Context, model string, messages []agentProviderMessage) (string, error) {
+	payload, err := json.Marshal(map[string]any{"model": model, "max_tokens": p.config.MaxTokens, "messages": messages})
+	if err != nil {
+		return "", errors.New("the context could not be prepared")
+	}
+	ctx, cancel := context.WithTimeout(parent, p.config.Timeout)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, p.config.BaseURL+"/chat/completions", bytes.NewReader(payload))
+	if err != nil {
+		return "", errors.New("the provider request is invalid")
+	}
+	request.Header.Set("Authorization", "Bearer "+p.config.Key)
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("User-Agent", "notes-agent")
+	res, err := p.client.Do(request)
+	if err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return "", errors.New("the provider timed out")
+		}
+		return "", errors.New("the provider request failed")
+	}
+	defer res.Body.Close()
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		return "", errors.New("the provider refused the request")
+	}
+	body, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if err != nil {
+		return "", errors.New("the provider response could not be read")
+	}
+	var reply struct {
+		Choices []struct {
+			FinishReason string `json:"finish_reason"`
+			Message      struct {
+				Content   string            `json:"content"`
+				ToolCalls []json.RawMessage `json:"tool_calls"`
+			} `json:"message"`
+		} `json:"choices"`
+	}
+	if json.Unmarshal(body, &reply) != nil || len(reply.Choices) != 1 || strings.TrimSpace(reply.Choices[0].Message.Content) == "" || len(reply.Choices[0].Message.ToolCalls) > 0 {
+		return "", errors.New("the provider returned no plain-text answer")
+	}
+	if reply.Choices[0].FinishReason == "length" {
+		log.Printf("agents: a provider reply was cut at the %d token limit (AGENTS_OPENROUTER_MAX_TOKENS)", p.config.MaxTokens)
+	}
+	if len(reply.Choices[0].Message.Content) > agentAnswerLimit {
+		return "", errors.New("the provider answer was too long")
+	}
+	return reply.Choices[0].Message.Content, nil
+}
+
+// The provider has no tools, so it may ask for notes by name once.
+const agentNeedFilesInstruction = " If the supplied notes are not enough and names in the files list look likely to hold the answer, or a note you need is cut, reply instead with only {\"needFiles\":[\"path\"]}, at most 4 paths exactly as listed. You can do this once; then you must answer."
+
+func agentNeededFiles(answer string) ([]string, bool) {
+	text := strings.TrimSpace(answer)
+	if strings.HasPrefix(text, "```") && strings.HasSuffix(text, "```") {
+		text = strings.TrimSpace(strings.TrimPrefix(strings.Trim(text, "`"), "json"))
+	}
+	var fields struct {
+		NeedFiles []string `json:"needFiles"`
+		Answer    string   `json:"answer"`
+	}
+	if json.Unmarshal([]byte(text), &fields) != nil || len(fields.NeedFiles) == 0 || strings.TrimSpace(fields.Answer) != "" {
+		return nil, false
+	}
+	return fields.NeedFiles, true
+}
+
+func (h *AgentsHandler) neededNotes(caller *http.Request, j *agentCall, a Agent, supplied agentContext, wanted []string) (string, error) {
+	roots, err := agentKnowledgeFolders(a.Knowledge)
+	if err != nil {
+		return "", err
+	}
+	listed := map[string]bool{}
+	for _, p := range supplied.Files {
+		listed[p] = true
+	}
+	scope, terms := agentScope(h.store, caller, caller, j.ns, roots), agentTerms(j.question, nil)
+	notes, missing, remaining := []agentContextNote{}, []string{}, agentContextBytes
+	for _, p := range wanted {
+		if len(notes) >= agentNeedFiles {
+			break
+		}
+		content, err := "", error(storage.ErrNotExist)
+		if listed[p] && remaining >= 512 {
+			content, err = readAgentNote(caller.Context(), scope, j.ns, p, agentFolderNoteBytes)
+		}
+		if err != nil {
+			missing = append(missing, p)
+			continue
+		}
+		delete(listed, p)
+		note := agentSuppliedNote(p, content, time.Time{}, terms, min(agentNeedFileBytes, remaining))
+		remaining -= len(note.Content)
+		notes = append(notes, note)
+	}
+	versions := map[string]string{}
+	for p, version := range j.versions {
+		versions[p] = version
+	}
+	for _, note := range notes {
+		if note.ETag != "" {
+			versions[note.Path] = note.ETag
+		}
+	}
+	h.setReadVersions(j, versions)
+	data, err := json.Marshal(map[string]any{"requestedNotes": notes, "unavailable": missing, "next": "Answer the question now, in the form the instructions ask for. No more notes can be requested."})
+	return string(data), err
+}
 func agentProviderContext(supplied agentContext) string {
-	data, _ := json.Marshal(map[string]any{"canWrite": supplied.CanWrite, "knowledgeFolders": supplied.KnowledgeFolders, "memory": supplied.Memory, "question": supplied.Question, "chatPath": supplied.ChatPath, "messages": supplied.Messages, "knowledge": supplied.Knowledge, "files": supplied.Files})
+	data, _ := json.Marshal(map[string]any{"canWrite": supplied.CanWrite, "knowledgeFolders": supplied.KnowledgeFolders, "memory": supplied.Memory, "question": supplied.Question, "chatPath": supplied.ChatPath, "messages": supplied.Messages, "knowledge": supplied.Knowledge, "recent": supplied.Recent, "files": supplied.Files})
 	return string(data)
 }
 
