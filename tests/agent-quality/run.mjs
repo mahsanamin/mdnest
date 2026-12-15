@@ -134,7 +134,7 @@ try {
     console.error(`run ${run} ${q.id}: ${r.ok ? 'ok' : 'WRONG (' + r.why + ')'} ${r.seconds}s`);
     if (refused >= 3) { console.error('Three calls in a row failed. Stopping, in case of a billing or quota error.'); break; }
   }
-  if (mode === 'openrouter') console.error('Provider calls used: ' + spawnSync('docker', ['exec', name, 'sh', '-c', 'cat "${SECRETS_DIR:-/data/secrets}"/agents-usage.json'], { encoding: 'utf8' }).stdout.trim());
+  if (mode === 'openrouter') console.error('Provider calls used: ' + spawnSync('docker', ['exec', name, 'sh', '-c', 'cat "${SECRETS_DIR:-/notes/.secrets}"/agents-usage.json'], { encoding: 'utf8' }).stdout.trim());
 } catch (e) { console.error(e.message); process.exitCode = 1; } finally { await cleanup(); }
 report(results, mode, model);
 if (out) await writeFile(out, JSON.stringify({ mode, model, runs, results }, null, 1));
