@@ -110,6 +110,30 @@ test('the first open, while the dialog code still loads, returns focus to Agent 
   await expect(den(page)).toBeFocused();
 });
 
+// The dialog must bring its own button styles: the chat's stylesheet is only
+// on the page once a chat was opened.
+test('on a fresh page, with no chat opened, the dialog buttons are styled', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signIn(page);
+  await page.reload();
+  await expect(den(page)).toBeVisible({ timeout: 20_000 });
+  await den(page).click();
+  const look = (button) => button.evaluate((b) => {
+    const probe = b.ownerDocument.body.appendChild(b.ownerDocument.createElement('i'));
+    probe.style.background = 'var(--surface-2)';
+    const token = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    const s = getComputedStyle(b);
+    return { tokenBackground: s.backgroundColor === token, border: s.borderTopStyle, padded: parseFloat(s.paddingLeft) >= 8 };
+  });
+  const styled = { tokenBackground: true, border: 'solid', padded: true };
+  expect(await look(dialog(page).getByRole('button', { name: 'Close', exact: true }))).toEqual(styled);
+  await dialog(page).getByRole('button', { name: 'Create agent', exact: true }).click();
+  expect(await look(dialog(page).getByRole('button', { name: 'Cancel', exact: true }))).toEqual(styled);
+  expect(await look(dialog(page).getByRole('radio', { name: 'Coordinator' }))).toEqual(styled);
+  await page.screenshot({ path: testInfo.outputPath('agent-den-buttons.png') });
+});
+
 test('switching workspace retargets the tooltip and the catalogue', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await signIn(page);
