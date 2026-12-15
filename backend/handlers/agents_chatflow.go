@@ -150,6 +150,76 @@ func agentTargets(agents []Agent, text, askOwner string) (targets []Agent, refus
 	return targets, refused
 }
 
+// absentAgents returns the agents a message names that once took part in this
+// chat and are gone, in the order named.
+//
+// Only two things prove that a name was an agent: a job saved for it in this
+// chat (chat join --job, /role, the Connect panel), or a reply marked as a
+// workspace agent's. A label on a post does not: a person can post under a
+// display name too, and it is stored the same way. So an unknown name, a typo
+// or a person's display name is never reported.
+func (h *AgentsHandler) absentAgents(ns, p, content string, m ChatMessage, agents []Agent) []string {
+	if h.chat == nil || !strings.Contains(m.Text, "@") {
+		return nil
+	}
+	fm, _, _ := splitFrontMatter(content)
+	known := map[string]string{} // lower-case name -> name as saved
+	for name := range ChatTraits(fm) {
+		known[strings.ToLower(name)] = name
+	}
+	for name := range ChatPrompts(content) {
+		known[strings.ToLower(name)] = name
+	}
+	now := h.chat.now()
+	here := map[string]bool{}
+	for _, message := range ParseChat(content).Messages {
+		name := strings.ToLower(message.Author)
+		if _, ok := message.Meta["agentMode"]; ok && message.Meta["globalAgent"] != nil {
+			known[name] = message.Author
+		}
+		// A session that posted a moment ago may be busy with the work.
+		if at, err := time.Parse(time.RFC3339, message.Time); err == nil && now.Sub(at) < chatThinkingMax {
+			here[name] = true
+		}
+	}
+	if _, agent := known[strings.ToLower(m.Author)]; agent {
+		return nil // sessions talking to each other need no notes
+	}
+	for _, a := range agents {
+		here[strings.ToLower(a.Handle)] = true
+	}
+	absent := []string{}
+	for _, match := range chatMentionRe.FindAllStringSubmatch(m.Text, -1) {
+		name := strings.ToLower(strings.TrimRight(match[1], ".-"))
+		saved, ok := known[name]
+		if !ok || here[name] || h.chat.status.connected(ns, p, name, now) {
+			continue
+		}
+		here[name] = true // once per message
+		absent = append(absent, saved)
+	}
+	return absent
+}
+
+// absentNote is the one line posted for absentAgents.
+func absentNote(absent []string, agents []Agent, askOwner string) string {
+	ready := []string{}
+	for _, a := range agents {
+		if a.Runnable && (askOwner == "" || strings.EqualFold(a.Handle, askOwner)) {
+			ready = append(ready, a.Handle)
+		}
+	}
+	verb := " is"
+	if len(absent) > 1 {
+		verb = " are"
+	}
+	text := strings.Join(absent, ", ") + verb + " not in this chat. "
+	if len(ready) == 0 {
+		return text + "No workspace agent is ready here."
+	}
+	return text + "Agents here: " + sortedHandles(ready) + "."
+}
+
 // handOffFrom returns the chain a reply from job continues, for a message it
 // posted. The reply's author is the job's own agent.
 func handOffFrom(j *agentCall) agentChain {
@@ -194,6 +264,7 @@ func (rt *agentRuntime) recordAnswer(ns, handle string) {
 	a := rt.activity[activityKey(ns, handle)]
 	a.lastAnswer = rt.now()
 	rt.activity[activityKey(ns, handle)] = a
+	delete(rt.refusals, activityKey(ns, handle))
 }
 func (rt *agentRuntime) recordError(ns, handle, reason string) {
 	rt.mu.Lock()

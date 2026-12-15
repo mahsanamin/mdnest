@@ -40,6 +40,7 @@ const (
 	chatStatusTTL     = 2 * time.Minute  // an explicit status, unless set again
 	chatListenWindow  = 20 * time.Second // wait polls every few seconds
 	chatThinkingMax   = 15 * time.Minute // an agent that never comes back is not "thinking" forever
+	chatRecentPoll    = 2 * time.Minute  // a session between two waits is still in the chat
 	maxChatStatusText = 120              // characters, after trimming to one line
 )
 
@@ -152,6 +153,20 @@ func (s *chatStatusStore) posted(ns, relPath, author string) {
 	}
 }
 
+// connected reports whether name is taking part right now. It is more patient
+// than list: a session that is working, or between two waits, is still here.
+func (s *chatStatusStore) connected(ns, relPath, name string, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for author, p := range s.m[chatStatusKey(ns, relPath)] {
+		if strings.EqualFold(author, name) && ((p.text != "" && now.Before(p.textUntil)) ||
+			(!p.thinkingFrom.IsZero() && now.Sub(p.thinkingFrom) < chatThinkingMax) || now.Sub(p.lastPoll) < chatRecentPoll) {
+			return true
+		}
+	}
+	return false
+}
+
 // list returns everyone present, busiest first, pruning the stale.
 func (s *chatStatusStore) list(ns, relPath string, now time.Time) []ChatStatus {
 	s.mu.Lock()
@@ -166,7 +181,7 @@ func (s *chatStatusStore) list(ns, relPath string, now time.Time) []ChatStatus {
 			out = append(out, ChatStatus{Author: author, Via: p.via, Kind: statusThinking, Since: p.thinkingFrom})
 		case !p.lastPoll.IsZero() && now.Sub(p.lastPoll) < chatListenWindow:
 			out = append(out, ChatStatus{Author: author, Via: p.via, Kind: statusListening, Since: p.lastPoll})
-		default:
+		case now.Sub(p.lastPoll) >= chatRecentPoll:
 			delete(s.m[k], author)
 		}
 	}

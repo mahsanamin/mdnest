@@ -579,9 +579,11 @@ func (h *AgentsHandler) HandleNotes(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		data, err := h.store.ReadFile(caller.Context(), ns, job.path)
-		if err != nil {
-			return err
+		var data []byte
+		if !job.test {
+			if data, err = h.store.ReadFile(caller.Context(), ns, job.path); err != nil {
+				return err
+			}
 		}
 		out = folderCopy(caller.Context(), agentScope(h.store, caller, r, ns, roots), ns, agentTerms(job.question, agentEarlierMessages(ParseChat(string(data)), job.MessageID)))
 		out.Instruction = agentInstruction(&job, current, true)

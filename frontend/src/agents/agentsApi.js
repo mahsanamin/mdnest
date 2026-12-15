@@ -23,3 +23,12 @@ export async function listAgents(ns) {
   if (!res.ok) throw new Error('Could not load agents. Try Refresh.');
   return res.json();
 }
+
+// Test: one fixed question to a saved agent, admins only, posted in no chat.
+async function testResult(res) {
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || 'Could not test the agent.');
+  return body;
+}
+export const startAgentTest = async (ns, handle) => testResult(await request(`/agents/test?ns=${encodeURIComponent(ns)}&handle=${encodeURIComponent(handle)}`, { method: 'POST' }));
+export const readAgentTest = async (ns, id) => testResult(await request(`/agents/test?ns=${encodeURIComponent(ns)}&id=${encodeURIComponent(id)}`, { cache: 'no-store' }));

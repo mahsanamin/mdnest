@@ -39,11 +39,37 @@ export function agentTargets(agents, text, askOwner = '') {
   return out;
 }
 
+// The server writes a reason for a chat, with a command in backticks. The page
+// shows it as plain text.
+export const plainReason = (reason) => String(reason || '').replace(/`/g, '');
+
+// The model names offered for Claude. Anything else goes under "Other...".
+export const CLAUDE_MODELS = ['sonnet', 'opus', 'haiku'];
+const CLAUDE_ALIASES = ['default', 'best', 'fable', 'opusplan', ...CLAUDE_MODELS];
+const isClaudeAlias = (model) => CLAUDE_ALIASES.includes(model.toLowerCase().replace(/\[1m\]$/, ''));
+
+// The same rule as the server (agents_reasons.go claudeModelProblem): what is
+// refused on save. Only Test can tell whether Claude knows the rest.
+export function claudeModelProblem({ model, handle, title }) {
+  const m = String(model || '').trim(), same = (v) => m.toLowerCase() === String(v || '').trim().toLowerCase();
+  if (!m || isClaudeAlias(m)) return '';
+  if (same(handle) || same(title)) return "That is the agent's name, not a model.";
+  if (!/^[A-Za-z0-9][A-Za-z0-9._:@/[\]-]{0,99}$/.test(m)) return 'A model name has only letters, digits and . _ : / -, up to 100 characters.';
+  return '';
+}
+export function claudeModelWarning(agent) {
+  const m = String(agent.model || '').trim();
+  return !m || claudeModelProblem(agent) || isClaudeAlias(m) || m.toLowerCase().startsWith('claude-') ? '' : 'Claude may not know this model. Use Test to check.';
+}
+
+// The command that starts a runner for a workspace.
+export const serveCommand = (ns, alias, trusted = false, verb = 'serve') => `mdnest agent ${verb} ${shellQuote(`${alias ? `@${alias}/` : ''}${ns}`)}${trusted ? ' --trusted' : ''}`;
+
 // One line for the Agent Den list: ready, busy (with what it is answering),
 // queued count, last answer time and last error.
 export function agentStatusLine(agent, now = Date.now()) {
   const s = agent.status;
-  if (!agent.runnable) return agent.whyNot || 'Unavailable';
+  if (!agent.runnable) return `Not ready: ${plainReason(agent.whyNot) || 'unavailable'}`;
   if (!s) return agent.mode === 'manual' ? 'Ready to copy a prompt' : 'Ready';
   const parts = [];
   if (s.state === 'busy') parts.push(s.answering ? `Busy: answering "${s.answering}"` : 'Busy answering a question');
@@ -91,8 +117,8 @@ export function agentCallView(agent, call) {
   if (['queued', 'running', 'finishing'].includes(call?.state)) return { state: 'thinking', label: call.state === 'queued' ? 'Queued. Waiting for a free runner.' : call.state === 'finishing' ? 'Posting the reply...' : 'Working on a reply...' };
   if (call?.state === 'manual' && !call.id) return { state: 'idle', label: 'Only the account that asked can copy a reply prompt for this call.' };
   if (call?.state === 'completed') return { state: 'answering', label: 'Answered below.' };
-  if (call?.state === 'failed') return { state: 'could-not-answer', label: call.reason || 'Could not answer. Mention the agent again to retry.' };
-  if (!agent.runnable) return { state: 'could-not-answer', label: agent.whyNot || 'This agent is unavailable.' };
+  if (call?.state === 'failed') return { state: 'could-not-answer', label: plainReason(call.reason) || 'Could not answer. Mention the agent again to retry.' };
+  if (!agent.runnable) return { state: 'could-not-answer', label: plainReason(agent.whyNot) || 'This agent is unavailable.' };
   return { state: 'idle', label: 'Mention this agent again to start a new call.' };
 }
 

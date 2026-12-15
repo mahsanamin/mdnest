@@ -158,6 +158,7 @@ test('admin creates an agent, sees it in mentions, and copies a manual prompt', 
   await expect(page.getByText('Agent saved.')).toBeVisible();
   const savedNote = await api(page, 'GET', `note?ns=${NS}&path=${encodeURIComponent(`Agents/${handle}.md`)}`);
   expect(savedNote.text).toContain(`knowledge: "${folder} // ${second}"`);
+  await page.getByRole('button', { name: 'Back to agents', exact: true }).click();
   await page.getByRole('button', { name: `Edit ${handle}`, exact: true }).click();
   await expect(page.getByRole('list', { name: 'Picked folders' }).getByRole('listitem')).toHaveCount(2);
   await expect(page.getByLabel('Title', { exact: true })).toHaveValue(title);

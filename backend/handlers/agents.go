@@ -39,6 +39,7 @@ type Agent struct {
 	Job      string       `json:"job,omitempty"`
 	Runnable bool         `json:"runnable"`
 	WhyNot   string       `json:"whyNot"`
+	blocked  bool         // not ready only because an earlier call was refused (agents_try.go)
 	ETag     string       `json:"etag"`
 	Status   *AgentStatus `json:"status,omitempty"` // live state, catalogue responses only
 }
@@ -166,9 +167,9 @@ func (h *AgentsHandler) withKnowledge(ctx context.Context, ns string, a Agent) A
 		}
 	}
 	a.Runnable = false
-	a.WhyNot = "the knowledge folder was not found"
+	a.WhyNot = "the knowledge folder was not found" + agentFixInDen
 	if len(roots) > 1 {
-		a.WhyNot = "none of the knowledge folders were found"
+		a.WhyNot = "none of the knowledge folders were found" + agentFixInDen
 	}
 	return a
 }
@@ -246,21 +247,21 @@ func parseAgent(p, content string) (Agent, bool) {
 	case "manual":
 		a.Runnable = true
 	case "login":
-		a.WhyNot = "no runner connected"
+		a.WhyNot = agentNoRunner
 	case "openrouter":
-		a.WhyNot = "OpenRouter is not configured"
+		a.WhyNot = agentNoOpenRouter
 	case "":
-		a.WhyNot = "disabled by an admin"
+		a.WhyNot = "it is turned off. An admin can turn it on in the Agent Den."
 	default:
-		a.WhyNot = "unknown run mode"
+		a.WhyNot = "its run mode is not valid. An admin can change it in the Agent Den."
 	}
 	if !agentHandleRE.MatchString(a.Handle) {
 		a.Runnable = false
-		a.WhyNot = "invalid handle"
+		a.WhyNot = agentBadHandle
 	}
 	if _, err := agentKnowledgeFolders(a.Knowledge); err != nil {
 		a.Runnable = false
-		a.WhyNot = err.Error()
+		a.WhyNot = err.Error() + agentFixInDen
 	}
 	_, clean := ExtractNoteID(content)
 	a.ETag = contentETag([]byte(canonicalForETag(clean)))
@@ -301,12 +302,13 @@ func (h *AgentsHandler) list(r *http.Request, ns string) []Agent {
 		data, err := h.store.ReadFile(r.Context(), ns, p)
 		if err == nil {
 			if a, ok := parseAgent(p, string(data)); ok {
-				out = append(out, h.withKnowledge(r.Context(), ns, h.runnable(ns, a)))
+				out = append(out, h.withRefusal(ns, h.withKnowledge(r.Context(), ns, h.runnable(ns, a))))
 			}
 		}
 		return nil
 	})
 	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Handle) < strings.ToLower(out[j].Handle) })
+	h.dropStaleAgentState(ns, out)
 	return out
 }
 
@@ -399,10 +401,13 @@ func (h *AgentsHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Query().Get("format") == "text" {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		for _, a := range agents {
+		for _, a := range h.agentsWithStatus(r, ns, agents) {
 			state := a.WhyNot
 			if a.Runnable {
 				state = "ready"
+				if a.Status != nil && a.Status.LastError != "" {
+					state = "ready, but the last question failed: " + a.Status.LastError
+				}
 			}
 			line := "@" + a.Handle + "  " + a.Title + "  (" + a.Mode + ")  " + state
 			if len(a.KnowledgeFolders) > 0 {
@@ -413,7 +418,11 @@ func (h *AgentsHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{"agents": h.agentsWithStatus(r, ns, agents), "canManage": agentAdmin(r, ns), "runner": h.RunnerStatus(ns)})
+	response := map[string]any{"agents": h.agentsWithStatus(r, ns, agents), "canManage": agentAdmin(r, ns), "runner": h.RunnerStatus(ns)}
+	if agentAdmin(r, ns) {
+		response["models"] = h.openRouterModels()
+	}
+	json.NewEncoder(w).Encode(response)
 }
 
 type agentsContextKey struct{}
@@ -576,6 +585,10 @@ func agentEditAllowed(w http.ResponseWriter, r *http.Request, ns, p, before, aft
 		}
 		if _, err := agentKnowledgeFolders(a.Knowledge); err != nil {
 			chatJSONError(w, 400, err.Error())
+			return false
+		}
+		if problem := claudeModelProblem(a); problem != "" && a.Mode == "login" && a.CLI == "claude" {
+			chatJSONError(w, 400, "model: "+problem)
 			return false
 		}
 		// Uniqueness must include definitions the admin cannot read. Only the

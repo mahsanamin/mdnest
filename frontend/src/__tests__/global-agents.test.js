@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { agentNote, manualPrompt, agentCallView, agentTargets, agentStatusLine, hideManualNotice, knowledgeFolders, knowledgeOptions, splitKnowledge, joinKnowledge, addKnowledge, knowledgeWarning, KNOWLEDGE_NOTE_WARNING, searchesNotes } from '../agents/agents.js';
+import { agentNote, manualPrompt, agentCallView, agentTargets, agentStatusLine, hideManualNotice, knowledgeFolders, knowledgeOptions, splitKnowledge, joinKnowledge, addKnowledge, knowledgeWarning, KNOWLEDGE_NOTE_WARNING, searchesNotes, claudeModelProblem, claudeModelWarning, serveCommand } from '../agents/agents.js';
 
 it('the Manual waiting note is hidden where the card shows, and once the agent answered', () => {
   const question = { id: 'm_q', author: 'ahsan', text: '@NoteGuide explain' };
@@ -48,7 +48,7 @@ it('an ask-chat reaches only its own agent', () => {
 
 it('the Agent Den status line says ready, busy, queued and last answer', () => {
   const now = Date.parse('2026-11-30T10:00:00Z');
-  expect(agentStatusLine({ runnable: false, whyNot: 'no runner connected' }, now)).toBe('no runner connected');
+  expect(agentStatusLine({ runnable: false, whyNot: 'no runner connected' }, now)).toBe('Not ready: no runner connected');
   expect(agentStatusLine({ runnable: true, mode: 'login', status: { state: 'ready', queued: 0 } }, now)).toBe('Ready');
   expect(agentStatusLine({ runnable: true, mode: 'login', status: { state: 'busy', answering: 'Explain notes', queued: 2, lastAnswer: '2026-11-30T09:55:00Z' } }, now))
     .toBe('Busy: answering "Explain notes" · 2 queued · last answer 5 min ago');
@@ -149,4 +149,19 @@ it('warns only past the number of notes the server can list', () => {
   expect(knowledgeWarning(folders, ['C'], true)).toBe('');
   expect(knowledgeWarning(folders, ['A', 'B'], true)).toContain('can search at most 1,000 notes per question');
   expect([{ mode: 'login', cli: 'claude' }, { mode: 'login', cli: 'codex' }, { mode: 'openrouter', cli: 'claude' }, { mode: 'manual' }].map(searchesNotes)).toEqual([true, false, false, false]);
+});
+
+it('a Claude model is refused only for the agent\'s own name or impossible characters', () => {
+  const agent = { handle: 'Claudu', title: 'My helper' };
+  for (const model of ['', 'sonnet', 'Opus', 'opus[1m]', 'claude-opus-5-5', 'chat', 'team/fast:v2']) expect(claudeModelProblem({ ...agent, model })).toBe('');
+  for (const model of ['claudu', 'My Helper']) expect(claudeModelProblem({ ...agent, model })).toContain("the agent's name");
+  for (const model of ['two words', '-flag', 'a'.repeat(101)]) expect(claudeModelProblem({ ...agent, model })).toContain('only letters, digits');
+  expect(claudeModelWarning({ ...agent, model: 'chat' })).toContain('Use Test to check');
+  for (const model of ['', 'haiku', 'claude-anything', 'Claudu']) expect(claudeModelWarning({ ...agent, model })).toBe('');
+});
+
+it('reasons lose their backticks on the page, and the runner command is complete', () => {
+  expect(agentStatusLine({ runnable: false, whyNot: 'no runner is connected. Run `mdnest agent serve`.' })).toBe('Not ready: no runner is connected. Run mdnest agent serve.');
+  expect(serveCommand('team notes', 'work')).toBe("mdnest agent serve '@work/team notes'");
+  expect(serveCommand('notes', '', true)).toMatch(/^mdnest agent serve '?notes'? --trusted$/);
 });

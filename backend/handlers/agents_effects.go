@@ -100,6 +100,8 @@ func sameAgentPolicy(a, b Agent) bool {
 	b.Runnable = false
 	a.WhyNot = ""
 	b.WhyNot = ""
+	a.blocked = false
+	b.blocked = false
 	return reflect.DeepEqual(a, b)
 }
 func agentUserIntent(question string) string {

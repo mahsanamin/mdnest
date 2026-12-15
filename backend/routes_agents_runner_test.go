@@ -144,7 +144,7 @@ func TestAgentsCodexNeedsATrustedRunnerWithoutChangingCallerAccess(t *testing.T)
 				t.Fatalf("catalogue trust state: %d %s", code, response)
 			}
 			if !trusted {
-				if !strings.Contains(listing.Agents[0].WhyNot, "needs a trusted runner (mdnest agent serve --trusted)") {
+				if !strings.Contains(listing.Agents[0].WhyNot, "needs to run `mdnest agent serve --trusted`") {
 					t.Fatal(listing.Agents[0].WhyNot)
 				}
 				return
@@ -405,7 +405,7 @@ func TestAgentsOneRunningAndTenQueued(t *testing.T) {
 func TestAgentsNoRunnerIsNotRunnable(t *testing.T) {
 	ts, caller, _ := runnerFixture(t, "Shared")
 	code, body := ts.do(caller, "GET", "/api/agents?ns=alpha", nil, "")
-	if code != 200 || !strings.Contains(body, `"runnable":false`) || !strings.Contains(body, "no runner connected") {
+	if code != 200 || !strings.Contains(body, `"runnable":false`) || !strings.Contains(body, "no runner is connected. Someone with admin access needs to run `mdnest agent serve`.") {
 		t.Fatalf("%d %s", code, body)
 	}
 	code, body = ts.do(caller, http.MethodPost, "/api/chat?ns=alpha&path=Shared/agent-room.md", strings.NewReader("@Expert explain notes"), "")
