@@ -150,6 +150,40 @@ func agentTargets(agents []Agent, text, askOwner string) (targets []Agent, refus
 	return targets, refused
 }
 
+// ownAskChat reports whether content at p is the caller's own private ask-chat,
+// as openAskChat made it. The marker alone proves nothing: anyone who can write
+// a note can type it, and a shared chat that carried it would turn every plain
+// message into a call with the poster's access, answered in front of all.
+func (h *ChatHandler) ownAskChat(r *http.Request, ns, p, content string) bool {
+	agent := askChatOwner(content)
+	fm, _, _ := splitFrontMatter(content)
+	askUser, _ := frontMatterValue(fm, "ask-user")
+	uc := middleware.UserFromContext(r.Context())
+	user := "single"
+	if uc != nil {
+		user = strconv.Itoa(uc.ID)
+	}
+	if agent == "" || askUser != user || p != "Chats/ask-"+agent+"-"+user+".md" {
+		return false
+	}
+	if uc == nil {
+		return !h.multiMode
+	}
+	if h.members == nil || ChatOwner(content) != requestOwnerName(r) {
+		return false
+	}
+	members, err := h.members.Members(ns, "/"+p)
+	if err != nil {
+		return false
+	}
+	for _, id := range members {
+		if id == uc.ID {
+			return true
+		}
+	}
+	return false
+}
+
 // askChatAgent returns the ask-chat's own agent, or nothing when it is gone.
 func askChatAgent(agents []Agent, owner string) []Agent {
 	for _, a := range agents {
@@ -401,5 +435,3 @@ func sortedHandles(handles []string) string {
 	sort.Strings(handles)
 	return strings.Join(handles, ", ")
 }
-
-var _ = strconv.Itoa

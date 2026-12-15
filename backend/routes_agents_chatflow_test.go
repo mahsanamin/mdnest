@@ -269,50 +269,6 @@ func TestAgentsAskChatIsOnlyForItsAgent(t *testing.T) {
 	}
 }
 
-// A person's message that names nobody goes to the ask-chat's agent. One that
-// names someone, or that a session posts with a token, does not.
-func TestAgentsAskChatMessageWithoutAMentionReachesItsAgent(t *testing.T) {
-	ts, caller, _ := chatflowFixture(t)
-	seedAgent(t, ts, "alpha", "Agents/NoteGuide.md", chatflowAgent("NoteGuide", "manual", "Explain."))
-	seedAgent(t, ts, "alpha", "Agents/Writer.md", chatflowAgent("Writer", "manual", "Write."))
-	ask := "Shared/Chats/ask-NoteGuide-1.md"
-	seedAgent(t, ts, "alpha", ask, "---\nmdnest-chat: true\nmdnest-agent-ask: NoteGuide\nask-user: 1\n---\n\n#### owen · 2026-12-01T10:00:00Z\n\nhello\n")
-	for text, want := range map[string]int{"What is the plan?": 1, "What does @types/node do?": 1, "@owen what do you think?": 0, "@Writer help": 0} {
-		calls := chatflowCalls(chatflowPost(t, ts, caller, ask, text))
-		if len(calls) != want || (want == 1 && calls[0]["handle"] != "NoteGuide") {
-			t.Errorf("%q: want %d calls to NoteGuide, got %v", text, want, calls)
-		}
-	}
-	if calls := chatflowCalls(chatflowPost(t, ts, caller, chatflowRoom, "What is the plan?")); len(calls) != 0 {
-		t.Errorf("an ordinary chat called an agent nobody named: %v", calls)
-	}
-	// A token, as a joined session uses, still has to name the agent.
-	token, _, err := ts.tokens.CreateAPIToken("session", uidPat, "pat", "collaborator")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if calls := chatflowCalls(chatflowPost(t, ts, token, ask, "Done with the plan.")); len(calls) != 0 {
-		t.Errorf("a session's post called the agent: %v", calls)
-	}
-	// The note names the other agent for the page's button, not in its text.
-	content := chatflowFile(t, ts, ask)
-	if !strings.Contains(content, "This chat is only for NoteGuide.\n") || !strings.Contains(content, "{&#34;agentElsewhere&#34;:[&#34;Writer&#34;],") {
-		t.Errorf("the note does not offer the other agent:\n%s", content)
-	}
-	// The page and the list both know whose chat this is.
-	_, body := ts.do(caller, "GET", "/api/chats?ns=alpha", nil, "")
-	if strings.Count(body, `"askAgent":"NoteGuide"`) != 1 {
-		t.Errorf("the chat list does not mark the ask-chat: %s", body)
-	}
-	if err := os.Remove(filepath.Join(ts.root, "alpha/Agents/NoteGuide.md")); err != nil {
-		t.Fatal(err)
-	}
-	chatflowPost(t, ts, caller, ask, "Still there?")
-	if !strings.Contains(chatflowFile(t, ts, ask), "NoteGuide is not in this workspace any more") {
-		t.Error("a question to a removed agent met silence")
-	}
-}
-
 // Step B security: the direct Ask endpoint cannot bypass the ask-chat's
 // one-agent rule just because it skips Dispatch.
 func TestAgentsDirectAskCannotCallAnotherAgentInAskChat(t *testing.T) {

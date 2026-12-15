@@ -102,6 +102,8 @@ Who a message reaches:
   What you type there goes to the agent, with or without its name. This holds
   for messages sent from the browser: the CLI and joined sessions must still
   name the agent. A message that names someone else in the chat goes to no agent.
+  It works only in your own private ask-chat. If the chat was opened up to
+  others, name the agent as usual.
 - Naming another agent in an ask-chat does not call it. A note says whose chat it
   is, with a button such as **Ask ProjectExpert in its own chat**. It opens your
   ask-chat with that agent and puts your question in the message box. Nothing is

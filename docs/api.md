@@ -83,9 +83,11 @@ Opens the caller's own ask-chat with an agent and returns `{chat: {ns, path}}`.
 It is created when needed, exactly as `/api/agents/selection` does, and nothing
 is posted. `path` is the note or chat the person came from and must be readable.
 
-In an ask-chat, `POST /api/chat` from a browser session calls the chat's agent
-when the message names nobody. A post with an API token must name it. `GET
-/api/chat` returns `askAgent` and `askPrivate`, and `GET /api/chats` returns
+In the caller's own private ask-chat, `POST /api/chat` from a browser session
+calls the chat's agent when the message names nobody. Anywhere else, and with an
+API token, the message must name it. The front matter alone is not enough: the
+path, the owner and the member list must match the caller. `GET /api/chat`
+returns `askAgent` and `askPrivate` (true only in that chat), and `GET /api/chats` returns
 `askAgent`, when Agents is on.
 
 ### POST, GET /api/agents/test?ns=
