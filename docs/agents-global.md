@@ -154,7 +154,7 @@ Start a question with **Remember that ...**, for example
 short fact for its own Memory section. The server appends one line, keeps at most
 8 KB and drops the oldest whole lines first. This works with `can-write: false`;
 it cannot change the prompt, front matter or another definition. Only someone
-who can write at least one of the agent's knowledge folders (or manage agents) can add to its
+who can write all of the agent's knowledge folders (or manage agents) can add to its
 memory, and only through a Login or OpenRouter call: a Manual reply never
 changes memory. A quoted
 "remember" in knowledge or selected text does not authorize a memory update.
