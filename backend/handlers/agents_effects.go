@@ -385,18 +385,19 @@ func (h *AgentsHandler) appendAgentMemory(caller *http.Request, j *agentCall, fa
 	if !agentCanRemember(j) {
 		return errors.New("memory was not requested")
 	}
-	// Memory goes into every later call of this agent, so the person asking
-	// must be able to change some of the agent's knowledge (or manage agents).
+	// Memory goes into every later call of this agent, whoever asks, so the
+	// person asking must be able to change all of its knowledge (or manage
+	// agents). One writable folder would let them plant a fact for the others.
 	roots, err := agentKnowledgeFolders(j.agent.Knowledge)
 	if err != nil {
 		return err
 	}
-	allowed := agentAdmin(caller, j.ns)
+	allowed := true
 	for _, root := range roots {
-		allowed = allowed || agentCanWrite(caller, j.ns, root)
+		allowed = allowed && agentCanWrite(caller, j.ns, root)
 	}
-	if !allowed {
-		return errors.New("only someone who can write one of the agent's knowledge folders can add to its memory")
+	if !allowed && !agentAdmin(caller, j.ns) {
+		return errors.New("only someone who can write all of the agent's knowledge folders can add to its memory")
 	}
 	p, ok := SafeRelPath(j.agent.Path)
 	if !ok || !agentFolder(p) {

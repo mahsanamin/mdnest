@@ -124,7 +124,7 @@ backend/
 
 frontend/
   src/
-    agents/Agents.jsx        # Lazy workspace agent list/editor, selection question dialog, chat avatars and Manual copy-prompt cards. Uses the real mascots/index.js catalogue, with an unknown id falling back to owl. Imported only with agents enabled. ETags come from the catalogue so superadmins can manage definitions without general note-read grants.
+    agents/Agents.jsx        # Lazy workspace agent list/editor, selection question dialog, chat avatars and Manual copy-prompt cards. Uses the real mascots/index.js catalogue, with an unknown id falling back to owl. Imported only with agents enabled. Its buttons use `.agents-btn` from Agents.css, never `.chat-btn`: ChatView.css is absent until a chat opens. ETags come from the catalogue so superadmins can manage definitions without general note-read grants.
     agents/Agents.css        # Token-only responsive agent forms, catalogue cards, mascots and manual-call cards.
     agents/agentsApi.js      # Agent catalogue and management calls through api.js request(), kept out of the main bundle.
     agents/agents.js         # Pure flat front-matter serialization, scoped one-reply Manual prompt text, and the Knowledge folders picker's rules (folders with note counts from the tree, Move-dialog search, the ` // ` line format, parent/limit rules in step with agents.go agentKnowledgeFolders, and the large-folder warning at KNOWLEDGE_NOTE_WARNING).
