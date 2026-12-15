@@ -31,7 +31,7 @@ it('shows forwarded credential names in settings and the catalogue, never values
   listAgents.mockResolvedValue({ agents: [], canManage: false, runner: { connected: true, clis: ['claude'], forwardedEnv: ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'not-a-credential-name'] } });
   for (const view of [<AgentsSettings ns="notes" />, <Agents ns="notes" onClose={() => {}} />]) {
     await act(async () => root.render(view));
-    expect(host.textContent).toContain('uses explicitly forwarded credentials');
+    expect(host.textContent).toContain('uses these credentials from its environment');
     expect(host.textContent).toContain('ANTHROPIC_AUTH_TOKEN, ANTHROPIC_BASE_URL');
     expect(host.textContent).not.toContain('not-a-credential-name');
   }

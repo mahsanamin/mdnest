@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { agentNote, manualPrompt, agentCallView, agentTargets, agentStatusLine, hideManualNotice, knowledgeFolders, knowledgeOptions, splitKnowledge, joinKnowledge, addKnowledge, knowledgeWarning, KNOWLEDGE_NOTE_WARNING } from '../agents/agents.js';
+import { agentNote, manualPrompt, agentCallView, agentTargets, agentStatusLine, hideManualNotice, knowledgeFolders, knowledgeOptions, splitKnowledge, joinKnowledge, addKnowledge, knowledgeWarning, KNOWLEDGE_NOTE_WARNING, searchesNotes } from '../agents/agents.js';
 
 it('the Manual waiting note is hidden where the card shows, and once the agent answered', () => {
   const question = { id: 'm_q', author: 'ahsan', text: '@NoteGuide explain' };
@@ -145,4 +145,8 @@ it('warns only past the number of notes the server can list', () => {
   expect(knowledgeWarning(folders, ['A'])).toBe('');
   expect(knowledgeWarning(folders, ['C'])).toContain('This folder holds 257 notes.');
   expect(knowledgeWarning(folders, ['A', 'B'])).toBe('These folders hold 1,240 notes. The agent reads at most 8 notes per question, so it may miss things. Narrower folders give better answers.');
+  // Claude in Login mode searches the folder itself, up to its own limit.
+  expect(knowledgeWarning(folders, ['C'], true)).toBe('');
+  expect(knowledgeWarning(folders, ['A', 'B'], true)).toContain('can search at most 1,000 notes per question');
+  expect([{ mode: 'login', cli: 'claude' }, { mode: 'login', cli: 'codex' }, { mode: 'openrouter', cli: 'claude' }, { mode: 'manual' }].map(searchesNotes)).toEqual([true, false, false, false]);
 });

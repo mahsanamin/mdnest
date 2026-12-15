@@ -164,8 +164,14 @@ selects the outbound host; see [setup.md](setup.md) and [security.md](security.m
   warning visible in the catalogue. Send a heartbeat every 30 seconds. `DELETE` with `{id}` unregisters it.
 - `POST /api/agents/claim?ns=`: `{runner}` returns `{call: null}` or one call
   with `id`, a random `lease`, its public definition and caller-scoped context.
+- `POST /api/agents/notes?ns=`: `{id, runner, lease}` returns the notes for the
+  restricted CLI's work folder, once per lease and only for a Login call:
+  `{notes: [{path, content, changed}], instruction, notice}`. `changed` is in
+  Unix milliseconds. `instruction` replaces the one in the context, and `notice`
+  says what was left out. The caller's and the runner's read access are checked
+  again. At most 1,000 notes and 10 MB.
 - `POST /api/agents/result?ns=`: `{id, runner, lease, answer}` or an `error`
-  code completes that lease once. Context and replies are checked against the
+  code (`failed`, `timeout`, `cancelled`, `turns`, `signed-out`, `model`) completes that lease once. Context and replies are checked against the
   caller's current token and grants. The runner also needs its own read access.
 
 Runner operations require namespace-admin or superadmin management scope.

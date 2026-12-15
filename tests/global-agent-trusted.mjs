@@ -42,7 +42,8 @@ if(cli==='codex'&&!trusted)throw Error('Codex started without explicit trust');
 if(!trusted&&args.includes('--system-prompt')){console.log('{"result":"OK","is_error":false}');process.exit(0);}
 const kind=args.includes('--help')?'help':args.includes('auth')||args.includes('login')?'auth':'model';
 fs.appendFileSync(${JSON.stringify(capture)},JSON.stringify({cli,kind,home:process.env.HOME,cwd:process.cwd(),pid:process.pid,args})+'\\n');
-if(kind==='help'){console.log('--tools --safe-mode --strict-mcp-config --setting-sources --no-session-persistence --permission-prompts --output-format --output-last-message --skip-git-repo-check --ephemeral');process.exit(0);}
+if(args.includes('--version')){console.log('2.1.400 (Claude Code)');process.exit(0);}
+if(kind==='help'){console.log('--restricted --safe-mode --tools --disallowedTools --permission-mode --permission-prompts --settings --strict-mcp-config --mcp-config --disable-slash-commands --setting-sources --no-session-persistence --max-budget-usd --output-format --output-last-message --skip-git-repo-check --ephemeral');process.exit(0);}
 if(kind==='auth'){if(cli==='claude')console.log('{"loggedIn":true}');else console.log('Signed in (fake).');process.exit(0);}
 if(trusted&&cli==='claude'&&kind==='model'&&!args.includes('--no-session-persistence'))throw Error('trusted Claude retained session transcripts');
 if(trusted&&(args.includes('--tools')||args.includes('--safe-mode')||args.includes('--restricted')||args.includes('--dangerously-bypass-approvals-and-sandbox')||args.includes('--dangerously-skip-permissions')||args.includes('--ignore-user-config')||args.includes('--sandbox')||args.includes('--permission-mode')))throw Error('trusted mode changed native tool/approval settings');
