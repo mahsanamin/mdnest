@@ -150,6 +150,41 @@ func agentTargets(agents []Agent, text, askOwner string) (targets []Agent, refus
 	return targets, refused
 }
 
+// askChatAgent returns the ask-chat's own agent, or nothing when it is gone.
+func askChatAgent(agents []Agent, owner string) []Agent {
+	for _, a := range agents {
+		if strings.EqualFold(a.Handle, owner) {
+			return []Agent{a}
+		}
+	}
+	return nil
+}
+
+// namesSomeone reports whether a message @mentions anyone else who takes part
+// in the chat. In an ask-chat a person's message that names nobody goes to its
+// agent. An unknown @word (a package name, a typo) names nobody. A post with
+// an API token is left out by the caller: a session there would answer the
+// agent and be answered, with no end.
+func namesSomeone(content string, m ChatMessage) bool {
+	if !strings.Contains(m.Text, "@") {
+		return false
+	}
+	doc := ParseChat(content)
+	names := map[string]bool{}
+	for name := range doc.Agents {
+		names[name] = true
+	}
+	for _, message := range doc.Messages {
+		names[message.Author] = true
+	}
+	for name := range names {
+		if !strings.EqualFold(name, m.Author) && chatMentionsDirectly(m.Text, name) {
+			return true
+		}
+	}
+	return false
+}
+
 // absentAgents returns the agents a message names that once took part in this
 // chat and are gone, in the order named.
 //

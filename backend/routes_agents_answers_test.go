@@ -152,7 +152,7 @@ func TestAgentsJSONIsAskedForOnlyWhenTheQuestionNeedsIt(t *testing.T) {
 		if strings.Contains(got.Instruction, "one JSON object") != wantJSON {
 			t.Fatalf("%q: %s", question, got.Instruction)
 		}
-		if !strings.Contains(got.Instruction, "do not contain the answer, say so") {
+		if !strings.Contains(got.Instruction, "has no answer in the notes, say so") {
 			t.Fatal("no rule for an answer that is not in the notes")
 		}
 	}

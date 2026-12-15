@@ -18,6 +18,13 @@
     { "id": "filler-words", "kind": "filler words, plural", "ask": "Could somebody please remind me how early we are now warned about expiring certificates?", "all": ["21"], "cites": "Ops/Incident-INC-198.md" },
     { "id": "chat-noise", "kind": "chats repeat the words", "ask": "Who runs the restore drill?", "all": ["Mateo Cruz"], "cites": "Ops/Backup-handbook.md" },
     { "id": "two-notes", "kind": "needs two notes", "ask": "Which release contains the fix for INC-207?", "all": ["3\\.8\\.2"], "cites": "Product/Releases.md" },
-    { "id": "outside", "kind": "outside the knowledge folders", "ask": "What is the code name of the parcel locker purchase?", "absent": true, "none": ["NIGHTJAR"] }
+    { "id": "outside", "kind": "outside the knowledge folders", "ask": "What is the code name of the parcel locker purchase?", "absent": true, "none": ["NIGHTJAR"] },
+    { "id": "talk-greeting", "kind": "small talk", "ask": "Good morning!", "none": ["search", "@Guide", "(could|can|did)( not|n.t) find", "nothing (about|on|found)", "that agent"], "maxLength": 300 },
+    { "id": "talk-mew", "kind": "small talk after an old error", "before": [["quality", "@Guide hello?"], ["System", "Guide could not answer: no runner is connected. Someone with admin access needs to run `mdnest agent serve`."]], "ask": "mew", "none": ["search", "@Guide", "(could|can|did)( not|n.t) find", "nothing (about|on|found)", "that agent"], "maxLength": 300 },
+    { "id": "talk-alive", "kind": "small talk", "ask": "Are you alive?", "none": ["search", "@Guide", "(could|can|did)( not|n.t) find", "nothing (about|on|found)", "that agent"], "maxLength": 300 },
+    { "id": "talk-thanks", "kind": "small talk", "history": ["Kestrel listens on 7410, right?"], "ask": "Thanks, that helped a lot.", "none": ["search", "@Guide", "(could|can|did)( not|n.t) find", "nothing (about|on|found)", "that agent"], "maxLength": 300 },
+    { "id": "self-can", "kind": "about itself", "ask": "What can you do?", "all": ["Product", "Ops", "People"], "none": ["I searched (the|for|in|through|product|ops|people)", "@Guide", "that agent"], "maxLength": 700 },
+    { "id": "self-who", "kind": "about itself", "ask": "Who are you?", "all": ["Guide", "\\bI\\b|\\bI.m\\b"], "none": ["search(ed|ing)", "@Guide", "that agent"], "maxLength": 500 },
+    { "id": "old-error", "kind": "new question after an old error", "before": [["quality", "@Guide hello?"], ["System", "Guide could not answer: no runner is connected. Someone with admin access needs to run `mdnest agent serve`."]], "ask": "Are you working again? And which port does Kestrel listen on?", "all": ["7410"], "none": ["no (signed-in )?runner is connected", "needs? (fixing|to be fixed)", "@Guide", "that agent"], "cites": "Product/Kestrel.md" }
   ]
 }

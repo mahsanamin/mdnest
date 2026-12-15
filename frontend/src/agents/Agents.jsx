@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { copyPlainText } from '../mermaid-text.js';
-import { listAgents, saveAgent, askAgent, askSelection, startAgentTest, readAgentTest } from './agentsApi.js';
+import { listAgents, saveAgent, askAgent, askSelection, startAgentTest, readAgentTest, openAskChat } from './agentsApi.js';
 import { getTree } from '../api.js';
-import { agentNote, manualPrompt, agentCallView, agentTargets, agentStatusLine, knowledgeFolders, knowledgeOptions, splitKnowledge, joinKnowledge, addKnowledge, knowledgeWarning, searchesNotes, noteCount, plainReason, CLAUDE_MODELS, claudeModelProblem, claudeModelWarning, serveCommand } from './agents.js';
+import { agentNote, manualPrompt, agentCallView, agentTargets, agentStatusLine, knowledgeFolders, knowledgeOptions, splitKnowledge, joinKnowledge, addKnowledge, knowledgeWarning, searchesNotes, noteCount, plainReason, questionFor, CLAUDE_MODELS, claudeModelProblem, claudeModelWarning, serveCommand } from './agents.js';
 import { mascots, mascotStates } from './mascots/index.js';
 import { JOB_PRESETS, applyJob, jobById } from '../chatRoles.js';
 import { sanitizeSvg } from '../sanitize.js';
@@ -24,7 +24,11 @@ export function AgentCalls({ message, agents, calls = [], chat, serverAlias, cre
   // An agent's own reply never gets cards: its hand-off is a server call,
   // shown on the reply's own calls if this client started it.
   const fromAgent = agents.some((a) => a.handle.toLowerCase() === message.author.toLowerCase());
-  const targets = fromAgent || message.author === 'System' ? [] : agentTargets(agents, message.text, askOwner).filter((a) => a.handle.toLowerCase() !== message.author.toLowerCase());
+  // In an ask-chat a question needs no @name, so there the call itself says
+  // that the agent was asked.
+  const asked = (a) => a.handle.toLowerCase() === askOwner.toLowerCase() && calls.some((c) => c.messageId === message.id && c.handle.toLowerCase() === a.handle.toLowerCase());
+  const named = fromAgent || message.author === 'System' ? [] : agentTargets(agents, message.text, askOwner).filter((a) => a.handle.toLowerCase() !== message.author.toLowerCase());
+  const targets = named.length || fromAgent || message.author === 'System' ? named : agents.filter(asked);
   // A Manual reply id exists only for the person who asked. Other readers
   // see the one-line waiting note in the chat, not a second no-ID card.
   const visible = targets.filter((a) => {
@@ -51,6 +55,25 @@ export function AgentCalls({ message, agents, calls = [], chat, serverAlias, cre
       </div>
     </div>;
   })}{error && <p role="alert">{error}</p>}</div>;
+}
+
+// Under "This chat is only for X": opens the other agent's own ask-chat with the
+// question typed here. It fills the message box and sends nothing.
+export function AskElsewhere({ message, messages, agents, chat, onOpen }) {
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const names = message.author === 'System' && Array.isArray(message.meta?.agentElsewhere) ? message.meta.agentElsewhere : [];
+  const others = agents.filter((a) => names.some((n) => String(n).toLowerCase() === a.handle.toLowerCase()));
+  if (!others.length || !onOpen) return null;
+  const open = async (a) => {
+    setBusy(a.handle); setError('');
+    try {
+      const asked = messages.find((m) => m.id === message.reply_to);
+      onOpen(await openAskChat(chat.ns, chat.path, a.handle), questionFor(asked?.text, agents));
+    } catch (e) { setError(e.message); setBusy(''); }
+  };
+  return <div className="agent-elsewhere">{others.map((a) => <button key={a.handle} type="button" className="chat-btn" disabled={!!busy} onClick={() => open(a)}>{busy === a.handle ? 'Opening...' : `Ask ${a.handle} in its own chat`}</button>)}
+    {error && <p role="alert">{error}</p>}</div>;
 }
 
 function TrustedRunner({ runner }) {

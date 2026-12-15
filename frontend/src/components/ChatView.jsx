@@ -7,7 +7,7 @@ import { loadWithRetry } from '../lazyWithRetry.js';
 import {
   CHAT_POLL_MS, CHAT_LIST_POLL_MS, DEFAULT_CHAT_FOLDER, chatPathFor, colorForAuthor,
   isOwnMessage, groupMessages, mergeMessages, workingLine, contextLabel, contextTitle, CONTEXT_HIGH, formatChatTime, agentInstructions, shortAgentPrompt, plainPreview,
-  highlightMentions, mentionsName, participants, mentionQuery, completeMention,
+  highlightMentions, mentionsName, mentionsSomeone, participants, mentionQuery, completeMention,
   avatarFor, reactions, gifMarkdown, expandGifRefs, initialOf,
   pinKey, parsePins, togglePin, chatsForTab, MAX_CHAT_PINS_LENGTH,
   roleFor, chatDeleteConsequences, loadDraft, saveDraft, rememberScroll, recallScroll, chatLinkRenderer,
@@ -292,6 +292,7 @@ function ChatList({ chats, loading, error, openChat, onSelect, filter, onFilter,
                     {c.private && <span className="chat-list-lock" title="Private: only invited people can open it" aria-label="Private"><LockIcon /></span>}
                     {c.title}
                   </span>
+                  {c.askAgent && <span className="chat-list-ask" title={`Only ${c.askAgent} answers in this chat`}>Agent chat</span>}
                   {c.lastTime && <span className="chat-list-time">{formatChatTime(c.lastTime)}</span>}
                 </span>
                 <span className="chat-list-bottom">
@@ -583,19 +584,21 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
   // here, then sessions with a saved job (and not a workspace agent of the
   // same name). The latest event wins: the question's @mention comes before
   // the reply, and a new question after an old reply needs a new paste.
-  const denAgents = den || [];
+  // An ask-chat has one agent, named or not, and no way to add another.
+  const askAgent = agentsEnabled ? chat.askAgent || '' : '';
+  const denAgents = (den || []).filter((a) => !askAgent || a.handle.toLowerCase() === askAgent.toLowerCase());
   const denByName = new Map(denAgents.map((a) => [a.handle.toLowerCase(), a]));
   const here = [];
   const seen = new Set();
   for (const a of denAgents) {
     const key = a.handle.toLowerCase();
     const lastPosted = messages.findLastIndex((m) => m.author?.toLowerCase() === key && m.meta?.globalAgent && m.meta?.agentMode);
-    const lastMention = messages.findLastIndex((m) => m.author?.toLowerCase() !== key && mentionsName(m.text, a.handle) && !/(^|[^\w@])@(all|everyone)\b/i.test(m.text || ''));
-    if (lastPosted < 0 && lastMention < 0) continue;
+    const lastMention = messages.findLastIndex((m) => m.author?.toLowerCase() !== key && (askAgent ? m.author !== 'System' : mentionsName(m.text, a.handle) && !/(^|[^\w@])@(all|everyone)\b/i.test(m.text || '')));
+    if (!askAgent && lastPosted < 0 && lastMention < 0) continue;
     seen.add(key);
     here.push({ kind: 'workspace', name: a.handle, agent: a, mentioned: lastMention > lastPosted });
   }
-  for (const [name, job] of Object.entries(roles)) {
+  for (const [name, job] of Object.entries(askAgent ? {} : roles)) {
     if (seen.has(name.toLowerCase()) || denByName.has(name.toLowerCase())) continue;
     seen.add(name.toLowerCase());
     here.push({ kind: 'session', name, job });
@@ -621,9 +624,9 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
         <strong>Agents</strong>
         <button className="chat-btn chat-btn-icon chat-agent-close" onClick={onClose} title="Close (Esc)" aria-label="Close">{closeIcon}</button>
       </div>
-      <p className="chat-agent-sub">In <b>{chat.title || chat.path}</b>. {adding === 'session' ? 'Bring your own session into this chat.' : <>Mention an agent with <code>@name</code> to ask it something.</>}</p>
+      <p className="chat-agent-sub">In <b>{chat.title || chat.path}</b>. {adding === 'session' ? 'Bring your own session into this chat.' : askAgent ? `Type a question and ${askAgent} answers. No @name needed.` : <>Mention an agent with <code>@name</code> to ask it something.</>}</p>
       {adding === 'session' && <button type="button" className="chat-btn chat-agent-back" onClick={() => setAdding('')}><span aria-hidden="true">← </span>Back to agents</button>}
-      {chat.private && (
+      {chat.private && !askAgent && (
         <p className="chat-agent-private" data-testid="chat-agent-private">
           This chat is private. A session's mdnest CLI must be signed in as a member, so check
           with <code>mdnest whoami</code>. A token of any other account is refused.
@@ -632,7 +635,7 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
 
       {adding !== 'session' && <section className="chat-agents-here" data-testid="chat-agents-here" aria-label="In this chat">
         <div className="chat-agent-step">In this chat</div>
-        {here.length === 0 && <p className="chat-agent-hint">No agents here yet. Add one below.</p>}
+        {here.length === 0 && <p className="chat-agent-hint">{!askAgent ? 'No agents here yet. Add one below.' : den === null ? 'Loading the agent...' : `${askAgent} is not in this workspace any more.`}</p>}
         {here.map((p) => (
           <div key={p.name} className="chat-agent-saved-row chat-agent-here-row" data-testid="chat-agent-row" data-name={p.name}>
             {p.kind === 'workspace' && MascotForAgent && <MascotForAgent id={p.agent.mascot} size={20} />}
@@ -653,7 +656,8 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
         ))}
       </section>}
 
-      {adding !== 'session' && <section className="chat-agents-add" aria-label="Add an agent">
+      {askAgent && <p className="chat-agent-hint" data-testid="chat-agent-only">This chat is only for {askAgent}, so no other agent can be added. Mention other agents in an ordinary chat.</p>}
+      {adding !== 'session' && !askAgent && <section className="chat-agents-add" aria-label="Add an agent">
         <div className="chat-agent-step">Add an agent</div>
         <div className="chat-agent-kind-choice">
           <div className="chat-agent-kind-card" data-testid="chat-add-workspace">
@@ -744,7 +748,7 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
   );
 }
 
-function ChatRoom({ chat, account, serverAlias, agentsEnabled, onOpenNote, onBack, onActivity, onDialog, onGone, onUnavailable, action }) {
+function ChatRoom({ chat, account, serverAlias, agentsEnabled, onOpenNote, onOpenChat, onBack, onActivity, onDialog, onGone, onUnavailable, action }) {
   const [agentUI, setAgentUI] = useState(null);
   const [globalAgents, setGlobalAgents] = useState([]);
   const [agentCalls, setAgentCalls] = useState([]);
@@ -771,6 +775,7 @@ function ChatRoom({ chat, account, serverAlias, agentsEnabled, onOpenNote, onBac
   const goneFrom = (e) => (e?.status === 404 ? 'deleted' : e?.status === 403 ? 'removed' : null);
   const [working, setWorking] = useState([]); // who said they are busy, from the server
   const [contexts, setContexts] = useState({}); // each agent's last /context report, by name
+  const askAgent = agentsEnabled ? doc?.askAgent || '' : ''; // the one agent of an ask-chat
   const [agents, setAgents] = useState({}); // each agent's saved role, by name (kept in the note)
   const [messages, setMessages] = useState([]);
   const [error, setError] = useState('');
@@ -831,7 +836,7 @@ function ChatRoom({ chat, account, serverAlias, agentsEnabled, onOpenNote, onBac
     getChat(chat.ns, chat.path, 0)
       .then((r) => {
         if (cancelled) return;
-        setDoc({ title: r.title, description: r.description, you: r.you, owner: r.owner, canDelete: !!r.canDelete, canPost: r.canPost !== false, crew: (r.room?.max_agent_turns || 0) > 0 && r.room?.crew_status !== 'completed', askAgent: typeof r.askAgent === 'string' ? r.askAgent : '' });
+        setDoc({ title: r.title, description: r.description, you: r.you, owner: r.owner, canDelete: !!r.canDelete, canPost: r.canPost !== false, askPrivate: !!r.askPrivate, crew: (r.room?.max_agent_turns || 0) > 0 && r.room?.crew_status !== 'completed', askAgent: typeof r.askAgent === 'string' ? r.askAgent : '' });
         setMessages(r.messages || []);
         setWorking(r.working || []);
         setContexts(r.contexts || {});
@@ -869,6 +874,9 @@ function ChatRoom({ chat, account, serverAlias, agentsEnabled, onOpenNote, onBac
         // from the old count); it is already on screen, so it is not new.
         const fresh = r.messages.filter((m) => !shownRef.current.has(m.n)).length;
         if (fresh) setUnseen((u) => u + fresh);
+        // The one exception to "others never scroll the view": the note with
+        // the "Ask X in its own chat" button answers what you just typed.
+        if (fresh && scrollRef.current && atBottom(scrollRef.current) && r.messages.some((m) => m.author === 'System' && m.meta?.agentElsewhere)) followNext.current = true;
         setMessages((cur) => mergeMessages(cur, r.messages));
         onActivity?.();
       }
@@ -953,7 +961,8 @@ function ChatRoom({ chat, account, serverAlias, agentsEnabled, onOpenNote, onBac
       if (agentsEnabled && doc?.canPost === false) {
         // Same target rule as the server: @all goes to the Coordinator or
         // first ready agent, and an ask-chat never reaches another agent.
-        const targets = agentUI?.agentTargets?.(globalAgents, text, doc?.askAgent || '') || [];
+        const named = agentUI?.agentTargets?.(globalAgents, text, askAgent) || [];
+        const targets = named.length || !askAgent || mentionsSomeone(text) ? named : globalAgents.filter((a) => a.handle.toLowerCase() === askAgent.toLowerCase());
         if (targets.length !== 1 || !agentUI) throw new Error('This chat is read-only. Mention one workspace agent to ask it a question.');
         const asked = await agentUI.askAgent(chat.ns, chat.path, targets[0].handle, text);
         r = { message: asked.message, agentCalls: [asked.call] };
@@ -1057,6 +1066,7 @@ function ChatRoom({ chat, account, serverAlias, agentsEnabled, onOpenNote, onBac
                 <Html className="chat-bubble" html={renderMessage(m.text, chat.ns, gifs)} />
               )}
               {agentUI && <agentUI.AgentCalls message={m} agents={globalAgents} calls={agentCalls} crew={doc?.crew} askOwner={doc?.askAgent || ''} chat={chat} serverAlias={serverAlias} />}
+              {agentUI && doc?.canPost !== false && m.meta?.agentElsewhere && <agentUI.AskElsewhere message={m} messages={messages} agents={globalAgents} chat={chat} onOpen={onOpenChat} />}
             </div>
           );
         })}
@@ -1068,10 +1078,15 @@ function ChatRoom({ chat, account, serverAlias, agentsEnabled, onOpenNote, onBac
   const suggestions = useMemo(() => {
     if (query === null) return [];
     const q = query.toLowerCase();
-    return [...new Set([...globalAgents.map((a) => a.handle), ...participants(messages, agents), 'all'])]
+    // An ask-chat offers its own agent and the people who wrote in it.
+    const others = new Set(globalAgents.map((a) => a.handle.toLowerCase()).concat('system'));
+    const names = askAgent
+      ? [askAgent, ...participants(messages).filter((n) => !others.has(String(n).toLowerCase()))]
+      : [...globalAgents.map((a) => a.handle), ...participants(messages, agents), 'all'];
+    return [...new Set(names)]
       .filter((n) => n && n !== effectiveAs && n.toLowerCase().startsWith(q))
       .slice(0, 6);
-  }, [query, messages, agents, effectiveAs, globalAgents]);
+  }, [query, messages, agents, effectiveAs, globalAgents, askAgent]);
   // The Agents panel's "Mention": puts @handle at the start of the message
   // box, keeping what was already typed, and focuses it.
   const mentionAgent = (handle) => {
@@ -1082,7 +1097,7 @@ function ChatRoom({ chat, account, serverAlias, agentsEnabled, onOpenNote, onBac
       if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
     });
   };
-  const openAgents = () => onDialog?.('agent', { workspaceAgents: globalAgents, onMention: mentionAgent, AgentMascot: agentUI?.Mascot || null });
+  const openAgents = () => onDialog?.('agent', { workspaceAgents: globalAgents, onMention: mentionAgent, AgentMascot: agentUI?.Mascot || null, askAgent });
   const applySuggestion = (name) => {
     const r = completeMention(draft, caret, name);
     setDraft(r.text);
@@ -1140,6 +1155,7 @@ function ChatRoom({ chat, account, serverAlias, agentsEnabled, onOpenNote, onBac
         {onBack && <button className="chat-btn chat-back" onClick={onBack} aria-label="Back to chats">‹</button>}
         <div className="chat-room-title">
           <h2>{doc?.title || chat.path}</h2>
+          {askAgent && <p className="chat-ask-banner" data-testid="chat-ask-banner">{doc.askPrivate ? 'Private chat' : 'Chat'} with {askAgent}. Other agents do not answer here.</p>}
           <button className="chat-room-path" onClick={() => onOpenNote(chat.ns, chat.path)} title="Open the note behind this chat">
             {chat.ns}/{chat.path}
           </button>
@@ -1280,7 +1296,7 @@ function ChatRoom({ chat, account, serverAlias, agentsEnabled, onOpenNote, onBac
             ref={draftRef}
             className="chat-draft"
             rows={2}
-            placeholder={doc?.title ? `Message ${doc.title}` : 'Message'}
+            placeholder={askAgent ? `Ask ${askAgent}` : doc?.title ? `Message ${doc.title}` : 'Message'}
             title="Enter to send, Shift+Enter for a new line"
             value={draft}
             onChange={(e) => { setDraft(e.target.value); setCaret(e.target.selectionStart); }}
@@ -1523,6 +1539,13 @@ function ChatView({ ns, namespaces, onSelectNs, account, serverAlias, agentsEnab
           account={account}
           serverAlias={serverAlias}
           onOpenNote={onOpenNote}
+          onOpenChat={(c, text) => {
+            // Never drop what was already typed there, or add it twice.
+            const existing = loadDraft(c.ns, c.path).trim();
+            if (text && !existing.includes(text)) saveDraft(c.ns, c.path, existing ? `${existing}\n\n${text}` : text);
+            onSelectChat(c);
+            refresh();
+          }}
           onBack={compact ? () => onSelectChat(null) : null}
           onUnavailable={docked ? () => onSelectChat(null) : null}
           action={roomAction}

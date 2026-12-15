@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { agentNote, manualPrompt, agentCallView, agentTargets, agentStatusLine, hideManualNotice, knowledgeFolders, knowledgeOptions, splitKnowledge, joinKnowledge, addKnowledge, knowledgeWarning, KNOWLEDGE_NOTE_WARNING, searchesNotes, claudeModelProblem, claudeModelWarning, serveCommand } from '../agents/agents.js';
+import { agentNote, manualPrompt, agentCallView, agentTargets, agentStatusLine, hideManualNotice, knowledgeFolders, knowledgeOptions, splitKnowledge, joinKnowledge, addKnowledge, knowledgeWarning, KNOWLEDGE_NOTE_WARNING, searchesNotes, claudeModelProblem, claudeModelWarning, serveCommand, questionFor } from '../agents/agents.js';
 
 it('the Manual waiting note is hidden where the card shows, and once the agent answered', () => {
   const question = { id: 'm_q', author: 'ahsan', text: '@NoteGuide explain' };
@@ -164,4 +164,12 @@ it('reasons lose their backticks on the page, and the runner command is complete
   expect(agentStatusLine({ runnable: false, whyNot: 'no runner is connected. Run `mdnest agent serve`.' })).toBe('Not ready: no runner is connected. Run mdnest agent serve.');
   expect(serveCommand('team notes', 'work')).toBe("mdnest agent serve '@work/team notes'");
   expect(serveCommand('notes', '', true)).toMatch(/^mdnest agent serve '?notes'? --trusted$/);
+});
+
+it('a question moves to another ask-chat without agent names that would not answer there', () => {
+  const agents = [{ handle: 'NoteGuide' }, { handle: 'Claudu' }];
+  expect(questionFor('@Claudu what is the plan?', agents)).toBe('what is the plan?');
+  expect(questionFor('@NoteGuide, @claudu: compare @types/node', agents)).toBe('compare @types/node');
+  expect(questionFor('Can @Claudu ask @pat, me@site.com?', agents)).toBe('Can Claudu ask @pat, me@site.com?');
+  expect(questionFor(undefined, agents)).toBe('');
 });

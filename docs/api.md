@@ -77,6 +77,17 @@ The ordinary note, upload, task, move and transfer APIs enforce the same
 admin-only definition rule. Removing the marker does not bypass it. See
 [Named workspace agents](agents-global.md).
 
+### POST /api/agents/ask-chat?ns=&path=&handle=
+
+Opens the caller's own ask-chat with an agent and returns `{chat: {ns, path}}`.
+It is created when needed, exactly as `/api/agents/selection` does, and nothing
+is posted. `path` is the note or chat the person came from and must be readable.
+
+In an ask-chat, `POST /api/chat` from a browser session calls the chat's agent
+when the message names nobody. A post with an API token must name it. `GET
+/api/chat` returns `askAgent` and `askPrivate`, and `GET /api/chats` returns
+`askAgent`, when Agents is on.
+
 ### POST, GET /api/agents/test?ns=
 
 Agent admins only. `POST` with `handle=` asks the saved agent one fixed question

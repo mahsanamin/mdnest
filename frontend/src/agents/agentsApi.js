@@ -32,3 +32,12 @@ async function testResult(res) {
 }
 export const startAgentTest = async (ns, handle) => testResult(await request(`/agents/test?ns=${encodeURIComponent(ns)}&handle=${encodeURIComponent(handle)}`, { method: 'POST' }));
 export const readAgentTest = async (ns, id) => testResult(await request(`/agents/test?ns=${encodeURIComponent(ns)}&id=${encodeURIComponent(id)}`, { cache: 'no-store' }));
+
+// Opens the caller's own ask-chat with an agent, creating it when needed.
+// path is the chat the person came from.
+export async function openAskChat(ns, path, handle) {
+  const res = await request(`/agents/ask-chat?ns=${encodeURIComponent(ns)}&path=${encodeURIComponent(path)}&handle=${encodeURIComponent(handle)}`, { method: 'POST' });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || 'Could not open the chat.');
+  return body.chat;
+}
