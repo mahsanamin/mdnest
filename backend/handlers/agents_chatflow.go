@@ -150,11 +150,35 @@ func agentTargets(agents []Agent, text, askOwner string) (targets []Agent, refus
 	return targets, refused
 }
 
+// askChatRecord returns the ids the server itself gave an ask-chat grant when
+// uid opened the ask-chat at p: uid and the runner accounts. Empty means the
+// server never made this chat for uid. Only CreateAskChatGrant writes the label,
+// so this can not be forged, while everything in the note and its member list
+// can: another person may create the chat first and invite uid into it.
+func (h *AgentsHandler) askChatRecord(uid int, ns, p, handle string) map[int]bool {
+	if h.askGrants == nil {
+		return nil
+	}
+	grants, err := h.askGrants.GetGrantsForPath(ns, "/"+p)
+	if err != nil {
+		return nil
+	}
+	ids := map[int]bool{}
+	for _, g := range grants {
+		if g.GrantedBy != nil && *g.GrantedBy == uid && g.Label == "ask-chat for "+handle {
+			ids[g.UserID] = true
+		}
+	}
+	if !ids[uid] {
+		return nil
+	}
+	return ids
+}
+
 // ownAskChat reports whether content at p is the caller's own private ask-chat,
-// as openAskChat made it. The marker alone proves nothing: anyone who can write
-// a note can type it, and a shared chat that carried it would turn every plain
-// message into a call with the poster's access, answered in front of all.
-func (h *ChatHandler) ownAskChat(r *http.Request, ns, p, content string) bool {
+// as openAskChat made it, with nobody else in it. Only there may a message that
+// names nobody become a call with the caller's access.
+func (h *AgentsHandler) ownAskChat(r *http.Request, ns, p, content string) bool {
 	agent := askChatOwner(content)
 	fm, _, _ := splitFrontMatter(content)
 	askUser, _ := frontMatterValue(fm, "ask-user")
@@ -163,25 +187,26 @@ func (h *ChatHandler) ownAskChat(r *http.Request, ns, p, content string) bool {
 	if uc != nil {
 		user = strconv.Itoa(uc.ID)
 	}
-	if agent == "" || askUser != user || p != "Chats/ask-"+agent+"-"+user+".md" {
+	if h.chat == nil || agent == "" || askUser != user || p != "Chats/ask-"+agent+"-"+user+".md" {
 		return false
 	}
 	if uc == nil {
-		return !h.multiMode
+		return !h.chat.multiMode
 	}
-	if h.members == nil || ChatOwner(content) != requestOwnerName(r) {
+	if h.chat.members == nil || ChatOwner(content) != requestOwnerName(r) {
 		return false
 	}
-	members, err := h.members.Members(ns, "/"+p)
-	if err != nil {
+	record := h.askChatRecord(uc.ID, ns, p, agent)
+	members, err := h.chat.members.Members(ns, "/"+p)
+	if err != nil || record == nil || !containsInt(members, uc.ID) {
 		return false
 	}
 	for _, id := range members {
-		if id == uc.ID {
-			return true
+		if !record[id] {
+			return false
 		}
 	}
-	return false
+	return true
 }
 
 // askChatAgent returns the ask-chat's own agent, or nothing when it is gone.

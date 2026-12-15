@@ -308,7 +308,7 @@ func (h *ChatHandler) read(w http.ResponseWriter, r *http.Request) {
 	if h.globalAgents != nil {
 		agentCalls = h.globalAgents.CallStates(r, ns, relPath)
 		askAgent = askChatOwner(string(data))
-		askPrivate = h.ownAskChat(r, ns, relPath, string(data))
+		askPrivate = h.globalAgents.ownAskChat(r, ns, relPath, string(data))
 		allowed := middleware.UserFromContext(r.Context()) == nil
 		if pc := middleware.CheckerFrom(r.Context()); pc != nil {
 			allowed = pc.CheckWrite(r, ns, "/"+relPath)

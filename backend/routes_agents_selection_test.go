@@ -40,6 +40,17 @@ func (s *selectionGrants) CreateAskChatGrant(uid int, ns, path, permission, hand
 	s.grants = append(s.grants, g)
 	return &g, nil
 }
+func (s *selectionGrants) GetGrantsForPath(ns, path string) ([]store.GrantWithUser, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []store.GrantWithUser
+	for _, g := range s.grants {
+		if g.Namespace == ns && g.Path == path {
+			out = append(out, store.GrantWithUser{Grant: g})
+		}
+	}
+	return out, nil
+}
 func (s *selectionGrants) DeleteAskChatGrants(ns, prefix string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -444,6 +455,73 @@ func TestAgentsForgedAskChatMarkerCallsNobody(t *testing.T) {
 				t.Fatalf("a named agent must still answer: %v", calls)
 			}
 		})
+	}
+}
+
+// Someone else makes the chat first, at the right path, puts the victim on its
+// member list and writes the victim in as owner. Every line in the note is then
+// right, so only the server's own record of the ask-chat can tell.
+func TestAgentsAskChatPlantedByAnotherMemberIsNotYours(t *testing.T) {
+	ts, grants, victim := selectionFixture(t)
+	attacker := jwtFor(t, uidPat, "collaborator", nil)
+	grants.mu.Lock()
+	for _, uid := range []int{uidPat, uidGus} {
+		grants.grants = append(grants.grants, store.Grant{UserID: uid, Namespace: "alpha", Path: "/Chats", Permission: "write"})
+	}
+	grants.mu.Unlock()
+	ask := fmt.Sprintf("Chats/ask-Expert-%d.md", uidGus)
+	if code, body := ts.do(attacker, "POST", fmt.Sprintf("/api/chat/convert?ns=alpha&path=%s&title=Ask+Expert&private=1&members=%d", ask, uidGus), nil, ""); code >= 300 {
+		t.Fatalf("convert: %d %s", code, body)
+	}
+	planted := fmt.Sprintf("---\nmdnest-chat: true\ntitle: Ask Expert\nowner: user2\nmdnest-agent-ask: Expert\nask-user: %d\n---\n", uidGus)
+	if code, body := ts.do(attacker, "PUT", "/api/note?ns=alpha&path="+ask, strings.NewReader(planted), "text/plain"); code >= 300 {
+		t.Fatalf("edit: %d %s", code, body)
+	}
+	if calls := chatflowCalls(chatflowPost(t, ts, victim, ask, "What is in my private notes?")); len(calls) != 0 {
+		t.Fatalf("a planted chat called an agent as the victim: %v", calls)
+	}
+	if _, body := ts.do(victim, "GET", "/api/chat?ns=alpha&path="+ask, nil, ""); strings.Contains(body, `"askPrivate":true`) {
+		t.Fatal("the page would call the planted chat private")
+	}
+	if code, _ := selectionAsk(t, ts, victim, "Shared/a.md"); code != 409 {
+		t.Fatalf("selected text went into the planted chat: %d", code)
+	}
+	if strings.Contains(chatflowFile(t, ts, ask), "shared words") {
+		t.Fatal("the attacker can read the victim's selected text")
+	}
+}
+
+// A colleague you invite into your ask-chat reads everything in it, so from
+// then on the agent must be named.
+func TestAgentsAskChatWithAGuestNeedsAMention(t *testing.T) {
+	ts, _, reader := selectionFixture(t)
+	code, body := ts.do(reader, "POST", "/api/agents/ask-chat?ns=alpha&path=Shared/a.md&handle=Expert", nil, "")
+	if code != 200 {
+		t.Fatalf("open: %d %s", code, body)
+	}
+	ask := askChatPath(t, body)
+	if code, body = ts.do(reader, "POST", "/api/chat/members?ns=alpha&path="+ask, strings.NewReader(fmt.Sprintf(`{"userId":%d}`, uidOwen)), "application/json"); code != 200 {
+		t.Fatalf("invite: %d %s", code, body)
+	}
+	if calls := chatflowCalls(chatflowPost(t, ts, reader, ask, "What do you think?")); len(calls) != 0 {
+		t.Fatalf("a message between two people called the agent: %v", calls)
+	}
+	if calls := chatflowCalls(chatflowPost(t, ts, reader, ask, "@Expert explain")); len(calls) != 1 {
+		t.Fatalf("a named agent must still answer: %v", calls)
+	}
+}
+
+// The runner account the server added is not a guest.
+func TestAgentsAskChatWithARunnerStillNeedsNoMention(t *testing.T) {
+	ts, _, reader := selectionFixture(t)
+	seedAgent(t, ts, "alpha", "Agents/Expert.md", strings.Replace(agentDefinition, "mode: manual", "mode: login\ncli: claude", 1))
+	registerAgentRunner(t, ts, jwtFor(t, uidPat, "superadmin", nil))
+	code, body := ts.do(reader, "POST", "/api/agents/ask-chat?ns=alpha&path=Shared/a.md&handle=Expert", nil, "")
+	if code != 200 {
+		t.Fatalf("open: %d %s", code, body)
+	}
+	if calls := chatflowCalls(chatflowPost(t, ts, reader, askChatPath(t, body), "What is the plan?")); len(calls) != 1 {
+		t.Fatalf("want one call, got %v", calls)
 	}
 }
 

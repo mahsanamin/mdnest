@@ -609,7 +609,7 @@ func (h *AgentsHandler) Dispatch(r *http.Request, ns, p string, m ChatMessage, c
 	if data, err := h.store.ReadFile(r.Context(), ns, p); err == nil {
 		owner = askChatOwner(string(data))
 		absent := h.absentAgents(ns, p, string(data), m, agents)
-		forOwner = h.chat != nil && h.chat.ownAskChat(r, ns, p, string(data)) && len(absent) == 0 && !middleware.RequestViaAPIToken(r) && !namesSomeone(string(data), m)
+		forOwner = h.ownAskChat(r, ns, p, string(data)) && len(absent) == 0 && !middleware.RequestViaAPIToken(r) && !namesSomeone(string(data), m)
 		if len(absent) > 0 {
 			h.systemNote(r, ns, p, m.ID, absentNote(absent, agents, owner), map[string]any{"agentNotice": "not in this chat"})
 		}
