@@ -440,6 +440,10 @@ type agentFolderCopy struct {
 	Notice string            `json:"notice,omitempty"` // what is not there, for the model
 	// Replaces the instruction of the claimed context: the notes are files now.
 	Instruction string `json:"instruction"`
+	// The person asked for a note change, so the runner also passes on the notes
+	// the claim supplied whole. Only those can be edited: a copy in the folder
+	// does not show that Claude read all of it.
+	Editable bool `json:"editable,omitempty"`
 }
 
 func countOf(n int, what string) string {
@@ -450,9 +454,9 @@ func countOf(n int, what string) string {
 }
 
 // folderCopy picks the notes for a restricted Claude's work folder.
-func folderCopy(ctx context.Context, scope *agentKnowledgeStorage, ns string, terms []agentTerm) (agentFolderCopy, map[string]string) {
+func folderCopy(ctx context.Context, scope *agentKnowledgeStorage, ns string, terms []agentTerm) agentFolderCopy {
 	scan := scanAgentNotes(ctx, scope, ns, terms)
-	out, versions := agentFolderCopy{Notes: []agentFolderNote{}}, map[string]string{}
+	out := agentFolderCopy{Notes: []agentFolderNote{}}
 	left := agentFolderBytes
 	var reserved []string
 	large, over := 0, 0
@@ -473,7 +477,6 @@ func folderCopy(ctx context.Context, scope *agentKnowledgeStorage, ns string, te
 			continue
 		}
 		left -= len(content)
-		versions[note.path] = contentETag([]byte(canonicalForETag(content)))
 		item := agentFolderNote{Path: note.path, Content: content}
 		if !note.mod.IsZero() {
 			item.Changed = note.mod.UnixMilli()
@@ -506,7 +509,7 @@ func folderCopy(ctx context.Context, scope *agentKnowledgeStorage, ns string, te
 	if len(parts) > 0 {
 		out.Notice = "Left out of this folder: " + strings.Join(parts, "; ") + "."
 	}
-	return out, versions
+	return out
 }
 
 // HandleNotes gives the runner that holds a call's lease the notes for it,
@@ -568,10 +571,9 @@ func (h *AgentsHandler) HandleNotes(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		var versions map[string]string
-		out, versions = folderCopy(caller.Context(), agentScope(h.store, caller, r, ns, roots), ns, agentTerms(job.question, agentEarlierMessages(ParseChat(string(data)), job.MessageID)))
+		out = folderCopy(caller.Context(), agentScope(h.store, caller, r, ns, roots), ns, agentTerms(job.question, agentEarlierMessages(ParseChat(string(data)), job.MessageID)))
 		out.Instruction = agentInstruction(&job, current, true)
-		h.setReadVersions(&job, versions)
+		out.Editable = current.CanWrite && agentCanWriteNote(&job)
 		return nil
 	})
 	if err != nil {

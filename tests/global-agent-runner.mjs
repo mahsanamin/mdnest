@@ -55,11 +55,11 @@ const server = createServer(async (req, res) => {
     delivered = true;
     res.end(JSON.stringify({ call: { id: 'call_fixture_1234567890', lease: 'lease_fixture_1234567890', timeoutSeconds: 300,
       agent: { handle: 'Expert', mode: 'login', cli: scenario === 'bad-cli' ? 'sh' : 'claude', model: agentModel },
-      context: { question: scenario, instruction: 'Reference only', knowledge: [{ path: 'Shared/a.md', title: 'A', content: 'Allowed reference.' }], files: ['Shared/a.md'] } } })); return;
+      context: { question: scenario, instruction: 'Reference only', knowledge: [{ path: 'Shared/a.md', title: 'A', content: 'Allowed reference.', etag: 'v1' }, { path: 'Shared/cut.md', title: 'Cut', content: 'Part', cut: true }], files: ['Shared/a.md'] } } })); return;
   }
   if (url.pathname === '/api/agents/notes') {
     assert.deepEqual(body, { id: 'call_fixture_1234567890', runner: body.runner, lease: 'lease_fixture_1234567890' });
-    res.statusCode = notesStatus; res.end(JSON.stringify(notesReply)); return;
+    res.statusCode = notesStatus; res.end(JSON.stringify({ ...notesReply, ...(scenario === 'edit' ? { editable: true } : {}) })); return;
   }
   if (url.pathname === '/api/agents/result') { results.push(body); res.end('{"ok":true}'); return; }
   res.statusCode = 404; res.end('{}');
@@ -94,7 +94,7 @@ if(kind==='check'||fs.existsSync(${JSON.stringify(join(dir, 'lapsed'))})){
  console.log(JSON.stringify({result:'OK',is_error:false}));process.exit(0);
 }
 let input='';process.stdin.on('data',c=>input+=c);process.stdin.on('end',()=>{
- const context=JSON.parse(input);if(context.instruction!=='Use the files'||context.knowledge||context.files||context.bestMatches[0].path!=='Shared/a.md'||!context.leftOut.includes('1 chat'))throw Error('wrong context');
+ const context=JSON.parse(input);if(context.instruction!=='Use the files'||JSON.stringify(context.knowledge)!==(context.question==='edit'?JSON.stringify([{path:'Shared/a.md',title:'A',content:'Allowed reference.',etag:'v1'}]):undefined)||context.files||context.bestMatches[0].path!=='Shared/a.md'||!context.leftOut.includes('1 chat'))throw Error('wrong context');
  if(fs.readFileSync('Shared/a.md','utf8')!=='Allowed reference.'||fs.readFileSync('Shared/sub/b.md','utf8')!=='Second note.'||fs.statSync('Shared/a.md').mtimeMs!==1760000000000)throw Error('the notes are not in the work folder');
  if(context.question==='max-turns'){console.log(JSON.stringify({is_error:true,subtype:'error_max_turns',result:null}));process.exit(1);}
  if(context.question==='unknown-model'){console.log(JSON.stringify({is_error:true,api_error_status:404,result:'not found'}));process.exit(1);}
@@ -181,6 +181,8 @@ try {
   console.log('PASS: a missing selected variable stops Claude, not the runner, so a service does not restart in a loop');
   r = await run('lapses'); assert.equal(r.code, 0, r.output); assert.equal(results[0].error, 'signed-out');
   console.log('PASS: a sign-in refused during a call is reported as a failure');
+  r = await run('edit'); assert.equal(results[0].answer, 'A safe fake answer.', r.output);
+  console.log('PASS: only for a note change, Claude also gets the notes the server supplied whole');
   r = await run('max-turns'); assert.equal(results[0].error, 'turns', r.output);
   console.log('PASS: running out of steps is reported as that, not as a general failure');
   agentModel = 'sonnet'; r = await run('success'); assert.equal(results[0].answer, 'A safe fake answer.', r.output);

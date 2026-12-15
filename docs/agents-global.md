@@ -112,9 +112,9 @@ starts with a write request such as "Create", "Edit" or "Update". Your own
 account must also be allowed to write that note. The server checks the path,
 policy and content before saving. It never accepts delete, move, chat,
 agent-definition or page-handle changes. An edit must name a note fully supplied
-in that call's context, or in the folder Claude searched, and still have the same
-read version, so a later human edit is not overwritten. A note that was cut
-cannot be edited.
+in that call's request and still have the same read version, so a later human
+edit is not overwritten. A note that was cut, or that Claude only found while
+searching its folder, cannot be edited. Name the note in your question.
 
 A Manual prompt cannot remove the external session's existing token rights.
 Its reply can use the same checked JSON proposal format described in the
