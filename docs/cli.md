@@ -404,7 +404,9 @@ regardless of the agent's knowledge folders or managed-write policy. See
 `serve --pass-env ANTHROPIC_AUTH_TOKEN,ANTHROPIC_BASE_URL` explicitly forwards
 only the named auth/endpoint variables to the restricted Claude child. The
 allowlist also includes `ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN`.
-Default: none. HOME, PATH, loader and execution variables are refused.
+Default: `CLAUDE_CODE_OAUTH_TOKEN` when it is set, nothing else. The runner does
+not use your normal Claude login, see
+[signing Claude in](agents-global.md#sign-claude-in-for-the-runner). HOME, PATH, loader and execution variables are refused.
 Logs and the catalogue show selected names, not values. The same option on
 `install-service` writes only the `MDNEST_AGENT_PASS_ENV` name selector; the
 service manager must provide the values at runtime. See

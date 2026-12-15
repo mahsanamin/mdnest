@@ -192,17 +192,28 @@ Agents shows the current workspace's status and the commands to run.
 
 By default each call starts Claude with no shell, file, MCP, skill or custom
 tools, in an empty working folder with a temporary `HOME`. User settings, hooks, plugins and
-instructions are not copied. Managed policy settings still apply. On macOS the
-CLI can use its Keychain sign-in. On Linux the runner copies only `~/.claude/.credentials.json` (or that file under
-`CLAUDE_CONFIG_DIR`) into the temporary home. Sign into Claude on the host
-first. The real Linux sign-in and credential-refresh flow is not confirmed;
-the isolated credential-file path is covered by fake-CLI tests. A missing
-sign-in leaves the agent unavailable rather than restoring the host's HOME.
-Host authentication and endpoint variables are not forwarded by default.
-A normal host `claude auth status` can report a login because of those values,
-so it does not prove that the isolated runner has a native sign-in. A connected
-runner with no isolated sign-in is shown as unavailable, not disconnected.
-An explicit forwarding option is described below.
+instructions are not copied. Managed policy settings still apply.
+
+#### Sign Claude in for the runner
+
+The runner does not use your normal Claude login and copies nothing from your
+Claude folder. Give it one of these where it starts:
+
+- **Claude subscription.** Run `claude setup-token`, then set
+  `CLAUDE_CODE_OAUTH_TOKEN` to the token it prints. The runner passes it to
+  Claude without a flag.
+- **API key (pay per use).** Set `ANTHROPIC_API_KEY` and start the runner with
+  `--pass-env ANTHROPIC_API_KEY`. Use this for an agent a team shares, so its
+  calls do not run on one person's subscription.
+
+At start the runner makes one very small test call with the smallest Claude
+model, because a token can look fine and still be refused. If the call fails,
+the runner stays connected, its agents show as not signed in, and it prints the
+steps above. It tries a refused sign-in again every five minutes. A changed
+variable needs a restart of the runner.
+
+Without `--pass-env`, `CLAUDE_CODE_OAUTH_TOKEN` is the only authentication
+variable passed on. An `ANTHROPIC_API_KEY` in the same environment is not used.
 
 The server rechecks the caller's token and current access before providing
 context and before posting the reply. It supplies the last 20 chat messages,
@@ -274,10 +285,12 @@ mdnest agent serve @work/engineering --pass-env ANTHROPIC_AUTH_TOKEN,ANTHROPIC_B
 ```
 
 The allowlist is `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`,
-`ANTHROPIC_BASE_URL` and `CLAUDE_CODE_OAUTH_TOKEN`. Nothing is selected by
-default. Unlisted variables stay out, including other allowed authentication
+`ANTHROPIC_BASE_URL` and `CLAUDE_CODE_OAUTH_TOKEN`. Without this option only
+`CLAUDE_CODE_OAUTH_TOKEN` is passed, when it is set. With it, exactly the names
+you list are passed, so list the token too if you need it. Unlisted variables stay out, including other allowed authentication
 variables. Other names, such as `HOME`, `PATH`, `NODE_OPTIONS`, `LD_*` and
-`DYLD_*`, are refused at startup. Selected values must be present and non-empty.
+`DYLD_*`, are refused at startup. If a selected value is missing or empty, the runner
+stays connected but starts no Claude, and says which name is missing.
 The empty HOME, empty working folder, tool restrictions and timeout do not change.
 This option applies only to Claude, never Codex or another command.
 
@@ -294,8 +307,8 @@ must supply the selected values at runtime. They are not copied from the
 installer's shell into the service file. For systemd, import already-set values
 with `systemctl --user import-environment ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL`.
 For launchd, arrange the selected values in the user service environment before
-starting it. A missing value stops startup instead of falling back to a broader
-environment. `--print` can generate the names-only service file without values.
+starting it. A missing value leaves the agents unavailable; the runner never
+falls back to a broader environment. `--print` can generate the names-only service file without values.
 
 ### Run the host runner as a user service
 

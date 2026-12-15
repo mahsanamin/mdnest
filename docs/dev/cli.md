@@ -6,7 +6,13 @@ The long form of the CLI rules in the root `AGENTS.md`. Read it before changing 
 
 The default named-agent runner uses the existing restricted Claude path. It
 keeps an empty temporary HOME, no tools or user configuration, the explicit
-optional auth-variable allowlist, and bounded process output. Never turn this
+optional auth-variable allowlist, and bounded process output. Sign-in is a token
+from the environment, never the operator's Claude folder: on macOS the Keychain
+is found through HOME, so with a temporary HOME the CLI falls back to whatever
+`.credentials.json` it sees, which can be an old revoked login, and refreshing a
+copy can change the operator's own sign-in. `claude auth status` says logged in
+for any token, so only a real call proves it. A sign-in problem must never exit
+the runner, or the service manager restarts it in a loop. Never turn this
 into the trusted path because a server job asks for it. The local operator must
 select `--trusted` or set `MDNEST_AGENT_TRUSTED=true` in the service configuration.
 

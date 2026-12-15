@@ -39,6 +39,7 @@ if(fs.readdirSync(process.cwd()).length)throw Error('working directory is not fr
 if(trusted&&process.env.HOST_TRUSTED_SENTINEL!=='normal-user-env')throw Error('normal environment missing');
 if(!trusted&&process.env.HOST_TRUSTED_SENTINEL)throw Error('default environment widened');
 if(cli==='codex'&&!trusted)throw Error('Codex started without explicit trust');
+if(!trusted&&args.includes('--system-prompt')){console.log('{"result":"OK","is_error":false}');process.exit(0);}
 const kind=args.includes('--help')?'help':args.includes('auth')||args.includes('login')?'auth':'model';
 fs.appendFileSync(${JSON.stringify(capture)},JSON.stringify({cli,kind,home:process.env.HOME,cwd:process.cwd(),pid:process.pid,args})+'\\n');
 if(kind==='help'){console.log('--tools --safe-mode --strict-mcp-config --setting-sources --no-session-persistence --permission-prompts --output-format --output-last-message --skip-git-repo-check --ephemeral');process.exit(0);}
@@ -56,7 +57,7 @@ for (const cli of ['claude', 'codex']) await writeFile(join(bin, cli), fake, { m
 async function waitFor(check, message) { const end = Date.now() + 10000; while (Date.now() < end) { if (await check()) return; await new Promise((r) => setTimeout(r, 20)); } throw Error(message); }
 async function run(mode, args = [], stopAfterRegistration = false, serviceTrust = '') {
   scenario = mode; delivered = false; registrations = []; results = []; await writeFile(capture, '');
-  const child = spawn('bash', [join(root, 'mdnest'), 'agent', 'serve', '@fixture/notes', '--once', ...args], { cwd: root, env: { ...process.env, HOME: home, PATH: bin + ':' + process.env.PATH, NODE_OPTIONS: '', MDNEST_AGENT_SKILLS: '0', MDNEST_AGENT_PASS_ENV: '', MDNEST_AGENT_TRUSTED: serviceTrust, HOST_TRUSTED_SENTINEL: 'normal-user-env' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn('bash', [join(root, 'mdnest'), 'agent', 'serve', '@fixture/notes', '--once', ...args], { cwd: root, env: { ...process.env, HOME: home, PATH: bin + ':' + process.env.PATH, NODE_OPTIONS: '', MDNEST_AGENT_SKILLS: '0', MDNEST_AGENT_PASS_ENV: '', CLAUDE_CODE_OAUTH_TOKEN: '', MDNEST_AGENT_TRUSTED: serviceTrust, HOST_TRUSTED_SENTINEL: 'normal-user-env' }, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = ''; child.stdout.on('data', b => output += b); child.stderr.on('data', b => output += b);
   const done = new Promise((resolve) => child.once('close', resolve));
   const timer = setTimeout(() => child.kill('SIGTERM'), 15000);

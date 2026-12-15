@@ -44,7 +44,9 @@ chat cannot read it through the queue. The caller's token and live grants are
 revalidated before context is built and again before the reply; token revocation
 cancels pending work. Caller and runner tokens never enter the AI child's
 context or environment. By default, provider authentication and endpoint
-variables are excluded too. An operator can explicitly select only
+variables are excluded too, except `CLAUDE_CODE_OAUTH_TOKEN` when it is set in
+the runner's environment. Nothing is copied from the operator's Claude folder.
+An operator can explicitly select only
 `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` or
 `CLAUDE_CODE_OAUTH_TOKEN` with `agent serve --pass-env`. These values reach only
 the restricted Claude child. Names not selected stay out; execution, loader,
