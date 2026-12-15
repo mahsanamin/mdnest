@@ -137,6 +137,8 @@ type chatResponse struct {
 	// AskAgent names the one workspace agent an ask-chat belongs to, so the
 	// page shows cards only for it (agents_chatflow.go). Agents on only.
 	AskAgent string `json:"askAgent,omitempty"`
+	// AskPrivate is false when an ask-chat was opened up to the workspace.
+	AskPrivate bool `json:"askPrivate,omitempty"`
 }
 
 func chatTitle(doc ChatDoc, relPath string) string {
@@ -301,10 +303,16 @@ func (h *ChatHandler) read(w http.ResponseWriter, r *http.Request) {
 	you, _, _ := h.authorFor(r, "")
 	var agentCalls []AgentCallState
 	var canPost *bool
-	askAgent := ""
+	askAgent, askPrivate := "", false
 	if h.globalAgents != nil {
 		agentCalls = h.globalAgents.CallStates(r, ns, relPath)
-		askAgent = askChatOwner(string(data))
+		if askAgent = askChatOwner(string(data)); askAgent != "" {
+			askPrivate = h.members == nil
+			if h.members != nil {
+				members, err := h.members.Members(ns, "/"+relPath)
+				askPrivate = err == nil && len(members) > 0
+			}
+		}
 		allowed := middleware.UserFromContext(r.Context()) == nil
 		if pc := middleware.CheckerFrom(r.Context()); pc != nil {
 			allowed = pc.CheckWrite(r, ns, "/"+relPath)
@@ -315,7 +323,7 @@ func (h *ChatHandler) read(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(chatResponse{Namespace: ns, Path: relPath, Title: chatTitle(doc, relPath),
 		Description: doc.Description, Count: len(doc.Messages), Messages: msgs, You: you,
 		Working: h.status.list(ns, relPath, h.now()), Contexts: h.status.contexts(ns, relPath, h.now()),
-		Agents: agentsOrEmpty(doc.Agents), Prompts: ChatPrompts(string(data)), Owner: ChatOwner(string(data)), CanDelete: mayRemoveChat(r, ns, string(data)), Room: coordination, AgentCalls: agentCalls, CanPost: canPost, AskAgent: askAgent})
+		Agents: agentsOrEmpty(doc.Agents), Prompts: ChatPrompts(string(data)), Owner: ChatOwner(string(data)), CanDelete: mayRemoveChat(r, ns, string(data)), Room: coordination, AgentCalls: agentCalls, CanPost: canPost, AskAgent: askAgent, AskPrivate: askPrivate})
 }
 
 // formatChatMessageText is the terminal rendering the CLI prints verbatim, so
@@ -899,6 +907,8 @@ type ChatSummary struct {
 	// Owner and CanDelete as in chatResponse.
 	Owner     string `json:"owner,omitempty"`
 	CanDelete bool   `json:"canDelete"`
+	// AskAgent as in chatResponse: the one agent of an ask-chat. Agents on only.
+	AskAgent string `json:"askAgent,omitempty"`
 }
 
 // chatIndex remembers, per file, whether it is a chat and its summary, keyed
@@ -963,6 +973,9 @@ func (h *ChatHandler) HandleList(w http.ResponseWriter, r *http.Request) {
 			if h.canRead(r, ns, "/"+c.Path) {
 				_, c.Private = private[strings.ToLower("/"+c.Path)] // keys are lowercased
 				c.CanDelete = mayRemoveOwnedBy(r, ns, c.Owner)
+				if h.globalAgents == nil {
+					c.AskAgent = ""
+				}
 				chats = append(chats, c)
 			}
 		}
@@ -1049,7 +1062,7 @@ func (h *ChatHandler) summarize(ctx context.Context, ns, relPath string) (ChatSu
 		return ChatSummary{}, false
 	}
 	doc := ParseChat(string(data))
-	sum := ChatSummary{Namespace: ns, Path: relPath, Title: chatTitle(doc, relPath), Count: len(doc.Messages), Owner: ChatOwner(string(data))}
+	sum := ChatSummary{Namespace: ns, Path: relPath, Title: chatTitle(doc, relPath), Count: len(doc.Messages), Owner: ChatOwner(string(data)), AskAgent: askChatOwner(string(data))}
 	if n := len(doc.Messages); n > 0 {
 		last := doc.Messages[n-1]
 		sum.LastAuthor, sum.LastTime, sum.LastText = last.Author, last.Time, chatPreview(last.Text)

@@ -109,12 +109,18 @@ function score(q, text) {
   const why = [], answer = plain(text);
   for (const p of q.all || []) if (!says(answer, p)) why.push('missing ' + p);
   for (const p of q.none || []) if (says(answer, p)) why.push('has ' + p);
+  if (q.maxLength && answer.length > q.maxLength) why.push(`longer than ${q.maxLength} characters`);
   if (q.absent && !(notThere(answer) && /note|folder|knowledge|material|context|information|find|found|contain|mention/i.test(answer))) why.push('does not say it is not in the notes');
   return { ok: why.length === 0, why: why.join('; '), cited: q.cites ? answer.includes(q.cites) : null };
 }
+// Messages from yesterday, with a failed call marked as the server marks it.
+const earlier = (q) => (q.before || []).map(([author, text], i) => {
+  const failed = author === 'System', meta = failed ? { globalAgentError: 'Guide' } : null;
+  return `\n#### ${author} · ${new Date(Date.now() - 86400e3 + i * 5000).toISOString().replace(/\.\d+/, '')}\n<!-- mdnest:msg id="m_before${String(i).padStart(18, '0')}" type="${failed ? 'error' : ''}" reply_to="" meta="${JSON.stringify(meta).replace(/"/g, '&#34;')}" -->\n\n${text}\n`;
+}).join('');
 async function ask(q, run) {
   const path = `Chats/${q.id}-${run}.md`, began = Date.now();
-  await writeFile(join(notes, 'quality', path), '---\nmdnest-chat: true\n---\n'); await chmod(join(notes, 'quality', path), 0o666);
+  await writeFile(join(notes, 'quality', path), '---\nmdnest-chat: true\n---\n' + earlier(q)); await chmod(join(notes, 'quality', path), 0o666);
   for (const line of q.history || []) await api('POST', 'chat', { path }, line);
   const asked = await api('POST', 'agents/ask', { path, handle: 'Guide' }, q.ask);
   for (;;) {

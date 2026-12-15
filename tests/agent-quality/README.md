@@ -22,7 +22,8 @@ often it linked the right note. To compare two versions, pass `--cli` (the
 `mdnest` script to run) and `--image` (a backend image).
 
 A question passes when the answer has every text in `all` and none of the texts
-in `none`. `absent` questions pass when the answer says the notes do not hold
+in `none`, and is not longer than `maxLength`. `before` holds messages that were
+already in the chat, such as an old error. `absent` questions pass when the answer says the notes do not hold
 it. Read the answers in the `--out` file before you trust a score: the check is
 only a text match, and a model answers a little differently each time.
 

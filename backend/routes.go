@@ -62,6 +62,7 @@ func registerContentRoutes(mux *http.ServeMux, c contentRoutes) {
 		mux.Handle("/api/agents/test", auth(http.HandlerFunc(c.agents.HandleTest)))
 		mux.Handle("/api/agents/ask", auth(invalidateSearch(http.HandlerFunc(c.agents.HandleAsk))))
 		mux.Handle("/api/agents/memory", auth(invalidateSearch(http.HandlerFunc(c.agents.HandleMemory))))
+		mux.Handle("/api/agents/ask-chat", auth(invalidateSearch(http.HandlerFunc(c.agents.HandleAskChat))))
 		mux.Handle("/api/agents/selection", auth(invalidateSearch(http.HandlerFunc(c.agents.HandleSelection))))
 	}
 

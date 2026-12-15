@@ -342,3 +342,36 @@ func TestAgentsSelectionGrantRevocationIsRespectedAndDeleteCleansIt(t *testing.T
 		t.Fatal("selection silently restored a revoked grant")
 	}
 }
+
+// "Ask X in its own chat" opens the same private chat a selection would, with
+// the same checks, and posts nothing.
+func TestAgentsAskChatOpensThePrivateChatAndPostsNothing(t *testing.T) {
+	ts, grants, reader := selectionFixture(t)
+	open := func(token, source, handle string) (int, string) {
+		return ts.do(token, "POST", "/api/agents/ask-chat?ns=alpha&path="+source+"&handle="+handle, nil, "")
+	}
+	if code, _ := open(reader, "Private/p.md", "Expert"); code != 403 {
+		t.Fatalf("opened from an unreadable note: %d", code)
+	}
+	if code, _ := open(reader, "Shared/a.md", "Nobody"); code != 404 {
+		t.Fatalf("unknown agent: %d", code)
+	}
+	code, body := open(reader, "Shared/a.md", "Expert")
+	if code != 200 || askChatPath(t, body) != "Chats/ask-Expert-2.md" || countAskGrants(grants) != 1 {
+		t.Fatalf("not opened: %d %s", code, body)
+	}
+	code, chat := ts.do(reader, "GET", "/api/chat?ns=alpha&path=Chats/ask-Expert-2.md", nil, "")
+	if code != 200 || !strings.Contains(chat, `"count":0`) || !strings.Contains(chat, `"askPrivate":true`) {
+		t.Fatalf("not an empty private chat: %d %s", code, chat)
+	}
+	if code, _ = ts.do(jwtFor(t, uidOwen, "superadmin", nil), "GET", "/api/chat?ns=alpha&path=Chats/ask-Expert-2.md", nil, ""); code != 403 {
+		t.Fatalf("another account read it: %d", code)
+	}
+	if code, body = open(reader, "Shared/a.md", "Expert"); code != 200 || countAskGrants(grants) != 1 {
+		t.Fatalf("not reused: %d %s", code, body)
+	}
+	code, body = selectionAsk(t, ts, reader, "Shared/a.md")
+	if code != 200 || askChatPath(t, body) != "Chats/ask-Expert-2.md" {
+		t.Fatalf("a selection does not share it: %d %s", code, body)
+	}
+}

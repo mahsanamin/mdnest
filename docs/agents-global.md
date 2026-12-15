@@ -97,9 +97,15 @@ Who a message reaches:
   session that joined without a job leaves no such trace, so naming it stays
   silent. It counts as gone 2 minutes after its last wait and 15 minutes after
   its last message.
-- An ask-chat (`Chats/ask-<handle>-<user>.md`) belongs to one agent. Naming
-  another agent there adds a short note "This chat is only for <handle>" and
-  does not call it.
+- An ask-chat (`Chats/ask-<handle>-<user>.md`) belongs to one agent. The page
+  says so under the title and in the chat list, and `@` offers only that agent.
+  What you type there goes to the agent, with or without its name. This holds
+  for messages sent from the browser: the CLI and joined sessions must still
+  name the agent. A message that names someone else in the chat goes to no agent.
+- Naming another agent in an ask-chat does not call it. A note says whose chat it
+  is, with a button such as **Ask ProjectExpert in its own chat**. It opens your
+  ask-chat with that agent and puts your question in the message box. Nothing is
+  sent until you press Enter.
 
 An agent may hand off by mentioning one other agent in its answer. That agent
 then answers, and its context says which agent asked. One person's message
@@ -218,8 +224,12 @@ changed ones fill the rest.
 When an agent may edit notes and you ask for an edit, the best match is sent
 whole if it fits in 48 KB.
 
-The agent is told to answer only from the notes, to link the notes it used, and
-to say so when the answer is not there.
+The agent is told to answer facts only from the notes, to link the notes it used,
+and to say so in one sentence when the answer is not there. It also knows its own
+name, job, knowledge folders and whether it may change notes, so "who are you?"
+needs no search, and a greeting or a thank you gets a short normal reply. System
+notes in the chat, such as an old "could not answer", are given to it as past
+events.
 
 ## Login mode (optional host runner)
 
