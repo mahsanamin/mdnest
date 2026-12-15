@@ -105,8 +105,13 @@ func splitAgentKnowledge(value string) []string {
 // "everything". Each read, managed write and memory check scopes itself with
 // this list and agentFolderOf, so they cannot drift apart.
 func agentKnowledgeFolders(value string) ([]string, error) {
+	folders := splitAgentKnowledge(value)
+	// Before the pairwise checks, so a huge hand-written list stays cheap.
+	if len(folders) > agentFolderLimit {
+		return nil, errors.New("an agent can have at most " + strconv.Itoa(agentFolderLimit) + " knowledge folders")
+	}
 	var roots []string
-	for _, folder := range splitAgentKnowledge(value) {
+	for _, folder := range folders {
 		if cleaned := path.Clean(folder); cleaned == "." || cleaned == "/" {
 			return nil, errAgentNeedsFolder
 		}
@@ -128,9 +133,6 @@ func agentKnowledgeFolders(value string) ([]string, error) {
 	}
 	if len(roots) == 0 {
 		return nil, errAgentNeedsFolder
-	}
-	if len(roots) > agentFolderLimit {
-		return nil, errors.New("an agent can have at most " + strconv.Itoa(agentFolderLimit) + " knowledge folders")
 	}
 	return roots, nil
 }

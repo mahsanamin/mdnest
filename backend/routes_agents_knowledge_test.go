@@ -40,6 +40,7 @@ func TestAgentsSaveNeedsValidKnowledgeFolders(t *testing.T) {
 		{"child after parent", "Shared // Shared/Docs", "Shared/Docs is already inside Shared; keep only Shared"},
 		{"parent after child", "Shared/Docs // Shared", "Shared/Docs is already inside Shared; keep only Shared"},
 		{"six folders", "A // B // C // D // E // F", "at most 5"},
+		{"too many is said before duplicates", strings.Repeat("A // ", 50) + "A", "at most 5"},
 	}
 	admin := func(t *testing.T) (*testServer, string) {
 		ts := newTestServer(t, false, withAgents)
