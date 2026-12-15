@@ -126,6 +126,10 @@ export const KNOWLEDGE_LIMIT = 5;
 // The server lists at most 256 note names for a question (and reads 8 notes),
 // so past this number some notes cannot even be seen by name.
 export const KNOWLEDGE_NOTE_WARNING = 256;
+// In Login mode Claude searches a copy of the notes, this many at most
+// (agents_knowledge.go agentFolderNotes).
+export const KNOWLEDGE_SEARCH_WARNING = 1000;
+export const searchesNotes = (agent) => agent?.mode === 'login' && agent?.cli !== 'codex';
 
 const cleanFolder = (value) => value.trim().replace(/^[/.]+$/, '').replace(/^\/+|\/+$/g, '');
 export const splitKnowledge = (value) => [...new Set(String(value || '').split('//').map(cleanFolder).filter(Boolean))];
@@ -172,8 +176,8 @@ export function addKnowledge(picked, value) {
 
 export const noteCount = (n) => `${n.toLocaleString('en-US')} ${n === 1 ? 'note' : 'notes'}`;
 
-export function knowledgeWarning(folders, picked) {
+export function knowledgeWarning(folders, picked, searches = false) {
   const total = folders.filter((f) => picked.includes(f.value)).reduce((sum, f) => sum + f.notes, 0);
-  if (total <= KNOWLEDGE_NOTE_WARNING) return '';
-  return `${picked.length === 1 ? 'This folder holds' : 'These folders hold'} ${noteCount(total)}. The agent reads at most 8 notes per question, so it may miss things. Narrower folders give better answers.`;
+  if (total <= (searches ? KNOWLEDGE_SEARCH_WARNING : KNOWLEDGE_NOTE_WARNING)) return '';
+  return `${picked.length === 1 ? 'This folder holds' : 'These folders hold'} ${noteCount(total)}. The agent ${searches ? `can search at most ${noteCount(KNOWLEDGE_SEARCH_WARNING)}` : 'reads at most 8 notes'} per question, so it may miss things. Narrower folders give better answers.`;
 }

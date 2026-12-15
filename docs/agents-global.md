@@ -35,9 +35,12 @@ the path. Picked folders show above the field; remove one with its **x**.
   the editor, picking a parent replaces the folders inside it.
 - A workspace with all its notes at the root cannot have an agent yet. Move the
   notes the agent should read into a folder first.
-- A warning appears when the picked folders hold more than 256 notes. The agent
-  reads at most 8 notes per question and sees at most 256 note names, so in a
-  large folder it may miss things. You can still save.
+- A warning appears when the picked folders hold more notes than the agent can
+  look through: 1,000 notes in Login mode with Claude, 256 note names in the
+  other modes. You can still save.
+- Chats inside a knowledge folder are not knowledge. An agent would otherwise
+  find its own old answers, or quote a private chat in another one. The chat
+  the question is asked in is always supplied.
 - A folder that was moved or deleted is marked missing and skipped. The other
   folders still work. When all of them are missing, the agent is unavailable.
 - An agent note with no folder does not run. The list shows "choose a knowledge
@@ -109,8 +112,9 @@ starts with a write request such as "Create", "Edit" or "Update". Your own
 account must also be allowed to write that note. The server checks the path,
 policy and content before saving. It never accepts delete, move, chat,
 agent-definition or page-handle changes. An edit must name a note fully supplied
-in that call's context and still have the same read version, so a later human
-edit is not overwritten. Truncated notes cannot be edited.
+in that call's context, or in the folder Claude searched, and still have the same
+read version, so a later human edit is not overwritten. A note that was cut
+cannot be edited.
 
 A Manual prompt cannot remove the external session's existing token rights.
 Its reply can use the same checked JSON proposal format described in the
@@ -170,6 +174,28 @@ these managed proposals; see [Trusted runner](#trusted-runner-explicit-opt-in).
 Memory is visible to every namespace reader, so never ask it to remember secrets.
 The model may decline or omit a proposal; check the saved memory if it matters.
 
+## Which notes an agent gets
+
+For each question the server looks through the agent's knowledge folders once
+and ranks every note the person asking may read. Words from the question count
+most, and words from the two messages before it count a little, so "and who owns
+it?" still finds the right note. Words that many notes share count less. A match
+in a file name or heading counts more. When few notes match, the most recently
+changed ones fill the rest.
+
+| | Login mode with Claude | OpenRouter, and trusted runners |
+|---|---|---|
+| How Claude or the model reads | searches a temporary copy of the notes | gets the best notes in the request |
+| Notes | 1,000, 10 MB in total, 1 MB each | 8 notes, 48 KB in total, about 8 KB each |
+| Over the limit | best matches and newest notes are copied, and Claude is told how many are missing | long notes are cut to the sections that match, with a mark where text is missing and a list of the note's headings |
+| Other notes | | up to 256 note names and the 20 newest notes with their dates |
+
+When an agent may edit notes and you ask for an edit, the best match is sent
+whole if it fits in 48 KB.
+
+The agent is told to answer only from the notes, to link the notes it used, and
+to say so when the answer is not there.
+
 ## Login mode (optional host runner)
 
 The backend cannot use your host's signed-in CLI from inside Docker. Run this
@@ -190,9 +216,27 @@ The runner sends a heartbeat every 30 seconds. After 90 seconds without one,
 Login agents show that no supported signed-in runner is connected. Settings >
 Agents shows the current workspace's status and the commands to run.
 
-By default each call starts Claude with no shell, file, MCP, skill or custom
-tools, in an empty working folder with a temporary `HOME`. User settings, hooks, plugins and
-instructions are not copied. Managed policy settings still apply.
+By default each call starts Claude in a new temporary folder that holds only a
+copy of the notes it may read, at the same paths. Claude can search and read
+that folder, and nothing else on the machine. It has no shell, no web access, no
+way to change files, no MCP servers, skills or custom tools, and a temporary
+`HOME`. User settings, hooks, plugins and instructions are not copied. Managed
+policy settings still apply. The folder is deleted after the call.
+
+- **Some files are left out:** folders whose name starts with a dot, and notes
+  named `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `GEMINI.md`, because AI
+  tools read those as instructions. Claude is told their names, so it can say
+  that it did not read them. Chats and notes over 1 MB are left out too, and
+  Claude is told how many.
+- **Model:** the agent's **Model** field is passed to Claude, for example
+  `sonnet` or `haiku`. Empty uses the CLI's default.
+- **Steps and cost:** a call stops after 25 steps, or when the CLI estimates
+  that it has cost USD 1. The CLI makes that estimate on your machine, so a call
+  can end a little above it. Do not treat it as a spending limit; set one with
+  your provider.
+- **Version:** the runner needs Claude Code 2.1.314 or newer. With an older
+  version, or one without every option that restricts it, Login mode is
+  unavailable. It never runs with fewer restrictions.
 
 #### Sign Claude in for the runner
 
@@ -216,10 +260,11 @@ Without `--pass-env`, `CLAUDE_CODE_OAUTH_TOKEN` is the only authentication
 variable passed on. An `ANTHROPIC_API_KEY` in the same environment is not used.
 
 The server rechecks the caller's token and current access before providing
-context and before posting the reply. It supplies the last 20 chat messages,
-a bounded list of knowledge paths and up to eight relevant notes, at most
-48 KB of note text. These are totals across all knowledge folders, which take
-turns so a large one does not crowd out the others. No mdnest token is given to the AI child. The child has
+context, before handing over the notes and before posting the reply. It supplies
+the last 20 chat messages and the notes described in
+[Which notes an agent gets](#which-notes-an-agent-gets). The limits are totals
+across all knowledge folders, which take turns so a large one does not crowd out
+the others. No mdnest token is given to the AI child. The child has
 five minutes to answer; process-group cleanup also stops its descendants.
 One call runs per agent, up to ten more wait, and the host starts at most two
 AI children. Errors and queue limits produce a short system message.
@@ -227,7 +272,7 @@ AI children. Errors and queue limits produce a short system message.
 Calls and leases are kept in memory, so a server restart cancels pending work.
 Mention the agent again after a restart. The child returns text or a bounded
 JSON proposal; only the server can apply an allowed memory or note update.
-In the default runner no file or shell tools are enabled for this. Codex needs
+In the default runner Claude cannot write files for this. Codex needs
 an explicitly trusted runner, described below. There is no container runner or
 container dependency. The abandoned container probe is recorded in
 [the CLI development notes](dev/cli.md#login-runner-modes).
@@ -351,8 +396,11 @@ configured host when someone calls the agent. Use HTTPS outside loopback and
 check that provider's retention and privacy terms. The server refuses redirects
 so credentials do not follow a response to another host.
 
-The server reuses the caller-scoped context builder: up to eight relevant
-knowledge notes, at most 48 KB, and the last 20 chat messages. No tools are
+The server sends the notes described in
+[Which notes an agent gets](#which-notes-an-agent-gets) and the last 20 chat
+messages. The model may ask once for up to 4 more notes from the list of names
+it was given. The server reads them with the same access check and sends a
+second request, so one question can use two requests of the daily limit. No tools are
 sent to the provider, and a tool-call response is refused. A JSON memory or
 note proposal uses the same server checks as Login mode. Caller-writable memory
 stays in reference context, not in the provider's system instruction.

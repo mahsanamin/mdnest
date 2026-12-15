@@ -3,7 +3,7 @@ import { copyPlainText } from '../mermaid-text.js';
 import { shellQuote } from '../chat.js';
 import { listAgents, saveAgent, askAgent, askSelection } from './agentsApi.js';
 import { getTree } from '../api.js';
-import { agentNote, manualPrompt, agentCallView, agentTargets, agentStatusLine, knowledgeFolders, knowledgeOptions, splitKnowledge, joinKnowledge, addKnowledge, knowledgeWarning, noteCount } from './agents.js';
+import { agentNote, manualPrompt, agentCallView, agentTargets, agentStatusLine, knowledgeFolders, knowledgeOptions, splitKnowledge, joinKnowledge, addKnowledge, knowledgeWarning, searchesNotes, noteCount } from './agents.js';
 import { mascots, mascotStates } from './mascots/index.js';
 import { JOB_PRESETS, applyJob, jobById } from '../chatRoles.js';
 import { sanitizeSvg } from '../sanitize.js';
@@ -61,7 +61,7 @@ function TrustedRunner({ runner }) {
 function ForwardedCredentials({ runner }) {
   const allowed = ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_OAUTH_TOKEN'];
   const names = Array.isArray(runner?.forwardedEnv) ? runner.forwardedEnv.filter((name) => allowed.includes(name)) : [];
-  return names.length ? <p className="agents-warning">A connected Claude runner uses explicitly forwarded credentials: <code>{names.join(', ')}</code>. Values are not shared.</p> : null;
+  return names.length ? <p className="agents-warning">A connected Claude runner uses these credentials from its environment: <code>{names.join(', ')}</code>. Values are not shared.</p> : null;
 }
 
 export function AgentsSettings({ ns, serverAlias }) {
@@ -87,7 +87,7 @@ export function AgentsSettings({ ns, serverAlias }) {
     {error && <p role="alert">{error}</p>}
     <p>An admin runs the host runner on a machine with Node 22 or newer and a signed-in Claude CLI. The runner account needs read access to the chat and its knowledge notes. Invite that account to private chats.</p>
     {commands.map((command) => <p className="agent-runner-command" key={command}><code>{command}</code><button className="agents-btn" onClick={() => copy(command)}>{copied === command ? 'Copied' : 'Copy command'}</button></p>)}
-    <p>The first command stays in your terminal. The second installs a macOS launchd or Linux systemd user service. Every call starts in a fresh working folder and has a five-minute limit. By default Claude uses a temporary HOME with tools disabled. Codex is unavailable without an explicitly trusted runner. Trusted mode uses the operator's real HOME, normal sign-in, tools, sandbox and approvals.</p>
+    <p>The first command stays in your terminal. The second installs a macOS launchd or Linux systemd user service. Every call starts in a fresh working folder and has a five-minute limit. By default Claude uses a temporary HOME and can only search and read a temporary copy of the notes. Codex is unavailable without an explicitly trusted runner. Trusted mode uses the operator's real HOME, normal sign-in, tools, sandbox and approvals.</p>
   </section>;
 }
 
@@ -142,7 +142,7 @@ const emptyAgent = { handle: '', title: '', mascot: 'owl', mode: 'manual', cli: 
 
 // Knowledge folder picker: picked folders as removable chips, and a combobox
 // over the workspace's folders (the tree the admin can read) that adds another.
-function KnowledgePicker({ ns, value, onChange }) {
+function KnowledgePicker({ ns, value, onChange, searches }) {
   const [folders, setFolders] = useState(null);
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
@@ -188,7 +188,7 @@ function KnowledgePicker({ ns, value, onChange }) {
     : folders === null ? 'Loading folders...'
     : folders.length === 0 ? 'This workspace has no folders yet. Put its notes in a folder first: an agent only reads from folders.'
     : options.length === 0 ? (query.trim() ? `No folder matches "${query.trim()}".` : 'Every folder is picked.') : '';
-  const warning = folders ? knowledgeWarning(folders, picked) : '';
+  const warning = folders ? knowledgeWarning(folders, picked, searches) : '';
   return <div className="agents-knowledge">
     {picked.length > 0 && <ul className="agents-knowledge-picked" aria-label="Picked folders">
       {picked.map((p) => <li key={p} data-missing={missing(p)}><span>{p}{missing(p) && ' (missing)'}</span><button type="button" aria-label={`Remove ${p}`} onClick={() => remove(p)}>×</button></li>)}
@@ -281,8 +281,8 @@ export default function Agents({ ns, onClose, onSaved }) {
         <label>Title<input value={form.title} onChange={(e) => field('title', e.target.value)} maxLength={160} /></label>
         <label>Run mode<select value={form.mode} onChange={(e) => field('mode', e.target.value)}><option value="manual">Manual (copy a prompt)</option><option value="login">Login (host runner)</option><option value="openrouter">OpenRouter</option><option value="">Off</option>{!['manual','login','openrouter',''].includes(form.mode) && <option value={form.mode}>{form.mode} (unknown)</option>}</select></label>
         {form.mode === 'login' && <label>CLI<select value={form.cli} onChange={(e) => field('cli', e.target.value)}><option value="claude">Claude</option><option value="codex">Codex</option></select></label>}
-        {form.mode === 'openrouter' && <label>Model<input value={form.model} onChange={(e) => field('model', e.target.value)} placeholder="A model from the install's allowlist" /></label>}
-        <div className="agents-field"><span>Knowledge folders</span><KnowledgePicker ns={ns} value={form.knowledge} onChange={(v) => field('knowledge', v)} /><small id="agents-knowledge-help">The folders in this workspace the agent reads notes from, up to 5. It only uses notes the person asking can read.</small></div>
+        {(form.mode === 'openrouter' || searchesNotes(form)) && <label>Model<input value={form.model} onChange={(e) => field('model', e.target.value)} placeholder={form.mode === 'openrouter' ? "A model from the install's allowlist" : "Empty uses Claude's default, or e.g. sonnet"} /></label>}
+        <div className="agents-field"><span>Knowledge folders</span><KnowledgePicker ns={ns} value={form.knowledge} searches={searchesNotes(form)} onChange={(v) => field('knowledge', v)} /><small id="agents-knowledge-help">The folders in this workspace the agent reads notes from, up to 5. It only uses notes the person asking can read.</small></div>
       </div>
       <fieldset><legend>Mascot</legend><div className="agents-mascots">{mascotChoices.map((id) => <button type="button" key={id} aria-label={id} aria-pressed={form.mascot === id} title={id} onClick={() => field('mascot', id)}><Mascot id={id} size={32} /></button>)}</div><Mascot id={form.mascot} size={96} /></fieldset>
       <JobPresets form={form} setForm={setForm} />

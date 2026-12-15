@@ -379,8 +379,9 @@ mdnest agent install-service @work/engineering
 ```
 
 `serve` needs Node 22 or newer and a signed-in CLI on the host. By default it
-uses restricted Claude in an empty working folder and temporary HOME, with all
-tools and MCP disabled,
+uses restricted Claude (version 2.1.314 or newer) that can only search and read a
+temporary copy of the notes the caller may read, with a temporary HOME, no shell,
+web, writing or MCP,
 a five-minute child timeout and process-group cleanup. The runner's account
 must manage the namespace and be able to read the chat and knowledge. The
 server still filters every note through the caller's access. It sends a
