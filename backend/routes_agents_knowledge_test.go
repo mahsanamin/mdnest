@@ -71,11 +71,14 @@ func TestAgentsSaveNeedsValidKnowledgeFolders(t *testing.T) {
 		{"note edit", "PUT", "/api/note?ns=alpha&path=Agents/Expert.md"},
 		{"move in", "POST", "/api/move?ns=alpha&from=Staged.md&to=Agents/Staged.md"},
 		{"upload", "UPLOAD", "/api/upload?ns=alpha&path=Agents/placeholder"},
+		{"copy in", "COPY", "Staged.md"},
+		{"copy of a folder", "COPY", "Staging"},
 	} {
 		t.Run("through "+p.name, func(t *testing.T) {
 			ts, token := admin(t)
 			seedAgent(t, ts, "alpha", "Agents/Expert.md", agentDefinition)
 			seedAgent(t, ts, "alpha", "Staged.md", strings.Replace(noLine, "handle: Expert", "handle: Staged", 1))
+			seedAgent(t, ts, "alpha", "Staging/Deep/One.md", strings.Replace(noLine, "handle: Expert", "handle: Deep", 1))
 			var body io.Reader = strings.NewReader(noLine)
 			method, kind := p.method, "text/plain"
 			if method == "UPLOAD" {
@@ -86,8 +89,16 @@ func TestAgentsSaveNeedsValidKnowledgeFolders(t *testing.T) {
 				mw.Close()
 				body, method, kind = &form, http.MethodPost, mw.FormDataContentType()
 			}
-			code, out := ts.do(token, method, p.url, body, kind)
+			url := p.url
+			if method == "COPY" {
+				body = strings.NewReader(`{"mode":"copy","from":{"ns":"alpha","path":"` + p.url + `"},"to":{"ns":"alpha","path":"Agents/Copied` + filepath.Ext(p.url) + `"}}`)
+				method, url, kind = http.MethodPost, "/api/transfer", "application/json"
+			}
+			code, out := ts.do(token, method, url, body, kind)
 			refused(t, code, out, needsFolder)
+			if copied, _ := filepath.Glob(filepath.Join(ts.root, "alpha/Agents/Copied*")); len(copied) != 0 {
+				t.Fatalf("the refused copy left %v", copied)
+			}
 		})
 	}
 	// One folder, five folders, and names holding a comma or a bar all save.
@@ -280,17 +291,66 @@ func TestAgentsManagedWriteWorksInEveryKnowledgeFolder(t *testing.T) {
 	}
 }
 
-// Memory needs write access to one of the folders, in any position.
-func TestAgentsMemoryNeedsWriteOnOneKnowledgeFolder(t *testing.T) {
-	for knowledge, want := range map[string]int{"Private // Shared": 200, "Private // ChatGifs": 403} {
-		ts, caller, runner := runnerFixture(t, knowledge)
-		registerAgentRunner(t, ts, runner)
-		askAgent(t, ts, caller, "Remember that the review is Friday")
-		call := claimAgent(t, ts, runner)
-		encoded, _ := json.Marshal(map[string]string{"id": call.ID, "runner": testAgentRunner, "lease": call.Lease, "fact": "The review is Friday."})
-		code, body := ts.do(runner, "POST", "/api/agents/memory?ns=alpha", strings.NewReader(string(encoded)), "application/json")
-		if code != want {
-			t.Fatalf("%s: %d %s", knowledge, code, body)
+// The task endpoints rewrite the whole note, so they check an agent note's
+// folders too: no edit goes through while the folder is missing, and the same
+// edits work once there is one.
+func TestAgentsTaskEditsNeedAKnowledgeFolder(t *testing.T) {
+	const line = "- [ ] Check the plan"
+	for _, p := range []struct{ name, method, url, body string }{
+		{"tick", "PATCH", "/api/tasks?ns=alpha&path=Agents/Expert.md", `{"line":%d,"raw":"` + line + `","checked":true}`},
+		{"retitle", "PATCH", "/api/tasks?ns=alpha&path=Agents/Expert.md", `{"line":%d,"raw":"` + line + `","text":"Check it"}`},
+		{"delete", "DELETE", "/api/tasks?ns=alpha&path=Agents/Expert.md", `{"line":%d,"raw":"` + line + `"}`},
+		{"add", "POST", "/api/tasks?ns=alpha", `{"note":"Agents/Expert.md","title":"New task"}`},
+	} {
+		for _, knowledge := range []string{"", "Shared"} {
+			t.Run(fmt.Sprintf("%s with folder %q", p.name, knowledge), func(t *testing.T) {
+				ts := newTestServer(t, false, withAgents)
+				definition := strings.Replace(withKnowledgeLine(agentDefinition, knowledge), "## Memory", line+"\n\n## Memory", 1)
+				seedAgent(t, ts, "alpha", "Agents/Expert.md", definition)
+				body := p.body
+				if strings.Contains(body, "%d") {
+					body = fmt.Sprintf(body, strings.Count(definition[:strings.Index(definition, line)], "\n")+1)
+				}
+				code, out := ts.do(jwtFor(t, 0, "", nil), p.method, p.url, strings.NewReader(body), "application/json")
+				saved, _ := os.ReadFile(filepath.Join(ts.root, "alpha/Agents/Expert.md"))
+				if knowledge == "" {
+					if code != 400 || !strings.Contains(out, needsFolder) || string(saved) != definition {
+						t.Fatalf("want 400 %q and no change, got %d %s", needsFolder, code, out)
+					}
+				} else if code/100 != 2 || string(saved) == definition {
+					t.Fatalf("the edit should work with a folder: %d %s", code, out)
+				}
+			})
 		}
+	}
+}
+
+// Memory reaches everyone who asks the agent, so one writable folder is not
+// enough: it needs write access to all of them, or an agent admin.
+func TestAgentsMemoryNeedsWriteOnEveryKnowledgeFolder(t *testing.T) {
+	for _, tt := range []struct {
+		name, knowledge, role string
+		want                  int
+	}{
+		{"one of two, first", "Shared // Private", "collaborator", 403},
+		{"one of two, last", "Private // Shared", "collaborator", 403},
+		{"none", "Private // ChatGifs", "collaborator", 403},
+		{"all", "Shared/One // Shared/Two", "collaborator", 200},
+		{"agent admin", "Private // Shared", "superadmin", 200},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ts, _, runner := runnerFixture(t, tt.knowledge)
+			seedAgent(t, ts, "alpha", "Shared/One/a.md", "# A\n")
+			seedAgent(t, ts, "alpha", "Shared/Two/b.md", "# B\n")
+			registerAgentRunner(t, ts, runner)
+			askAgent(t, ts, jwtFor(t, uidPat, tt.role, nil), "Remember that the review is Friday")
+			call := claimAgent(t, ts, runner)
+			encoded, _ := json.Marshal(map[string]string{"id": call.ID, "runner": testAgentRunner, "lease": call.Lease, "fact": "The review is Friday."})
+			code, body := ts.do(runner, "POST", "/api/agents/memory?ns=alpha", strings.NewReader(string(encoded)), "application/json")
+			saved, _ := os.ReadFile(filepath.Join(ts.root, "alpha/Agents/Expert.md"))
+			if code != tt.want || strings.Contains(string(saved), "The review is Friday.") != (tt.want == 200) {
+				t.Fatalf("want %d, got %d %s", tt.want, code, body)
+			}
+		})
 	}
 }

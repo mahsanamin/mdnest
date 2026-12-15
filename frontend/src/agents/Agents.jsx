@@ -48,7 +48,7 @@ export function AgentCalls({ message, agents, calls = [], chat, serverAlias, cre
     return <div className="agent-call" key={a.handle} data-state={view.state}>
       <Mascot id={a.mascot} state={manual ? 'idle' : view.state} />
       <div className="agent-call-body"><strong>@{a.handle}</strong>
-        {manual ? <><span role="status">{a.handle} needs you to copy its prompt. Paste it into your Claude or Codex session to get one reply.</span><button className="chat-btn" onClick={() => copy(a, call)}>{copied === a.handle ? 'Copied' : 'Copy prompt'}</button></> : <span role="status">{view.label}</span>}
+        {manual ? <><span role="status">{a.handle} needs you to copy its prompt. Paste it into your Claude or Codex session to get one reply.</span><button className="agents-btn" onClick={() => copy(a, call)}>{copied === a.handle ? 'Copied' : 'Copy prompt'}</button></> : <span role="status">{view.label}</span>}
       </div>
     </div>;
   })}{error && <p role="alert">{error}</p>}</div>;
@@ -86,7 +86,7 @@ export function AgentsSettings({ ns, serverAlias }) {
     <p role="status">{data ? data.runner?.connected ? data.runner.clis?.length ? `Connected. Ready: ${data.runner.clis.join(', ')}.` : 'Connected, but no signed-in supported CLI is ready.' : 'No runner connected for this workspace.' : 'Checking runner...'}</p>
     {error && <p role="alert">{error}</p>}
     <p>An admin runs the host runner on a machine with Node 22 or newer and a signed-in Claude CLI. The runner account needs read access to the chat and its knowledge notes. Invite that account to private chats.</p>
-    {commands.map((command) => <p className="agent-runner-command" key={command}><code>{command}</code><button className="chat-btn" onClick={() => copy(command)}>{copied === command ? 'Copied' : 'Copy command'}</button></p>)}
+    {commands.map((command) => <p className="agent-runner-command" key={command}><code>{command}</code><button className="agents-btn" onClick={() => copy(command)}>{copied === command ? 'Copied' : 'Copy command'}</button></p>)}
     <p>The first command stays in your terminal. The second installs a macOS launchd or Linux systemd user service. Every call starts in a fresh working folder and has a five-minute limit. By default Claude uses a temporary HOME with tools disabled. Codex is unavailable without an explicitly trusted runner. Trusted mode uses the operator's real HOME, normal sign-in, tools, sandbox and approvals.</p>
   </section>;
 }
@@ -123,7 +123,7 @@ export function AskSelection({ ns, path, selection, heading, onBeforeAsk, onAske
     finally { setBusy(false); }
   };
   return <div className="agents-backdrop"><section className="agents-dialog" role="dialog" aria-modal="true" aria-labelledby="ask-selection-title" tabIndex={-1} ref={dialog} onKeyDown={keyDown}>
-    <header><h2 id="ask-selection-title">Ask an agent</h2><button className="chat-btn" disabled={busy} onClick={onClose}>Close</button></header>
+    <header><h2 id="ask-selection-title">Ask an agent</h2><button className="agents-btn" disabled={busy} onClick={onClose}>Close</button></header>
     <p className="agent-selection-source">{path}{heading ? ` (${heading})` : ''}</p>
     <pre className="agent-selection-quote">{selection}</pre>
     <p>This opens your private ask-chat for this agent. A new Login chat also includes the connected runner accounts so they can answer. The selected text is shared in that chat.</p>
@@ -133,7 +133,7 @@ export function AskSelection({ ns, path, selection, heading, onBeforeAsk, onAske
       <label>Agent<select value={handle} required disabled={busy} onChange={(e) => setHandle(e.target.value)}><option value="" disabled>Choose an agent</option>{data.agents.map((a) => <option key={a.handle} value={a.handle} disabled={!a.runnable}>@{a.handle} ({a.mode || 'off'}){a.runnable ? '' : `: ${a.whyNot}`}</option>)}</select></label>
       {!data.agents.some((a) => a.runnable) && <p>No agents are ready. Ask a workspace admin to enable one or connect its runner.</p>}
       <label>Question<textarea rows={4} required maxLength={8192} value={question} disabled={busy} onChange={(e) => setQuestion(e.target.value)} /></label>
-      <footer><button type="button" className="chat-btn" disabled={busy} onClick={onClose}>Cancel</button><button className="chat-btn agents-primary" disabled={busy || !handle || !question.trim()}>{busy ? 'Asking...' : 'Ask'}</button></footer>
+      <footer><button type="button" className="agents-btn" disabled={busy} onClick={onClose}>Cancel</button><button className="agents-btn agents-primary" disabled={busy || !handle || !question.trim()}>{busy ? 'Asking...' : 'Ask'}</button></footer>
     </form>}
   </section></div>;
 }
@@ -219,7 +219,7 @@ function JobPresets({ form, setForm }) {
   return <fieldset className="agents-job-presets"><legend>Start from a job</legend>
     <div className="agents-job-list" role="radiogroup" aria-label="Start from a job">
       {JOB_PRESETS.map((j) => <button type="button" key={j.id} role="radio" aria-checked={form.job === j.id} title={j.description}
-        className={form.job === j.id ? 'active' : ''}
+        className={`agents-btn${form.job === j.id ? ' active' : ''}`}
         onClick={() => setForm((f) => {
           const next = applyJob({ name: '', job: f.prompt, prevId: f.job }, f.job === j.id ? '' : j.id);
           return { ...f, prompt: next.job, job: f.job === j.id ? '' : j.id };
@@ -269,7 +269,7 @@ export default function Agents({ ns, onClose, onSaved }) {
     finally { setBusy(false); }
   };
   return <div className="agents-backdrop"><section className="agents-dialog" role="dialog" aria-modal="true" aria-labelledby="agents-title" tabIndex={-1} ref={dialog} onKeyDown={keyDown}>
-    <header><div><h2 id="agents-title">Agent Den</h2><span className="agents-ns" data-testid="agents-namespace">Agents in {ns}</span></div><button className="chat-btn" onClick={close}>Close</button></header>
+    <header><div><h2 id="agents-title">Agent Den</h2><span className="agents-ns" data-testid="agents-namespace">Agents in {ns}</span></div><button className="agents-btn" onClick={close}>Close</button></header>
     {error && <p className="agents-error" role="alert">{error}</p>}
     {saved && <p role="status">{saved}</p>}
     {!data && !error && <p role="status">Loading agents...</p>}
@@ -289,13 +289,13 @@ export default function Agents({ ns, onClose, onSaved }) {
       <label>Job<textarea rows={8} value={form.prompt} onChange={(e) => field('prompt', e.target.value)} /></label>
       <label>Memory<textarea rows={4} value={form.memory} onChange={(e) => field('memory', e.target.value)} maxLength={8192} /></label>
       <label className="agents-checkbox"><input type="checkbox" checked={form.canWrite} onChange={(e) => field('canWrite', e.target.checked)} />Allow creating and editing notes inside the knowledge folders. Never allow delete.</label>
-      <footer><button className="chat-btn" type="button" disabled={busy} onClick={() => { if (window.confirm('Discard the unsaved agent form?')) setForm(null); }}>Cancel</button>{!form.knowledge && <span id="agents-save-why" role="status">Pick at least one knowledge folder to save.</span>}<button className="chat-btn agents-primary" aria-describedby={form.knowledge ? undefined : 'agents-save-why'} disabled={busy || !form.knowledge}>{busy ? 'Saving...' : 'Save agent'}</button></footer>
+      <footer><button className="agents-btn" type="button" disabled={busy} onClick={() => { if (window.confirm('Discard the unsaved agent form?')) setForm(null); }}>Cancel</button>{!form.knowledge && <span id="agents-save-why" role="status">Pick at least one knowledge folder to save.</span>}<button className="agents-btn agents-primary" aria-describedby={form.knowledge ? undefined : 'agents-save-why'} disabled={busy || !form.knowledge}>{busy ? 'Saving...' : 'Save agent'}</button></footer>
     </form> : <>
       <p>Call an agent by mentioning its handle in a chat. It uses the caller's access.</p>
       <ForwardedCredentials runner={data?.runner} /><TrustedRunner runner={data?.runner} />
-      <div className="agents-actions"><button className="chat-btn" onClick={load} disabled={busy}>Refresh</button>{data?.canManage && <button className="chat-btn agents-primary" disabled={busy} onClick={() => { setForm({ ...emptyAgent }); setSaved(''); }}>Create agent</button>}</div>
+      <div className="agents-actions"><button className="agents-btn" onClick={load} disabled={busy}>Refresh</button>{data?.canManage && <button className="agents-btn agents-primary" disabled={busy} onClick={() => { setForm({ ...emptyAgent }); setSaved(''); }}>Create agent</button>}</div>
       {data?.agents.length === 0 && <p>No agents in this workspace.{data.canManage ? ' Create one to get started.' : ' Ask a workspace admin to create one.'}</p>}
-      <div className="agents-list">{data?.agents.map((a) => <article key={a.path}><Mascot id={a.mascot} size={48} /><div><h3>{a.title}</h3><span>@{a.handle} · {a.mode || 'off'}</span><p className="agent-status" data-state={a.runnable ? (a.status?.state || 'ready') : 'unavailable'}>{agentStatusLine(a)}</p>{a.runnable && a.status?.lastError && <p className="agent-status-error">Last error: {a.status.lastError}</p>}</div>{data.canManage && <button className="chat-btn" disabled={busy} onClick={() => edit(a)} aria-label={`Edit ${a.handle}`}>Edit</button>}</article>)}</div>
+      <div className="agents-list">{data?.agents.map((a) => <article key={a.path}><Mascot id={a.mascot} size={48} /><div><h3>{a.title}</h3><span>@{a.handle} · {a.mode || 'off'}</span><p className="agent-status" data-state={a.runnable ? (a.status?.state || 'ready') : 'unavailable'}>{agentStatusLine(a)}</p>{a.runnable && a.status?.lastError && <p className="agent-status-error">Last error: {a.status.lastError}</p>}</div>{data.canManage && <button className="agents-btn" disabled={busy} onClick={() => edit(a)} aria-label={`Edit ${a.handle}`}>Edit</button>}</article>)}</div>
     </>}
   </section></div>;
 }
