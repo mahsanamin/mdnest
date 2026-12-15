@@ -2398,7 +2398,7 @@ async function serveGlobalAgents(args) {
         const copy=trusted?null:await fetchNotes(group,job);
         if(copy){if(typeof copy.instruction!=='string')throw Error('failed');await writeAgentNotes(join(dir,'work'),copy.notes);}
         const {knowledge,files,...rest}=context||{};
-        const input=trusted?context:{...rest,instruction:copy.instruction,bestMatches:(Array.isArray(knowledge)?knowledge:[]).map(({path,title})=>({path,title})),...(copy.notice?{leftOut:copy.notice}:{})};
+        const input=trusted?context:{...rest,instruction:copy.instruction,bestMatches:(Array.isArray(knowledge)?knowledge:[]).map(({path,title})=>({path,title})),...(copy.editable?{knowledge:(Array.isArray(knowledge)?knowledge:[]).filter(note=>note?.etag)}:{}),...(copy.notice?{leftOut:copy.notice}:{})};
         // A name that starts with a letter or digit can not be read as a flag.
         const model=String(job.agent.model||'').trim();
         if(!trusted&&model&&!/^[A-Za-z0-9][A-Za-z0-9._:@\/\[\]-]{0,99}$/.test(model))throw Error('model');

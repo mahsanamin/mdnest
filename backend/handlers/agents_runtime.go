@@ -1119,6 +1119,9 @@ func agentInstruction(j *agentCall, a Agent, folder bool) string {
 		if memory {
 			text += "The person asked you to remember something: put it in memory. "
 		}
+		if write && folder {
+			text += "Only the notes in the knowledge list can be edited; they are there in full. "
+		}
 		if write {
 			text += "The person asked for a note change: propose at most one write with path, mode (create or edit) and content, only inside the knowledge folders. Content is the whole note. Edit only a note you have read completely. Never propose delete, move, chat, agent-definition or page-handle changes. "
 		}

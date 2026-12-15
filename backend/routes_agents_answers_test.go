@@ -303,3 +303,34 @@ func TestAgentsProviderMayAskForNotesOnce(t *testing.T) {
 		})
 	}
 }
+
+// A copy in the work folder does not prove Claude read the whole note, so it
+// must not make that note editable.
+func TestAgentsOnlyNotesSuppliedWholeCanBeEdited(t *testing.T) {
+	for _, tt := range []struct {
+		path string
+		code int
+	}{{"Shared/target.md", 200}, {"Shared/zz-other.md", 403}, {"Shared/long.md", 403}} {
+		t.Run(tt.path, func(t *testing.T) {
+			ts, caller, runner := runnerFixture(t, "Shared")
+			setWritableAgent(t, ts, "Shared", true)
+			registerAgentRunner(t, ts, runner)
+			for i := 0; i < 10; i++ {
+				seedAgent(t, ts, "alpha", fmt.Sprintf("Shared/target-%d.md", i), "target target")
+			}
+			seedAgent(t, ts, "alpha", "Shared/target.md", "# Target\n\ntarget")
+			seedAgent(t, ts, "alpha", "Shared/long.md", "# Long\n\n"+strings.Repeat("Filler line.\n\n", 5000))
+			seedAgent(t, ts, "alpha", "Shared/zz-other.md", "Human text.")
+			ageNote(t, ts, "Shared/zz-other.md", 1000*time.Hour)
+			askAgent(t, ts, caller, "Edit the note Shared/target.md")
+			call := claimAgent(t, ts, runner)
+			if code, body := agentNotes(ts, runner, call); code != 200 || !strings.Contains(body, `"editable":true`) || !strings.Contains(body, tt.path) {
+				t.Fatalf("%d %s", code, body)
+			}
+			code, body := agentResult(ts, runner, call, managedAnswer("Done.", "", map[string]string{"path": tt.path, "mode": "edit", "content": "Replaced.\n"}))
+			if code != tt.code {
+				t.Fatalf("%d %s", code, body)
+			}
+		})
+	}
+}
