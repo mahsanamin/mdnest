@@ -191,9 +191,9 @@ test('the model field shows for the modes that use it', async ({ page }) => {
   const model = dialog(page).getByLabel('Model', { exact: true }), mode = dialog(page).getByLabel('Run mode');
   await expect(model).toHaveCount(0); // Manual
   await mode.selectOption('login');
-  await expect(model).toHaveAttribute('placeholder', /Claude's default/);
+  await expect(model).toHaveValue('');
   await dialog(page).getByLabel('CLI').selectOption('codex');
   await expect(model).toHaveCount(0);
   await mode.selectOption('openrouter');
-  await expect(model).toHaveAttribute('placeholder', /allowlist/);
+  await expect(model).toContainText('No models are set up on this server');
 });

@@ -52,6 +52,9 @@ type agentCall struct {
 	memoryUsed                 bool
 	notesSent                  bool
 	chain                      agentChain // who asked, and agent hand-offs used
+	test                       bool       // the Agent Den's Test button: no chat (agents_try.go)
+	tested                     Agent      // the definition a test ran with
+	answer                     string     // kept for a test only
 }
 type agentRunner struct {
 	owner        string
@@ -70,11 +73,13 @@ type agentRuntime struct {
 	timeout      time.Duration
 	contextSlots chan struct{}
 	activity     map[string]agentActivity // last answer and error, per ns + handle
+	refusals     map[string]agentRefusal  // failures that will repeat, per ns + handle
+	testStarts   map[string][]time.Time   // recent tests, per account
 	closed       bool                     // shutdown started: no new calls
 }
 
 func newAgentRuntime() *agentRuntime {
-	return &agentRuntime{jobs: map[string]*agentCall{}, runners: map[string]agentRunner{}, now: time.Now, timeout: 5 * time.Minute, contextSlots: make(chan struct{}, 4), activity: map[string]agentActivity{}}
+	return &agentRuntime{jobs: map[string]*agentCall{}, runners: map[string]agentRunner{}, now: time.Now, timeout: 5 * time.Minute, contextSlots: make(chan struct{}, 4), activity: map[string]agentActivity{}, refusals: map[string]agentRefusal{}, testStarts: map[string][]time.Time{}}
 }
 func (h *AgentsHandler) SetExecution(chat *ChatHandler, authorize func(http.Handler) http.Handler) {
 	h.chat, h.authorize = chat, authorize
@@ -148,33 +153,36 @@ func (h *AgentsHandler) runnable(ns string, a Agent) Agent {
 	status := h.RunnerStatus(ns)
 	switch {
 	case a.CLI != "claude" && a.CLI != "codex":
-		a.WhyNot = "choose claude or codex as the login CLI"
+		a.WhyNot = "its CLI is not valid. An admin can choose Claude or Codex in the Agent Den."
 	case a.CLI == "codex" && (h.runtime == nil || !h.runtime.available(ns, "codex")):
-		a.WhyNot = "needs a trusted runner (mdnest agent serve --trusted)"
+		a.WhyNot = "it needs a trusted runner. Someone with admin access needs to run `mdnest agent serve --trusted`."
 		if status["trusted"] == true {
-			a.WhyNot = "the trusted runner has no signed-in Codex CLI available"
+			a.WhyNot = "the trusted runner has no signed-in Codex CLI. Whoever runs it needs to sign in to Codex on that machine."
 		}
 	case h.chat == nil:
-		a.WhyNot = "chat is disabled"
+		a.WhyNot = agentNoChat
+	case a.CLI == "claude" && status["trusted"] != true && claudeModelProblem(a) != "":
+		// A trusted runner does not pass the model on, so it can still answer.
+		a.WhyNot = agentBadModel(a)
 	case h.runtime != nil && h.runtime.available(ns, a.CLI):
 		a.Runnable = true
 		a.WhyNot = ""
 	case status["connected"] == true:
-		a.WhyNot = "the connected runner has no signed-in, restricted " + a.CLI + " CLI available in its isolated home; host environment credentials are not forwarded by default"
+		a.WhyNot = "the connected runner has no signed-in " + a.CLI + " CLI in its isolated home. Whoever runs `mdnest agent serve` can see the reason in its terminal."
 		if names, ok := status["forwardedEnv"].([]string); ok && len(names) > 0 {
-			a.WhyNot = "the connected runner could not use its restricted " + a.CLI + " CLI with the configured forwarded credentials"
+			a.WhyNot = "the connected runner could not sign in to " + a.CLI + " with its forwarded credentials. Whoever runs `mdnest agent serve` can see the reason in its terminal."
 		}
 	default:
-		a.WhyNot = "no runner connected with a signed-in, restricted " + a.CLI + " CLI"
+		a.WhyNot = agentNoRunner
 	}
 	// An invalid definition is never made runnable by a connected runner.
 	if !agentHandleRE.MatchString(a.Handle) {
 		a.Runnable = false
-		a.WhyNot = "invalid handle"
+		a.WhyNot = agentBadHandle
 	}
 	if _, err := agentKnowledgeFolders(a.Knowledge); err != nil {
 		a.Runnable = false
-		a.WhyNot = err.Error()
+		a.WhyNot = err.Error() + agentFixInDen
 	}
 	return a
 }
@@ -291,7 +299,7 @@ func (h *AgentsHandler) asCaller(j *agentCall, fn func(*http.Request) error) err
 	return result
 }
 func (h *AgentsHandler) systemFailure(j *agentCall, reason string) {
-	if h.chat == nil {
+	if h.chat == nil || j.test {
 		return
 	}
 	_ = h.asCaller(j, func(r *http.Request) error {
@@ -361,14 +369,14 @@ func (h *AgentsHandler) enqueueChain(r *http.Request, ns, p string, m ChatMessag
 	j := &agentCall{AgentCallState: state, ns: ns, path: p, question: m.Text, agent: a, headers: agentAuthHeaders(r), created: h.runtime.now(), chain: chain}
 	if id == "" {
 		state.State = "failed"
-		state.Reason = "could not create the call"
+		state.Reason = "the server could not start the call" + agentAskAgain
 		return state
 	}
 	if !a.Runnable || (a.Mode != "login" && a.Mode != "openrouter") {
 		state.State = "failed"
 		state.Reason = a.WhyNot
 		if state.Reason == "" {
-			state.Reason = "this run mode is unavailable"
+			state.Reason = "this run mode is unavailable" + agentFixInDen
 		}
 		j.AgentCallState = state
 		h.systemFailure(j, state.Reason)
@@ -376,12 +384,17 @@ func (h *AgentsHandler) enqueueChain(r *http.Request, ns, p string, m ChatMessag
 	}
 	if a.Mode == "login" && !h.runnerCanRead(ns, a.CLI, p) {
 		state.State = "failed"
-		state.Reason = "no connected runner can read this chat; invite its account"
+		state.Reason = "the connected runner's account cannot read this chat. Someone in this chat needs to add that account."
 		j.AgentCallState = state
 		h.systemFailure(j, state.Reason)
 		return state
 	}
-	rt := h.runtime
+	return h.enqueueJob(j)
+}
+
+// enqueueJob puts a checked login or OpenRouter call in the queue.
+func (h *AgentsHandler) enqueueJob(j *agentCall) AgentCallState {
+	rt, state, ns, a, id := h.runtime, j.AgentCallState, j.ns, j.agent, j.ID
 	rt.mu.Lock()
 	if rt.closed {
 		rt.mu.Unlock()
@@ -412,7 +425,7 @@ func (h *AgentsHandler) enqueueChain(r *http.Request, ns, p string, m ChatMessag
 	rt.jobs[id] = j
 	rt.order = append(rt.order, id)
 	rt.mu.Unlock()
-	time.AfterFunc(rt.timeout*(agentQueueLimit+1), func() { h.failState(id, "the call waited too long in the queue", "queued") })
+	time.AfterFunc(rt.timeout*(agentQueueLimit+1), func() { h.failState(id, "the call waited too long in the queue"+agentAskAgain, "queued") })
 	if a.Mode == "openrouter" {
 		h.startOpenRouter(ns, a.Handle)
 	} else {
@@ -424,7 +437,10 @@ func (rt *agentRuntime) pruneLocked() {
 	kept := rt.order[:0]
 	for _, id := range rt.order {
 		job := rt.jobs[id]
-		if job != nil && !job.finished.IsZero() && (rt.now().Sub(job.finished) > time.Hour || len(rt.order) > 2000) {
+		if job == nil {
+			continue
+		}
+		if !job.finished.IsZero() && (rt.now().Sub(job.finished) > time.Hour || len(rt.order) > 2000) {
 			delete(rt.jobs, id)
 		} else {
 			kept = append(kept, id)
@@ -441,7 +457,7 @@ func (h *AgentsHandler) manualCallChain(r *http.Request, ns, p string, m ChatMes
 	j := &agentCall{AgentCallState: state, ns: ns, path: p, question: m.Text, agent: a, headers: agentAuthHeaders(r), caller: runnerOwner(r), created: h.runtime.now(), chain: chain}
 	if state.ID == "" {
 		state.State = "failed"
-		state.Reason = "could not create the call"
+		state.Reason = "the server could not start the call" + agentAskAgain
 		return state
 	}
 	if !a.Runnable {
@@ -561,7 +577,7 @@ func (h *AgentsHandler) HandleManualReply(w http.ResponseWriter, r *http.Request
 		return nil
 	})
 	if err != nil {
-		h.fail(id, "access or the definition changed before the manual reply")
+		h.fail(id, agentReplyRefused)
 		chatJSONError(w, 403, "manual reply was refused")
 		return
 	}
@@ -592,6 +608,9 @@ func (h *AgentsHandler) Dispatch(r *http.Request, ns, p string, m ChatMessage, c
 	owner := ""
 	if data, err := h.store.ReadFile(r.Context(), ns, p); err == nil {
 		owner = askChatOwner(string(data))
+		if absent := h.absentAgents(ns, p, string(data), m, agents); len(absent) > 0 {
+			h.systemNote(r, ns, p, m.ID, absentNote(absent, agents, owner), map[string]any{"agentNotice": "not in this chat"})
+		}
 	}
 	targets, refused := agentTargets(agents, m.Text, owner)
 	if len(refused) > 0 {
@@ -765,10 +784,17 @@ func (h *AgentsHandler) HandleRunner(w http.ResponseWriter, r *http.Request) {
 		names = append(names, name)
 	}
 	sort.Strings(names)
+	old, known := rt.runners[key]
 	clis := map[string]bool{}
 	for _, cli := range input.CLIs {
 		if cli == "claude" || (cli == "codex" && input.Trusted) {
 			clis[cli] = true
+		}
+	}
+	for cli := range clis {
+		// A new runner, or one whose CLI came back, may do better than before.
+		if !known || !old.clis[cli] {
+			rt.forgetRefusalsLocked(ns)
 		}
 	}
 	rt.runners[key] = agentRunner{owner: owner, forwardedEnv: names, trusted: input.Trusted, clis: clis, seen: rt.now(), headers: agentAuthHeaders(r)}
@@ -849,12 +875,14 @@ func (h *AgentsHandler) HandleClaim(w http.ResponseWriter, r *http.Request) {
 	rt.mu.Unlock()
 	defer func() { <-rt.contextSlots }()
 	if job.lease == "" {
-		h.fail(job.ID, "could not create a runner lease")
+		h.fail(job.ID, "the server could not start the call"+agentAskAgain)
 		chatJSONError(w, 500, "could not create lease")
 		return
 	}
 	jobID := job.ID
-	time.AfterFunc(rt.timeout, func() { h.failState(jobID, "the runner timed out", "running") })
+	time.AfterFunc(rt.timeout, func() {
+		h.failState(jobID, "the runner timed out. Ask a narrower question, or mention the agent again.", "running")
+	})
 	var context agentContext
 	err := h.asCaller(&job, func(caller *http.Request) error {
 		current, ok := h.find(caller, ns, job.Handle)
@@ -869,7 +897,7 @@ func (h *AgentsHandler) HandleClaim(w http.ResponseWriter, r *http.Request) {
 		return err
 	})
 	if err != nil {
-		h.fail(job.ID, "the caller or runner can no longer read the requested context")
+		h.fail(job.ID, "you or the runner's account can no longer read this chat. An admin can check both accounts' access.")
 		chatJSONError(w, 403, "call context is unavailable")
 		return
 	}
@@ -939,16 +967,21 @@ func (h *AgentsHandler) HandleResult(w http.ResponseWriter, r *http.Request) {
 	j.State = "finishing"
 	rt.mu.Unlock()
 	if input.Error != "" || strings.TrimSpace(input.Answer) == "" || len(input.Answer) > agentAnswerLimit {
-		reason := "the CLI could not produce an answer"
+		reason := "the CLI could not produce an answer. Mention the agent again. If it keeps failing, whoever runs `mdnest agent serve` should check that CLI on that machine."
 		switch input.Error {
 		case "timeout":
-			reason = "the CLI timed out"
+			reason = "the CLI timed out. Ask a narrower question, or mention the agent again."
 		case "turns":
 			reason = "the CLI used all its steps before it had an answer; ask a narrower question"
 		case "signed-out":
-			reason = "the runner's Claude sign-in was refused"
+			// Not ready from now on, until the runner reports the CLI again.
+			rt.mu.Lock()
+			delete(rt.runners[key].clis, job.agent.CLI)
+			rt.mu.Unlock()
+			reason = "the runner's Claude sign-in was refused. Whoever runs `mdnest agent serve` needs to sign in to Claude again."
 		case "model":
-			reason = "the CLI does not know this agent's model"
+			reason = agentBadModel(job.agent)
+			rt.refuse(ns, job.agent, reason)
 		case "cancelled":
 			reason = "the runner stopped before answering; mention the agent again"
 		}
@@ -956,6 +989,7 @@ func (h *AgentsHandler) HandleResult(w http.ResponseWriter, r *http.Request) {
 		agentJSON(w, map[string]bool{"ok": true})
 		return
 	}
+	testAnswer := ""
 	err := h.asCaller(&job, func(caller *http.Request) error {
 		current, ok := h.find(caller, ns, job.Handle)
 		if !ok || !sameAgentPolicy(current, job.agent) || current.Mode != "login" {
@@ -964,6 +998,11 @@ func (h *AgentsHandler) HandleResult(w http.ResponseWriter, r *http.Request) {
 		managed, err := h.applyManagedAnswer(caller, &job, input.Answer)
 		if err != nil {
 			return err
+		}
+		if job.test {
+			testAnswer = managed
+			rt.recordAnswer(ns, job.Handle)
+			return nil
 		}
 		doc, status, _ := h.chat.appendStructuredMessage(caller, ns, job.path, job.Handle, job.via, managed, chatPostOptions{agentWrite: true, ReplyTo: job.MessageID, Meta: map[string]any{"globalAgent": job.Handle, "agentCall": job.ID, "agentMode": "login"}})
 		if status != 0 {
@@ -974,11 +1013,12 @@ func (h *AgentsHandler) HandleResult(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if err != nil {
-		h.fail(job.ID, "access or the agent definition changed before the reply")
+		h.fail(job.ID, agentReplyRefused)
 		chatJSONError(w, 403, "reply was refused")
 		return
 	}
 	rt.mu.Lock()
+	j.answer = testAnswer
 	j.State = "completed"
 	j.finished = rt.now()
 	j.headers = nil
@@ -1137,13 +1177,17 @@ func (h *AgentsHandler) buildContext(caller, runner *http.Request, j *agentCall,
 	if !agentCanRead(caller, j.ns, j.path) || !agentCanRead(runner, j.ns, j.path) {
 		return out, errors.New("chat access denied")
 	}
-	data, err := h.store.ReadFile(caller.Context(), j.ns, j.path)
-	if err != nil {
-		return out, err
-	}
-	doc := ParseChat(string(data))
-	if !doc.IsChat {
-		return out, errors.New("not a chat")
+	doc := ChatDoc{}
+	if !j.test {
+		data, err := h.store.ReadFile(caller.Context(), j.ns, j.path)
+		if err != nil {
+			return out, err
+		}
+		if doc = ParseChat(string(data)); !doc.IsChat {
+			return out, errors.New("not a chat")
+		}
+	} else {
+		out.ChatPath = ""
 	}
 	start := len(doc.Messages) - 20
 	if start < 0 {
@@ -1274,7 +1318,7 @@ func (h *AgentsHandler) checkLostRunners() {
 		case j.State == "running" && !live(j.runner):
 			out = append(out, lost{id, "the runner stopped before answering; mention the agent again", "running"})
 		case j.State == "queued" && now.Sub(j.created) >= agentRunnerGone && !served(j.ns, j.agent.CLI):
-			out = append(out, lost{id, "no runner is connected any more; mention the agent again once one is", "queued"})
+			out = append(out, lost{id, agentNoRunner, "queued"})
 		}
 	}
 	rt.mu.Unlock()

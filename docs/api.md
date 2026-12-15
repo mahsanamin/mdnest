@@ -38,7 +38,8 @@ Any namespace reader can list service configuration, even if their note grant
 covers only a subfolder. Namespace admins and the superadmin may also list it
 for management. The response contains `agents` and `canManage`.
 
-The list also includes `runner: {connected, clis}` for this namespace. A
+The list also includes `runner: {connected, clis}` for this namespace, and for
+agent admins `models`, the OpenRouter allowlist. A
 heartbeat expires after 90 seconds. This status exposes no credentials.
 
 Each definition contains `path`, `handle`, `title`, `mascot`, `mode`, `cli`,
@@ -52,7 +53,10 @@ memory are public to namespace readers; do not store secrets
 in them. Unknown modes are never run. Login definitions without a runner and
 OpenRouter definitions without configuration report a reason. So does any
 definition without a valid knowledge folder (`choose a knowledge folder`) or
-whose folders are all missing.
+whose folders are all missing, and one whose model or key was refused by an
+earlier call. A reason is one line that ends with what to do. Saving a Login
+definition for Claude whose `model` is the agent's own handle or title, or holds
+characters no model name has, returns 400.
 
 Add `handle=ProjectExpert` to get one definition, or `format=text` for terminal
 output. A missing handle returns 404. Text output escapes terminal controls.
@@ -72,6 +76,18 @@ access to a superadmin without note grants.
 The ordinary note, upload, task, move and transfer APIs enforce the same
 admin-only definition rule. Removing the marker does not bypass it. See
 [Named workspace agents](agents-global.md).
+
+### POST, GET /api/agents/test?ns=
+
+Agent admins only. `POST` with `handle=` asks the saved agent one fixed question
+and returns `{id, handle, state, reason, seconds}`. `GET` with `id=` returns the
+same with `answer` once `state` is `completed`. The other states are `queued`,
+`running`, `finishing` and `failed`. Only the account that started the test can
+read it. It uses the normal queue, runner and provider count, with the admin's
+own access, and writes nothing: no chat message, note or memory. The answer is
+kept in memory for about an hour, cut to 4,000 characters, and dropped when the
+definition changes (404). A Manual agent returns 400. More than 4 starts a minute
+for one account return 429.
 
 ### POST /api/agents/ask?ns=&path=&handle=
 

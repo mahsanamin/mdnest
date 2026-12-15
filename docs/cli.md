@@ -426,7 +426,8 @@ may contain the [managed JSON answer](api.md#managed-answer-format) to propose
 one explicitly requested memory fact or checked note create. Login proposals
 are validated by the server; the CLI child still has no shell or file tools.
 
-`agent list` and `agent show` return definitions and whether they can run. Prompt and memory are service
+`agent list` and `agent show` return definitions and whether they can run, with
+the reason and what to do when they can not. Prompt and memory are service
 configuration visible to every namespace reader, not a place for secrets.
 `mdnest features` also reports `agents` and `agent_modes`. The existing
 `agent install`, `status` and `remove` commands still manage AI-tool skills.

@@ -504,7 +504,7 @@ const WORKSPACE_AGENT_DETAILS = 'A Workspace agent lives in the namespace (Agent
 const YOUR_SESSION_DETAILS = 'Your session runs on your machine with your access, so it is right when the work needs your local files (code, a repo). It leaves when the work is done.';
 
 function agentStatusLabel(a, mentioned) {
-  if (!a.runnable) return a.whyNot || 'Unavailable';
+  if (!a.runnable) return String(a.whyNot || 'Unavailable').replace(/`/g, '');
   if (a.mode === 'manual') return mentioned ? 'Needs a pasted prompt' : 'Ready (copy a prompt)';
   if (a.status?.state === 'busy') return a.status.answering ? `Busy: ${a.status.answering}` : 'Busy';
   return 'Ready';
@@ -666,7 +666,7 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
             {notHere.map((a) => (
               <div key={a.handle} className="chat-den-agent" data-testid="chat-den-agent" data-name={a.handle}>
                 <span className="chat-den-agent-name">@{a.handle}</span>
-                <span className="chat-agent-hint">{a.runnable ? jobLine(a.prompt) : a.whyNot}</span>
+                <span className="chat-agent-hint">{a.runnable ? jobLine(a.prompt) : String(a.whyNot || '').replace(/`/g, '')}</span>
                 <button type="button" className="chat-btn" disabled={!a.runnable || !onMention} onClick={() => { onMention?.(a.handle); onClose?.(); }}
                   title={onMention ? `Put @${a.handle} in the message box` : undefined}>Mention</button>
               </div>

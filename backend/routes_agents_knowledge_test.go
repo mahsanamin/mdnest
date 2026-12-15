@@ -18,6 +18,7 @@ import (
 )
 
 const needsFolder = "choose a knowledge folder"
+const fixInDen = ". An admin can fix this in the Agent Den."
 
 func withKnowledgeLine(definition, value string) string {
 	return strings.Replace(definition, "knowledge: Shared", "knowledge: "+value, 1)
@@ -140,13 +141,13 @@ func TestAgentsWithoutAFolderAnswerWithTheReason(t *testing.T) {
 	}))
 	defer provider.Close()
 	cases := []struct{ name, mode, knowledge, reason string }{
-		{"manual", "manual", "", needsFolder},
-		{"login", "login\ncli: claude", "", needsFolder},
-		{"openrouter", "openrouter\nmodel: chat", "", needsFolder},
-		{"root", "manual", "/", needsFolder},
-		{"one folder gone", "manual", "Gone", "the knowledge folder was not found"},
-		{"every folder gone", "login\ncli: claude", "Gone // Old", "none of the knowledge folders were found"},
-		{"a note, not a folder", "manual", "Shared/a.md", "the knowledge folder was not found"},
+		{"manual", "manual", "", needsFolder + fixInDen},
+		{"login", "login\ncli: claude", "", needsFolder + fixInDen},
+		{"openrouter", "openrouter\nmodel: chat", "", needsFolder + fixInDen},
+		{"root", "manual", "/", needsFolder + fixInDen},
+		{"one folder gone", "manual", "Gone", "the knowledge folder was not found" + fixInDen},
+		{"every folder gone", "login\ncli: claude", "Gone // Old", "none of the knowledge folders were found" + fixInDen},
+		{"a note, not a folder", "manual", "Shared/a.md", "the knowledge folder was not found" + fixInDen},
 	}
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {

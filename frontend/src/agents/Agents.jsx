@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { copyPlainText } from '../mermaid-text.js';
-import { shellQuote } from '../chat.js';
-import { listAgents, saveAgent, askAgent, askSelection } from './agentsApi.js';
+import { listAgents, saveAgent, askAgent, askSelection, startAgentTest, readAgentTest } from './agentsApi.js';
 import { getTree } from '../api.js';
-import { agentNote, manualPrompt, agentCallView, agentTargets, agentStatusLine, knowledgeFolders, knowledgeOptions, splitKnowledge, joinKnowledge, addKnowledge, knowledgeWarning, searchesNotes, noteCount } from './agents.js';
+import { agentNote, manualPrompt, agentCallView, agentTargets, agentStatusLine, knowledgeFolders, knowledgeOptions, splitKnowledge, joinKnowledge, addKnowledge, knowledgeWarning, searchesNotes, noteCount, plainReason, CLAUDE_MODELS, claudeModelProblem, claudeModelWarning, serveCommand } from './agents.js';
 import { mascots, mascotStates } from './mascots/index.js';
 import { JOB_PRESETS, applyJob, jobById } from '../chatRoles.js';
 import { sanitizeSvg } from '../sanitize.js';
@@ -64,10 +63,75 @@ function ForwardedCredentials({ runner }) {
   return names.length ? <p className="agents-warning">A connected Claude runner uses these credentials from its environment: <code>{names.join(', ')}</code>. Values are not shared.</p> : null;
 }
 
+function CommandLine({ command }) {
+  const [said, setSaid] = useState('Copy command');
+  const copy = async () => { try { setSaid(await copyPlainText(command) === false ? 'Could not copy' : 'Copied'); } catch { setSaid('Could not copy'); } };
+  return <p className="agent-runner-command"><code>{command}</code><button type="button" className="agents-btn" onClick={copy}>{said}</button></p>;
+}
+
+// Login: Claude's short names, or any other name. OpenRouter: the install's list.
+function ModelField({ form, models, onChange }) {
+  const claude = form.mode === 'login';
+  const value = form.model || '';
+  const known = claude ? CLAUDE_MODELS : models;
+  const problem = claude ? claudeModelProblem(form) : '';
+  const [other, setOther] = useState(claude && !!value && !known.includes(value) && !problem);
+  const bad = !other && !!value && !known.includes(value);
+  const hint = other || bad ? (problem || (claude ? claudeModelWarning(form) : "This model is not on the server's list. Pick another.")) : '';
+  return <div className="agents-field"><span aria-hidden="true">Model</span>
+    <select aria-label="Model" value={other ? '//other' : value} aria-describedby={hint ? 'agents-model-hint' : undefined}
+      onChange={(e) => { const picked = e.target.value; setOther(picked === '//other'); onChange(picked === '//other' ? '' : picked); }}>
+      <option value="">{claude ? "Default (the CLI's own model)" : models.length ? 'Choose a model' : 'No models are set up on this server'}</option>
+      {bad && <option value={value}>{value} (not valid)</option>}
+      {known.map((m) => <option key={m} value={m}>{m}</option>)}
+      {claude && <option value="//other">Other...</option>}
+    </select>
+    {other && <input aria-label="Full model name" required maxLength={100} value={value} autoComplete="off" placeholder="For example claude-opus-5-5" aria-describedby={hint ? 'agents-model-hint' : undefined} onChange={(e) => onChange(e.target.value)} />}
+    {hint && <small id="agents-model-hint" className="agents-model-hint" role="status">{hint}</small>}
+  </div>;
+}
+
+// Asks the saved agent one fixed question and shows what came back. It starts
+// a normal call, so it waits like any question does.
+function AgentTest({ ns, agent, disabled = false, onDone }) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+  const active = useRef(true);
+  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  const run = async () => {
+    setBusy(true); setResult(null);
+    let out;
+    try {
+      out = await startAgentTest(ns, agent.handle);
+      while (active.current && !['completed', 'failed'].includes(out.state)) {
+        await new Promise((resolve) => { setTimeout(resolve, 1000); });
+        if (active.current) out = await readAgentTest(ns, out.id);
+      }
+    } catch (e) { out = { state: 'failed', reason: e.message }; }
+    if (!active.current) return;
+    setResult(out); setBusy(false); onDone?.();
+  };
+  const seconds = Number(result?.seconds) || 0;
+  return <div className="agent-test">
+    <button type="button" className="agents-btn" disabled={busy || disabled} onClick={run} aria-label={`Test ${agent.handle}`}>{busy ? 'Testing...' : 'Test'}</button>
+    {disabled && !busy && <small>Save first. Test uses the saved agent.</small>}
+    <div role="status">
+      {busy && <small>Asking a short question. This can take a minute.</small>}
+      {result?.state === 'completed' && <><strong>Answered in {seconds} s</strong><p className="agent-test-answer">{result.answer}</p></>}
+      {result?.state === 'failed' && <p className="agent-status-error">Test failed{seconds ? ` after ${seconds} s` : ''}: {plainReason(result.reason)}</p>}
+    </div>
+  </div>;
+}
+const canTest = (agent) => agent?.mode === 'login' || agent?.mode === 'openrouter';
+
+function AgentState({ agent }) {
+  return <><p className="agent-status" data-state={agent.runnable ? (agent.status?.state || 'ready') : 'unavailable'}>{agentStatusLine(agent)}</p>
+    {agent.runnable && agent.status?.lastError && <p className="agent-status-error">Last error: {plainReason(agent.status.lastError)}</p>}</>;
+}
+
 export function AgentsSettings({ ns, serverAlias }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
-  const [copied, setCopied] = useState('');
   useEffect(() => {
     if (!ns) return;
     let active = true;
@@ -76,17 +140,14 @@ export function AgentsSettings({ ns, serverAlias }) {
     return () => { active = false; clearInterval(timer); };
   }, [ns]);
   if (!ns) return <p className="settings-description">Select a workspace to see its runner.</p>;
-  const target = shellQuote(`${serverAlias ? `@${serverAlias}/` : ''}${ns}`);
-  const suffix = data?.runner?.trusted === true ? ' --trusted' : '';
-  const commands = [`mdnest agent serve ${target}${suffix}`, `mdnest agent install-service ${target}${suffix}`];
-  const copy = async (command) => { try { if (await copyPlainText(command) === false) throw new Error('Could not copy the command.'); setCopied(command); } catch (e) { setError(e.message); } };
+  const commands = ['serve', 'install-service'].map((verb) => serveCommand(ns, serverAlias, data?.runner?.trusted === true, verb));
   return <section className="agents-runner-settings">
     <h3>Login runner</h3>
     <ForwardedCredentials runner={data?.runner} /><TrustedRunner runner={data?.runner} />
     <p role="status">{data ? data.runner?.connected ? data.runner.clis?.length ? `Connected. Ready: ${data.runner.clis.join(', ')}.` : 'Connected, but no signed-in supported CLI is ready.' : 'No runner connected for this workspace.' : 'Checking runner...'}</p>
     {error && <p role="alert">{error}</p>}
     <p>An admin runs the host runner on a machine with Node 22 or newer and a signed-in Claude CLI. The runner account needs read access to the chat and its knowledge notes. Invite that account to private chats.</p>
-    {commands.map((command) => <p className="agent-runner-command" key={command}><code>{command}</code><button className="agents-btn" onClick={() => copy(command)}>{copied === command ? 'Copied' : 'Copy command'}</button></p>)}
+    {commands.map((command) => <CommandLine key={command} command={command} />)}
     <p>The first command stays in your terminal. The second installs a macOS launchd or Linux systemd user service. Every call starts in a fresh working folder and has a five-minute limit. By default Claude uses a temporary HOME and can only search and read a temporary copy of the notes. Codex is unavailable without an explicitly trusted runner. Trusted mode uses the operator's real HOME, normal sign-in, tools, sandbox and approvals.</p>
   </section>;
 }
@@ -130,7 +191,7 @@ export function AskSelection({ ns, path, selection, heading, onBeforeAsk, onAske
     {error && <p className="agents-error" role="alert">{error}</p>}
     {!data && !error && <p role="status">Loading agents...</p>}
     {data && <form onSubmit={ask}>
-      <label>Agent<select value={handle} required disabled={busy} onChange={(e) => setHandle(e.target.value)}><option value="" disabled>Choose an agent</option>{data.agents.map((a) => <option key={a.handle} value={a.handle} disabled={!a.runnable}>@{a.handle} ({a.mode || 'off'}){a.runnable ? '' : `: ${a.whyNot}`}</option>)}</select></label>
+      <label>Agent<select value={handle} required disabled={busy} onChange={(e) => setHandle(e.target.value)}><option value="" disabled>Choose an agent</option>{data.agents.map((a) => <option key={a.handle} value={a.handle} disabled={!a.runnable}>@{a.handle} ({a.mode || 'off'}){a.runnable ? '' : `: ${plainReason(a.whyNot)}`}</option>)}</select></label>
       {!data.agents.some((a) => a.runnable) && <p>No agents are ready. Ask a workspace admin to enable one or connect its runner.</p>}
       <label>Question<textarea rows={4} required maxLength={8192} value={question} disabled={busy} onChange={(e) => setQuestion(e.target.value)} /></label>
       <footer><button type="button" className="agents-btn" disabled={busy} onClick={onClose}>Cancel</button><button className="agents-btn agents-primary" disabled={busy || !handle || !question.trim()}>{busy ? 'Asking...' : 'Ask'}</button></footer>
@@ -229,21 +290,29 @@ function JobPresets({ form, setForm }) {
   </fieldset>;
 }
 
-export default function Agents({ ns, onClose, onSaved }) {
+const editable = (a) => ({ ...a, knowledge: joinKnowledge(splitKnowledge(a.knowledge)) });
+
+export default function Agents({ ns, serverAlias, onClose, onSaved }) {
   const [data, setData] = useState(null);
   const [form, setForm] = useState(null);
+  const [original, setOriginal] = useState(''); // the form's note as last loaded or saved
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState('');
   const dialog = useRef(null);
   const load = async () => { setError(''); try { setData(await listAgents(ns)); } catch (e) { setError(e.message); } };
-  useEffect(() => { let active = true; listAgents(ns).then((v) => { if (active) setData(v); }).catch((e) => { if (active) setError(e.message); }); return () => { active = false; }; }, [ns]);
+  useEffect(() => { let active = true; listAgents(ns).then((v) => { if (active) setData(v); }).catch((e) => { if (active) setError(e.message); }); 
+    // A runner that connects, or a model that was refused, shows without a reload.
+    const timer = setInterval(() => listAgents(ns).then((v) => { if (active) setData(v); }).catch(() => {}), 15000);
+    return () => { active = false; clearInterval(timer); }; }, [ns]);
   useEffect(() => {
     const previous = document.activeElement;
     dialog.current?.focus();
     return () => previous?.focus?.();
   }, []);
-  const close = () => { if (!form || window.confirm('Discard the unsaved agent form?')) onClose(); };
+  const dirty = !!form && agentNote(form) !== original;
+  const open = (next) => { setForm(next); setOriginal(next ? agentNote(next) : ''); };
+  const close = () => { if (!dirty || window.confirm('Discard the unsaved agent form?')) onClose(); };
   const keyDown = (e) => {
     if (e.key === 'Escape') { e.stopPropagation(); close(); }
     if (e.key === 'Tab') {
@@ -253,25 +322,31 @@ export default function Agents({ ns, onClose, onSaved }) {
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
     }
   };
-  const edit = async (a) => {
-    setBusy(true); setError(''); setSaved('');
-    try { setForm({ ...a, knowledge: joinKnowledge(splitKnowledge(a.knowledge)) }); } catch (e) { setError(e.message); }
-    finally { setBusy(false); }
-  };
+  const edit = (a) => { setError(''); setSaved(''); open(editable(a)); };
   const field = (key, value) => setForm((f) => ({ ...f, [key]: value }));
   const save = async (e) => {
     e.preventDefault(); setBusy(true); setError(''); setSaved('');
     try {
       const p = form.path || `Agents/${form.handle}.md`;
       await saveAgent(ns, p, agentNote(form), form.etag);
-      setForm(null); setSaved('Agent saved.'); await load(); onSaved?.();
+      setSaved('Agent saved.'); onSaved?.();
+      // Stay in the editor: below Save it says whether the agent can answer.
+      const next = await listAgents(ns);
+      setData(next);
+      const now = next.agents.find((a) => a.path === p);
+      open(now ? editable(now) : null);
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
   };
+  // Each mode has its own models, so a mode change starts from its default.
+  const setMode = (mode) => setForm((f) => { const was = data?.agents.find((a) => a.path === f.path); return { ...f, mode, model: was?.mode === mode ? was.model : '' }; });
+  const current = form?.path ? data?.agents.find((a) => a.path === form.path) : null;
+  const codex = form?.cli === 'codex';
+  const needsRunner = form?.mode === 'login' && data && (!data.runner?.connected || (codex && !data.runner.trusted));
   return <div className="agents-backdrop"><section className="agents-dialog" role="dialog" aria-modal="true" aria-labelledby="agents-title" tabIndex={-1} ref={dialog} onKeyDown={keyDown}>
     <header><div><h2 id="agents-title">Agent Den</h2><span className="agents-ns" data-testid="agents-namespace">Agents in {ns}</span></div><button className="agents-btn" onClick={close}>Close</button></header>
     {error && <p className="agents-error" role="alert">{error}</p>}
-    {saved && <p role="status">{saved}</p>}
+    {saved && !form && <p role="status">{saved}</p>}
     {!data && !error && <p role="status">Loading agents...</p>}
     {form ? <form onSubmit={save}>
       <h3>{form.path ? `Edit @${form.handle}` : 'Create an agent'}</h3>
@@ -279,9 +354,9 @@ export default function Agents({ ns, onClose, onSaved }) {
       <div className="agents-fields">
         <label>Handle<input value={form.handle} onChange={(e) => field('handle', e.target.value)} required pattern="[a-zA-Z0-9][a-zA-Z0-9-]{1,31}" maxLength={32} autoComplete="off" /></label>
         <label>Title<input value={form.title} onChange={(e) => field('title', e.target.value)} maxLength={160} /></label>
-        <label>Run mode<select value={form.mode} onChange={(e) => field('mode', e.target.value)}><option value="manual">Manual (copy a prompt)</option><option value="login">Login (host runner)</option><option value="openrouter">OpenRouter</option><option value="">Off</option>{!['manual','login','openrouter',''].includes(form.mode) && <option value={form.mode}>{form.mode} (unknown)</option>}</select></label>
+        <label>Run mode<select value={form.mode} onChange={(e) => setMode(e.target.value)}><option value="manual">Manual (copy a prompt)</option><option value="login">Login (host runner)</option><option value="openrouter">OpenRouter</option><option value="">Off</option>{!['manual','login','openrouter',''].includes(form.mode) && <option value={form.mode}>{form.mode} (unknown)</option>}</select></label>
         {form.mode === 'login' && <label>CLI<select value={form.cli} onChange={(e) => field('cli', e.target.value)}><option value="claude">Claude</option><option value="codex">Codex</option></select></label>}
-        {(form.mode === 'openrouter' || searchesNotes(form)) && <label>Model<input value={form.model} onChange={(e) => field('model', e.target.value)} placeholder={form.mode === 'openrouter' ? "A model from the install's allowlist" : "Empty uses Claude's default, or e.g. sonnet"} /></label>}
+        {(form.mode === 'openrouter' || searchesNotes(form)) && <ModelField key={`${form.path}|${form.mode}`} form={form} models={data?.models || []} onChange={(v) => field('model', v)} />}
         <div className="agents-field"><span>Knowledge folders</span><KnowledgePicker ns={ns} value={form.knowledge} searches={searchesNotes(form)} onChange={(v) => field('knowledge', v)} /><small id="agents-knowledge-help">The folders in this workspace the agent reads notes from, up to 5. It only uses notes the person asking can read.</small></div>
       </div>
       <fieldset><legend>Mascot</legend><div className="agents-mascots">{mascotChoices.map((id) => <button type="button" key={id} aria-label={id} aria-pressed={form.mascot === id} title={id} onClick={() => field('mascot', id)}><Mascot id={id} size={32} /></button>)}</div><Mascot id={form.mascot} size={96} /></fieldset>
@@ -289,13 +364,19 @@ export default function Agents({ ns, onClose, onSaved }) {
       <label>Job<textarea rows={8} value={form.prompt} onChange={(e) => field('prompt', e.target.value)} /></label>
       <label>Memory<textarea rows={4} value={form.memory} onChange={(e) => field('memory', e.target.value)} maxLength={8192} /></label>
       <label className="agents-checkbox"><input type="checkbox" checked={form.canWrite} onChange={(e) => field('canWrite', e.target.checked)} />Allow creating and editing notes inside the knowledge folders. Never allow delete.</label>
-      <footer><button className="agents-btn" type="button" disabled={busy} onClick={() => { if (window.confirm('Discard the unsaved agent form?')) setForm(null); }}>Cancel</button>{!form.knowledge && <span id="agents-save-why" role="status">Pick at least one knowledge folder to save.</span>}<button className="agents-btn agents-primary" aria-describedby={form.knowledge ? undefined : 'agents-save-why'} disabled={busy || !form.knowledge}>{busy ? 'Saving...' : 'Save agent'}</button></footer>
+      <footer><button className="agents-btn" type="button" disabled={busy} onClick={() => { if (!dirty || window.confirm('Discard the unsaved agent form?')) { open(null); setError(''); setSaved(''); } }}>{dirty || !form.path ? 'Cancel' : 'Back to agents'}</button>{!form.knowledge && <span id="agents-save-why" role="status">Pick at least one knowledge folder to save.</span>}<button className="agents-btn agents-primary" aria-describedby={form.knowledge ? undefined : 'agents-save-why'} disabled={busy || !form.knowledge}>{busy ? 'Saving...' : 'Save agent'}</button></footer>
+      {saved && !dirty && <p role="status">{saved}</p>}
+      {(current || needsRunner) && <section className="agents-state" aria-label="Agent state" data-testid="agent-state">
+        {current && <AgentState agent={current} />}
+        {needsRunner && <><p>A Login agent needs a runner. Run this on a machine with a signed-in {codex ? 'Codex' : 'Claude'} CLI:</p><CommandLine command={serveCommand(ns, serverAlias, codex)} /></>}
+        {current && canTest(current) && <AgentTest key={current.etag} ns={ns} agent={current} disabled={dirty} onDone={load} />}
+      </section>}
     </form> : <>
       <p>Call an agent by mentioning its handle in a chat. It uses the caller's access.</p>
       <ForwardedCredentials runner={data?.runner} /><TrustedRunner runner={data?.runner} />
-      <div className="agents-actions"><button className="agents-btn" onClick={load} disabled={busy}>Refresh</button>{data?.canManage && <button className="agents-btn agents-primary" disabled={busy} onClick={() => { setForm({ ...emptyAgent }); setSaved(''); }}>Create agent</button>}</div>
+      <div className="agents-actions"><button className="agents-btn" onClick={load} disabled={busy}>Refresh</button>{data?.canManage && <button className="agents-btn agents-primary" disabled={busy} onClick={() => { open({ ...emptyAgent }); setSaved(''); }}>Create agent</button>}</div>
       {data?.agents.length === 0 && <p>No agents in this workspace.{data.canManage ? ' Create one to get started.' : ' Ask a workspace admin to create one.'}</p>}
-      <div className="agents-list">{data?.agents.map((a) => <article key={a.path}><Mascot id={a.mascot} size={48} /><div><h3>{a.title}</h3><span>@{a.handle} · {a.mode || 'off'}</span><p className="agent-status" data-state={a.runnable ? (a.status?.state || 'ready') : 'unavailable'}>{agentStatusLine(a)}</p>{a.runnable && a.status?.lastError && <p className="agent-status-error">Last error: {a.status.lastError}</p>}</div>{data.canManage && <button className="agents-btn" disabled={busy} onClick={() => edit(a)} aria-label={`Edit ${a.handle}`}>Edit</button>}</article>)}</div>
+      <div className="agents-list">{data?.agents.map((a) => <article key={a.path}><Mascot id={a.mascot} size={48} /><div><h3>{a.title}</h3><span>@{a.handle} · {a.mode || 'off'}</span><AgentState agent={a} />{data.canManage && canTest(a) && <AgentTest key={a.etag} ns={ns} agent={a} onDone={load} />}</div>{data.canManage && <button className="agents-btn" disabled={busy} onClick={() => edit(a)} aria-label={`Edit ${a.handle}`}>Edit</button>}</article>)}</div>
     </>}
   </section></div>;
 }

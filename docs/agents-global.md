@@ -60,6 +60,26 @@ to normal note editing, CLI and MCP writes, uploads, task updates, folder
 removal, moves and copies into `Agents/`. Removing the front matter first does
 not bypass the check. The one user in single-user mode is the admin.
 
+## Check that an agent works
+
+Saving an agent does not prove that it can answer. Below **Save agent**, and on
+the agent's card, the Agent Den says **Ready** or **Not ready** with the reason
+and what to do. A Login agent with no runner also shows the command that starts
+one. `mdnest agent list` and the MCP `list_agents` tool give the same reason.
+
+When Claude or the provider refuses the model, or the provider refuses the key,
+every later call would fail too. The agent is then not ready until its
+definition changes, a runner connects, or a test succeeds. A refused Claude
+sign-in lasts until the runner is signed in again.
+
+**Test** asks the saved agent one short fixed question and shows the answer or
+the error, and how long it took. Workspace admins have it for Login and
+OpenRouter agents. It takes the same path as a mention, with the admin's own
+access, and counts against the same limits, at most 4 tests a minute. Nothing is
+posted in a chat or written to a note. Only the admin who started it sees the
+answer, which the server keeps in memory for about an hour or until the
+definition changes.
+
 ## Call an agent in a chat
 
 Type `@` in a chat, then choose an agent from the same list as the people.
@@ -72,6 +92,11 @@ Who a message reaches:
 - `@all` (or `@everyone`) goes to the chat's Coordinator, an agent whose
   definition has `job: coordinator`. With no Coordinator, only the first ready
   agent answers and the others stay quiet.
+- A session agent that had a job saved in this chat and has left gets a short
+  note instead: "greeter is not in this chat. Agents here: ProjectExpert." A
+  session that joined without a job leaves no such trace, so naming it stays
+  silent. It counts as gone 2 minutes after its last wait and 15 minutes after
+  its last message.
 - An ask-chat (`Chats/ask-<handle>-<user>.md`) belongs to one agent. Naming
   another agent there adds a short note "This chat is only for <handle>" and
   does not call it.
@@ -124,7 +149,7 @@ still have that account's normal permissions. Keep those permissions narrow.
 A `ChatGifs/avatar-HANDLE.*` image still takes precedence over an agent's mascot.
 
 Every mention gets a reply or a short "could not answer" message with the
-reason: no runner, the CLI failed or timed out, the queue is full, the runner
+reason and what to do about it: no runner, the CLI failed or timed out, the queue is full, the runner
 stopped, or the server restarted. Open calls live only in server memory. A
 normal restart (for example `docker restart` or a deploy) posts "the server
 restarted" in each chat with an open call. A crash or `kill -9` of the backend
@@ -228,8 +253,10 @@ policy settings still apply. The folder is deleted after the call.
   tools read those as instructions. Claude is told their names, so it can say
   that it did not read them. Chats and notes over 1 MB are left out too, and
   Claude is told how many.
-- **Model:** the agent's **Model** field is passed to Claude, for example
-  `sonnet` or `haiku`. Empty uses the CLI's default.
+- **Model:** choose the CLI's default, `sonnet`, `opus` or `haiku`, or
+  **Other...** for a full model name or the name your own gateway uses. The
+  agent's own name is refused on save. Nobody but Claude knows whether another
+  name works, so press **Test**.
 - **Steps and cost:** a call stops after 25 steps, or when the CLI estimates
   that it has cost USD 1. The CLI makes that estimate on your machine, so a call
   can end a little above it. Do not treat it as a spending limit; set one with
@@ -295,8 +322,8 @@ With `--trusted`, Claude and Codex use the operator's real HOME, normal sign-in
 and environment, user configuration, and the CLI's own default tools, sandbox
 and approvals in non-interactive mode. No sandbox or permission-bypass flag is
 added. Codex is runnable only when this mode is selected locally and its normal
-sign-in is available. Without it, its reason is
-`needs a trusted runner (mdnest agent serve --trusted)`.
+sign-in is available. Without it, the agent says that it needs a trusted runner
+and which command starts one. A trusted runner does not use the **Model** field.
 
 Each call still starts in a fresh temporary working folder, has at most five
 minutes and uses process-group cleanup. The real HOME is never removed. Codex

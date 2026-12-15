@@ -47,8 +47,14 @@
 .agents-list article p { margin: 6px 0 0; }
 .agents-list .agent-status { overflow-wrap: anywhere; }
 .agents-list .agent-status[data-state="busy"] { color: var(--accent); }
-.agents-list .agent-status[data-state="unavailable"] { color: var(--text-secondary); }
 .agents-list .agent-status-error { color: var(--danger); font-size: 0.85rem; }
+.agents-list .agent-status[data-state="unavailable"], .agents-state .agent-status[data-state="unavailable"], .agents-dialog .agents-model-hint { color: var(--warning); }
+.agents-state { margin-top: 16px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; overflow-wrap: anywhere; }
+.agents-state p { margin: 0 0 8px; }
+.agents-state .agent-status-error, .agent-test .agent-status-error { color: var(--danger); }
+.agent-test { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.agent-test > div { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.agent-test .agent-test-answer { margin: 4px 0 0; white-space: pre-wrap; max-height: 240px; overflow-y: auto; }
 .agent-mascot { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; background: var(--surface-2); border-radius: 50%; color: var(--accent); vertical-align: middle; }
 .agent-mascot svg { width: 100%; height: 100%; display: block; }
 .agent-call-list { margin: 8px 0; }

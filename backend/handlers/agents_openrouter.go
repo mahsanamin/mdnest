@@ -102,13 +102,13 @@ func (p *agentOpenRouter) reserve(ns string) error {
 		p.counts = map[string]int{}
 	}
 	if p.counts[ns] >= p.config.DailyLimit {
-		return errors.New("the namespace reached its daily provider limit")
+		return errors.New("the namespace reached its daily provider limit. It starts again at midnight UTC.")
 	}
 	p.counts[ns]++
 	if p.usageFile != "" {
 		if err := os.MkdirAll(filepath.Dir(p.usageFile), 0700); err != nil {
 			p.counts[ns]--
-			return errors.New("the usage counter is unavailable")
+			return errors.New("the usage counter is unavailable" + agentFixServer)
 		}
 		data, _ := json.Marshal(struct {
 			Day    string         `json:"day"`
@@ -117,7 +117,7 @@ func (p *agentOpenRouter) reserve(ns string) error {
 		file, err := os.CreateTemp(filepath.Dir(p.usageFile), ".agents-usage-*")
 		if err != nil {
 			p.counts[ns]--
-			return errors.New("the usage counter is unavailable")
+			return errors.New("the usage counter is unavailable" + agentFixServer)
 		}
 		tmp := file.Name()
 		defer os.Remove(tmp)
@@ -132,7 +132,7 @@ func (p *agentOpenRouter) reserve(ns string) error {
 		}
 		if err != nil {
 			p.counts[ns]--
-			return errors.New("the usage counter is unavailable")
+			return errors.New("the usage counter is unavailable" + agentFixServer)
 		}
 	}
 	return nil
@@ -142,24 +142,24 @@ func (h *AgentsHandler) openRouterRunnable(a Agent) Agent {
 	p := h.openrouter
 	switch {
 	case p == nil:
-		a.WhyNot = "OpenRouter is not configured"
+		a.WhyNot = agentNoOpenRouter
 	case p.unavailable != "":
-		a.WhyNot = p.unavailable
+		a.WhyNot = p.unavailable + agentFixServer
 	case !p.models[a.Model]:
-		a.WhyNot = "the model is not in the provider allowlist"
+		a.WhyNot = "its model " + agentModelText(a.Model) + " is not on this server's list. An admin can pick another in the Agent Den."
 	case h.chat == nil:
-		a.WhyNot = "chat is disabled"
+		a.WhyNot = agentNoChat
 	default:
 		a.Runnable = true
 		a.WhyNot = ""
 	}
 	if !agentHandleRE.MatchString(a.Handle) {
 		a.Runnable = false
-		a.WhyNot = "invalid handle"
+		a.WhyNot = agentBadHandle
 	}
 	if _, err := agentKnowledgeFolders(a.Knowledge); err != nil {
 		a.Runnable = false
-		a.WhyNot = err.Error()
+		a.WhyNot = err.Error() + agentFixInDen
 	}
 	return a
 }
@@ -194,7 +194,7 @@ func (h *AgentsHandler) runOpenRouter(job agentCall) {
 	defer h.startOpenRouter(job.ns, job.Handle)
 	p := h.openrouter
 	if p == nil {
-		h.fail(job.ID, "the provider is unavailable")
+		h.fail(job.ID, "the provider is unavailable"+agentFixServer)
 		return
 	}
 	if err := p.reserve(job.ns); err != nil {
@@ -204,12 +204,12 @@ func (h *AgentsHandler) runOpenRouter(job agentCall) {
 	var answer string
 	err := h.asCaller(&job, func(caller *http.Request) error {
 		a, ok := h.find(caller, job.ns, job.Handle)
-		if !ok || a.Mode != "openrouter" || !sameAgentPolicy(a, job.agent) || !a.Runnable {
-			return errors.New("the agent definition changed")
+		if !ok || a.Mode != "openrouter" || !sameAgentPolicy(a, job.agent) || (!a.Runnable && !a.blocked) {
+			return errors.New("the agent definition changed" + agentAskAgain)
 		}
 		supplied, err := h.buildContext(caller, caller, &job, a)
 		if err != nil {
-			return errors.New("the caller context is unavailable")
+			return errors.New("its notes could not be read" + agentAskAgain)
 		}
 		h.rememberReadVersions(&job, supplied)
 		messages := []agentProviderMessage{{"system", supplied.Instruction + agentNeedFilesInstruction + "\nAgent prompt:\n" + supplied.Prompt}, {"user", agentProviderContext(supplied)}}
@@ -228,7 +228,7 @@ func (h *AgentsHandler) runOpenRouter(job agentCall) {
 		}
 		extra, err := h.neededNotes(caller, &job, a, supplied, wanted)
 		if err != nil {
-			return errors.New("the caller context is unavailable")
+			return errors.New("its notes could not be read" + agentAskAgain)
 		}
 		messages = append(messages, agentProviderMessage{"assistant", answer}, agentProviderMessage{"user", extra})
 		answer, err = p.ask(caller.Context(), a.Model, messages)
@@ -236,11 +236,15 @@ func (h *AgentsHandler) runOpenRouter(job agentCall) {
 			return err
 		}
 		if _, asked := agentNeededFiles(answer); asked {
-			return errors.New("the model asked for more notes instead of answering")
+			return errors.New("the model asked for more notes instead of answering. Name the note you mean, or mention the agent again.")
 		}
 		return nil
 	})
 	if err != nil {
+		var refused agentRefused
+		if errors.As(err, &refused) {
+			h.runtime.refuse(job.ns, job.agent, err.Error())
+		}
 		h.fail(job.ID, err.Error())
 		return
 	}
@@ -252,6 +256,7 @@ func (h *AgentsHandler) runOpenRouter(job agentCall) {
 	}
 	current.State = "finishing"
 	h.runtime.mu.Unlock()
+	testAnswer := ""
 	err = h.asCaller(&job, func(caller *http.Request) error {
 		a, ok := h.find(caller, job.ns, job.Handle)
 		if !ok || a.Mode != "openrouter" || !sameAgentPolicy(a, job.agent) {
@@ -260,6 +265,11 @@ func (h *AgentsHandler) runOpenRouter(job agentCall) {
 		managed, err := h.applyManagedAnswer(caller, &job, fixEscapedNewlines(answer))
 		if err != nil {
 			return err
+		}
+		if job.test {
+			testAnswer = managed
+			h.runtime.recordAnswer(job.ns, job.Handle)
+			return nil
 		}
 		doc, status, _ := h.chat.appendStructuredMessage(caller, job.ns, job.path, job.Handle, runnerLabel(caller), managed, chatPostOptions{agentWrite: true, ReplyTo: job.MessageID, Meta: map[string]any{"globalAgent": job.Handle, "agentCall": job.ID, "agentMode": "openrouter"}})
 		if status != 0 {
@@ -270,10 +280,11 @@ func (h *AgentsHandler) runOpenRouter(job agentCall) {
 		return nil
 	})
 	if err != nil {
-		h.fail(job.ID, "access or the definition changed before the reply")
+		h.fail(job.ID, agentReplyRefused)
 		return
 	}
 	h.runtime.mu.Lock()
+	current.answer = testAnswer
 	current.State = "completed"
 	current.finished = h.runtime.now()
 	current.headers = nil
@@ -292,13 +303,13 @@ type agentProviderMessage struct {
 func (p *agentOpenRouter) ask(parent context.Context, model string, messages []agentProviderMessage) (string, error) {
 	payload, err := json.Marshal(map[string]any{"model": model, "max_tokens": p.config.MaxTokens, "messages": messages})
 	if err != nil {
-		return "", errors.New("the context could not be prepared")
+		return "", errors.New("the question could not be prepared" + agentAskAgain)
 	}
 	ctx, cancel := context.WithTimeout(parent, p.config.Timeout)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, p.config.BaseURL+"/chat/completions", bytes.NewReader(payload))
 	if err != nil {
-		return "", errors.New("the provider request is invalid")
+		return "", errors.New("the provider request is invalid" + agentFixServer)
 	}
 	request.Header.Set("Authorization", "Bearer "+p.config.Key)
 	request.Header.Set("Content-Type", "application/json")
@@ -306,17 +317,23 @@ func (p *agentOpenRouter) ask(parent context.Context, model string, messages []a
 	res, err := p.client.Do(request)
 	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return "", errors.New("the provider timed out")
+			return "", errors.New("the provider timed out" + agentAskAgain)
 		}
-		return "", errors.New("the provider request failed")
+		return "", errors.New("the provider could not be reached" + agentAskAgain)
 	}
 	defer res.Body.Close()
+	switch res.StatusCode {
+	case http.StatusUnauthorized:
+		return "", agentRefused("the provider refused this server's key. The person who runs the server needs to fix it, then an admin can press Test in the Agent Den.")
+	case http.StatusNotFound:
+		return "", agentRefused("the provider does not know the model " + agentModelText(model) + ". An admin can pick another in the Agent Den.")
+	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return "", errors.New("the provider refused the request")
+		return "", errors.New("the provider refused the request. The person who runs the server can check its key and model list.")
 	}
 	body, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	if err != nil {
-		return "", errors.New("the provider response could not be read")
+		return "", errors.New("the provider response could not be read" + agentAskAgain)
 	}
 	var reply struct {
 		Choices []struct {
@@ -331,14 +348,14 @@ func (p *agentOpenRouter) ask(parent context.Context, model string, messages []a
 		log.Printf("agents: a provider reply was cut at the %d token limit (AGENTS_OPENROUTER_MAX_TOKENS)", p.config.MaxTokens)
 		// Reasoning models can use the whole limit before they write a word.
 		if strings.TrimSpace(reply.Choices[0].Message.Content) == "" {
-			return "", errors.New("the model reached its output limit before it answered")
+			return "", errors.New("the model reached its output limit before it answered. Ask for a shorter answer.")
 		}
 	}
 	if len(reply.Choices) != 1 || strings.TrimSpace(reply.Choices[0].Message.Content) == "" || len(reply.Choices[0].Message.ToolCalls) > 0 {
-		return "", errors.New("the provider returned no plain-text answer")
+		return "", errors.New("the provider returned no answer" + agentAskAgain)
 	}
 	if len(reply.Choices[0].Message.Content) > agentAnswerLimit {
-		return "", errors.New("the provider answer was too long")
+		return "", errors.New("the provider answer was too long. Ask for a shorter answer.")
 	}
 	return reply.Choices[0].Message.Content, nil
 }
