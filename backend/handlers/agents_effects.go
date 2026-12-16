@@ -167,10 +167,21 @@ func (h *AgentsHandler) applyManagedAnswer(caller *http.Request, j *agentCall, r
 	if result.Memory != "" && j.agent.Mode == "manual" {
 		return "", errors.New("a manual reply cannot add to agent memory")
 	}
-	byPerson := j.chain.human && j.chain.askedBy == ""
+	direct := j.chain.askedBy == "" && !j.test // not a hand-off between agents
 	note := ""
-	if byPerson && j.agent.Mode != "manual" && !agentCanRemember(j) && agentLooksLikeRemember(j.question) {
-		note = "I did not add anything to my memory. To have me remember something, start your message with: `Remember that`, then the fact, without a question."
+	if direct && j.agent.Mode != "manual" && !agentCanRemember(j) && agentLooksLikeRemember(j.question) {
+		note = "I did not add anything to my memory. "
+		switch {
+		case !j.chain.human && result.Memory != "":
+			j.refused = agentBlockedNotPerson
+			return "", errors.New("memory was not requested by a person")
+		case !j.chain.human:
+			note += agentBlockedNotPerson
+		case !agentMayTeach(caller, j):
+			note += agentBlockedMemory
+		default:
+			note += "To have me remember something, start your message with: `Remember that`, then the fact, without a question."
+		}
 		result.Memory = ""
 	}
 	if result.Memory != "" && (!agentCanRemember(j) || j.memoryUsed) {
@@ -193,12 +204,16 @@ func (h *AgentsHandler) applyManagedAnswer(caller *http.Request, j *agentCall, r
 				note = "Created note: " + agentNoteLink(j.ns, j.wrote)
 			}
 		}
-	} else if byPerson && note == "" && j.agent.CanWrite && !agentCanWriteNote(j) {
-		if p, yes := agentLooksLikeEdit(j.question); yes {
-			note = agentRefusedNote("Your message was not a clear request to change a note.", p, "edit")
+	} else if direct && note == "" && j.agent.CanWrite && !agentCanWriteNote(j) {
+		// A clear request lands here too when no person posted it.
+		if p, yes := agentLooksLikeEdit(j.question); yes || parseAgentWriteRequest(j.question).ok {
+			note = h.agentRefusedRequest(caller, j, p)
 		}
 	}
 	if result.Memory != "" {
+		if !agentMayTeach(caller, j) {
+			j.refused = agentBlockedMemory
+		}
 		if err := h.appendAgentMemory(caller, j, result.Memory); err != nil {
 			return "", err
 		}
@@ -220,6 +235,9 @@ func (h *AgentsHandler) applyManagedAnswer(caller *http.Request, j *agentCall, r
 // change was already saved, nothing else in the chat would tell.
 func (j *agentCall) replyRefused(ns string) string {
 	if j.wrote == "" {
+		if j.refused != "" {
+			return "it did not change anything. " + j.refused
+		}
 		return agentReplyRefused
 	}
 	return "it changed the note " + agentNoteLink(ns, j.wrote) + ", but its reply could not be posted. Open the note to check the change."
@@ -403,18 +421,9 @@ func (h *AgentsHandler) appendAgentMemory(caller *http.Request, j *agentCall, fa
 	if !agentCanRemember(j) {
 		return errors.New("memory was not requested")
 	}
-	// Memory goes into every later call of this agent, whoever asks, so the
-	// person asking must be able to change all of its knowledge (or manage
-	// agents). One writable folder would let them plant a fact for the others.
-	roots, err := agentKnowledgeFolders(j.agent.Knowledge)
-	if err != nil {
-		return err
-	}
-	allowed := true
-	for _, root := range roots {
-		allowed = allowed && agentCanWrite(caller, j.ns, root)
-	}
-	if !allowed && !agentAdmin(caller, j.ns) {
+	// One writable folder is not enough: it would let someone plant a fact for
+	// people who read the others.
+	if !agentMayTeach(caller, j) {
 		return errors.New("only someone who can write all of the agent's knowledge folders can add to its memory")
 	}
 	p, ok := SafeRelPath(j.agent.Path)

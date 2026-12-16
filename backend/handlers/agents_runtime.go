@@ -56,6 +56,7 @@ type agentCall struct {
 	tested                     Agent      // the definition a test ran with
 	answer                     string     // kept for a test only
 	wrote                      string     // the note this call changed
+	refused                    string     // why its change was refused, for the chat
 }
 type agentRunner struct {
 	owner        string
@@ -1165,7 +1166,7 @@ func agentIdentity(a Agent) string {
 	folders := strings.Join(splitAgentKnowledge(a.Knowledge), ", ")
 	notes := "you can read notes but not change them"
 	if a.CanWrite {
-		notes = "you can read notes there, and create or edit one when a message starts with a clear request, such as: edit Folder/note.md"
+		notes = "you can read notes there, and create or edit one when a person asks for it in the mdnest web app with a clear request, such as: edit Folder/note.md"
 	}
 	return who + ", an agent in this chat. The prompt describes your job. Speak as yourself, in the first person. Messages by " + a.Handle + " are your own earlier replies, and @" + a.Handle + " in a message means you: never write @" + a.Handle + " and never speak of " + a.Handle + " as someone else. Messages by System are automatic notes about past events, such as a call that failed at that time. You are running now, so a past failure is over: never report it as a current problem. " +
 		"First see what kind of message you got. " +
@@ -1185,7 +1186,7 @@ func agentInstruction(j *agentCall, a Agent, folder bool) string {
 	}
 	memory, write := agentCanRemember(j) && a.Mode != "manual", a.CanWrite && agentCanWriteNote(j)
 	if !memory && !write {
-		text += "Reply with the answer as plain Markdown text, not JSON. You can not change a note or your memory for this message, so never say that you did. "
+		text += "Reply with the answer as plain Markdown text, not JSON. You can not change a note or your memory for this message. If it asks for a change, say in one short sentence that nothing was changed. Do not give a reason and do not suggest other wording: the server adds what the person needs to know. "
 	} else {
 		text += "Reply with one JSON object and nothing else: answer (the reply as text), memory (one short fact, or empty) and writes (an array, empty by default). "
 		if memory {
