@@ -62,6 +62,7 @@ type AgentsHandler struct {
 	// let a runner use the host's normal CLI tools and home folder.
 	allowTrusted bool
 	mutation     sync.Mutex // serializes definition changes with folder moves and secondary writers
+	arrivals     agentArrivals
 }
 
 // SetAllowTrustedRunners is the install owner's switch for `agent serve --trusted`.
@@ -430,6 +431,67 @@ type agentsContextKey struct{}
 type agentRequestState struct {
 	handler *AgentsHandler
 	locked  bool
+	gates   map[string]bool // namespaces this request holds in arrivals
+}
+
+// agentArrivals keeps a definition from slipping into a folder on its way to
+// Agents/. Such a move is checked first and then made, and a write outside
+// Agents/ takes no definition lock. So a move into Agents/ holds its source
+// namespace alone, and a request that could add a marked note outside Agents/
+// shares it. Nobody waits: whoever comes second gets a 409 and tries again,
+// so this can not deadlock with the note and definition locks.
+type agentArrivals struct {
+	mu   sync.Mutex
+	held map[string]int // -1: a move into Agents/, n > 0: n other requests
+}
+
+// enterArrivals claims ns until the request ends (leaveArrivals), or answers 409.
+func (h *AgentsHandler) enterArrivals(w http.ResponseWriter, r *http.Request, ns string, alone bool) bool {
+	state := agentRequest(r)
+	if state == nil {
+		return true
+	}
+	if _, has := state.gates[ns]; has {
+		return true
+	}
+	a := &h.arrivals
+	a.mu.Lock()
+	n := a.held[ns]
+	free := n == 0 || (n > 0 && !alone)
+	if free {
+		if a.held == nil {
+			a.held = map[string]int{}
+		}
+		if alone {
+			a.held[ns] = -1
+		} else {
+			a.held[ns] = n + 1
+		}
+	}
+	a.mu.Unlock()
+	if !free {
+		chatJSONError(w, 409, "another change in this workspace is not finished yet. Nothing was changed, try again in a moment")
+		return false
+	}
+	if state.gates == nil {
+		state.gates = map[string]bool{}
+	}
+	state.gates[ns] = alone
+	return true
+}
+
+func (h *AgentsHandler) leaveArrivals(state *agentRequestState) {
+	a := &h.arrivals
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for ns, alone := range state.gates {
+		if alone || a.held[ns] <= 1 {
+			delete(a.held, ns)
+		} else {
+			a.held[ns]--
+		}
+	}
+	state.gates = nil
 }
 
 func agentRequest(r *http.Request) *agentRequestState {
@@ -504,7 +566,9 @@ func (h *AgentsHandler) Guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		state := &agentRequestState{handler: h}
 		r = r.WithContext(context.WithValue(r.Context(), agentsContextKey{}, state))
+		// Also after a panic or a client that went away.
 		defer func() {
+			h.leaveArrivals(state)
 			if state.locked {
 				h.mutation.Unlock()
 			}
@@ -590,6 +654,9 @@ func agentEditAllowed(w http.ResponseWriter, r *http.Request, ns, p, before, aft
 			return false
 		}
 		p = resolved
+	}
+	if !agentFolder(p) && IsAgentNote("Agents/any.md", after) {
+		return h.enterArrivals(w, r, ns, false)
 	}
 	if !IsAgentNote(p, before) && !IsAgentNote(p, after) {
 		return true
@@ -803,7 +870,21 @@ func (h *AgentsHandler) checkTree(w http.ResponseWriter, r *http.Request, ns, p,
 // CheckAgentTransfer is called before a transfer starts writing any destination.
 func checkAgentTransfer(w http.ResponseWriter, r *http.Request, ns, p, destNS, dest string, copyOnly bool) bool {
 	h := agentHandler(r)
-	return h == nil || (h.checkTree(w, r, destNS, dest, destNS, dest, false) && h.checkTree(w, r, ns, p, destNS, dest, copyOnly))
+	if h == nil {
+		return true
+	}
+	// Before the check, so that what it sees is what arrives.
+	switch from, to := h.agentPath(r.Context(), ns, p), h.agentPath(r.Context(), destNS, dest); {
+	case to && !from:
+		if !h.enterArrivals(w, r, ns, true) {
+			return false
+		}
+	case !to:
+		if !h.enterArrivals(w, r, destNS, false) {
+			return false
+		}
+	}
+	return h.checkTree(w, r, destNS, dest, destNS, dest, false) && h.checkTree(w, r, ns, p, destNS, dest, copyOnly)
 }
 
 // readAgentUpload bounds the inspected upload and puts its reader back at the start.

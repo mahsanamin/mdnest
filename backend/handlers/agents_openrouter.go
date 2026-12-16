@@ -280,7 +280,7 @@ func (h *AgentsHandler) runOpenRouter(job agentCall) {
 		return nil
 	})
 	if err != nil {
-		h.fail(job.ID, agentReplyRefused)
+		h.fail(job.ID, job.replyRefused(job.ns))
 		return
 	}
 	h.runtime.mu.Lock()
