@@ -50,6 +50,7 @@ type ChatHandler struct {
 	users                chatUserLookup
 	coordinationDisabled bool
 	events               chatEvents
+	globalAgents         *AgentsHandler
 }
 
 // NewChatHandler: nsFilter and canRead are REQUIRED. /api/chats spans
@@ -60,6 +61,8 @@ func NewChatHandler(stg storage.Storage, nsFilter func(*http.Request, []string) 
 	return &ChatHandler{store: stg, nsFilter: nsFilter, canRead: canRead, singleUser: singleUser, multiMode: multiMode,
 		now: time.Now, index: &chatIndex{entries: map[string]chatIndexEntry{}}, status: newChatStatusStore()}
 }
+
+func (h *ChatHandler) SetGlobalAgents(agents *AgentsHandler) { h.globalAgents = agents }
 
 // SetCollabHub lets a post notify an editor that has the same note open.
 func (h *ChatHandler) SetCollabHub(hub *collab.Hub) { h.hub = hub }
@@ -126,9 +129,14 @@ type chatResponse struct {
 	// Owner is the account that owns the chat, and CanDelete whether this
 	// caller may delete it (chat_owner.go), so the page offers Delete only
 	// to those who may.
-	Owner     string           `json:"owner,omitempty"`
-	CanDelete bool             `json:"canDelete"`
-	Room      ChatCoordination `json:"room"`
+	Owner      string           `json:"owner,omitempty"`
+	CanDelete  bool             `json:"canDelete"`
+	Room       ChatCoordination `json:"room"`
+	AgentCalls []AgentCallState `json:"agentCalls,omitempty"`
+	CanPost    *bool            `json:"canPost,omitempty"`
+	// AskAgent names the one workspace agent an ask-chat belongs to, so the
+	// page shows cards only for it (agents_chatflow.go). Agents on only.
+	AskAgent string `json:"askAgent,omitempty"`
 }
 
 func chatTitle(doc ChatDoc, relPath string) string {
@@ -291,11 +299,23 @@ func (h *ChatHandler) read(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	you, _, _ := h.authorFor(r, "")
+	var agentCalls []AgentCallState
+	var canPost *bool
+	askAgent := ""
+	if h.globalAgents != nil {
+		agentCalls = h.globalAgents.CallStates(r, ns, relPath)
+		askAgent = askChatOwner(string(data))
+		allowed := middleware.UserFromContext(r.Context()) == nil
+		if pc := middleware.CheckerFrom(r.Context()); pc != nil {
+			allowed = pc.CheckWrite(r, ns, "/"+relPath)
+		}
+		canPost = &allowed
+	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(chatResponse{Namespace: ns, Path: relPath, Title: chatTitle(doc, relPath),
 		Description: doc.Description, Count: len(doc.Messages), Messages: msgs, You: you,
 		Working: h.status.list(ns, relPath, h.now()), Contexts: h.status.contexts(ns, relPath, h.now()),
-		Agents: agentsOrEmpty(doc.Agents), Prompts: ChatPrompts(string(data)), Owner: ChatOwner(string(data)), CanDelete: mayRemoveChat(r, ns, string(data)), Room: coordination})
+		Agents: agentsOrEmpty(doc.Agents), Prompts: ChatPrompts(string(data)), Owner: ChatOwner(string(data)), CanDelete: mayRemoveChat(r, ns, string(data)), Room: coordination, AgentCalls: agentCalls, CanPost: canPost, AskAgent: askAgent})
 }
 
 // formatChatMessageText is the terminal rendering the CLI prints verbatim, so
@@ -406,6 +426,15 @@ func (h *ChatHandler) post(w http.ResponseWriter, r *http.Request) {
 		chatJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	// Agent reply marks are set only by the agent call paths (runner result,
+	// OpenRouter, a Manual reply with its call id), never by a plain post, so
+	// a chat writer posting with as=<agent handle> is not shown as the agent.
+	if agentHandler(r) != nil && options.Meta != nil {
+		delete(options.Meta, "globalAgent")
+		delete(options.Meta, "globalAgentError")
+		delete(options.Meta, "agentCall")
+		delete(options.Meta, "agentMode")
+	}
 	doc, status, errMsg := h.appendStructuredMessage(r, ns, relPath, label, via, text, options)
 	if status != 0 {
 		chatJSONError(w, status, errMsg)
@@ -422,7 +451,12 @@ func (h *ChatHandler) post(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	room := doc.Coordination
-	json.NewEncoder(w).Encode(map[string]any{"status": "posted", "count": len(doc.Messages), "message": msg, "msg_id": msg.ID, "consecutive_agent_turns": room.Turns, "max_agent_turns": room.MaxTurns})
+	response := map[string]any{"status": "posted", "count": len(doc.Messages), "message": msg, "msg_id": msg.ID, "consecutive_agent_turns": room.Turns, "max_agent_turns": room.MaxTurns}
+	if h.globalAgents != nil {
+		h.globalAgents.releaseDefinitions(r)
+		response["agentCalls"] = h.globalAgents.Dispatch(r, ns, relPath, msg, room.MaxTurns > 0 && room.Status != "completed")
+	}
+	json.NewEncoder(w).Encode(response)
 }
 
 // appendMessage adds one message to a chat under the note lock. On failure it
@@ -432,6 +466,11 @@ func (h *ChatHandler) appendMessage(r *http.Request, ns, relPath, label, via, te
 }
 
 func (h *ChatHandler) appendStructuredMessage(r *http.Request, ns, relPath, label, via, text string, options chatPostOptions) (ChatDoc, int, string) {
+	if options.agentWrite && h.globalAgents != nil {
+		var release func()
+		r, release = h.globalAgents.serviceChatRequest(r, ns, relPath)
+		defer release()
+	}
 	ctx := r.Context()
 	unlock := lockNote(ns, relPath)
 	data, err := h.store.ReadFile(ctx, ns, relPath)
@@ -443,6 +482,10 @@ func (h *ChatHandler) appendStructuredMessage(r *http.Request, ns, relPath, labe
 		return ChatDoc{}, http.StatusInternalServerError, "failed to read chat"
 	}
 	content := string(data)
+	if options.agentWrite && h.globalAgents != nil && h.globalAgents.protectedChatContent(r, ns, relPath, content) {
+		unlock()
+		return ChatDoc{}, 403, "agent definitions cannot receive automatic chat writes"
+	}
 	if !IsChatNote(content) {
 		unlock()
 		return ChatDoc{}, http.StatusBadRequest, "this note is not a chat — convert it first"
@@ -747,6 +790,10 @@ func (h *ChatHandler) HandleConvert(w http.ResponseWriter, r *http.Request) {
 		}
 	default:
 		chatJSONError(w, http.StatusInternalServerError, "failed to read note")
+		return
+	}
+	if !created && r.Context().Value(agentSelectionCreateKey{}) != nil {
+		chatJSONError(w, http.StatusConflict, "the ask-chat path already exists")
 		return
 	}
 	if created {

@@ -179,7 +179,17 @@ func (m *memTokens) FindByHash(h string) (*store.APIToken, error) {
 	}
 	return nil, nil
 }
-func (m *memTokens) DeleteByID(string) (bool, error) { return false, nil }
+func (m *memTokens) DeleteByID(id string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i, token := range m.tokens {
+		if token.ID == id {
+			m.tokens = append(m.tokens[:i], m.tokens[i+1:]...)
+			return true, nil
+		}
+	}
+	return false, nil
+}
 
 type memActivity struct{}
 

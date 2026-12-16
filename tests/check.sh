@@ -154,7 +154,7 @@ go_suite() {
   docker run -d --rm --name "$rname" --network "$net" redis:7-alpine >/dev/null
   docker volume create mdnest-gomod >/dev/null; docker volume create mdnest-gobuild >/dev/null
   docker run --rm --network "$net" -e MDNEST_TEST_REDIS_URL="redis://$rname:6379/15" \
-    -v "$REPO_ROOT/backend:/src" -v mdnest-gomod:/go/pkg/mod -v mdnest-gobuild:/root/.cache/go-build \
+    -v "$REPO_ROOT/backend:/src" -v "$REPO_ROOT/mdnest:/mdnest:ro" -v mdnest-gomod:/go/pkg/mod -v mdnest-gobuild:/root/.cache/go-build \
     -w /src "golang:$GO_VER" sh -c "go vet $pkgs && go test -race -count=1 $pkgs"
   local rc=$?
   docker rm -f -v "$rname" >/dev/null 2>&1; docker network rm "$net" >/dev/null 2>&1
@@ -196,10 +196,14 @@ if [ "$LEVEL" = iterate ]; then
   else
     echo "  skip npm test: nothing in frontend/ changed"
   fi
-  if echo "$CHANGED" | grep -qE '^mdnest$|^tests/cli-unit\.sh$|^tests/cli-login-update\.sh$|^install-cli\.sh$|^frontend/public/cli/|^docs/agents\.md$|^plugins/'; then
+  if echo "$CHANGED" | grep -qE '^mdnest$|^tests/cli-unit\.sh$|^tests/cli-login-update\.sh$|^tests/(global-agent-runner|global-agent-trusted|chat-runner)\.mjs$|^install-cli\.sh$|^frontend/public/cli/|^docs/agents\.md$|^plugins/'; then
     run "cli-unit.sh" cli-unit.log bash tests/cli-unit.sh
     run "cli-login-update.sh" cli-login-update.log bash tests/cli-login-update.sh
-    if have node; then run "chat local runner" chat-runner.log node tests/chat-runner.mjs; fi
+    if have node; then
+      run "chat local runner" chat-runner.log node tests/chat-runner.mjs
+      run "named agent runner" global-agent-runner.log node tests/global-agent-runner.mjs
+      run "trusted agent runner" global-agent-trusted.log node tests/global-agent-trusted.mjs
+    fi
   fi
   if echo "$CHANGED" | grep -qE '^tests/lib/|^tests/e2e-lib-unit\.sh$'; then
     run "e2e-lib-unit.sh" e2e-lib-unit.log bash tests/e2e-lib-unit.sh
@@ -278,7 +282,11 @@ other_lane() {
   run "pre-push hook, $([ "$LEVEL" = ship ] && echo release || echo fast) tier (builds, unit, CLI, audits)" hook.log hook_tier
   run "Go vet + go test -race, with Redis" go.log go_suite
   run "shellcheck" shellcheck.log shellcheck_suite
-  if wants '^mdnest$|^tests/chat-runner\.mjs$'; then run "chat local runner" chat-runner.log node tests/chat-runner.mjs; fi
+  if wants '^mdnest$|^tests/(chat-runner|global-agent-runner|global-agent-trusted)\.mjs$'; then
+    run "chat local runner" chat-runner.log node tests/chat-runner.mjs
+    run "named agent runner" global-agent-runner.log node tests/global-agent-runner.mjs
+    run "trusted agent runner" global-agent-trusted.log node tests/global-agent-trusted.mjs
+  fi
   suite "^mdnest$|^backend/|^tests/e2e-docker\.sh$|^tests/cli-smoke-test\.sh$|$LIB" e2e-docker.sh "CLI against the backend, host and bare alpine"
   suite "^backend/(middleware|handlers|store|relpath|storage|collab)/|^backend/main\.go$|^tests/e2e-sec-multi\.sh$|$LIB" e2e-sec-multi.sh "multi-mode access"
   suite "^backend/Dockerfile$|^backend/gitproc/|^tests/backend-image-init\.sh$|$LIB" backend-image-init.sh "tini reaps orphans"

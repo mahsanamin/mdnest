@@ -323,6 +323,38 @@ if m chat new "$CHAT" "Smoke" >/dev/null 2>&1; then
   assert_contains "unseen read defaults to no acknowledgment" 'structured task' "$(m chat read "$CHAT" --as smoke-agent --unseen-only --type task --json 2>&1)"
   assert_succeeds "unseen read can acknowledge explicitly" -- m chat read "$CHAT" --as smoke-agent --unseen-only --type task --ack --json
   assert_eq "acknowledged filtered work disappears" '[]' "$(m chat read "$CHAT" --as smoke-agent --unseen-only --type task --json 2>/dev/null)"
+
+  # chat join: one command does the join steps and prints the chat rules, so
+  # the pasted prompt can stay short and never go stale.
+  echo "── chat join ──"
+  join_out="$(m chat join "$CHAT" --as smoke-joiner --job 'Check the smoke results.' 2>&1)"
+  assert_contains "join prints the loop rule" "mdnest chat wait" "$join_out"
+  assert_contains "join prints how to behave" "How to behave" "$join_out"
+  assert_contains "join names the agent in every command" "--as smoke-joiner" "$join_out"
+  assert_contains "join shows the job" "Check the smoke results." "$join_out"
+  assert_contains "join shows the conversation" "participants:" "$join_out"
+  case "$join_out" in *"<"*">"*) bad "join output has no angle-bracket stand-ins" "$join_out" ;; *) ok "join output has no angle-bracket stand-ins" ;; esac
+  # The job is saved as the role, which wait repeats.
+  assert_contains "join saved the job as the role" "Check the smoke results." "$(m chat agent "$CHAT" --as smoke-joiner --json 2>&1)"
+  # The place is saved: the next wait sees only what is new.
+  m chat post "$CHAT" "after join" --as human >/dev/null 2>&1
+  wait_out="$(m chat wait "$CHAT" --as smoke-joiner --timeout 5 2>&1)"
+  assert_contains "wait after join returns the new message" "after join" "$wait_out"
+  case "$wait_out" in *"structured task"*) bad "wait after join skips what join already read" "$wait_out" ;; *) ok "wait after join skips what join already read" ;; esac
+  # An avatar was picked.
+  assert_contains "join picked an avatar" "avatar of smoke-joiner" "$(m chat gifs "$BASE" 2>&1)"
+  # Joining another chat with the same name must not replace a custom avatar
+  # (or even the built-in just chosen): avatars are namespace-wide per name.
+  avatar_path="${BASE}/ChatGifs/avatar-smoke-joiner.svg"
+  custom_avatar='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="purple"/></svg>'
+  m write "$avatar_path" "$custom_avatar" >/dev/null 2>&1
+  before_avatar="$(m read "$avatar_path" 2>/dev/null)"
+  join_again="$(m chat join "$CHAT" --as smoke-joiner 2>&1)"
+  after_avatar="$(m read "$avatar_path" 2>/dev/null)"
+  assert_eq "joining twice keeps the custom avatar bytes" "$before_avatar" "$after_avatar"
+  assert_contains "joining twice says the avatar is already set" "Avatar already set" "$join_again"
+  assert_fails "join without --as is a usage error" -- m chat join "$CHAT"
+  m delete "${BASE}/ChatGifs/avatar-smoke-joiner.svg" >/dev/null 2>&1 || true
 else
   echo "  SKIP chat status (chat is off on this server)"
 fi

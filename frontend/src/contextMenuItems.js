@@ -96,7 +96,7 @@ export function chatRoomMenuGroups({ hasMessage = false, hasSelection = false, c
     ],
     [
       ...(canMembers ? [{ label: 'Members…', action: 'chat-members', icon: 'people', hint: 'See who can open this chat, and add people' }] : []),
-      { label: 'Connect an agent…', action: 'connect-agent', icon: 'link', hint: 'Get the prompt that brings an agent into this chat' },
+      { label: 'Agents…', action: 'connect-agent', icon: 'link', hint: 'See the agents in this chat, and add one' },
     ],
     [{ label: 'Open as note', action: 'open-note', icon: 'note' }],
     [{ label: 'Copy path for CLI', action: 'copy-path', icon: 'link', hint: 'Copies an mdnest:// address that the mdnest CLI and agents accept' }],
@@ -115,7 +115,7 @@ export function chatMenuGroups({ canDelete = false, canMembers = false, pinned }
       : { label: 'Pin to the Pinned tab', action: 'pin-chat', icon: 'pin' }]]),
     [
       ...(canMembers ? [{ label: 'Members…', action: 'chat-members', icon: 'people', hint: 'See who can open this chat, and add people' }] : []),
-      { label: 'Connect an agent…', action: 'connect-agent', icon: 'link', hint: 'Get the prompt that brings an agent into this chat' },
+      { label: 'Agents…', action: 'connect-agent', icon: 'link', hint: 'See the agents in this chat, and add one' },
     ],
     [{ label: 'Open as note', action: 'open-note', icon: 'note' }],
     [{ label: 'Copy path for CLI', action: 'copy-path', icon: 'link', hint: 'Copies an mdnest:// address that the mdnest CLI and agents accept' }],

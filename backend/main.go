@@ -452,6 +452,7 @@ func main() {
 	// to true; see handlers.ChatEnabled. When off, the /api/chat* routes are
 	// never registered and the frontend never loads the chat chunk.
 	enableChat := handlers.ChatEnabled(env("ENABLE_CHAT", ""), env("MDNEST_ROLE", "single"))
+	var agentsHandler *handlers.AgentsHandler
 	// Agent approvals (experimental): an agent's permission prompt answered
 	// from mdnest. Off unless ENABLE_AGENT_APPROVALS=true, and never on the
 	// multi-replica app role (requests live in this process's memory).
@@ -539,6 +540,9 @@ func main() {
 	nsHandler := handlers.NewNamespaceHandler(stg, perms, workspaceStore)
 	nsHandler.SetNotesDir(absNotesDir)
 	noteHandler := handlers.NewNoteHandler(stg)
+	if asks, ok := grantStore.(handlers.AskChatGrantStore); ok {
+		noteHandler.SetAskGrantCleanup(asks)
+	}
 	historyHandler := handlers.NewHistoryHandler(absNotesDir)
 	if collabHub != nil {
 		noteHandler.SetCollabHub(collabHub)
@@ -551,6 +555,25 @@ func main() {
 		noteHandler.SetActivity(noteActivityStore)
 		noteHandler.SetIdentityResolver(handlers.NewCachedIdentityResolver(userStore))
 		attributionHandler = handlers.NewAttributionHandler(stg, noteActivityStore)
+	}
+	if env("ENABLE_AGENTS", "false") == "true" {
+		agentsHandler = handlers.NewAgentsHandler(stg, noteHandler)
+		if asks, ok := grantStore.(handlers.AskChatGrantStore); ok {
+			agentsHandler.SetAskGrantStore(asks)
+		}
+		agentsHandler.SetIdentityLookup(userStore, env("MDNEST_USER", "admin"))
+		agentsHandler.SetAllowTrustedRunners(env("AGENTS_ALLOW_TRUSTED_RUNNERS", "false") == "true")
+		key := strings.TrimSpace(env("AGENTS_OPENROUTER_KEY", ""))
+		if file := strings.TrimSpace(env("AGENTS_OPENROUTER_KEY_FILE", "")); file != "" {
+			data, err := os.ReadFile(file)
+			if err != nil {
+				key = ""
+				log.Print("agents: provider key file could not be read; OpenRouter is disabled")
+			} else {
+				key = strings.TrimSpace(string(data))
+			}
+		}
+		agentsHandler.SetOpenRouter(handlers.AgentsOpenRouterConfig{Key: key, BaseURL: env("AGENTS_OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"), Models: strings.Split(env("AGENTS_OPENROUTER_MODELS", ""), ","), Timeout: time.Duration(envInt("AGENTS_OPENROUTER_TIMEOUT_SECONDS", 60)) * time.Second, MaxTokens: envInt("AGENTS_OPENROUTER_MAX_TOKENS", 2000), DailyLimit: envInt("AGENTS_OPENROUTER_DAILY_LIMIT", 200), UsageDir: secretsDir})
 	}
 	treeHandler := handlers.NewTreeHandler(stg, grantStore, groupStore)
 	uploadHandler := handlers.NewUploadHandler(stg, perms)
@@ -587,6 +610,14 @@ func main() {
 		moveHandler.SetChatMembers(chatMemberStore)
 	}
 	searchHandler := handlers.NewSearchHandler(stg)
+	if agentsHandler != nil {
+		agentsHandler.SetChangeHook(func(ns string) {
+			searchHandler.InvalidateCache(ns)
+			if collabHub != nil {
+				collabHub.BroadcastTreeChanged(ns)
+			}
+		})
+	}
 
 	// Folder download (zip) and cross-namespace move/copy share one set of
 	// limits: DOWNLOAD_MAX_FILES / DOWNLOAD_MAX_MB per request, and
@@ -608,6 +639,10 @@ func main() {
 		}
 	})
 	transferHandler.SetConcurrency(downloadMaxConcurrent)
+	if asks, ok := grantStore.(handlers.AskChatGrantStore); ok {
+		moveHandler.SetAskGrantCleanup(asks)
+		transferHandler.SetAskGrantCleanup(asks)
+	}
 	if chatMemberStore != nil {
 		transferHandler.SetChatMembers(chatMemberStore, perms.CheckWriteDest)
 	}
@@ -794,6 +829,7 @@ func main() {
 	configHandler.SetMarpThemes(enableMarpThemes)
 	configHandler.SetExcalidraw(enableExcalidraw)
 	configHandler.SetChat(enableChat)
+	configHandler.SetAgents(agentsHandler)
 	configHandler.SetAgentApprovals(enableApprovals)
 	configHandler.SetDefaultTheme(env("DEFAULT_THEME", "auto"))
 	if enableExcalidraw {
@@ -992,6 +1028,7 @@ func main() {
 	syncHandler := handlers.NewSyncHandler(absNotesDir, searchHandler.InvalidateCache, nsAdminStore)
 
 	routes := contentRoutes{
+		agents:      agentsHandler,
 		restart:     restartHandler,
 		auth:        authMiddleware.Wrap,
 		perms:       perms,
@@ -1083,6 +1120,11 @@ func main() {
 	}
 	if pagesSrv != nil {
 		pagesSrv.Shutdown(shutCtx)
+	}
+	// No request is in flight now. Tell each chat that an open agent call
+	// will not be answered, instead of dropping it silently.
+	if agentsHandler != nil {
+		agentsHandler.FailOpenCalls(5 * time.Second)
 	}
 	if restart {
 		stopSignals() // cancels appCtx: background work stops as on SIGTERM

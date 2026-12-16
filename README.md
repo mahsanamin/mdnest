@@ -39,7 +39,7 @@ setup. Alone, steps 1 and 2 work in the basic install.
   Open it in any editor, `grep` it, or take the folder with you.
 - 🤖 **Works with the agent you already use.** Agents use the `mdnest` CLI, or
   the optional MCP server, on the same files you do. mdnest includes no AI
-  model and calls no AI service.
+  model unless you turn on [Agents (optional)](docs/agents-global.md).
 - 🔐 **Access per person and folder** *(needs team setup)*. Company sign-in
   through OIDC (Google Workspace, Okta, Microsoft Entra, Keycloak, Auth0),
   roles, groups, read-only or read-write access.

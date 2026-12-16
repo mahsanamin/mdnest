@@ -16,6 +16,7 @@ type Grant struct {
 	Permission string // "read" or "write"
 	GrantedBy  *int
 	CreatedAt  time.Time
+	Label      string
 }
 
 // GrantWithUser is a grant with the associated username for display.
@@ -92,13 +93,38 @@ func (s *PostgresGrantStore) CreateGrant(userID int, namespace, path, permission
 	err := s.db.QueryRow(
 		`INSERT INTO access_grants (user_id, namespace, path, permission, granted_by)
 		 VALUES ($1, $2, $3, $4, $5)
-		 RETURNING id, user_id, namespace, path, permission, granted_by, created_at`,
+		 RETURNING id, user_id, namespace, path, permission, granted_by, created_at, label`,
 		userID, namespace, path, permission, grantedBy,
-	).Scan(&g.ID, &g.UserID, &g.Namespace, &g.Path, &g.Permission, &g.GrantedBy, &g.CreatedAt)
+	).Scan(&g.ID, &g.UserID, &g.Namespace, &g.Path, &g.Permission, &g.GrantedBy, &g.CreatedAt, &g.Label)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create grant: %w", err)
 	}
 	return &g, nil
+}
+
+// CreateAskChatGrant is only for a server-created private ask-chat file. A
+// pre-existing grant is never upgraded or relabelled by this service path.
+func (s *PostgresGrantStore) CreateAskChatGrant(userID int, namespace, path, permission, handle string, grantedBy *int) (*Grant, error) {
+	if !strings.HasPrefix(path, "/Chats/ask-") || !strings.HasSuffix(path, ".md") || strings.Contains(strings.TrimPrefix(path, "/Chats/"), "/") || strings.Contains(path, "..") || (permission != "read" && permission != "write") {
+		return nil, fmt.Errorf("invalid ask-chat grant")
+	}
+	label := "ask-chat for " + handle
+	g, err := ScanGrant(s.db.QueryRow(`INSERT INTO access_grants(user_id,namespace,path,permission,granted_by,label) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(user_id,namespace,path) DO NOTHING RETURNING id,user_id,namespace,path,permission,granted_by,created_at,label`, userID, namespace, path, permission, grantedBy, label))
+	if err != nil {
+		return nil, err
+	}
+	if g == nil {
+		return ScanGrant(s.db.QueryRow(`SELECT id,user_id,namespace,path,permission,granted_by,created_at,label FROM access_grants WHERE user_id=$1 AND namespace=$2 AND path=$3`, userID, namespace, path))
+	}
+	return g, nil
+}
+func (s *PostgresGrantStore) DeleteAskChatGrants(namespace, prefix string) error {
+	prefix = strings.TrimRight(prefix, "/")
+	if prefix != "/Chats" && !strings.HasPrefix(prefix, "/Chats/") {
+		return nil
+	}
+	_, err := s.db.Exec(`DELETE FROM access_grants WHERE namespace=$1 AND label LIKE 'ask-chat for %' AND (path=$2 OR starts_with(path,$2||'/'))`, namespace, prefix)
+	return err
 }
 
 func (s *PostgresGrantStore) UpdateGrantPermission(id int, permission string) error {
@@ -118,7 +144,7 @@ func (s *PostgresGrantStore) UpdateGrantPermission(id int, permission string) er
 
 func (s *PostgresGrantStore) GetGrantsForPath(namespace, path string) ([]GrantWithUser, error) {
 	rows, err := s.db.Query(
-		`SELECT g.id, g.user_id, g.namespace, g.path, g.permission, g.granted_by, g.created_at, u.username
+		`SELECT g.id, g.user_id, g.namespace, g.path, g.permission, g.granted_by, g.created_at, g.label, u.username
 		 FROM access_grants g JOIN users u ON g.user_id = u.id
 		 WHERE g.namespace = $1 AND g.path = $2
 		 ORDER BY u.username`,
@@ -132,7 +158,7 @@ func (s *PostgresGrantStore) GetGrantsForPath(namespace, path string) ([]GrantWi
 	var grants []GrantWithUser
 	for rows.Next() {
 		var g GrantWithUser
-		if err := rows.Scan(&g.ID, &g.UserID, &g.Namespace, &g.Path, &g.Permission, &g.GrantedBy, &g.CreatedAt, &g.Username); err != nil {
+		if err := rows.Scan(&g.ID, &g.UserID, &g.Namespace, &g.Path, &g.Permission, &g.GrantedBy, &g.CreatedAt, &g.Label, &g.Username); err != nil {
 			return nil, fmt.Errorf("failed to scan grant: %w", err)
 		}
 		grants = append(grants, g)
@@ -143,7 +169,7 @@ func (s *PostgresGrantStore) GetGrantsForPath(namespace, path string) ([]GrantWi
 // GetGrant returns a single grant by id, or (nil, nil) if not found.
 func (s *PostgresGrantStore) GetGrant(id int) (*Grant, error) {
 	row := s.db.QueryRow(
-		`SELECT id, user_id, namespace, path, permission, granted_by, created_at
+		`SELECT id, user_id, namespace, path, permission, granted_by, created_at, label
 		 FROM access_grants WHERE id = $1`, id,
 	)
 	g, err := ScanGrant(row)
@@ -179,14 +205,14 @@ func (s *PostgresGrantStore) DeleteGrantsForNamespace(namespace string) (int64, 
 
 func (s *PostgresGrantStore) GetGrantsForUser(userID int) ([]Grant, error) {
 	return s.queryGrants(
-		`SELECT id, user_id, namespace, path, permission, granted_by, created_at
+		`SELECT id, user_id, namespace, path, permission, granted_by, created_at, label
 		 FROM access_grants WHERE user_id = $1 ORDER BY namespace, path`, userID,
 	)
 }
 
 func (s *PostgresGrantStore) GetGrantsForNamespace(namespace string) ([]Grant, error) {
 	return s.queryGrants(
-		`SELECT id, user_id, namespace, path, permission, granted_by, created_at
+		`SELECT id, user_id, namespace, path, permission, granted_by, created_at, label
 		 FROM access_grants WHERE namespace = $1 ORDER BY user_id, path`, namespace,
 	)
 }
@@ -240,7 +266,7 @@ func (s *PostgresGrantStore) UsersForNamespace(namespace string) ([]NamespaceUse
 
 func (s *PostgresGrantStore) ListAllGrants() ([]GrantWithUser, error) {
 	rows, err := s.db.Query(
-		`SELECT g.id, g.user_id, g.namespace, g.path, g.permission, g.granted_by, g.created_at, u.username
+		`SELECT g.id, g.user_id, g.namespace, g.path, g.permission, g.granted_by, g.created_at, g.label, u.username
 		 FROM access_grants g JOIN users u ON g.user_id = u.id
 		 ORDER BY u.username, g.namespace, g.path`,
 	)
@@ -252,7 +278,7 @@ func (s *PostgresGrantStore) ListAllGrants() ([]GrantWithUser, error) {
 	var grants []GrantWithUser
 	for rows.Next() {
 		var g GrantWithUser
-		if err := rows.Scan(&g.ID, &g.UserID, &g.Namespace, &g.Path, &g.Permission, &g.GrantedBy, &g.CreatedAt, &g.Username); err != nil {
+		if err := rows.Scan(&g.ID, &g.UserID, &g.Namespace, &g.Path, &g.Permission, &g.GrantedBy, &g.CreatedAt, &g.Label, &g.Username); err != nil {
 			return nil, fmt.Errorf("failed to scan grant: %w", err)
 		}
 		grants = append(grants, g)
@@ -270,7 +296,7 @@ func (s *PostgresGrantStore) queryGrants(query string, args ...interface{}) ([]G
 	var grants []Grant
 	for rows.Next() {
 		var g Grant
-		if err := rows.Scan(&g.ID, &g.UserID, &g.Namespace, &g.Path, &g.Permission, &g.GrantedBy, &g.CreatedAt); err != nil {
+		if err := rows.Scan(&g.ID, &g.UserID, &g.Namespace, &g.Path, &g.Permission, &g.GrantedBy, &g.CreatedAt, &g.Label); err != nil {
 			return nil, fmt.Errorf("failed to scan grant: %w", err)
 		}
 		grants = append(grants, g)
@@ -403,7 +429,7 @@ func PathCovers(grantPath, requestPath string) bool {
 // ScanGrant scans a single grant from a query row.
 func ScanGrant(row *sql.Row) (*Grant, error) {
 	var g Grant
-	err := row.Scan(&g.ID, &g.UserID, &g.Namespace, &g.Path, &g.Permission, &g.GrantedBy, &g.CreatedAt)
+	err := row.Scan(&g.ID, &g.UserID, &g.Namespace, &g.Path, &g.Permission, &g.GrantedBy, &g.CreatedAt, &g.Label)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}

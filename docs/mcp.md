@@ -5,6 +5,27 @@ that lets AI agents (Claude Desktop, Cursor, custom scripts, hosted assistants)
 read, write, search, and organize your notes. It talks to the normal mdnest REST
 API, so every action is authenticated and attributed exactly like a human user.
 
+With optional Agents enabled, `list_agents(namespace)` lists named agents,
+their prompt, memory, run mode and availability. `server_features` includes
+`agents` and `agent_modes`. Prompt and memory are visible to every namespace
+reader, so do not put secrets there. `ask_agent(namespace, path, handle, question, wait_seconds)` posts a question
+in a readable chat and waits up to 30 seconds by default (330 seconds at most).
+If it is still pending, call it again with `call_id` instead of another question.
+Manual mode returns the public prompt and one-use reply instructions: use
+`post_chat` with `agent_call` equal to that id, on the same account that asked.
+The id does not grant general chat or note write access. A Manual `post_chat`
+text can use the [managed JSON answer format](api.md#managed-answer-format) for
+one explicitly requested memory fact or checked note create. Default restricted Login and
+OpenRouter replies use the same server-side memory and write checks, without
+enabling tools for the model. An explicitly trusted Login runner instead has
+normal host tools and full operator access, including when called through MCP.
+Every caller must be trusted with that access; backend managed-write limits do
+not confine native host tools. Check the Trusted runner notice in the catalogue
+and see [the security warning](security.md#named-workspace-agents-optional). The host runner uses
+its own CLI, not an MCP command provided by the caller. Normal MCP note, move
+and copy tools cannot bypass admin-only definition editing. See [Named workspace
+agents](agents-global.md).
+
 The server lives in [`mcp-server/`](../mcp-server/) and supports **two
 transports**:
 

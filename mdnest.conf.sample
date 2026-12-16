@@ -102,6 +102,24 @@ GIT_AUTHOR_EMAIL=you@example.com
 # registered and the frontend never loads the chat UI chunk.
 # ENABLE_CHAT=true
 
+# Named namespace agents (optional, off by default). Definitions are notes
+# under Agents/. Namespace admins manage them. See docs/agents-global.md.
+# ENABLE_AGENTS=false
+# OpenRouter mode is server-side and optional. The file is a HOST path here;
+# setup.sh mounts it read-only and never copies its value into .env.
+# AGENTS_OPENROUTER_KEY_FILE=/path/outside/your/repos/provider.key
+# AGENTS_OPENROUTER_KEY=                  # alternative: env value, never a UI field
+# AGENTS_OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
+# AGENTS_OPENROUTER_MODELS=provider/model-id
+# AGENTS_OPENROUTER_TIMEOUT_SECONDS=60
+# AGENTS_OPENROUTER_MAX_TOKENS=2000
+# AGENTS_OPENROUTER_DAILY_LIMIT=200
+# Let host runners start with --trusted (the host's real HOME, normal tools and
+# files). Off by default: without it the server refuses a trusted runner, so a
+# namespace admin alone cannot turn one on. Only for installs where everyone
+# who can call an agent is trusted with that machine.
+# AGENTS_ALLOW_TRUSTED_RUNNERS=false
+
 # Agent approvals (experimental, off by default)
 # Lets you answer an agent's permission prompt (Claude Code or Codex) from
 # mdnest: the agent's question shows as a card, you press Allow or Deny in the

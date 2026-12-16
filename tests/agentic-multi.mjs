@@ -150,11 +150,11 @@ if (mode === 'init') {
       await page.locator('.chat-btn', { hasText: /Connect an agent|Agents/ }).first().click();
       const panel = page.locator('.chat-agent');
       r = await cli('alpha-writer', ['chat', 'post', '@fixture/' + target, '/role Review inputs', '--as', 'reviewer']); ok('CLI /role post', r);
-      await panel.getByTestId('chat-agent-saved').getByText('reviewer', { exact: true }).waitFor({ timeout: 10000 });
-      await panel.getByRole('button', { name: "Edit reviewer's prompt" }).click();
+      await panel.getByTestId('chat-agents-here').locator('[data-name="reviewer"]').waitFor({ timeout: 10000 });
+      await panel.getByRole('button', { name: "Edit reviewer's job" }).click();
       const prompt = 'Review "quotes".\nThen check permissions.';
-      await panel.getByRole('textbox', { name: 'What this agent should do' }).fill(prompt);
-      await panel.getByRole('button', { name: 'Save prompt', exact: true }).click();
+      await panel.getByRole('textbox', { name: 'Job', exact: true }).fill(prompt);
+      await panel.getByRole('button', { name: 'Save job', exact: true }).click();
       let saved;
       for(let i=0;i<40;i++){saved=await expect('GET','/api/chat?'+q,alpha.apiToken,undefined,200);if(saved.prompts.reviewer===prompt)break;await new Promise(r=>setTimeout(r,100));}
       check('multi-user browser edits CLI-added multiline prompt', saved.prompts.reviewer === prompt);

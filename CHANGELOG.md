@@ -42,6 +42,48 @@ All notable changes to mdnest are documented here.
 
 ### Added
 
+- **Named workspace agents (optional, development preview).** Admin-managed
+  definition notes under `Agents/`, a lazy-loaded list and editor opened from
+  the toolbar's Agent Den action (in the ⋯ menu on a phone), chat mention
+  completion and Manual copy-prompt cards. Off by default with `ENABLE_AGENTS`.
+  Every namespace reader can see an agent's prompt and memory. The server
+  protects definitions across note, upload, task, move and copy write paths.
+  `mdnest agent list|show` and MCP `list_agents` expose the catalogue.
+  [docs/agents-global.md](docs/agents-global.md) explains the limits of a copied
+  Manual prompt. Login mode uses an isolated Claude host runner with caller-
+  and runner-scoped context, current-token checks, heartbeats, one-use leases,
+  queue limits, timeout cleanup and thinking/error states. Settings shows the
+  runner status. `agent serve` and `agent install-service` start it on the host.
+  Claude authentication/endpoint environment forwarding is explicit and
+  allowlisted; logs, catalogue and service files show selected names only.
+  An explicit trusted runner can instead use native Claude or Codex with the
+  operator's real HOME, sign-in and normal tools/sandbox/approvals. It is off by
+  default and warns at startup and in the catalogue that every caller must be
+  trusted with the machine's full user access. Restricted defaults are unchanged;
+  Codex needs the trusted opt-in. Read-only callers can ask agents, and Manual calls delegate exactly one reply without
+  granting general write access. OpenRouter mode makes server-side calls with
+  an install-owned env/file key, an exact model allowlist and an optional
+  OpenAI-compatible gateway URL. It limits time, output and per-namespace daily
+  attempts, persists only counters in the secrets volume, refuses redirects and
+  tool calls, and posts safe failure notices. Tests use a fake provider only.
+  In chats, a Manual mention always shows a copy-prompt card and note; `@all`
+  goes to the Coordinator or the first ready agent only; an ask-chat answers
+  only for its own agent; agents may hand off to one other agent, at most 3
+  agent-to-agent turns per human message; and the Agent Den shows each agent's
+  live status. The chat header's **Agents** panel lists who is taking part
+  and offers Workspace agents from the Agent Den or Your session with Job
+  presets, a short `mdnest chat join` prompt and a long-instructions fallback.
+  The new CLI join command reads the chat, saves the place, picks an avatar,
+  saves the job and prints the chat rules. Manual waiting shows only one cue
+  per viewer: a card for the asker, a short chat note for other readers.
+  Selected text in Basic, Live and Preview can open a private ask-chat with its
+  source path and heading. The server reuses one chat per account and agent;
+  exact-file grants are labelled and revocable in Admin. Explicit remember
+  requests can append one fact to the agent's capped Memory section. Managed
+  create/edit proposals need `can-write`, caller write access, knowledge-folder
+  containment and an unchanged read version for edits. Delete and move remain
+  refused, and no model tools are enabled.
+
 - **Helm chart: run under Pod Security "restricted" with a read-only root
   filesystem.** `backend`, `writer`, `frontend` and `mcp` take `extraVolumes`
   and `extraVolumeMounts`, the writer takes its own `podSecurityContext` and

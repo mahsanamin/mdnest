@@ -30,6 +30,8 @@ const ExcalidrawEditor = lazy(() => loadWithRetry(() => import('./components/Exc
 // Lazy chats view, off by default (ENABLE_CHAT): notes-only installs never
 // download it.
 const ChatView = lazy(() => loadWithRetry(() => import('./components/ChatView.jsx')));
+const Agents = lazy(() => loadWithRetry(() => import('./agents/Agents.jsx')));
+const AskSelection = lazy(() => loadWithRetry(() => import('./agents/Agents.jsx')).then((m) => ({ default: m.AskSelection })));
 // HTML pages (server: ENABLE_PAGES): the sidebar list and the framed viewer,
 // one chunk, never loaded when the server has pages off.
 const PagesView = lazy(() => loadWithRetry(() => import('./components/Pages.jsx')).then((m) => ({ default: m.PagesView })));
@@ -456,6 +458,23 @@ function App() {
   // the workspace as cards. A view like chats and the board: opening a note
   // closes it.
   const [pagesViewOpen, setPagesViewOpen] = useState(false);
+  const [agentsOpen, setAgentsOpen] = useState(false);
+  // The control that opened Agent Den. Remembered BEFORE the lazy dialog
+  // loads: the first open shows a Suspense fallback, focus falls to the page
+  // body meanwhile, and the dialog would then "restore" focus to the body.
+  const agentsOpener = useRef(null);
+  const openAgents = useCallback(() => {
+    agentsOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setAgentsOpen(true);
+  }, []);
+  const closeAgents = useCallback(() => {
+    setAgentsOpen(false);
+    const opener = agentsOpener.current;
+    agentsOpener.current = null;
+    // After React unmounts the dialog, so its own cleanup cannot win.
+    if (opener?.isConnected) requestAnimationFrame(() => { if (opener.isConnected) opener.focus(); });
+  }, []);
+  const [askSelection, setAskSelection] = useState(null);
   // The tab the full Pages view opens on ('pages' | 'unlinked'): the side
   // panel's "Unlinked (n)" link opens it on its Unlinked tab.
   const [pagesViewTab, setPagesViewTab] = useState('pages');
@@ -2464,6 +2483,31 @@ function App() {
     }
   }, [content, currentPath, selectedNs]);
 
+  const handleNoteSelectionMenu = useCallback((e) => {
+    if (!appConfig?.agents?.enabled || !chatEnabled || !currentPath || !selectedNs) return;
+    const surface = editorWrapperRef.current?.contains(e.target) ? editorWrapperRef.current : previewWrapperRef.current?.contains(e.target) ? previewWrapperRef.current : null;
+    if (!surface) return;
+    let selection = '', heading = '';
+    if (e.target.matches('.editor-textarea')) {
+      selection = e.target.value.slice(e.target.selectionStart, e.target.selectionEnd);
+      for (const line of e.target.value.slice(0, e.target.selectionStart).split('\n')) {
+        if (/^#{1,6} /.test(line)) heading = line.replace(/^#+\s*/, '');
+      }
+    } else {
+      const selected = window.getSelection();
+      if (!selected?.rangeCount) return;
+      const range = selected.getRangeAt(0);
+      if (!surface.contains(range.startContainer) || !surface.contains(range.endContainer)) return;
+      selection = selected.toString();
+      for (const h of surface.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
+        if (h.contains(range.startContainer) || (h.compareDocumentPosition(range.startContainer) & Node.DOCUMENT_POSITION_FOLLOWING)) heading = h.textContent;
+      }
+    }
+    if (!selection.trim()) return;
+    e.preventDefault(); e.stopPropagation();
+    setCtxMenu({ visible: true, x: e.clientX, y: e.clientY, target: { type: 'note-selection', ns: selectedNs, path: currentPath, selection, heading } });
+  }, [appConfig?.agents?.enabled, chatEnabled, currentPath, selectedNs]);
+
   const handleContextMenu = useCallback((x, y, target) => {
     setCtxMenu({ visible: true, x, y, target });
   }, []);
@@ -2648,6 +2692,11 @@ function App() {
 
   const handleContextAction = useCallback(async (action, target) => {
     switch (action) {
+      case 'copy-selection':
+        try { if (await copyPlainText(target.selection) === false) throw new Error('Could not copy the selection.'); }
+        catch (e) { setNotice({ kind: 'error', text: e.message }); }
+        break;
+      case 'ask-agent': setAskSelection(target); break;
       case 'new-note': await doCreateNote(target); break;
       case 'new-drawing': await doCreateDrawing(target); break;
       case 'new-slides': doCreateSlides(target); break;
@@ -3031,6 +3080,8 @@ function App() {
 
   return (
     <div className={`app${chatsOpen && chatEnabled ? ' app--chats' : ''}`}>
+      {agentsOpen && appConfig?.agents?.enabled && selectedNs && <ChunkErrorBoundary label="agents" resetKey={selectedNs} onDismiss={closeAgents}><Suspense fallback={<div className="editor-loading">Loading agents...</div>}><Agents key={selectedNs} ns={selectedNs} onClose={closeAgents} onSaved={refreshTree} /></Suspense></ChunkErrorBoundary>}
+      {askSelection && appConfig?.agents?.enabled && chatEnabled && <ChunkErrorBoundary label="ask an agent" resetKey={`${askSelection.ns}/${askSelection.path}`} onDismiss={() => setAskSelection(null)}><Suspense fallback={<div className="editor-loading">Loading agents...</div>}><AskSelection {...askSelection} onClose={() => setAskSelection(null)} onBeforeAsk={flushPendingSave} onAsked={(chat) => { setAskSelection(null); refreshTree(); if (chatCanDock) pinChat(chat); else expandChat(chat); }} /></Suspense></ChunkErrorBoundary>}
       {appConfig?.devLoginEnabled && (
         // Small fixed-position warning pill — visible on every
         // authenticated screen but unobtrusive. Hover for the full
@@ -3166,6 +3217,8 @@ function App() {
           onRefresh={handleRefresh}
           commentCount={commentsEnabled ? comments.filter(c => !c.parentId && !c.resolved).length : 0}
           panelButtons={panelButtons}
+          onOpenAgents={appConfig?.agents?.enabled && selectedNs ? openAgents : null}
+          agentsNamespace={appConfig?.agents?.enabled ? selectedNs : null}
           onToggleComments={!commentsEnabled ? null : () => {
             // A plain toggle: the panel is usable in any view mode (including
             // preview-only, e.g. reviewing Marp slides). Selection-anchored
@@ -3276,6 +3329,8 @@ function App() {
                 onSelectNs={null}
                 account={isMulti ? userInfo?.username : null}
                 serverAlias={appConfig?.serverAlias}
+                agentsEnabled={!!appConfig?.agents?.enabled}
+                onOpenAgents={appConfig?.agents?.enabled ? openAgents : null}
                 isMobile={isMobile}
                 openChat={openChat}
                 onSelectChat={setOpenChat}
@@ -3350,6 +3405,7 @@ function App() {
               {((isMobile ? mobileView === 'editor' : viewMode !== 'preview') || (wantShared && editorModeForNote === 'live')) && (
                 <div
                   ref={editorWrapperRef}
+                  onContextMenuCapture={handleNoteSelectionMenu}
                   className={`editor-wrapper${mobileView === 'editor' ? ' mobile-active' : ''}`}
                   // For tests and support: whether this note is in its room.
                   data-shared={wantShared ? (sharedBound ? 'bound' : 'apart') : undefined}
@@ -3453,6 +3509,7 @@ function App() {
               {(isMobile ? mobileView === 'preview' : viewMode !== 'editor') && (
                 <div
                   ref={previewWrapperRef}
+                  onContextMenuCapture={handleNoteSelectionMenu}
                   className={`preview-wrapper${mobileView === 'preview' ? ' mobile-active' : ''}`}
                   style={!isMobile && viewMode === 'split' ? { flex: `0 0 ${100 - splitRatio}%` } : undefined}
                 >
@@ -3499,6 +3556,8 @@ function App() {
           serverVersion={appConfig?.version}
           canRestart={isSuperAdmin}
           pages={appConfig?.pages}
+          agents={appConfig?.agents}
+          serverAlias={appConfig?.serverAlias}
           namespace={selectedNs}
           canManagePages={canManagePages}
           onPagesRestored={refreshTree}
@@ -3616,6 +3675,8 @@ function App() {
         x={ctxMenu.x}
         y={ctxMenu.y}
         target={ctxMenu.target}
+        title={ctxMenu.target?.type === 'note-selection' ? 'Selected text' : undefined}
+        groups={ctxMenu.target?.type === 'note-selection' ? [[{ action: 'copy-selection', label: 'Copy selection', icon: 'copy' }, { action: 'ask-agent', label: 'Ask an agent...', icon: 'chat' }]] : undefined}
         onAction={handleContextAction}
         onClose={handleCloseContextMenu}
         canWrite={canWrite}
@@ -3713,6 +3774,8 @@ function App() {
                 onSelectNs={null}
                 account={isMulti ? userInfo?.username : null}
                 serverAlias={appConfig?.serverAlias}
+                agentsEnabled={!!appConfig?.agents?.enabled}
+                onOpenAgents={appConfig?.agents?.enabled ? openAgents : null}
                 isMobile={false}
                 openChat={dockedChat}
                 onSelectChat={selectDockedChat}

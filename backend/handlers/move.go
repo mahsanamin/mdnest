@@ -12,10 +12,13 @@ import (
 type MoveHandler struct {
 	store       storage.Storage
 	chatMembers chatMembersFollow // nil unless private chats are on
+	askGrants   AskChatGrantStore
 }
 
 // SetChatMembers makes a move carry private chats' member lists along.
 func (h *MoveHandler) SetChatMembers(m chatMembersFollow) { h.chatMembers = m }
+
+func (h *MoveHandler) SetAskGrantCleanup(grants AskChatGrantStore) { h.askGrants = grants }
 
 func NewMoveHandler(store storage.Storage) *MoveHandler {
 	return &MoveHandler{store: store}
@@ -63,10 +66,18 @@ func (h *MoveHandler) HandleMove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !checkAgentTransfer(w, r, ns, fromRel, ns, toRel, false) {
+		return
+	}
+
 	copied, ok := chatMembersBeforeMove(ctx, h.store, h.chatMembers, ns, fromRel, ns, toRel)
 	if !ok {
 		http.Error(w, `{"error":"failed to move item"}`, http.StatusInternalServerError)
 		return
+	}
+	cleanupPath := fromRel
+	if h.askGrants != nil {
+		cleanupPath = askGrantSourcePath(ctx, h.store, ns, fromRel)
 	}
 	err := h.store.Rename(ctx, ns, fromRel, toRel)
 	chatMembersAfter(h.chatMembers, copied, err == nil)
@@ -75,6 +86,12 @@ func (h *MoveHandler) HandleMove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if h.askGrants != nil {
+		if err := h.askGrants.DeleteAskChatGrants(ns, "/"+cleanupPath); err != nil {
+			chatJSONError(w, 500, "item was moved but ask-chat grant cleanup failed")
+			return
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"status": "moved"})
 }
