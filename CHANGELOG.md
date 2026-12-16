@@ -37,7 +37,8 @@ All notable changes to mdnest are documented here.
   request to edit. Now the message must plainly ask for the change, an edit
   must name the note, and the agent can change only that note. The server adds
   a line to the reply that names the changed note, or says that nothing was
-  changed and what to write. See
+  changed and why. Messages from the CLI or an API token still can not ask for
+  a change, and the reply now says so. See
   [docs/agents-global.md](docs/agents-global.md).
 - **Agents: only people who manage agents can add a definition**, also while a
   folder is being moved into `Agents/` *(optional: `ENABLE_AGENTS`)*. A save or

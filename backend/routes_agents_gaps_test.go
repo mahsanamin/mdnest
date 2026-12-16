@@ -250,6 +250,88 @@ func TestAgentsRefusedEditSaysWhatToWrite(t *testing.T) {
 	}
 }
 
+// The edit request that was refused on a test site. It is a clear request, so a
+// person gets the change. Posted with a CLI token it never counts as a person
+// asking, and then no wording helps: the reply says why and suggests none.
+func TestAgentsEditFromTheCLISaysWhyNotHowToAsk(t *testing.T) {
+	const p = "Shared/Knowledge/ManagedExample.md"
+	const clear = "@Expert edit " + p + ": add a last line that says: Checked on the test site."
+	for _, c := range []struct {
+		name, question, answer string
+		token                  bool
+		code                   int
+	}{
+		{"web app", clear, "write", false, 200},
+		{"token", clear, "text", true, 200},
+		{"token, question", "@Expert could you update " + p + " to add a line?", "text", true, 200},
+		{"token, proposed", clear, "write", true, 403},
+		{"token, remember", "@Expert remember that the review is Friday", "text", true, 200},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ts, caller, runner := runnerFixture(t, "Shared")
+			setWritableAgent(t, ts, "Shared", true)
+			seedAgent(t, ts, "alpha", p, "One line.\n")
+			registerAgentRunner(t, ts, runner)
+			if c.token {
+				var err error
+				if caller, _, err = ts.tokens.CreateAPIToken("cli", uidPat, "pat", "collaborator"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if code, body := ts.do(caller, "POST", "/api/chat?ns=alpha&path=Shared/agent-room.md", strings.NewReader(c.question), "text/plain"); code != 201 {
+				t.Fatalf("post: %d %s", code, body)
+			}
+			answer := "Nothing was changed."
+			if c.answer == "write" {
+				answer = managedAnswer("Done.", "", map[string]string{"path": p, "mode": "edit", "content": "One line.\nChecked on the test site.\n"})
+			}
+			code, body := agentResult(ts, runner, claimAgent(t, ts, runner), answer)
+			changed := strings.Contains(chatflowFile(t, ts, p), "Checked on the test site.")
+			if code != c.code || changed == c.token {
+				t.Fatalf("%d %s, changed: %v", code, body, changed)
+			}
+			room := chatflowFile(t, ts, "Shared/agent-room.md")
+			if c.token != strings.Contains(room, "post yourself in the mdnest web app") || strings.Contains(room, "start your message with") {
+				t.Fatalf("wrong explanation:\n%s", room)
+			}
+		})
+	}
+}
+
+// Other reasons that wording can not fix.
+func TestAgentsBlockedEditSuggestsNoWording(t *testing.T) {
+	for _, c := range []struct{ name, note, want string }{
+		{"outside the folders", "Shared/Other/b.md", "outside this agent's knowledge folders"},
+		{"no write access", "Shared/Notes/a.md", "You do not have write access"},
+		{"too long", "Shared/Notes/long.md", "too long for an agent to edit"},
+		{"a chat", "Shared/Notes/room.md", "a chat or an HTML page"},
+	} {
+		for _, verb := range []string{"could you edit ", "edit "} {
+			t.Run(c.name+" "+verb, func(t *testing.T) {
+				ts, caller, runner := runnerFixture(t, "Shared/Notes")
+				setWritableAgent(t, ts, "Shared/Notes", true)
+				seedAgent(t, ts, "alpha", "Shared/Notes/a.md", "words")
+				seedAgent(t, ts, "alpha", "Shared/Other/b.md", "words")
+				seedAgent(t, ts, "alpha", "Shared/Notes/long.md", strings.Repeat("Filler line.\n", 5000))
+				seedAgent(t, ts, "alpha", "Shared/Notes/room.md", "---\nmdnest-chat: true\n---\n")
+				if c.name == "no write access" {
+					caller = jwtFor(t, uidGus, "collaborator", nil)
+				}
+				registerAgentRunner(t, ts, runner)
+				askAgent(t, ts, caller, verb+c.note)
+				agentResult(ts, runner, claimAgent(t, ts, runner), managedAnswer("Done.", "", map[string]string{"path": c.note, "mode": "edit", "content": "SAMPLE.\n"}))
+				if strings.Contains(chatflowFile(t, ts, c.note), "SAMPLE.") {
+					t.Fatal("the note changed")
+				}
+				room := chatflowFile(t, ts, "Shared/agent-room.md")
+				if !strings.Contains(room, "did not change anything. ") || !strings.Contains(room, c.want) || strings.Contains(room, "start your message with") {
+					t.Fatalf("wrong explanation:\n%s", room)
+				}
+			})
+		}
+	}
+}
+
 // An agent changes the note the person named and no other. With no name it can
 // only make a new note.
 func TestAgentsChangeOnlyTheNamedNote(t *testing.T) {

@@ -147,13 +147,17 @@ is a clear request for that:
   `change`. The agent's own @mention and a "please" before it are fine.
 - The note comes right after, as in `edit Shared/plan.md and add the new date`
   or `create a note about the launch`.
+- You post it yourself in the web app. A message from the mdnest CLI, an API
+  token or a joined session never counts, however it is worded.
 - Nothing in it is a question. "update me on Shared/plan.md" and "could you
   edit Shared/plan.md?" change nothing.
 
 To edit a note, name it: the agent can change that note and no other. If two
 notes have the same name, write the full path. A request that names no note can
 only create a new one. When a message looks like an edit but is not a clear
-request, the reply says that nothing was changed and what to write instead.
+request, the reply says that nothing was changed and what to write instead. If
+other words would not help, for example because you have no write access, it
+gives that reason.
 When a note was changed, the reply starts with "Changed note" or "Created note"
 and a link. The server writes that line, not the model. Your own
 account must also be allowed to write that note. The server checks the path,

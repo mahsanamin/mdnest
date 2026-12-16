@@ -164,7 +164,8 @@ fully supplied knowledge note, and the note must be the one the person named.
 A request that names no note can only create one. If the person's message looks
 like an edit but is not a clear request, or the proposal is for another note,
 nothing is written and the posted answer starts with "I did not change
-anything" and the wording that works. No delete, move, chat, definition or page-handle
+anything" and either the wording that works or the reason no wording would. A
+message posted with an API token never allows a change. No delete, move, chat, definition or page-handle
 writes. Unknown fields and combined memory plus note changes are refused before
 applying effects. Only the decoded `answer` is posted to chat,
 after a server line that names a changed or created note. In every answer,

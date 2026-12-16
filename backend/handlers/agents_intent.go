@@ -234,13 +234,102 @@ func agentRefusedNote(why, p string, verb string) string {
 	return text + "To have me " + verb + " a note, start your message with: `" + verb + " " + p + "`, then say what should be in it."
 }
 
+// Why a change can not be made, whatever the words. These follow "I did not
+// change anything." in a reply, and "it did not change anything." in a failure
+// message. None of them may suggest other wording.
+const (
+	agentBlockedNotPerson = "Only a message that you post yourself in the mdnest web app can ask for a change. This one came from the CLI, an API token or another session."
+	agentBlockedManual    = "This agent runs in Manual mode, so it can only create new notes."
+	agentBlockedOutside   = "That note is outside this agent's knowledge folders. Someone who manages agents can change them in the Agent Den."
+	agentBlockedAccess    = "You do not have write access there. Ask an admin of this workspace for it."
+	agentBlockedSpecial   = "That is a chat or an HTML page, and an agent can only change ordinary notes."
+	agentBlockedLong      = "That note is too long for an agent to edit."
+	agentBlockedMemory    = "Only someone who can write all of this agent's knowledge folders can add to its memory. Ask an admin of this workspace for access."
+	agentBlockedNotAsked  = "The message did not ask it to change a note, but its reply tried to, so the reply was not used. Mention the agent again."
+)
+
+// agentWriteBlocked returns why the person can not have p changed or created,
+// or "". With no p it looks at the knowledge folders as a whole.
+func (h *AgentsHandler) agentWriteBlocked(caller *http.Request, j *agentCall, p string) string {
+	if !j.chain.human {
+		return agentBlockedNotPerson
+	}
+	roots, err := agentKnowledgeFolders(j.agent.Knowledge)
+	if err != nil {
+		return ""
+	}
+	if p == "" {
+		for _, root := range roots {
+			if agentCanWrite(caller, j.ns, root) {
+				return ""
+			}
+		}
+		return agentBlockedAccess
+	}
+	if agentFolderOf(p, roots) == "" || agentFolder(p) {
+		return agentBlockedOutside
+	}
+	if !agentCanWrite(caller, j.ns, p) {
+		return agentBlockedAccess
+	}
+	if IsPageHandlePath(p) {
+		return agentBlockedSpecial
+	}
+	data, err := h.store.ReadFile(caller.Context(), j.ns, p)
+	switch {
+	case err != nil:
+		return "" // a new note
+	case IsChatNote(string(data)):
+		return agentBlockedSpecial
+	case j.agent.Mode == "manual":
+		return agentBlockedManual
+	case len(data) > agentContextBytes:
+		return agentBlockedLong
+	}
+	return ""
+}
+
+// agentRefusedRequest is the line for a person whose message looks like an
+// edit and got none: the reason when there is one they can not word away,
+// else the wording that works.
+func (h *AgentsHandler) agentRefusedRequest(caller *http.Request, j *agentCall, named string) string {
+	p := ""
+	if named != "" {
+		p = h.agentNamedNote(caller, j.ns, named)
+	}
+	if why := h.agentWriteBlocked(caller, j, p); why != "" {
+		return "I did not change anything. " + why
+	}
+	return agentRefusedNote("Your message was not a clear request to change a note.", named, "edit")
+}
+
+// agentMayTeach reports whether the person may add to the agent's memory. It
+// goes into every later call, so they must be able to change everything the
+// agent knows, or manage agents.
+func agentMayTeach(caller *http.Request, j *agentCall) bool {
+	roots, err := agentKnowledgeFolders(j.agent.Knowledge)
+	if err != nil {
+		return false
+	}
+	for _, root := range roots {
+		if !agentCanWrite(caller, j.ns, root) {
+			return agentAdmin(caller, j.ns)
+		}
+	}
+	return true
+}
+
 // agentWriteAllowed compares a proposed change with what the person asked for.
 // note is the line for the person when the change must not be made.
 func (h *AgentsHandler) agentWriteAllowed(caller *http.Request, j *agentCall, write managedAgentWrite) (note string, err error) {
 	if !agentCanWriteNote(j) {
 		p, yes := agentLooksLikeEdit(j.question)
 		if j.chain.human && j.chain.askedBy == "" && yes {
-			return agentRefusedNote("Your message was not a clear request to change a note.", p, "edit"), nil
+			return h.agentRefusedRequest(caller, j, p), nil
+		}
+		j.refused = agentBlockedNotAsked
+		if asks := parseAgentWriteRequest(j.question).ok; !j.chain.human && (asks || yes) {
+			j.refused = agentBlockedNotPerson
 		}
 		return "", errAgentWriteNotAsked
 	}
@@ -248,6 +337,14 @@ func (h *AgentsHandler) agentWriteAllowed(caller *http.Request, j *agentCall, wr
 	for _, request := range []agentWriteRequest{j.chain.humanWrite, parseAgentWriteRequest(j.question)} {
 		if !request.ok {
 			continue
+		}
+		if request.note != "" {
+			if p := h.agentNamedNote(caller, j.ns, request.note); p != "" {
+				if why := h.agentWriteBlocked(caller, j, p); why != "" {
+					j.refused = why
+					return "", errors.New("the named note can not be changed")
+				}
+			}
 		}
 		if write.Mode == "edit" && (request.note == "" || request.verb == "create") {
 			return agentRefusedNote("You asked for a new note, and I may only change a note that is already there when you name it.", request.note, "edit"), nil
@@ -270,6 +367,10 @@ func (h *AgentsHandler) agentWriteAllowed(caller *http.Request, j *agentCall, wr
 			}
 			return agentRefusedNote("You named one note, and the change I prepared was for a different one, or more than one note has that name.", request.note, verb), nil
 		}
+	}
+	if why := h.agentWriteBlocked(caller, j, write.Path); why != "" {
+		j.refused = why
+		return "", errors.New("the proposed note can not be changed")
 	}
 	return "", nil
 }
