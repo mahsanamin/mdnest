@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -445,6 +446,16 @@ func (h *AgentsHandler) lockDefinitions(r *http.Request) {
 	}
 }
 
+// releaseDefinitions ends the lock early, once the request's own write is done.
+// An agent call started after that may post to the same chat as a new request,
+// which takes the lock itself and would otherwise wait for this one forever.
+func (h *AgentsHandler) releaseDefinitions(r *http.Request) {
+	if state := agentRequest(r); state != nil && state.locked {
+		state.locked = false
+		h.mutation.Unlock()
+	}
+}
+
 func (h *AgentsHandler) agentPath(ctx context.Context, ns, p string) bool {
 	if agentFolder(p) {
 		return true
@@ -460,18 +471,16 @@ func (h *AgentsHandler) agentPath(ctx context.Context, ns, p string) bool {
 // prevents a concurrent rename or marker change from turning a reply into a
 // write to an admin-only definition.
 func (h *AgentsHandler) serviceChatRequest(r *http.Request, ns, p string) (*http.Request, func()) {
-	if agentRequest(r) != nil {
-		h.lockDefinitionsIfAgentPath(r, ns, p)
-		return r, func() {}
+	state := agentRequest(r)
+	if state == nil {
+		state = &agentRequestState{handler: h}
+		r = r.WithContext(context.WithValue(r.Context(), agentsContextKey{}, state))
 	}
-	state := &agentRequestState{handler: h}
-	r = r.WithContext(context.WithValue(r.Context(), agentsContextKey{}, state))
+	if state.locked {
+		return r, func() {} // the request took it before this write and still needs it
+	}
 	h.lockDefinitionsIfAgentPath(r, ns, p)
-	return r, func() {
-		if state.locked {
-			h.mutation.Unlock()
-		}
-	}
+	return r, func() { h.releaseDefinitions(r) }
 }
 func (h *AgentsHandler) lockDefinitionsIfAgentPath(r *http.Request, ns, p string) {
 	if h.agentPath(r.Context(), ns, p) {
@@ -540,6 +549,19 @@ func (h *AgentsHandler) Guard(next http.Handler) http.Handler {
 			ns := r.URL.Query().Get("ns")
 			pc := middleware.CheckerFrom(r.Context())
 			if p, ok := SafeRelPath(r.URL.Query().Get("path")); ok && ValidNamespaceName(ns) && (pc == nil || pc.CheckRead(r, ns, "/"+p)) {
+				// checkTree locks. Read the body first, so a slow sender can not
+				// hold the lock. The handler still applies its own size limit.
+				if h.agentPath(r.Context(), ns, p) && r.Body != nil {
+					head, err := io.ReadAll(io.LimitReader(r.Body, maxNoteSize+1))
+					if err != nil {
+						chatJSONError(w, 400, "could not read the request")
+						return
+					}
+					r.Body = struct {
+						io.Reader
+						io.Closer
+					}{io.MultiReader(bytes.NewReader(head), r.Body), r.Body}
+				}
 				if !h.checkTree(w, r, ns, p, ns, p, false) {
 					return
 				}
