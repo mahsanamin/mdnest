@@ -453,6 +453,7 @@ func (h *ChatHandler) post(w http.ResponseWriter, r *http.Request) {
 	room := doc.Coordination
 	response := map[string]any{"status": "posted", "count": len(doc.Messages), "message": msg, "msg_id": msg.ID, "consecutive_agent_turns": room.Turns, "max_agent_turns": room.MaxTurns}
 	if h.globalAgents != nil {
+		h.globalAgents.releaseDefinitions(r)
 		response["agentCalls"] = h.globalAgents.Dispatch(r, ns, relPath, msg, room.MaxTurns > 0 && room.Status != "completed")
 	}
 	json.NewEncoder(w).Encode(response)
