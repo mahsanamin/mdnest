@@ -44,7 +44,9 @@ chat cannot read it through the queue. The caller's token and live grants are
 revalidated before context is built and again before the reply; token revocation
 cancels pending work. Caller and runner tokens never enter the AI child's
 context or environment. By default, provider authentication and endpoint
-variables are excluded too. An operator can explicitly select only
+variables are excluded too, except `CLAUDE_CODE_OAUTH_TOKEN` when it is set in
+the runner's environment. Nothing is copied from the operator's Claude folder.
+An operator can explicitly select only
 `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` or
 `CLAUDE_CODE_OAUTH_TOKEN` with `agent serve --pass-env`. These values reach only
 the restricted Claude child. Names not selected stay out; execution, loader,
@@ -53,11 +55,16 @@ user-service file contain selected names only, never values. A selected custom
 endpoint receives the model context. See [the forwarding option](agents-global.md#explicit-claude-environment-forwarding).
 
 The default host runner executes only the fixed Claude CLI, never a command
-from a note. Its child has an empty working folder and temporary HOME, no shell
-or file tools, no MCP servers, no skills and no user customizations. Managed
-policy settings still apply. On macOS sign-in can come from the Keychain; on
-Linux only the credential JSON file is copied, not settings or instructions.
-Real Linux authentication and refresh behavior is not confirmed. Every child
+from a note. Its child gets a temporary HOME and a temporary working folder with
+a copy of the notes that both the caller and the runner may read. Those notes are
+on the runner's disk, readable only by its user, until the call ends. Claude has
+three tools, Read, Grep and Glob, and they refuse every path outside that folder,
+including links that lead out of it. It has no shell, no web access, no way to
+write, no MCP servers, no skills and no user customizations. Files that AI tools
+read as instructions (`CLAUDE.md`, `AGENTS.md`, dot folders) are never copied,
+and the runner checks every path it receives before it writes a file. Managed
+policy settings still apply. A CLI that is too old or lacks one of the
+restricting options is not used. Every child
 has a five-minute limit, bounded output and process-group cleanup. The host
 starts at most two calls, while the server allows one running call and ten
 queued calls per agent. Codex is unavailable in this default mode and needs an
@@ -111,7 +118,7 @@ folder and the workspace root is refused, so no agent reads or writes a whole
 workspace; a definition without a folder does not run. Edits require the server-held read version
 of a fully supplied note; later edits and truncated context are refused. Delete,
 move, chats, agent definitions and page handles are never accepted. The default restricted host
-child still has no tools; an explicitly trusted runner has the broader native
+child can only read its copy of the notes; an explicitly trusted runner has the broader native
 capabilities described above. A chat that becomes an agent definition cannot be
 overwritten by an in-flight answer or its error message.
 

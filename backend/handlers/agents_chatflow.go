@@ -150,6 +150,170 @@ func agentTargets(agents []Agent, text, askOwner string) (targets []Agent, refus
 	return targets, refused
 }
 
+// askChatRecord returns the ids the server itself gave an ask-chat grant when
+// uid opened the ask-chat at p: uid and the runner accounts. Empty means the
+// server never made this chat for uid. Only CreateAskChatGrant writes the label,
+// so this can not be forged, while everything in the note and its member list
+// can: another person may create the chat first and invite uid into it.
+func (h *AgentsHandler) askChatRecord(uid int, ns, p, handle string) map[int]bool {
+	if h.askGrants == nil {
+		return nil
+	}
+	grants, err := h.askGrants.GetGrantsForPath(ns, "/"+p)
+	if err != nil {
+		return nil
+	}
+	ids := map[int]bool{}
+	for _, g := range grants {
+		if g.GrantedBy != nil && *g.GrantedBy == uid && g.Label == "ask-chat for "+handle {
+			ids[g.UserID] = true
+		}
+	}
+	if !ids[uid] {
+		return nil
+	}
+	return ids
+}
+
+// ownAskChat reports whether content at p is the caller's own private ask-chat,
+// as openAskChat made it, with nobody else in it. Only there may a message that
+// names nobody become a call with the caller's access.
+func (h *AgentsHandler) ownAskChat(r *http.Request, ns, p, content string) bool {
+	agent := askChatOwner(content)
+	fm, _, _ := splitFrontMatter(content)
+	askUser, _ := frontMatterValue(fm, "ask-user")
+	uc := middleware.UserFromContext(r.Context())
+	user := "single"
+	if uc != nil {
+		user = strconv.Itoa(uc.ID)
+	}
+	if h.chat == nil || agent == "" || askUser != user || p != "Chats/ask-"+agent+"-"+user+".md" {
+		return false
+	}
+	if uc == nil {
+		return !h.chat.multiMode
+	}
+	if h.chat.members == nil || ChatOwner(content) != requestOwnerName(r) {
+		return false
+	}
+	record := h.askChatRecord(uc.ID, ns, p, agent)
+	members, err := h.chat.members.Members(ns, "/"+p)
+	if err != nil || record == nil || !containsInt(members, uc.ID) {
+		return false
+	}
+	for _, id := range members {
+		if !record[id] {
+			return false
+		}
+	}
+	return true
+}
+
+// askChatAgent returns the ask-chat's own agent, or nothing when it is gone.
+func askChatAgent(agents []Agent, owner string) []Agent {
+	for _, a := range agents {
+		if strings.EqualFold(a.Handle, owner) {
+			return []Agent{a}
+		}
+	}
+	return nil
+}
+
+// namesSomeone reports whether a message @mentions anyone else who takes part
+// in the chat. In an ask-chat a person's message that names nobody goes to its
+// agent. An unknown @word (a package name, a typo) names nobody. A post with
+// an API token is left out by the caller: a session there would answer the
+// agent and be answered, with no end.
+func namesSomeone(content string, m ChatMessage) bool {
+	if !strings.Contains(m.Text, "@") {
+		return false
+	}
+	doc := ParseChat(content)
+	names := map[string]bool{}
+	for name := range doc.Agents {
+		names[name] = true
+	}
+	for _, message := range doc.Messages {
+		names[message.Author] = true
+	}
+	for name := range names {
+		if !strings.EqualFold(name, m.Author) && chatMentionsDirectly(m.Text, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// absentAgents returns the agents a message names that once took part in this
+// chat and are gone, in the order named.
+//
+// Only two things prove that a name was an agent: a job saved for it in this
+// chat (chat join --job, /role, the Connect panel), or a reply marked as a
+// workspace agent's. A label on a post does not: a person can post under a
+// display name too, and it is stored the same way. So an unknown name, a typo
+// or a person's display name is never reported.
+func (h *AgentsHandler) absentAgents(ns, p, content string, m ChatMessage, agents []Agent) []string {
+	if h.chat == nil || !strings.Contains(m.Text, "@") {
+		return nil
+	}
+	fm, _, _ := splitFrontMatter(content)
+	known := map[string]string{} // lower-case name -> name as saved
+	for name := range ChatTraits(fm) {
+		known[strings.ToLower(name)] = name
+	}
+	for name := range ChatPrompts(content) {
+		known[strings.ToLower(name)] = name
+	}
+	now := h.chat.now()
+	here := map[string]bool{}
+	for _, message := range ParseChat(content).Messages {
+		name := strings.ToLower(message.Author)
+		if _, ok := message.Meta["agentMode"]; ok && message.Meta["globalAgent"] != nil {
+			known[name] = message.Author
+		}
+		// A session that posted a moment ago may be busy with the work.
+		if at, err := time.Parse(time.RFC3339, message.Time); err == nil && now.Sub(at) < chatThinkingMax {
+			here[name] = true
+		}
+	}
+	if _, agent := known[strings.ToLower(m.Author)]; agent {
+		return nil // sessions talking to each other need no notes
+	}
+	for _, a := range agents {
+		here[strings.ToLower(a.Handle)] = true
+	}
+	absent := []string{}
+	for _, match := range chatMentionRe.FindAllStringSubmatch(m.Text, -1) {
+		name := strings.ToLower(strings.TrimRight(match[1], ".-"))
+		saved, ok := known[name]
+		if !ok || here[name] || h.chat.status.connected(ns, p, name, now) {
+			continue
+		}
+		here[name] = true // once per message
+		absent = append(absent, saved)
+	}
+	return absent
+}
+
+// absentNote is the one line posted for absentAgents.
+func absentNote(absent []string, agents []Agent, askOwner string) string {
+	ready := []string{}
+	for _, a := range agents {
+		if a.Runnable && (askOwner == "" || strings.EqualFold(a.Handle, askOwner)) {
+			ready = append(ready, a.Handle)
+		}
+	}
+	verb := " is"
+	if len(absent) > 1 {
+		verb = " are"
+	}
+	text := strings.Join(absent, ", ") + verb + " not in this chat. "
+	if len(ready) == 0 {
+		return text + "No workspace agent is ready here."
+	}
+	return text + "Agents here: " + sortedHandles(ready) + "."
+}
+
 // handOffFrom returns the chain a reply from job continues, for a message it
 // posted. The reply's author is the job's own agent.
 func handOffFrom(j *agentCall) agentChain {
@@ -194,6 +358,7 @@ func (rt *agentRuntime) recordAnswer(ns, handle string) {
 	a := rt.activity[activityKey(ns, handle)]
 	a.lastAnswer = rt.now()
 	rt.activity[activityKey(ns, handle)] = a
+	delete(rt.refusals, activityKey(ns, handle))
 }
 func (rt *agentRuntime) recordError(ns, handle, reason string) {
 	rt.mu.Lock()
@@ -295,5 +460,3 @@ func sortedHandles(handles []string) string {
 	sort.Strings(handles)
 	return strings.Join(handles, ", ")
 }
-
-var _ = strconv.Itoa

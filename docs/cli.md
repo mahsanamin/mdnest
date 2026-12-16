@@ -379,8 +379,9 @@ mdnest agent install-service @work/engineering
 ```
 
 `serve` needs Node 22 or newer and a signed-in CLI on the host. By default it
-uses restricted Claude in an empty working folder and temporary HOME, with all
-tools and MCP disabled,
+uses restricted Claude (version 2.1.314 or newer) that can only search and read a
+temporary copy of the notes the caller may read, with a temporary HOME, no shell,
+web, writing or MCP,
 a five-minute child timeout and process-group cleanup. The runner's account
 must manage the namespace and be able to read the chat and knowledge. The
 server still filters every note through the caller's access. It sends a
@@ -404,7 +405,9 @@ regardless of the agent's knowledge folders or managed-write policy. See
 `serve --pass-env ANTHROPIC_AUTH_TOKEN,ANTHROPIC_BASE_URL` explicitly forwards
 only the named auth/endpoint variables to the restricted Claude child. The
 allowlist also includes `ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN`.
-Default: none. HOME, PATH, loader and execution variables are refused.
+Default: `CLAUDE_CODE_OAUTH_TOKEN` when it is set, nothing else. The runner does
+not use your normal Claude login, see
+[signing Claude in](agents-global.md#sign-claude-in-for-the-runner). HOME, PATH, loader and execution variables are refused.
 Logs and the catalogue show selected names, not values. The same option on
 `install-service` writes only the `MDNEST_AGENT_PASS_ENV` name selector; the
 service manager must provide the values at runtime. See
@@ -423,7 +426,8 @@ may contain the [managed JSON answer](api.md#managed-answer-format) to propose
 one explicitly requested memory fact or checked note create. Login proposals
 are validated by the server; the CLI child still has no shell or file tools.
 
-`agent list` and `agent show` return definitions and whether they can run. Prompt and memory are service
+`agent list` and `agent show` return definitions and whether they can run, with
+the reason and what to do when they can not. Prompt and memory are service
 configuration visible to every namespace reader, not a place for secrets.
 `mdnest features` also reports `agents` and `agent_modes`. The existing
 `agent install`, `status` and `remove` commands still manage AI-tool skills.

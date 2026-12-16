@@ -59,6 +59,7 @@ type agentSelectionCreateKey struct{}
 type AskChatGrantStore interface {
 	CreateAskChatGrant(userID int, namespace, path, permission, handle string, grantedBy *int) (*store.Grant, error)
 	DeleteAskChatGrants(namespace, prefix string) error
+	GetGrantsForPath(namespace, path string) ([]store.GrantWithUser, error)
 }
 
 func (h *AgentsHandler) SetAskGrantStore(grants AskChatGrantStore) {
@@ -105,6 +106,204 @@ func agentCanWrite(r *http.Request, ns, p string) bool {
 	}
 	return middleware.UserFromContext(r.Context()) == nil
 }
+
+// askChatPath names the caller's one ask-chat with an agent, or answers why
+// there can be none.
+func (h *AgentsHandler) askChatPath(w http.ResponseWriter, r *http.Request, a Agent) (string, bool) {
+	uc := middleware.UserFromContext(r.Context())
+	user := "single"
+	if uc != nil {
+		user = strconv.Itoa(uc.ID)
+		if uc.ID <= 0 || h.askGrants == nil || h.chat.members == nil {
+			chatJSONError(w, 409, "private ask-chat permissions are unavailable")
+			return "", false
+		}
+	}
+	p := "Chats/ask-" + a.Handle + "-" + user + ".md"
+	p, ok := SafeRelPath(p)
+	if !ok {
+		chatJSONError(w, 400, "invalid ask-chat path")
+		return "", false
+	}
+	return p, true
+}
+
+// openAskChat makes sure the caller's ask-chat at p exists and is theirs. The
+// caller holds its "agent-selection" lock. On false the response is written.
+func (h *AgentsHandler) openAskChat(w http.ResponseWriter, r *http.Request, ns, p string, a Agent) bool {
+	uc := middleware.UserFromContext(r.Context())
+	user := "single"
+	if uc != nil {
+		user = strconv.Itoa(uc.ID)
+	}
+	existing, readErr := h.store.ReadFile(r.Context(), ns, p)
+	created := errors.Is(readErr, storage.ErrNotExist)
+	if readErr != nil && !created {
+		chatJSONError(w, 500, "could not inspect ask chat")
+		return false
+	}
+	if !created {
+		fm, _, _ := splitFrontMatter(string(existing))
+		handle, _ := frontMatterValue(fm, "mdnest-agent-ask")
+		owner, _ := frontMatterValue(fm, "ask-user")
+		if !IsChatNote(string(existing)) || handle != a.Handle || owner != user || (uc != nil && ChatOwner(string(existing)) != requestOwnerName(r)) {
+			chatJSONError(w, 409, "the ask-chat path already holds another note or chat")
+			return false
+		}
+		if uc != nil {
+			members, err := h.chat.members.Members(ns, "/"+p)
+			private := false
+			for _, id := range members {
+				if id == uc.ID {
+					private = true
+				}
+			}
+			if err != nil || !private {
+				chatJSONError(w, 409, "the existing chat is not this private ask chat")
+				return false
+			}
+		}
+		// An administrator's revocation must not be silently undone on reuse.
+		if !agentCanRead(r, ns, p) || !agentCanWrite(r, ns, p) {
+			middleware.DenyJSON(w)
+			return false
+		}
+		// Someone else may have made this chat and invited the caller into it.
+		if uc != nil && h.askChatRecord(uc.ID, ns, p, a.Handle) == nil {
+			chatJSONError(w, 409, "the existing chat is not this private ask chat")
+			return false
+		}
+	}
+	runners := h.selectionRunnerIDs(ns, a)
+	var creationSnapshot []byte
+	setupReady := false
+	defer func() {
+		if setupReady || len(creationSnapshot) == 0 {
+			return
+		}
+		lock := lockNote(ns, p)
+		defer lock()
+		current, err := h.store.ReadFile(context.WithoutCancel(r.Context()), ns, p)
+		// Undo only our unchanged new chat, never a concurrent person's edit.
+		if err == nil && bytes.Equal(current, creationSnapshot) {
+			if h.store.Remove(context.WithoutCancel(r.Context()), ns, p) == nil && h.askGrants != nil {
+				_ = h.askGrants.DeleteAskChatGrants(ns, "/"+p)
+			}
+		}
+		// Core chat deletion retains member restrictions to protect git history.
+	}()
+	if created {
+		req := r.Clone(context.WithValue(r.Context(), agentSelectionCreateKey{}, true))
+		u := *r.URL
+		req.URL = &u
+		q := u.Query()
+		q.Set("path", p)
+		q.Set("title", "Ask "+a.Handle)
+		if uc != nil {
+			q.Set("private", "1")
+			var values []string
+			for _, id := range runners {
+				if id != uc.ID {
+					values = append(values, strconv.Itoa(id))
+				}
+			}
+			if len(values) > 0 {
+				q.Set("members", strings.Join(values, ","))
+			}
+		}
+		req.URL.RawQuery = q.Encode()
+		req.Body = io.NopCloser(strings.NewReader(""))
+		res := &agentResponse{}
+		h.chat.HandleConvert(res, req)
+		if res.status >= 300 {
+			chatJSONError(w, res.status, "could not create the private ask chat")
+			return false
+		}
+		lock := lockNote(ns, p)
+		data, err := h.store.ReadFile(r.Context(), ns, p)
+		if err == nil {
+			creationSnapshot = append([]byte(nil), data...)
+			fm, body, _ := splitFrontMatter(string(data))
+			data = []byte("---\n" + strings.TrimRight(fm, "\r\n") + "\nmdnest-agent-ask: " + a.Handle + "\nask-user: " + user + "\n---\n" + body)
+			err = h.store.WriteFile(r.Context(), ns, p, data)
+			if err == nil {
+				creationSnapshot = append([]byte(nil), data...)
+			}
+		}
+		lock()
+		if err != nil {
+			chatJSONError(w, 500, "could not label the private ask chat")
+			return false
+		}
+		if uc != nil {
+			if _, err := h.askGrants.CreateAskChatGrant(uc.ID, ns, "/"+p, "write", a.Handle, &uc.ID); err != nil {
+				chatJSONError(w, 500, "the private chat was created but its access grant failed")
+				return false
+			}
+		}
+	}
+	// Only the new chat delegates access. Reusing it never restores a revoked
+	// grant or membership, and never shares its history with a new runner account.
+	if uc != nil && created {
+		for _, id := range runners {
+			if id == uc.ID {
+				continue
+			}
+			if _, err := h.askGrants.CreateAskChatGrant(id, ns, "/"+p, "read", a.Handle, &uc.ID); err != nil {
+				chatJSONError(w, 500, "could not grant the runner access to this ask chat")
+				return false
+			}
+		}
+	}
+	setupReady = true
+	return true
+}
+
+// HandleAskChat opens the caller's own ask-chat with an agent, creating it when
+// needed, and posts nothing. Like a selection it needs read access to the note
+// the person came from.
+func (h *AgentsHandler) HandleAskChat(w http.ResponseWriter, r *http.Request) {
+	ns := RequireNamespaceStore(r.Context(), h.store, w, r)
+	if ns == "" {
+		return
+	}
+	if r.Method != http.MethodPost {
+		chatJSONError(w, 405, "method not allowed")
+		return
+	}
+	source, ok := SafeRelPath(r.URL.Query().Get("path"))
+	if !ok {
+		chatJSONError(w, 400, "invalid source path")
+		return
+	}
+	if !agentCanRead(r, ns, source) {
+		middleware.DenyJSON(w)
+		return
+	}
+	a, ok := h.find(r, ns, r.URL.Query().Get("handle"))
+	if !ok || !agentHandleRE.MatchString(a.Handle) {
+		chatJSONError(w, 404, "agent not found")
+		return
+	}
+	if h.chat == nil {
+		chatJSONError(w, 409, "chat is disabled")
+		return
+	}
+	p, ok := h.askChatPath(w, r, a)
+	if !ok {
+		return
+	}
+	unlock := lockNote("agent-selection:"+ns, p)
+	defer unlock()
+	if !h.openAskChat(w, r, ns, p, a) {
+		return
+	}
+	if h.changed != nil {
+		h.changed(ns)
+	}
+	agentJSON(w, map[string]any{"chat": map[string]string{"ns": ns, "path": p}})
+}
+
 func (h *AgentsHandler) HandleSelection(w http.ResponseWriter, r *http.Request) {
 	ns := RequireNamespaceStore(r.Context(), h.store, w, r)
 	if ns == "" {
@@ -151,139 +350,16 @@ func (h *AgentsHandler) HandleSelection(w http.ResponseWriter, r *http.Request) 
 		chatJSONError(w, 404, "source note not found")
 		return
 	}
-	uc := middleware.UserFromContext(r.Context())
-	user := "single"
-	if uc != nil {
-		user = strconv.Itoa(uc.ID)
-		if uc.ID <= 0 || h.askGrants == nil || h.chat.members == nil {
-			chatJSONError(w, 409, "private ask-chat permissions are unavailable")
-			return
-		}
-	}
-	p := "Chats/ask-" + a.Handle + "-" + user + ".md"
-	p, ok = SafeRelPath(p)
+	p, ok := h.askChatPath(w, r, a)
 	if !ok {
-		chatJSONError(w, 400, "invalid ask-chat path")
 		return
 	}
 	// This key serializes only this caller's one ask-chat, not other notes.
 	unlock := lockNote("agent-selection:"+ns, p)
 	defer unlock()
-	existing, readErr := h.store.ReadFile(r.Context(), ns, p)
-	created := errors.Is(readErr, storage.ErrNotExist)
-	if readErr != nil && !created {
-		chatJSONError(w, 500, "could not inspect ask chat")
+	if !h.openAskChat(w, r, ns, p, a) {
 		return
 	}
-	if !created {
-		fm, _, _ := splitFrontMatter(string(existing))
-		handle, _ := frontMatterValue(fm, "mdnest-agent-ask")
-		owner, _ := frontMatterValue(fm, "ask-user")
-		if !IsChatNote(string(existing)) || handle != a.Handle || owner != user || (uc != nil && ChatOwner(string(existing)) != requestOwnerName(r)) {
-			chatJSONError(w, 409, "the ask-chat path already holds another note or chat")
-			return
-		}
-		if uc != nil {
-			members, err := h.chat.members.Members(ns, "/"+p)
-			private := false
-			for _, id := range members {
-				if id == uc.ID {
-					private = true
-				}
-			}
-			if err != nil || !private {
-				chatJSONError(w, 409, "the existing chat is not this private ask chat")
-				return
-			}
-		}
-		// An administrator's revocation must not be silently undone on reuse.
-		if !agentCanRead(r, ns, p) || !agentCanWrite(r, ns, p) {
-			middleware.DenyJSON(w)
-			return
-		}
-	}
-	runners := h.selectionRunnerIDs(ns, a)
-	var creationSnapshot []byte
-	setupReady := false
-	defer func() {
-		if setupReady || len(creationSnapshot) == 0 {
-			return
-		}
-		lock := lockNote(ns, p)
-		defer lock()
-		current, err := h.store.ReadFile(context.WithoutCancel(r.Context()), ns, p)
-		// Undo only our unchanged new chat, never a concurrent person's edit.
-		if err == nil && bytes.Equal(current, creationSnapshot) {
-			if h.store.Remove(context.WithoutCancel(r.Context()), ns, p) == nil && h.askGrants != nil {
-				_ = h.askGrants.DeleteAskChatGrants(ns, "/"+p)
-			}
-		}
-		// Core chat deletion retains member restrictions to protect git history.
-	}()
-	if created {
-		req := r.Clone(context.WithValue(r.Context(), agentSelectionCreateKey{}, true))
-		u := *r.URL
-		req.URL = &u
-		q := u.Query()
-		q.Set("path", p)
-		q.Set("title", "Ask "+a.Handle)
-		if uc != nil {
-			q.Set("private", "1")
-			var values []string
-			for _, id := range runners {
-				if id != uc.ID {
-					values = append(values, strconv.Itoa(id))
-				}
-			}
-			if len(values) > 0 {
-				q.Set("members", strings.Join(values, ","))
-			}
-		}
-		req.URL.RawQuery = q.Encode()
-		req.Body = io.NopCloser(strings.NewReader(""))
-		res := &agentResponse{}
-		h.chat.HandleConvert(res, req)
-		if res.status >= 300 {
-			chatJSONError(w, res.status, "could not create the private ask chat")
-			return
-		}
-		lock := lockNote(ns, p)
-		data, err := h.store.ReadFile(r.Context(), ns, p)
-		if err == nil {
-			creationSnapshot = append([]byte(nil), data...)
-			fm, body, _ := splitFrontMatter(string(data))
-			data = []byte("---\n" + strings.TrimRight(fm, "\r\n") + "\nmdnest-agent-ask: " + a.Handle + "\nask-user: " + user + "\n---\n" + body)
-			err = h.store.WriteFile(r.Context(), ns, p, data)
-			if err == nil {
-				creationSnapshot = append([]byte(nil), data...)
-			}
-		}
-		lock()
-		if err != nil {
-			chatJSONError(w, 500, "could not label the private ask chat")
-			return
-		}
-		if uc != nil {
-			if _, err := h.askGrants.CreateAskChatGrant(uc.ID, ns, "/"+p, "write", a.Handle, &uc.ID); err != nil {
-				chatJSONError(w, 500, "the private chat was created but its access grant failed")
-				return
-			}
-		}
-	}
-	// Only the new chat delegates access. Reusing it never restores a revoked
-	// grant or membership, and never shares its history with a new runner account.
-	if uc != nil && created {
-		for _, id := range runners {
-			if id == uc.ID {
-				continue
-			}
-			if _, err := h.askGrants.CreateAskChatGrant(id, ns, "/"+p, "read", a.Handle, &uc.ID); err != nil {
-				chatJSONError(w, 500, "could not grant the runner access to this ask chat")
-				return
-			}
-		}
-	}
-	setupReady = true
 	heading := strings.Join(strings.Fields(input.Heading), " ")
 	if len(heading) > 200 {
 		heading = heading[:200]

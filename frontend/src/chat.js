@@ -191,6 +191,9 @@ export function mentionsName(text, name) {
   return false;
 }
 
+// mentionsSomeone: whether text has any @name at all.
+export const mentionsSomeone = (text) => [...String(text || '').matchAll(MENTION_RE)].length > 0;
+
 // chatLinkRenderer is the marked renderer for links in a message: every link
 // opens in a new tab. A link clicked in a chat used to replace mdnest itself,
 // which left the conversation (and any unsent draft) behind.

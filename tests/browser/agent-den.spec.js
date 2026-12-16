@@ -183,3 +183,17 @@ test('with the side panel open the bar stays one row and Agent Den is still reac
     await page.keyboard.press('Escape');
   }
 });
+
+test('the model field shows for the modes that use it', async ({ page }) => {
+  await signIn(page);
+  await den(page).click();
+  await dialog(page).getByRole('button', { name: 'Create agent' }).click();
+  const model = dialog(page).getByLabel('Model', { exact: true }), mode = dialog(page).getByLabel('Run mode');
+  await expect(model).toHaveCount(0); // Manual
+  await mode.selectOption('login');
+  await expect(model).toHaveValue('');
+  await dialog(page).getByLabel('CLI').selectOption('codex');
+  await expect(model).toHaveCount(0);
+  await mode.selectOption('openrouter');
+  await expect(model).toContainText('No models are set up on this server');
+});

@@ -87,7 +87,7 @@ func agentResult(ts *testServer, token string, call *testAgentCall, answer strin
 func TestAgentsRunnerRoutesOff(t *testing.T) {
 	ts := newTestServer(t, false)
 	token := jwtFor(t, 0, "", nil)
-	for _, path := range []string{"runner", "claim", "result", "calls", "ask", "memory", "selection"} {
+	for _, path := range []string{"runner", "claim", "result", "calls", "ask", "memory", "selection", "ask-chat"} {
 		for _, method := range []string{"GET", "POST"} {
 			code, _ := ts.do(token, method, "/api/agents/"+path+"?ns=alpha&path=Shared/agent-room.md", strings.NewReader(`{}`), "application/json")
 			if code != 404 {
@@ -144,7 +144,7 @@ func TestAgentsCodexNeedsATrustedRunnerWithoutChangingCallerAccess(t *testing.T)
 				t.Fatalf("catalogue trust state: %d %s", code, response)
 			}
 			if !trusted {
-				if !strings.Contains(listing.Agents[0].WhyNot, "needs a trusted runner (mdnest agent serve --trusted)") {
+				if !strings.Contains(listing.Agents[0].WhyNot, "needs to run `mdnest agent serve --trusted`") {
 					t.Fatal(listing.Agents[0].WhyNot)
 				}
 				return
@@ -405,7 +405,7 @@ func TestAgentsOneRunningAndTenQueued(t *testing.T) {
 func TestAgentsNoRunnerIsNotRunnable(t *testing.T) {
 	ts, caller, _ := runnerFixture(t, "Shared")
 	code, body := ts.do(caller, "GET", "/api/agents?ns=alpha", nil, "")
-	if code != 200 || !strings.Contains(body, `"runnable":false`) || !strings.Contains(body, "no runner connected") {
+	if code != 200 || !strings.Contains(body, `"runnable":false`) || !strings.Contains(body, "no runner is connected. Someone with admin access needs to run `mdnest agent serve`.") {
 		t.Fatalf("%d %s", code, body)
 	}
 	code, body = ts.do(caller, http.MethodPost, "/api/chat?ns=alpha&path=Shared/agent-room.md", strings.NewReader("@Expert explain notes"), "")

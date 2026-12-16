@@ -112,7 +112,7 @@ test('admin creates an agent, sees it in mentions, and copies a manual prompt', 
   expect((await api(page, 'POST', `note?ns=${NS}&path=${encodeURIComponent(`${folder}/readme.md`)}`, '# Reference\n')).status).toBe(201);
   await page.getByRole('button', { name: 'Agent Den', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Agent Den' })).toBeVisible();
-  await expect(page.getByRole('dialog', { name: 'Agent Den' })).toContainText('uses explicitly forwarded credentials');
+  await expect(page.getByRole('dialog', { name: 'Agent Den' })).toContainText('uses these credentials from its environment');
   await expect(page.getByRole('dialog', { name: 'Agent Den' })).toContainText('ANTHROPIC_AUTH_TOKEN, ANTHROPIC_BASE_URL');
   await page.getByRole('button', { name: 'Create agent', exact: true }).click();
   await expect(page.getByText("Everyone who can use this agent can see its job and memory. Don't put secrets here.")).toBeVisible();
@@ -158,6 +158,7 @@ test('admin creates an agent, sees it in mentions, and copies a manual prompt', 
   await expect(page.getByText('Agent saved.')).toBeVisible();
   const savedNote = await api(page, 'GET', `note?ns=${NS}&path=${encodeURIComponent(`Agents/${handle}.md`)}`);
   expect(savedNote.text).toContain(`knowledge: "${folder} // ${second}"`);
+  await page.getByRole('button', { name: 'Back to agents', exact: true }).click();
   await page.getByRole('button', { name: `Edit ${handle}`, exact: true }).click();
   await expect(page.getByRole('list', { name: 'Picked folders' }).getByRole('listitem')).toHaveCount(2);
   await expect(page.getByLabel('Title', { exact: true })).toHaveValue(title);

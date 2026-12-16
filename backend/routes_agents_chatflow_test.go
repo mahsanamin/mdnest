@@ -539,3 +539,60 @@ func TestAgentsLiveStatusHidesQuestionsFromOtherChats(t *testing.T) {
 	_ = middleware.CheckerFrom
 	_ = storage.ErrNotExist
 }
+
+// The model is told who it is, that System notes are history, and that small
+// talk is not a search. Only a marked reply counts as its own earlier words.
+func TestAgentsKnowWhoTheyAre(t *testing.T) {
+	ts, caller, runner := chatflowFixture(t)
+	definition := strings.Replace(chatflowAgent("Claudu", "login", "Plan the work."), "handle: Claudu\n", "handle: Claudu\ntitle: Planner\n", 1)
+	seedAgent(t, ts, "alpha", "Agents/Claudu.md", definition)
+	seedAgent(t, ts, "alpha", chatflowRoom, "---\nmdnest-chat: true\n---\n\n#### Claudu · 2026-12-01T10:00:00Z\n\nposted by a person\n\n#### System · 2026-12-01T10:00:01Z\n\nClaudu could not answer: no runner is connected.\n")
+	if code, body := ts.do(runner, "POST", "/api/agents/runner?ns=alpha", strings.NewReader(`{"id":"`+testAgentRunner+`","clis":["claude"]}`), "application/json"); code != 200 {
+		t.Fatalf("runner: %d %s", code, body)
+	}
+	chatflowPost(t, ts, caller, chatflowRoom, "@Claudu mew")
+	code, body := ts.do(runner, "POST", "/api/agents/claim?ns=alpha", strings.NewReader(`{"runner":"`+testAgentRunner+`"}`), "application/json")
+	if code != 200 {
+		t.Fatalf("claim: %d %s", code, body)
+	}
+	for _, want := range []string{
+		"You are Claudu (Planner), an agent in this chat.", "never write @Claudu", "automatic notes about past events",
+		"Small talk", "name your knowledge folders (Shared) and say that you can read notes but not change them",
+		`{"author":"person","text":"posted by a person"}`, `{"author":"System","text":"Claudu could not answer`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the model is not told %q", want)
+		}
+	}
+}
+
+// An agent that writes its own @handle calls nobody, and the self-mention does
+// not use up the one hand-off.
+func TestAgentsSelfMentionIsNotAHandOff(t *testing.T) {
+	ts, caller, runner := chatflowFixture(t)
+	seedAgent(t, ts, "alpha", "Agents/Alpha.md", chatflowAgent("Alpha", "login", "Help."))
+	seedAgent(t, ts, "alpha", "Agents/Beta.md", chatflowAgent("Beta", "login", "Help."))
+	if code, body := ts.do(runner, "POST", "/api/agents/runner?ns=alpha", strings.NewReader(`{"id":"`+testAgentRunner+`","clis":["claude"]}`), "application/json"); code != 200 {
+		t.Fatalf("runner: %d %s", code, body)
+	}
+	for answer, next := range map[string]string{"@Alpha is here. I am @alpha.": "", "I am @Alpha. @Beta can help.": "Beta"} {
+		chatflowPost(t, ts, caller, chatflowRoom, "@Alpha hello")
+		call := claimAgent(t, ts, runner)
+		if call == nil || call.Agent.Handle != "Alpha" {
+			t.Fatalf("no call for Alpha: %+v", call)
+		}
+		if code, body := agentResult(ts, runner, call, answer); code != 200 {
+			t.Fatalf("result: %d %s", code, body)
+		}
+		got := ""
+		if call = claimAgent(t, ts, runner); call != nil {
+			got = call.Agent.Handle
+			if code, body := agentResult(ts, runner, call, "Done."); code != 200 {
+				t.Fatalf("result: %d %s", code, body)
+			}
+		}
+		if got != next {
+			t.Errorf("%q called %q, want %q", answer, got, next)
+		}
+	}
+}

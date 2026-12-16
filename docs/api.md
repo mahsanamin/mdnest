@@ -38,7 +38,8 @@ Any namespace reader can list service configuration, even if their note grant
 covers only a subfolder. Namespace admins and the superadmin may also list it
 for management. The response contains `agents` and `canManage`.
 
-The list also includes `runner: {connected, clis}` for this namespace. A
+The list also includes `runner: {connected, clis}` for this namespace, and for
+agent admins `models`, the OpenRouter allowlist. A
 heartbeat expires after 90 seconds. This status exposes no credentials.
 
 Each definition contains `path`, `handle`, `title`, `mascot`, `mode`, `cli`,
@@ -52,7 +53,10 @@ memory are public to namespace readers; do not store secrets
 in them. Unknown modes are never run. Login definitions without a runner and
 OpenRouter definitions without configuration report a reason. So does any
 definition without a valid knowledge folder (`choose a knowledge folder`) or
-whose folders are all missing.
+whose folders are all missing, and one whose model or key was refused by an
+earlier call. A reason is one line that ends with what to do. Saving a Login
+definition for Claude whose `model` is the agent's own handle or title, or holds
+characters no model name has, returns 400.
 
 Add `handle=ProjectExpert` to get one definition, or `format=text` for terminal
 output. A missing handle returns 404. Text output escapes terminal controls.
@@ -72,6 +76,31 @@ access to a superadmin without note grants.
 The ordinary note, upload, task, move and transfer APIs enforce the same
 admin-only definition rule. Removing the marker does not bypass it. See
 [Named workspace agents](agents-global.md).
+
+### POST /api/agents/ask-chat?ns=&path=&handle=
+
+Opens the caller's own ask-chat with an agent and returns `{chat: {ns, path}}`.
+It is created when needed, exactly as `/api/agents/selection` does, and nothing
+is posted. `path` is the note or chat the person came from and must be readable.
+
+In the caller's own private ask-chat, `POST /api/chat` from a browser session
+calls the chat's agent when the message names nobody. Anywhere else, and with an
+API token, the message must name it. The note's own content is not enough: the
+server must have made the chat for the caller, and nobody else may be in it. `GET /api/chat`
+returns `askAgent` and `askPrivate` (true only in that chat), and `GET /api/chats` returns
+`askAgent`, when Agents is on.
+
+### POST, GET /api/agents/test?ns=
+
+Agent admins only. `POST` with `handle=` asks the saved agent one fixed question
+and returns `{id, handle, state, reason, seconds}`. `GET` with `id=` returns the
+same with `answer` once `state` is `completed`. The other states are `queued`,
+`running`, `finishing` and `failed`. Only the account that started the test can
+read it. It uses the normal queue, runner and provider count, with the admin's
+own access, and writes nothing: no chat message, note or memory. The answer is
+kept in memory for about an hour, cut to 4,000 characters, and dropped when the
+definition changes (404). A Manual agent returns 400. More than 4 starts a minute
+for one account return 429.
 
 ### POST /api/agents/ask?ns=&path=&handle=
 
@@ -164,8 +193,15 @@ selects the outbound host; see [setup.md](setup.md) and [security.md](security.m
   warning visible in the catalogue. Send a heartbeat every 30 seconds. `DELETE` with `{id}` unregisters it.
 - `POST /api/agents/claim?ns=`: `{runner}` returns `{call: null}` or one call
   with `id`, a random `lease`, its public definition and caller-scoped context.
+- `POST /api/agents/notes?ns=`: `{id, runner, lease}` returns the notes for the
+  restricted CLI's work folder, once per lease and only for a Login call:
+  `{notes: [{path, content, changed}], instruction, notice, editable}`. `changed` is in
+  Unix milliseconds. `instruction` replaces the one in the context, and `notice`
+  says what was left out. `editable` is true when the person asked for a note
+  change; only notes supplied whole by the claim can be edited. The caller's and the runner's read access are checked
+  again. At most 1,000 notes and 10 MB.
 - `POST /api/agents/result?ns=`: `{id, runner, lease, answer}` or an `error`
-  code completes that lease once. Context and replies are checked against the
+  code (`failed`, `timeout`, `cancelled`, `turns`, `signed-out`, `model`) completes that lease once. Context and replies are checked against the
   caller's current token and grants. The runner also needs its own read access.
 
 Runner operations require namespace-admin or superadmin management scope.
