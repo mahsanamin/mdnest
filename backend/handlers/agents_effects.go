@@ -104,28 +104,6 @@ func sameAgentPolicy(a, b Agent) bool {
 	b.blocked = false
 	return reflect.DeepEqual(a, b)
 }
-func agentUserIntent(question string) string {
-	text := strings.TrimSpace(strings.ToLower(question))
-	if strings.HasPrefix(text, "@") {
-		_, text, _ = strings.Cut(text, " ")
-		text = strings.TrimSpace(text)
-	}
-	text = strings.TrimPrefix(text, "please ")
-	return text
-}
-func agentRememberRequested(question string) bool {
-	text := agentUserIntent(question)
-	return text == "remember" || strings.HasPrefix(text, "remember ")
-}
-func agentWriteRequested(question string) bool {
-	text := agentUserIntent(question)
-	for _, verb := range []string{"create", "write", "edit", "update", "save", "append", "change"} {
-		if text == verb || strings.HasPrefix(text, verb+" ") {
-			return true
-		}
-	}
-	return false
-}
 func parseManagedAnswer(raw string) (managedAgentAnswer, error) {
 	text := strings.TrimSpace(raw)
 	if strings.HasPrefix(text, "```json\n") && strings.HasSuffix(text, "\n```") {
@@ -172,6 +150,10 @@ func (h *AgentsHandler) setReadVersions(j *agentCall, versions map[string]string
 	h.runtime.mu.Unlock()
 	j.versions = versions
 }
+
+// applyManagedAnswer makes the one change an answer proposes, if the person
+// asked for it, and returns the text to store in the chat. The server, not the
+// model, says which note was changed.
 func (h *AgentsHandler) applyManagedAnswer(caller *http.Request, j *agentCall, raw string) (string, error) {
 	result, err := parseManagedAnswer(raw)
 	if err != nil {
@@ -185,15 +167,35 @@ func (h *AgentsHandler) applyManagedAnswer(caller *http.Request, j *agentCall, r
 	if result.Memory != "" && j.agent.Mode == "manual" {
 		return "", errors.New("a manual reply cannot add to agent memory")
 	}
+	byPerson := j.chain.human && j.chain.askedBy == ""
+	note := ""
+	if byPerson && j.agent.Mode != "manual" && !agentCanRemember(j) && agentLooksLikeRemember(j.question) {
+		note = "I did not add anything to my memory. To have me remember something, start your message with: `Remember that`, then the fact, without a question."
+		result.Memory = ""
+	}
 	if result.Memory != "" && (!agentCanRemember(j) || j.memoryUsed) {
 		return "", errors.New("memory was not requested by the caller")
 	}
 	if len(result.Writes) > 0 {
-		if !j.agent.CanWrite || !agentCanWriteNote(j) {
-			return "", errors.New("a note write was not authorized")
+		if !j.agent.CanWrite {
+			return "", errAgentWriteNotAsked
 		}
-		if err := h.applyAgentWrite(caller, j, result.Writes[0]); err != nil {
+		if note, err = h.agentWriteAllowed(caller, j, result.Writes[0]); err != nil {
 			return "", err
+		}
+		if note == "" {
+			if err := h.applyAgentWrite(caller, j, result.Writes[0]); err != nil {
+				return "", err
+			}
+			j.wrote = result.Writes[0].Path
+			note = "Changed note: " + agentNoteLink(j.ns, j.wrote)
+			if result.Writes[0].Mode == "create" {
+				note = "Created note: " + agentNoteLink(j.ns, j.wrote)
+			}
+		}
+	} else if byPerson && note == "" && j.agent.CanWrite && !agentCanWriteNote(j) {
+		if p, yes := agentLooksLikeEdit(j.question); yes {
+			note = agentRefusedNote("Your message was not a clear request to change a note.", p, "edit")
 		}
 	}
 	if result.Memory != "" {
@@ -206,7 +208,21 @@ func (h *AgentsHandler) applyManagedAnswer(caller *http.Request, j *agentCall, r
 		}
 		h.runtime.mu.Unlock()
 	}
-	return result.Answer, nil
+	answer := h.cleanAgentAnswer(caller, j.ns, result.Answer)
+	if note != "" {
+		// Above the answer: below it, an open code block would swallow it.
+		answer = note + "\n\n" + answer
+	}
+	return answer, nil
+}
+
+// replyRefused is the reason posted when an answer could not be. If its note
+// change was already saved, nothing else in the chat would tell.
+func (j *agentCall) replyRefused(ns string) string {
+	if j.wrote == "" {
+		return agentReplyRefused
+	}
+	return "it changed the note " + agentNoteLink(ns, j.wrote) + ", but its reply could not be posted. Open the note to check the change."
 }
 func (h *AgentsHandler) agentWritePath(caller *http.Request, j *agentCall, requested string) (string, error) {
 	p, ok := SafeRelPath(requested)

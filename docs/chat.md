@@ -692,7 +692,9 @@ A few rules that follow from how it works:
 - **The old path stays closed.** After a private chat is moved or deleted,
   its old path keeps the member list, because the chat's history (History in
   the editor, or a note at an earlier commit) is still looked up by that path.
-  Only those members can create a new note at that exact path. The leftover
+  Only those members can create a new note at that exact path. A new private
+  chat made there is for the people picked for it: anyone else on the old list
+  is removed. The leftover
   list does not stop anyone managing the folder around it.
 - **Folders that hold one are protected.** Someone who is not a member cannot
   delete, move or copy a folder with a private chat inside it. A folder

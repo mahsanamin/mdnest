@@ -139,7 +139,7 @@ JSON body for a Login runner: `{id, runner, lease, fact}`. It needs the current
 running lease, recent runner heartbeat, runner management scope and chat read
 access. Manual calls cannot write memory (neither here nor in a managed
 reply), because the pasted session belongs to whoever asked. The original
-question must explicitly start with a remember request, and the person who
+question must start with "remember" and must not be a question, and the person who
 asked must be able to write all of the agent's knowledge folders or manage
 agents. Only one memory update is accepted per call, to that agent's
 own Memory section. It appends a single line, caps the section at 8 KB and drops
@@ -160,9 +160,17 @@ Memory follows the same one-fact and explicit-request checks. Alternatively,
 or `edit`, and content is at most 48 KB. It needs `can-write: true`, an explicit
 write request and the caller's current write access, with logical and resolved
 paths inside one of the knowledge folders. Edits must match the server-held ETag of a
-fully supplied knowledge note. No delete, move, chat, definition or page-handle
+fully supplied knowledge note, and the note must be the one the person named.
+A request that names no note can only create one. If the person's message looks
+like an edit but is not a clear request, or the proposal is for another note,
+nothing is written and the posted answer starts with "I did not change
+anything" and the wording that works. No delete, move, chat, definition or page-handle
 writes. Unknown fields and combined memory plus note changes are refused before
-applying effects. Only the decoded `answer` is posted to chat. Manual replies
+applying effects. Only the decoded `answer` is posted to chat,
+after a server line that names a changed or created note. In every answer,
+remote images become links, HTML that could load something becomes text, and
+note links without the workspace name are completed when exactly one note
+matches. Manual replies
 can use the same object; existing-note edits require context read versions and
 are therefore unavailable through a Manual call.
 
@@ -2371,7 +2379,8 @@ caller becomes the chat's owner (an `owner:` line in the front matter).
 as its only member. The member list is written before the note, so a new
 private chat never exists as an open one. It only creates: on a note that
 already exists it is a `409` (use `/api/chat/members` to make an existing chat
-private). In single mode it is a `400`.
+private). In single mode it is a `400`. If a deleted private chat had the same
+path, its members are removed, except those in this request.
 
 `members=3,5` (with `private=1`) adds those users in the same request. Each
 must be someone the people picker lists (a user with access to the
