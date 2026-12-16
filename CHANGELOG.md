@@ -48,6 +48,8 @@ All notable changes to mdnest are documented here.
 - **Private chats: a new chat does not keep the members of a deleted one**
   *(needs team setup)*. A private chat made at the path of a deleted private
   chat could still be read by the old chat's members.
+- **vite 6.4.6** (from 6.4.5), for the critical advisory GHSA-p4f5-76q4-ffq7 in
+  its dev server. vite only builds the web app and runs it in development.
 - **Comments: the server applies the web UI's delete rule.** The web UI offers
   Delete only to a comment's author and to admins, but `DELETE /api/comments`
   accepted it from anyone who could read the note. It now answers `403` to
