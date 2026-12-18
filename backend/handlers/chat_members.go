@@ -217,6 +217,33 @@ func (h *ChatHandler) dropNonMembers(ns, relPath, key string) {
 	h.hub.DropUsers(ns, relPath, func(uid int) bool { return containsInt(ids, uid) })
 }
 
+// keepOnlyMembers drops everyone else from a new chat's list. Deleting a chat
+// keeps its list, so anyone could otherwise make a chat at a path, delete it,
+// and still be in the private one the server makes there for someone else.
+func (h *ChatHandler) keepOnlyMembers(ns, key string, keep []int) bool {
+	ids, err := h.members.Members(ns, key)
+	if err != nil {
+		return false
+	}
+	for _, id := range ids {
+		if !containsInt(keep, id) {
+			if err := h.members.Remove(ns, key, id); err != nil {
+				return false
+			}
+		}
+	}
+	ids, err = h.members.Members(ns, key)
+	if err != nil {
+		return false
+	}
+	for _, id := range ids {
+		if !containsInt(keep, id) {
+			return false
+		}
+	}
+	return true
+}
+
 func containsInt(ids []int, id int) bool {
 	for _, v := range ids {
 		if v == id {

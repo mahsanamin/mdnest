@@ -182,6 +182,7 @@
 .chat-list-bottom { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .chat-list-title { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-list-lock { display: inline-flex; vertical-align: -1px; margin-right: 4px; color: var(--text-muted); }
+.chat-list-ask { flex: 0 0 auto; padding: 0 6px; border: 1px solid var(--border); border-radius: 999px; font-size: 0.7rem; color: var(--text-secondary); }
 .chat-list-time { font-size: 0.75rem; color: var(--text-muted); flex: 0 0 auto; }
 .chat-list-preview {
   flex: 1;
@@ -306,6 +307,8 @@
 
 .chat-room-title { flex: 1; min-width: 0; }
 .chat-room-title h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-ask-banner { margin: 2px 0; font-size: 0.8rem; color: var(--text-secondary); overflow-wrap: anywhere; }
+.agent-elsewhere { margin-top: 6px; }
 .chat-room-path {
   background: none;
   border: none;
@@ -388,6 +391,76 @@
 .chat-agent-saved-row strong { flex: 0 0 auto; }
 .chat-agent-saved-role { flex: 1 1 auto; min-width: 0; color: var(--text); overflow-wrap: anywhere; }
 .chat-agent-hint { font-size: 0.78rem; }
+/* Agents panel: one place for workspace agents and the person's own session.
+   The two Add choices read as peers, without making a second panel system. */
+.chat-agents-here { margin: 0 0 12px; }
+.chat-agent-here-row {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  margin: 4px 0;
+}
+.chat-agent-kind {
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+.chat-agent-state { color: var(--accent); font-size: 0.78rem; }
+.chat-agent-here-row .chat-agent-saved-role {
+  flex: 1 1 210px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chat-agent-info, .chat-agent-den-link {
+  padding: 0 3px;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.chat-agent-info { text-decoration: none; border: 1px solid var(--border-strong); border-radius: 50%; width: 20px; height: 20px; line-height: 17px; text-align: center; }
+.chat-agent-info[aria-expanded="true"] { background: var(--accent-wash); }
+.chat-agent-info-text { padding: 6px 8px; background: var(--surface-2); border-radius: var(--radius-sm); }
+.chat-agent-den-link:disabled { opacity: 0.5; cursor: default; }
+.chat-agent-back { margin: 2px 0 8px; }
+.chat-agent-kind-choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.chat-agent-kind-card {
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+.chat-agent-kind-card > strong { display: block; color: var(--text); margin-bottom: 4px; }
+.chat-den-agent { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 6px 0; border-top: 1px solid var(--border); }
+.chat-den-agent:first-of-type { border-top: 0; }
+.chat-den-agent-name { color: var(--accent); font-weight: 600; }
+.chat-den-agent .chat-agent-hint { flex: 1 1 80px; min-width: 0; overflow-wrap: anywhere; }
+.chat-den-agent button { min-height: 32px; }
+.chat-agent-job { margin: 6px 0 10px; }
+.chat-agent-job summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.chat-agent-job .chat-agent-intent { margin-top: 6px; }
+.chat-agent-job-line { margin: 2px 0 8px; color: var(--text); }
+.chat-agent-full { margin: 2px 0 10px; }
+.chat-role:focus-visible, .chat-agent-job summary:focus-visible,
+.chat-den-agent button:focus-visible, .chat-agent-info:focus-visible,
+.chat-agent-den-link:focus-visible, .chat-agent-back:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 768px) {
+  .chat-agent-kind-choice { grid-template-columns: 1fr; }
+  .chat-agent-here-row .chat-agent-saved-role { flex-basis: 100%; white-space: normal; }
+  .chat-den-agent button, .chat-agent-kind-card > button, .chat-agent-full,
+  .chat-agent-back { min-height: 44px; }
+  .chat-agent-info { width: 44px; height: 44px; line-height: 40px; }
+}
+
 .chat-agent-intent {
   display: block;
   width: 100%;

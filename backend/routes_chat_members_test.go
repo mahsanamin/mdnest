@@ -1006,6 +1006,44 @@ func TestChatConvert_PrivateWithMembers(t *testing.T) {
 	}
 }
 
+// Deleting a private chat keeps its member list, which guards its history. A
+// new private chat made at the same path is for the people picked now, not for
+// whoever was in the old one.
+func TestPrivateChat_RecreatedChatDropsOldMembers(t *testing.T) {
+	cs := newChatServer(t)
+	owen := jwtFor(t, uidOwen, "collaborator", nil)
+	mia := jwtFor(t, uidMia, "collaborator", nil)
+	nate := jwtFor(t, uidNate, "collaborator", nil)
+	const convert = "/api/chat/convert?" + secretQ + "&private=1"
+
+	if code, _ := cs.get(mia, "/api/chat?"+secretQ); code != http.StatusOK {
+		t.Fatalf("mia is in the old chat: %d", code)
+	}
+	if code, body := cs.do(owen, http.MethodDelete, "/api/note?"+secretQ, nil, ""); code != http.StatusOK {
+		t.Fatalf("delete: %d %s", code, body)
+	}
+	// Someone who was not in the old chat still cannot take the path over.
+	if code, _ := cs.do(nate, http.MethodPost, convert, nil, ""); code != http.StatusForbidden {
+		t.Errorf("a non-member made a chat over the old list: %d", code)
+	}
+	if code, body := cs.do(owen, http.MethodPost, convert+"&members=6", nil, ""); code != http.StatusCreated {
+		t.Fatalf("create again: %d %s", code, body)
+	}
+	if code, _ := cs.do(owen, http.MethodPost, "/api/chat?"+secretQ, strings.NewReader("NEW-SECRET"), ""); code != http.StatusCreated {
+		t.Fatalf("owen posts: %d", code)
+	}
+	for _, path := range []string{"/api/chat?", "/api/note?", "/api/chat/members?", "/api/note/history?"} {
+		if code, body := cs.get(mia, path+secretQ); code != http.StatusForbidden {
+			t.Errorf("a member of the deleted chat reads the new one at %s: %d %s", path, code, body)
+		}
+	}
+	for who, token := range map[string]string{"owen": owen, "nate": nate} {
+		if code, body := cs.get(token, "/api/chat?"+secretQ); code != http.StatusOK || !strings.Contains(body, "NEW-SECRET") {
+			t.Errorf("%s was picked for the new chat: %d %s", who, code, body)
+		}
+	}
+}
+
 // A non-member who can otherwise read the chat is told it is private and
 // which account they are signed in as: an agent started on another account's
 // token used to get a bare "access denied" and could not tell why. Someone

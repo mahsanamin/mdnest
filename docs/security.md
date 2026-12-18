@@ -10,6 +10,141 @@ All three share the same engine and the same authorization model; their threat m
 
 ---
 
+## Named workspace agents (optional)
+
+`ENABLE_AGENTS=false` is the default. No agent routes are registered and no
+agent UI code or provider calls are started when it is off.
+
+Agent definitions are notes under `Agents/` with `mdnest-agent: true` in their
+front matter. Only namespace admins and the superadmin may create, change,
+remove or move those definitions. Uploads, task writes, copies into `Agents/`
+and marker removal use the same rule. Namespace and path validation still
+apply, including paths reached through symbolic links.
+
+The catalogue, prompt and memory are service configuration visible to every
+namespace reader, including people whose note grants cover only a subfolder.
+**Everyone who can use an agent can see its prompt and memory. Do not put
+secrets there.** This exception covers definitions only, not knowledge notes or
+chat content. The superadmin can manage definitions without receiving general
+note access.
+
+In this development preview, Manual mode copies a prompt to an external AI
+session. It makes no provider request from the mdnest server. That external
+session controls its own credentials, tools and provider. A copied prompt
+cannot sandbox it, revoke its existing write rights or enforce `can-write`
+as a capability. Use the caller's own account and narrow permissions, and
+review proposed writes. The API still checks that account's grants and the
+admin-only definition rule. Read-only and folder limits in a copied prompt
+are instructions to that external session, not an isolation boundary.
+
+Login mode uses a host runner with a recent authenticated heartbeat and a
+random per-call lease. Context is returned only when both the caller and runner
+can read the chat and each supplied note. A namespace admin outside a private
+chat cannot read it through the queue. The caller's token and live grants are
+revalidated before context is built and again before the reply; token revocation
+cancels pending work. Caller and runner tokens never enter the AI child's
+context or environment. By default, provider authentication and endpoint
+variables are excluded too, except `CLAUDE_CODE_OAUTH_TOKEN` when it is set in
+the runner's environment. Nothing is copied from the operator's Claude folder.
+An operator can explicitly select only
+`ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` or
+`CLAUDE_CODE_OAUTH_TOKEN` with `agent serve --pass-env`. These values reach only
+the restricted Claude child. Names not selected stay out; execution, loader,
+HOME and PATH variables cannot be selected. Logs, catalogue metadata and the
+user-service file contain selected names only, never values. A selected custom
+endpoint receives the model context. See [the forwarding option](agents-global.md#explicit-claude-environment-forwarding).
+
+The default host runner executes only the fixed Claude CLI, never a command
+from a note. Its child gets a temporary HOME and a temporary working folder with
+a copy of the notes that both the caller and the runner may read. Those notes are
+on the runner's disk, readable only by its user, until the call ends. Claude has
+three tools, Read, Grep and Glob, and they refuse every path outside that folder,
+including links that lead out of it. It has no shell, no web access, no way to
+write, no MCP servers, no skills and no user customizations. Files that AI tools
+read as instructions (`CLAUDE.md`, `AGENTS.md`, dot folders) are never copied,
+and the runner checks every path it receives before it writes a file. Managed
+policy settings still apply. A CLI that is too old or lacks one of the
+restricting options is not used. Every child
+has a five-minute limit, bounded output and process-group cleanup. The host
+starts at most two calls, while the server allows one running call and ten
+queued calls per agent. Codex is unavailable in this default mode and needs an
+explicit trusted runner.
+
+**Trusted runner: runs with this machine's full user access; only turn this on
+where everyone who can use the agents is trusted.** `mdnest agent serve --trusted`
+is off by default, and the server refuses a trusted runner unless the install
+owner sets `AGENTS_ALLOW_TRUSTED_RUNNERS=true`. A namespace admin cannot turn it
+on alone. It runs the signed-in Claude or Codex CLI with the operator's
+real HOME, normal environment, user configuration and native default tools,
+sandbox and approvals in non-interactive mode. No sandbox or approval-bypass
+flag is used. The working directory is fresh and temporary; the five-minute
+limit, queue and owned-process-group cleanup remain. The real HOME is never
+removed. Service configuration can opt in with `MDNEST_AGENT_TRUSTED=true`.
+
+Caller/chat checks and the context read intersection still apply to backend
+requests, with no extra caller role requirement. They do not confine native
+host tools. Neither `can-write: false` nor the knowledge folders prevent those
+tools from reading, changing or deleting other user files, or using the user's
+credentials and network access. A note can try to steer a model into doing
+that. This mode is appropriate only when every person able to use the agents
+is trusted with the runner account's full access. Startup and catalogue/Settings
+warnings make the opt-in visible. The controller does not inject its internal
+mdnest connection variables, but normal credentials may be readable through
+the real HOME. There is no container or provider-only egress boundary in this
+mode. Without the local opt-in, restricted Claude behavior is unchanged and
+Codex is never started.
+
+OpenRouter mode sends caller-authorized context to the install owner's
+`AGENTS_OPENROUTER_BASE_URL`, default `https://openrouter.ai/api/v1`, only when
+an env/file key is present and the model is allowlisted. This is a new outbound
+host when Agents is enabled; a custom gateway changes that host. Use HTTPS
+outside loopback. The request contains no tools, requester API token or extra
+identity metadata. Redirects are refused, responses are bounded, and raw
+provider errors are never written into chats. The default timeout is 60 seconds,
+the output limit is 2,000 tokens and the daily limit is 200 attempts per namespace
+(UTC). Counts persist in the secrets volume across restart. The counter stores
+no prompts or provider keys. A counter-write failure refuses the call rather
+than silently bypassing the limit. Tests use fake local providers, never a real
+provider or key.
+
+Managed results accept one bounded JSON proposal, not tools or arbitrary file
+operations. Memory needs an explicit "Remember" request in the original question,
+can append only one fact to that agent's Memory section, and drops oldest whole
+lines above 8 KB. Memory is untrusted reference text, not a system instruction.
+Knowledge-note writes also need `can-write: true`, an explicit create/edit request
+and the caller's current write permission. Both the logical and resolved paths
+must stay inside one of the knowledge folders. Every agent needs at least one
+folder and the workspace root is refused, so no agent reads or writes a whole
+workspace; a definition without a folder does not run. Edits require the server-held read version
+of a fully supplied note; later edits and truncated context are refused. Delete,
+move, chats, agent definitions and page handles are never accepted. The default restricted host
+child can only read its copy of the notes; an explicitly trusted runner has the broader native
+capabilities described above. A chat that becomes an agent definition cannot be
+overwritten by an in-flight answer or its error message.
+
+Selection asks require source-note read access before creating one private
+server-named chat per account and agent. Only exact-file, labelled grants are
+created. New Login chats include connected runner accounts, disclosed in the
+selection dialog. Reuse never restores a revoked grant or membership and never
+adds new runner accounts to old history. Admin can revoke the labelled grant;
+deleting the chat or its containing folder removes service grants but preserves
+ordinary grants. Existing unrelated chats cannot be taken over.
+
+Manual replies may use a one-use
+`agent_call` id. That id is not a credential: it is bound to the account that
+asked, the original chat and the agent handle. It expires after 30 minutes and
+grants only one marked agent answer. The id travels in a dedicated header,
+never a URL, is omitted from saved chat metadata and application logs, and is
+redacted from other readers' status responses. Other chat or note writes still need their normal grants. Pending calls
+and leases are in memory and disappear on restart.
+
+Agent reply text uses the existing chat renderer and `sanitizeHtml`; mascot
+SVGs must pass through `sanitizeSvg`. A post using an agent's handle keeps the
+posting account in its `via` attribution, so a display handle is not proof of
+an authenticated model identity. Named agents do not join crews.
+
+See [Named workspace agents](agents-global.md).
+
 ## Defense layers at a glance
 
 ```mermaid

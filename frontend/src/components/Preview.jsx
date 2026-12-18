@@ -9,6 +9,8 @@ import { extractDiagramText, copyPlainText } from '../mermaid-text.js';
 import { isExcalidrawDoc, noteRelativePath } from '../excalidraw.js';
 import { getNote, getToken } from '../api.js';
 import { resolveImgSrc } from '../img-src.js';
+import { tocMarkedExtension, fillTocs } from '../toc.js';
+import { formatRoute } from '../hashRoute.js';
 
 
 // Safety net for any render-time exception inside Preview (mostly marked, but
@@ -104,6 +106,8 @@ function renderMarkdownUnsafe(source, ns, notePath, pathIndex) {
   // item contained a nested list ("Token with 'list' type was not found").
   // Task checkboxes are re-enabled + wired up in the DOM post-pass.
   const inst = new Marked({ breaks: true, gfm: true });
+  // [TOC] renders as a placeholder; the post-pass fills it from the headings.
+  inst.use(tocMarkedExtension);
   // Obsidian-style [[wikilinks]], resolved against the namespace tree.
   // Registered as an inline extension so code spans and fenced blocks
   // keep their normal precedence (no links inside code).
@@ -296,6 +300,8 @@ function Preview({ content, currentPath, ns, onCheckboxToggle, pathIndex, onWiki
       });
     });
 
+    fillTocs(el, (text) => (ns && currentPath ? formatRoute({ ns, path: currentPath, heading: text }) : '#'));
+
     // Collapsible headings — only toggle icon triggers collapse
     el.querySelectorAll('h1, h2, h3, h4, h5, h6').forEach((heading) => {
       const level = parseInt(heading.tagName[1]);
@@ -445,7 +451,7 @@ function Preview({ content, currentPath, ns, onCheckboxToggle, pathIndex, onWiki
       })();
       return () => { cancelled = true; };
     }
-  }, [html, content, onCheckboxToggle, currentPath, onWikiLink, theme]);
+  }, [html, content, onCheckboxToggle, currentPath, ns, onWikiLink, theme]);
 
   // Render embedded Excalidraw drawings (`![alt](x.excalidraw.md)`) as read-only
   // SVG. Kept in its own effect (the mermaid pass returns early) and lazy: the

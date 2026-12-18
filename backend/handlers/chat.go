@@ -50,6 +50,7 @@ type ChatHandler struct {
 	users                chatUserLookup
 	coordinationDisabled bool
 	events               chatEvents
+	globalAgents         *AgentsHandler
 }
 
 // NewChatHandler: nsFilter and canRead are REQUIRED. /api/chats spans
@@ -60,6 +61,8 @@ func NewChatHandler(stg storage.Storage, nsFilter func(*http.Request, []string) 
 	return &ChatHandler{store: stg, nsFilter: nsFilter, canRead: canRead, singleUser: singleUser, multiMode: multiMode,
 		now: time.Now, index: &chatIndex{entries: map[string]chatIndexEntry{}}, status: newChatStatusStore()}
 }
+
+func (h *ChatHandler) SetGlobalAgents(agents *AgentsHandler) { h.globalAgents = agents }
 
 // SetCollabHub lets a post notify an editor that has the same note open.
 func (h *ChatHandler) SetCollabHub(hub *collab.Hub) { h.hub = hub }
@@ -126,9 +129,17 @@ type chatResponse struct {
 	// Owner is the account that owns the chat, and CanDelete whether this
 	// caller may delete it (chat_owner.go), so the page offers Delete only
 	// to those who may.
-	Owner     string           `json:"owner,omitempty"`
-	CanDelete bool             `json:"canDelete"`
-	Room      ChatCoordination `json:"room"`
+	Owner      string           `json:"owner,omitempty"`
+	CanDelete  bool             `json:"canDelete"`
+	Room       ChatCoordination `json:"room"`
+	AgentCalls []AgentCallState `json:"agentCalls,omitempty"`
+	CanPost    *bool            `json:"canPost,omitempty"`
+	// AskAgent names the one workspace agent an ask-chat belongs to, so the
+	// page shows cards only for it (agents_chatflow.go). Agents on only.
+	AskAgent string `json:"askAgent,omitempty"`
+	// AskPrivate is true in the caller's own private ask-chat, the only place
+	// where a message that names nobody goes to AskAgent (ownAskChat).
+	AskPrivate bool `json:"askPrivate,omitempty"`
 }
 
 func chatTitle(doc ChatDoc, relPath string) string {
@@ -291,11 +302,24 @@ func (h *ChatHandler) read(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	you, _, _ := h.authorFor(r, "")
+	var agentCalls []AgentCallState
+	var canPost *bool
+	askAgent, askPrivate := "", false
+	if h.globalAgents != nil {
+		agentCalls = h.globalAgents.CallStates(r, ns, relPath)
+		askAgent = askChatOwner(string(data))
+		askPrivate = h.globalAgents.ownAskChat(r, ns, relPath, string(data))
+		allowed := middleware.UserFromContext(r.Context()) == nil
+		if pc := middleware.CheckerFrom(r.Context()); pc != nil {
+			allowed = pc.CheckWrite(r, ns, "/"+relPath)
+		}
+		canPost = &allowed
+	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(chatResponse{Namespace: ns, Path: relPath, Title: chatTitle(doc, relPath),
 		Description: doc.Description, Count: len(doc.Messages), Messages: msgs, You: you,
 		Working: h.status.list(ns, relPath, h.now()), Contexts: h.status.contexts(ns, relPath, h.now()),
-		Agents: agentsOrEmpty(doc.Agents), Prompts: ChatPrompts(string(data)), Owner: ChatOwner(string(data)), CanDelete: mayRemoveChat(r, ns, string(data)), Room: coordination})
+		Agents: agentsOrEmpty(doc.Agents), Prompts: ChatPrompts(string(data)), Owner: ChatOwner(string(data)), CanDelete: mayRemoveChat(r, ns, string(data)), Room: coordination, AgentCalls: agentCalls, CanPost: canPost, AskAgent: askAgent, AskPrivate: askPrivate})
 }
 
 // formatChatMessageText is the terminal rendering the CLI prints verbatim, so
@@ -406,6 +430,20 @@ func (h *ChatHandler) post(w http.ResponseWriter, r *http.Request) {
 		chatJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	// Agent reply marks are set only by the agent call paths (runner result,
+	// OpenRouter, a Manual reply with its call id), never by a plain post, so
+	// a chat writer posting with as=<agent handle> is not shown as the agent.
+	if agentHandler(r) != nil && options.Meta != nil {
+		delete(options.Meta, "globalAgent")
+		delete(options.Meta, "globalAgentError")
+		delete(options.Meta, "agentCall")
+		delete(options.Meta, "agentMode")
+		// Likewise the server's own notes: the page hides some of them and
+		// puts a button under others.
+		delete(options.Meta, "agentNotice")
+		delete(options.Meta, "agentNoticeKind")
+		delete(options.Meta, "agentElsewhere")
+	}
 	doc, status, errMsg := h.appendStructuredMessage(r, ns, relPath, label, via, text, options)
 	if status != 0 {
 		chatJSONError(w, status, errMsg)
@@ -422,7 +460,12 @@ func (h *ChatHandler) post(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	room := doc.Coordination
-	json.NewEncoder(w).Encode(map[string]any{"status": "posted", "count": len(doc.Messages), "message": msg, "msg_id": msg.ID, "consecutive_agent_turns": room.Turns, "max_agent_turns": room.MaxTurns})
+	response := map[string]any{"status": "posted", "count": len(doc.Messages), "message": msg, "msg_id": msg.ID, "consecutive_agent_turns": room.Turns, "max_agent_turns": room.MaxTurns}
+	if h.globalAgents != nil {
+		h.globalAgents.releaseDefinitions(r)
+		response["agentCalls"] = h.globalAgents.Dispatch(r, ns, relPath, msg, room.MaxTurns > 0 && room.Status != "completed")
+	}
+	json.NewEncoder(w).Encode(response)
 }
 
 // appendMessage adds one message to a chat under the note lock. On failure it
@@ -432,6 +475,11 @@ func (h *ChatHandler) appendMessage(r *http.Request, ns, relPath, label, via, te
 }
 
 func (h *ChatHandler) appendStructuredMessage(r *http.Request, ns, relPath, label, via, text string, options chatPostOptions) (ChatDoc, int, string) {
+	if options.agentWrite && h.globalAgents != nil {
+		var release func()
+		r, release = h.globalAgents.serviceChatRequest(r, ns, relPath)
+		defer release()
+	}
 	ctx := r.Context()
 	unlock := lockNote(ns, relPath)
 	data, err := h.store.ReadFile(ctx, ns, relPath)
@@ -443,6 +491,10 @@ func (h *ChatHandler) appendStructuredMessage(r *http.Request, ns, relPath, labe
 		return ChatDoc{}, http.StatusInternalServerError, "failed to read chat"
 	}
 	content := string(data)
+	if options.agentWrite && h.globalAgents != nil && h.globalAgents.protectedChatContent(r, ns, relPath, content) {
+		unlock()
+		return ChatDoc{}, 403, "agent definitions cannot receive automatic chat writes"
+	}
 	if !IsChatNote(content) {
 		unlock()
 		return ChatDoc{}, http.StatusBadRequest, "this note is not a chat — convert it first"
@@ -749,6 +801,10 @@ func (h *ChatHandler) HandleConvert(w http.ResponseWriter, r *http.Request) {
 		chatJSONError(w, http.StatusInternalServerError, "failed to read note")
 		return
 	}
+	if !created && r.Context().Value(agentSelectionCreateKey{}) != nil {
+		chatJSONError(w, http.StatusConflict, "the ask-chat path already exists")
+		return
+	}
 	if created {
 		if dir := path.Dir(relPath); dir != "." {
 			if err := h.store.MkdirAll(ctx, ns, dir); err != nil {
@@ -808,11 +864,23 @@ func (h *ChatHandler) HandleConvert(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		// A list left by a deleted chat the caller was not in: joining it
+		// would open that chat's history to them.
+		left, err := h.members.Members(ns, "/"+relPath)
+		if err != nil || (len(left) > 0 && !containsInt(left, uc.ID)) {
+			chatJSONError(w, http.StatusConflict, "this path belonged to another private chat; pick another name")
+			return
+		}
 		for _, id := range append([]int{uc.ID}, invite...) {
 			if err := h.members.Add(ns, "/"+relPath, id, uc.ID); err != nil {
 				chatJSONError(w, http.StatusInternalServerError, "failed to make the chat private")
 				return
 			}
+		}
+		// The people in a deleted chat are not in the new one at its path.
+		if !h.keepOnlyMembers(ns, "/"+relPath, append([]int{uc.ID}, invite...)) {
+			chatJSONError(w, http.StatusInternalServerError, "failed to make the chat private")
+			return
 		}
 		// Anyone who joined the live room for this path before the note
 		// existed would otherwise stay connected to a private chat.
@@ -853,6 +921,8 @@ type ChatSummary struct {
 	// Owner and CanDelete as in chatResponse.
 	Owner     string `json:"owner,omitempty"`
 	CanDelete bool   `json:"canDelete"`
+	// AskAgent as in chatResponse: the one agent of an ask-chat. Agents on only.
+	AskAgent string `json:"askAgent,omitempty"`
 }
 
 // chatIndex remembers, per file, whether it is a chat and its summary, keyed
@@ -917,6 +987,9 @@ func (h *ChatHandler) HandleList(w http.ResponseWriter, r *http.Request) {
 			if h.canRead(r, ns, "/"+c.Path) {
 				_, c.Private = private[strings.ToLower("/"+c.Path)] // keys are lowercased
 				c.CanDelete = mayRemoveOwnedBy(r, ns, c.Owner)
+				if h.globalAgents == nil {
+					c.AskAgent = ""
+				}
 				chats = append(chats, c)
 			}
 		}
@@ -1003,7 +1076,7 @@ func (h *ChatHandler) summarize(ctx context.Context, ns, relPath string) (ChatSu
 		return ChatSummary{}, false
 	}
 	doc := ParseChat(string(data))
-	sum := ChatSummary{Namespace: ns, Path: relPath, Title: chatTitle(doc, relPath), Count: len(doc.Messages), Owner: ChatOwner(string(data))}
+	sum := ChatSummary{Namespace: ns, Path: relPath, Title: chatTitle(doc, relPath), Count: len(doc.Messages), Owner: ChatOwner(string(data)), AskAgent: askChatOwner(string(data))}
 	if n := len(doc.Messages); n > 0 {
 		last := doc.Messages[n-1]
 		sum.LastAuthor, sum.LastTime, sum.LastText = last.Author, last.Time, chatPreview(last.Text)

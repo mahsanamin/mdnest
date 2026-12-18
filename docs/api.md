@@ -23,6 +23,209 @@ Common HTTP status codes across all endpoints:
 
 ---
 
+## Named agents (optional)
+
+These routes exist only with `ENABLE_AGENTS=true`; otherwise they return 404.
+`GET /api/config` always includes `agents: {"enabled": false}` or
+`agents: {"enabled": true, "modes": [...]}`. `manual` is always listed;
+`login` is listed when a supported signed-in host runner has a recent heartbeat,
+and `openrouter` when an install-owned key and allowlist are configured. No
+provider is contacted by Manual mode.
+
+### GET /api/agents?ns=engineering
+
+Any namespace reader can list service configuration, even if their note grant
+covers only a subfolder. Namespace admins and the superadmin may also list it
+for management. The response contains `agents` and `canManage`.
+
+The list also includes `runner: {connected, clis}` for this namespace, and for
+agent admins `models`, the OpenRouter allowlist. A
+heartbeat expires after 90 seconds. This status exposes no credentials.
+
+Each definition contains `path`, `handle`, `title`, `mascot`, `mode`, `cli`,
+`model`, `knowledgeFolders` (a list), `knowledge` (the same folders as the one
+front matter line, joined by ` // `), `canWrite`, `prompt`, `memory`, `job` (the preset, for
+example `coordinator`), `runnable`, `whyNot` and `etag`. In the list each also
+has `status: {state, answering, queued, lastAnswer, lastError}`: `state` is
+`ready`, `busy` or `unavailable`; `answering` is the current question only when
+the reader can read the chat it came from. No call ids are included. Prompt and
+memory are public to namespace readers; do not store secrets
+in them. Unknown modes are never run. Login definitions without a runner and
+OpenRouter definitions without configuration report a reason. So does any
+definition without a valid knowledge folder (`choose a knowledge folder`) or
+whose folders are all missing, and one whose model or key was refused by an
+earlier call. A reason is one line that ends with what to do. Saving a Login
+definition for Claude whose `model` is the agent's own handle or title, or holds
+characters no model name has, returns 400.
+
+Add `handle=ProjectExpert` to get one definition, or `format=text` for terminal
+output. A missing handle returns 404. Text output escapes terminal controls.
+
+### POST, PUT, DELETE /api/agents?ns=engineering&path=Agents/ProjectExpert.md
+
+Namespace-admin or superadmin management of definition notes. POST creates,
+PUT replaces and DELETE removes. POST and PUT take the Markdown definition as
+the body, with `mdnest-agent: true` front matter. PUT accepts `If-Match` using
+the definition's `etag`, so a stale edit returns 409. The definition needs one
+to five knowledge folders. An empty value, the workspace root, a folder listed
+twice, a folder inside another listed one or a sixth folder returns 400 with the
+reason, here and through every other write API. Ordinary notes cannot be
+overwritten through this management endpoint. It does not grant general note
+access to a superadmin without note grants.
+
+The ordinary note, upload, task, move and transfer APIs enforce the same
+admin-only definition rule. Removing the marker does not bypass it. See
+[Named workspace agents](agents-global.md).
+
+### POST /api/agents/ask-chat?ns=&path=&handle=
+
+Opens the caller's own ask-chat with an agent and returns `{chat: {ns, path}}`.
+It is created when needed, exactly as `/api/agents/selection` does, and nothing
+is posted. `path` is the note or chat the person came from and must be readable.
+
+In the caller's own private ask-chat, `POST /api/chat` from a browser session
+calls the chat's agent when the message names nobody. Anywhere else, and with an
+API token, the message must name it. The note's own content is not enough: the
+server must have made the chat for the caller, and nobody else may be in it. `GET /api/chat`
+returns `askAgent` and `askPrivate` (true only in that chat), and `GET /api/chats` returns
+`askAgent`, when Agents is on.
+
+### POST, GET /api/agents/test?ns=
+
+Agent admins only. `POST` with `handle=` asks the saved agent one fixed question
+and returns `{id, handle, state, reason, seconds}`. `GET` with `id=` returns the
+same with `answer` once `state` is `completed`. The other states are `queued`,
+`running`, `finishing` and `failed`. Only the account that started the test can
+read it. It uses the normal queue, runner and provider count, with the admin's
+own access, and writes nothing: no chat message, note or memory. The answer is
+kept in memory for about an hour, cut to 4,000 characters, and dropped when the
+definition changes (404). A Manual agent returns 400. More than 4 starts a minute
+for one account return 429.
+
+### POST /api/agents/ask?ns=&path=&handle=
+
+Body: the question as plain text. Requires read access to the existing chat,
+not general write access. Posts one question and returns `{message, call,
+agent}`. Active crew chats are refused. The call contains `id`, `messageId`,
+`handle`, `state` and an optional failure `reason`.
+
+For Manual mode, `state` is `manual`. POST its answer to
+`/api/chat?ns=&path=&as=HANDLE` with `X-Mdnest-Agent-Call: ID` in the request
+headers, never in a URL. Only the same account can use it, once, in the original
+chat and as the original agent handle. This is a narrow reply delegation, not a grant to
+write other messages, notes or definitions. Manual calls expire after 30 minutes. Their ids are not logged, saved in the
+chat or returned to other readers.
+
+### POST /api/agents/selection?ns=&path=&handle=
+
+`path` is the readable source note. JSON body: `{selection, heading, question}`.
+Selection and question are required, each at most 8 KB. Heading is optional
+context for rendered selections; a matching literal excerpt lets the server
+find the preceding Markdown heading. The excerpt is caller-supplied text, not
+proof that those exact bytes exist in the source.
+
+The server constructs `Chats/ask-HANDLE-USERID.md` (`single` in single-user mode),
+creates a private chat in team mode, quotes the selection with source path and
+heading, then asks the named agent. Response: the Ask response plus
+`chat: {ns, path}`. Later asks reuse that chat. An unrelated existing note/chat
+returns 409. The caller receives only an exact-file write grant, labelled
+`ask-chat for HANDLE` in Admin. New Login chats also invite connected runner
+accounts with exact-file read grants. Reuse never restores revoked access or
+adds new runner accounts to existing history. Deletion cleans service grants.
+
+### POST /api/agents/memory?ns=
+
+JSON body for a Login runner: `{id, runner, lease, fact}`. It needs the current
+running lease, recent runner heartbeat, runner management scope and chat read
+access. Manual calls cannot write memory (neither here nor in a managed
+reply), because the pasted session belongs to whoever asked. The original
+question must start with "remember" and must not be a question, and the person who
+asked must be able to write all of the agent's knowledge folders or manage
+agents. Only one memory update is accepted per call, to that agent's
+own Memory section. It appends a single line, caps the section at 8 KB and drops
+oldest whole lines. It never accepts an arbitrary destination, prompt or policy
+fields. The original caller's token and access are rechecked before saving.
+
+### Managed answer format
+
+The `answer` string in a runner result (or a provider's plain content) may
+contain this JSON object instead of plain reply text:
+
+```json
+{"answer":"The review is Friday.","memory":"The review is Friday.","writes":[]}
+```
+
+Memory follows the same one-fact and explicit-request checks. Alternatively,
+`writes` may contain one `{path, mode, content}` proposal. `mode` is `create`
+or `edit`, and content is at most 48 KB. It needs `can-write: true`, an explicit
+write request and the caller's current write access, with logical and resolved
+paths inside one of the knowledge folders. Edits must match the server-held ETag of a
+fully supplied knowledge note, and the note must be the one the person named.
+A request that names no note can only create one. If the person's message looks
+like an edit but is not a clear request, or the proposal is for another note,
+nothing is written and the posted answer starts with "I did not change
+anything" and either the wording that works or the reason no wording would. A
+message posted with an API token never allows a change. No delete, move, chat, definition or page-handle
+writes. Unknown fields and combined memory plus note changes are refused before
+applying effects. Only the decoded `answer` is posted to chat,
+after a server line that names a changed or created note. In every answer,
+remote images become links, HTML that could load something becomes text, and
+note links without the workspace name are completed when exactly one note
+matches. Manual replies
+can use the same object; existing-note edits require context read versions and
+are therefore unavailable through a Manual call.
+
+### GET /api/agents/calls?ns=&path=
+
+Requires read access to that chat. Returns `{calls: [...]}` with queued,
+running, finishing, completed, failed or manual status. It returns no context,
+provider credentials or caller tokens. `GET /api/chat` also includes
+`agentCalls` and `canPost` when Agents is on, so a reader can ask one agent
+without being offered general chat writes.
+
+OpenRouter calls use the same Ask and status resources without a host runner.
+The install-owned key comes only from env or a mounted file. Exact model
+allowlists, timeout/output limits and persistent per-namespace UTC daily counts
+apply. Errors become short system messages, never raw provider responses. The
+request uses no tools and refuses redirects. `AGENTS_OPENROUTER_BASE_URL`
+selects the outbound host; see [setup.md](setup.md) and [security.md](security.md).
+
+### Host runner protocol
+
+- `POST /api/agents/runner?ns=`: `{id, clis, forwardedEnv?, trusted?}` registers or refreshes a runner.
+  `forwardedEnv` contains only the allowlisted Claude authentication/endpoint
+  variable names explicitly selected by the operator, never their values. Other
+  names are refused. The catalogue's `runner.forwardedEnv` exposes those names
+  so readers can see the authentication source. `trusted` defaults to false;
+  only a trusted registration may advertise `codex`. The local runner, never a
+  server job, selects this mode. `runner.trusted` makes the full-user-access
+  warning visible in the catalogue. Send a heartbeat every 30 seconds. `DELETE` with `{id}` unregisters it.
+- `POST /api/agents/claim?ns=`: `{runner}` returns `{call: null}` or one call
+  with `id`, a random `lease`, its public definition and caller-scoped context.
+- `POST /api/agents/notes?ns=`: `{id, runner, lease}` returns the notes for the
+  restricted CLI's work folder, once per lease and only for a Login call:
+  `{notes: [{path, content, changed}], instruction, notice, editable}`. `changed` is in
+  Unix milliseconds. `instruction` replaces the one in the context, and `notice`
+  says what was left out. `editable` is true when the person asked for a note
+  change; only notes supplied whole by the claim can be edited. The caller's and the runner's read access are checked
+  again. At most 1,000 notes and 10 MB.
+- `POST /api/agents/result?ns=`: `{id, runner, lease, answer}` or an `error`
+  code (`failed`, `timeout`, `cancelled`, `turns`, `signed-out`, `model`) completes that lease once. Context and replies are checked against the
+  caller's current token and grants. The runner also needs its own read access.
+
+Runner operations require namespace-admin or superadmin management scope.
+Management scope does not grant note or private-chat access. Only a supported
+CLI advertised by a recent runner makes a Login definition runnable. Codex
+needs a signed-in trusted runner (`mdnest agent serve --trusted`). Its normal
+host tools are not confined by backend knowledge-folder or managed-write checks;
+see [security.md](security.md).
+
+At most one call runs per agent, with ten queued calls and a five-minute
+running lease. Answers are limited to 64 KB. Unknown top-level result fields
+are refused. Only the bounded managed-answer format above can propose effects. Automatic chat writes cannot modify agent
+definitions, including when a chat is converted while a call runs. Calls and
+leases are in memory and do not survive a backend restart.
+
 ## Authentication
 
 ### POST /api/auth/login
@@ -1787,7 +1990,7 @@ Create a comment or reply.
 ```
 
 - Omit or empty-string `parentId` for a top-level thread.
-- Set `parentId` to an existing comment's `id` to post a reply. Replies typically copy the parent's `rangeStart`/`rangeEnd`/`anchorText` so they share an anchor.
+- Set `parentId` to an existing comment's `id` to post a reply. The reply goes in that comment's thread (a reply to a reply goes to the thread's first comment) and takes the thread's `rangeStart`/`rangeEnd`/`anchorText`. A missing or deleted parent is `404`.
 - `body` is required.
 
 **Response:** the created comment (201 Created).
@@ -1815,9 +2018,11 @@ Update a comment — typically to toggle resolved state, optionally to edit the 
 
 **Response:** `{"status":"ok"}`.
 
+Anyone who can read the note resolves or reopens a thread. A reply takes its thread's state, so `resolved` on a reply's `id` resolves or reopens its thread. Only the author edits `body` (`403` otherwise). A deleted comment is `404`.
+
 ### DELETE /api/comments?id=\<comment-id\>
 
-Soft-delete a comment. The JSONL file is rewritten with a `deletedAt` timestamp on the matching entry; subsequent GET calls filter it out.
+Soft-delete a comment. The JSONL file is rewritten with a `deletedAt` timestamp on the matching entry; subsequent GET calls filter it out. Only the author, an `admin` or a `superadmin` deletes a comment (`403` otherwise), the same rule as the web UI.
 
 **Query parameters:**
 
@@ -2175,7 +2380,8 @@ caller becomes the chat's owner (an `owner:` line in the front matter).
 as its only member. The member list is written before the note, so a new
 private chat never exists as an open one. It only creates: on a note that
 already exists it is a `409` (use `/api/chat/members` to make an existing chat
-private). In single mode it is a `400`.
+private). In single mode it is a `400`. If a deleted private chat had the same
+path, its members are removed, except those in this request.
 
 `members=3,5` (with `private=1`) adds those users in the same request. Each
 must be someone the people picker lists (a user with access to the

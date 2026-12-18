@@ -383,6 +383,14 @@ Click **Reply** on any open thread to continue the conversation under the main c
 
 Every note carries an invisible `<!-- mdnest:<uuid> -->` marker at its bottom that's stripped on GET and re-injected on save. Comments are stored at `<namespace>/.mdnest/comments/<uuid>.jsonl`. Moving or renaming a file preserves the UUID inside the content, so its comment history follows it — no broken links.
 
+### Comments from the CLI and AI agents
+
+The same threads can be read and written with `mdnest comment` (see
+[cli.md](cli.md)) and, for AI agents, with the MCP tools `list_comments`,
+`add_comment`, `edit_comment`, `resolve_comment` and `delete_comment` (see
+[mcp.md](mcp.md)). They follow the same rules as the sidebar. A comment added
+this way shows the next time the note is opened.
+
 ---
 
 ## Stickies *(v4.5.0+)*
@@ -519,8 +527,9 @@ opens the full chats view; on a phone or a narrow window it opens full screen
 directly. Chat is on by default; `ENABLE_CHAT=false` turns it off. A chat is just a note tagged `mdnest-chat: true`, and each
 message is appended to it, so people here and agents using `mdnest chat`
 talk in the same file. Create one with **+ New**, or right-click a folder →
-**New chat**. **Connect an agent** gives a ready-to-paste prompt for
-Claude Code, Codex or any agent with a shell. Type `@` to mention someone. Details: [chat.md](chat.md).
+**New chat**. **Agents** (in the chat header) lists the agents in the chat and adds one:
+a workspace agent from the Agent Den, or your own Claude Code or Codex session
+with a short ready-to-paste prompt. Type `@` to mention someone. Details: [chat.md](chat.md).
 
 ### A chat next to your note *(v4.8.8+)*
 
@@ -687,6 +696,37 @@ Hover any heading, in the preview or in the Live editor, and a small link button
 - **Copy as [[wikilink]]**: `[[projects/roadmap#Next steps]]`, to paste into another note in the same namespace.
 
 A heading is found by its text, so if it is renamed after you copy the link, the note opens at the top instead. The button sits beside the note, never in it, so using it changes nothing in the file.
+
+### Table of contents
+
+Put `[TOC]` on a line of its own, with a blank line before and after it, and
+the note shows a table of contents there: a nested list of links to every
+heading in the note, in the preview and in the Live editor. Click an entry to
+scroll to that heading. Two headings with the same text each get their own
+entry, and each entry goes to its own heading. Headings in code blocks are
+left out.
+
+The list is built each time the note is shown, so it follows your headings as
+you rename, add or move them. The file keeps the literal `[TOC]` line; nothing
+is written into the note. `[TOC:3]` lists headings down to level 3 (`###`)
+only. In the Live editor the `[TOC]` line stays visible in small grey text so
+you can edit or delete it.
+
+A table of contents copied from Word or Confluence is plain text with no
+links. Replace it with `[TOC]` to get one that links to the headings and
+updates itself.
+
+### Outline
+
+**Outline** in the toolbar, next to Chats and Stickies, opens the side panel
+on the open note's headings, indented by level. Click one to scroll to it. The
+entry for the section you are reading is highlighted and follows as you
+scroll, and the list follows your edits. It needs no `[TOC]` in the note and
+writes nothing into it. It reads the headings shown in the Live editor, or in
+the preview when the Live editor is not showing; the Basic editor alone has
+none to show. It is offered beside a note where the side panel fits (not on a
+phone), and steps aside for the task board, chats, HTML pages, drawings and
+slide decks.
 
 ---
 

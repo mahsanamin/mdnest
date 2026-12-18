@@ -68,6 +68,15 @@ API_TOKEN_GROUPS_MAX_AGE=""
 # Agent approvals let a browser answer an agent's permission prompt, so an
 # exported shell variable must not turn them on either.
 ENABLE_AGENT_APPROVALS=""
+ENABLE_AGENTS=""
+AGENTS_OPENROUTER_KEY=""
+AGENTS_OPENROUTER_KEY_FILE=""
+AGENTS_OPENROUTER_BASE_URL=""
+AGENTS_OPENROUTER_MODELS=""
+AGENTS_OPENROUTER_TIMEOUT_SECONDS=""
+AGENTS_OPENROUTER_MAX_TOKENS=""
+AGENTS_OPENROUTER_DAILY_LIMIT=""
+AGENTS_ALLOW_TRUSTED_RUNNERS=""
 # Shared editing: only mdnest.conf sets it.
 SHARED_EDITING=""
 # Folder download / transfer limits: only mdnest.conf sets them.
@@ -118,6 +127,15 @@ while IFS= read -r line; do
     ENABLE_MARP_THEMES) ENABLE_MARP_THEMES="$value" ;;
     ENABLE_EXCALIDRAW) ENABLE_EXCALIDRAW="$value" ;;
     ENABLE_CHAT) ENABLE_CHAT="$value" ;;
+    ENABLE_AGENTS) ENABLE_AGENTS="$value" ;;
+    AGENTS_OPENROUTER_KEY) AGENTS_OPENROUTER_KEY="$value" ;;
+    AGENTS_OPENROUTER_KEY_FILE) AGENTS_OPENROUTER_KEY_FILE="$value" ;;
+    AGENTS_OPENROUTER_BASE_URL) AGENTS_OPENROUTER_BASE_URL="$value" ;;
+    AGENTS_OPENROUTER_MODELS) AGENTS_OPENROUTER_MODELS="$value" ;;
+    AGENTS_OPENROUTER_TIMEOUT_SECONDS) AGENTS_OPENROUTER_TIMEOUT_SECONDS="$value" ;;
+    AGENTS_OPENROUTER_MAX_TOKENS) AGENTS_OPENROUTER_MAX_TOKENS="$value" ;;
+    AGENTS_OPENROUTER_DAILY_LIMIT) AGENTS_OPENROUTER_DAILY_LIMIT="$value" ;;
+    AGENTS_ALLOW_TRUSTED_RUNNERS) AGENTS_ALLOW_TRUSTED_RUNNERS="$value" ;;
     ENABLE_AGENT_APPROVALS) ENABLE_AGENT_APPROVALS="$value" ;;
     ENABLE_PAGES) ENABLE_PAGES="$value" ;;
     PAGES_IN_GIT) PAGES_IN_GIT="$value" ;;
@@ -450,6 +468,19 @@ GIT_COMMIT=${GIT_COMMIT}
 BUILD_TIME=${BUILD_TIME}
 EOF
 
+if [ "$ENABLE_AGENTS" = "true" ]; then
+  printf '%s\n' 'ENABLE_AGENTS=true' >> .env
+  printf '%s\n' "AGENTS_OPENROUTER_BASE_URL=${AGENTS_OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}" "AGENTS_OPENROUTER_MODELS=${AGENTS_OPENROUTER_MODELS:-}" "AGENTS_OPENROUTER_TIMEOUT_SECONDS=${AGENTS_OPENROUTER_TIMEOUT_SECONDS:-60}" "AGENTS_OPENROUTER_MAX_TOKENS=${AGENTS_OPENROUTER_MAX_TOKENS:-2000}" "AGENTS_OPENROUTER_DAILY_LIMIT=${AGENTS_OPENROUTER_DAILY_LIMIT:-200}" >> .env
+  if [ "$AGENTS_ALLOW_TRUSTED_RUNNERS" = "true" ]; then printf '%s\n' 'AGENTS_ALLOW_TRUSTED_RUNNERS=true' >> .env; fi
+  if [ -n "$AGENTS_OPENROUTER_KEY_FILE" ]; then
+    if [ ! -f "$AGENTS_OPENROUTER_KEY_FILE" ]; then printf '%s\n' 'Error: the agent provider key file is missing.' >&2; exit 1; fi
+    printf '%s\n' 'AGENTS_OPENROUTER_KEY_FILE=/run/secrets/mdnest-agents-openrouter-key' >> .env
+  elif [ -n "$AGENTS_OPENROUTER_KEY" ]; then
+    printf '%s\n' "AGENTS_OPENROUTER_KEY=$AGENTS_OPENROUTER_KEY" >> .env
+  fi
+  chmod 600 .env
+fi
+
 # Optional COMPOSE_PROJECT_NAME — pinned only when the operator sets one
 # in mdnest.conf. Lets two parallel installs in differently-named (or
 # similarly-named!) directories run side-by-side without their docker
@@ -537,6 +568,17 @@ for i in "${!MOUNT_NAMES[@]}"; do
   GITSYNC_VOLUMES="$GITSYNC_VOLUMES      - ${MOUNT_PATHS[$i]}:/data/notes/${MOUNT_NAMES[$i]}
 "
 done
+
+if [ "$ENABLE_AGENTS" = "true" ] && [ -n "$AGENTS_OPENROUTER_KEY_FILE" ]; then
+  AGENTS_KEY_SOURCE="$(cd -P "$(dirname "$AGENTS_OPENROUTER_KEY_FILE")" && pwd)/$(basename "$AGENTS_OPENROUTER_KEY_FILE")" || exit 1
+  AGENTS_KEY_SOURCE="${AGENTS_KEY_SOURCE//\\/\\\\}"
+  AGENTS_KEY_SOURCE="${AGENTS_KEY_SOURCE//\"/\\\"}"
+  BACKEND_VOLUMES="${BACKEND_VOLUMES}      - type: bind
+        source: \"${AGENTS_KEY_SOURCE}\"
+        target: /run/secrets/mdnest-agents-openrouter-key
+        read_only: true
+"
+fi
 
 # Firebase mode: mount the service-account JSON (backend-only, reads for
 # Admin SDK) and the web-config JSON (backend reads it, serves it inline

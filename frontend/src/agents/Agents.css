@@ -1,0 +1,71 @@
+.agents-backdrop { position: fixed; inset: 0; z-index: 15000; background: var(--scrim); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.agents-dialog { width: min(760px, 100%); max-height: calc(100dvh - 32px); overflow-y: auto; min-width: 0; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 12px; padding: 24px; box-shadow: 0 16px 48px var(--shadow-color-strong); }
+.agents-dialog header, .agents-dialog footer, .agents-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.agents-dialog h2, .agents-dialog h3 { margin: 0 0 4px; }
+.agents-dialog header span, .agents-dialog small { color: var(--text-secondary); }
+.agents-dialog p { line-height: 1.5; }
+.agents-dialog form > label { display: flex; flex-direction: column; gap: 8px; margin: 16px 0; }
+.agents-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.agents-fields label, .agents-fields .agents-field { display: flex; flex-direction: column; gap: 8px; }
+.agents-knowledge { display: flex; flex-direction: column; gap: 6px; }
+.agents-knowledge-picked { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.agents-knowledge-picked li { display: flex; align-items: center; gap: 4px; max-width: 100%; padding: 2px 4px 2px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); overflow-wrap: anywhere; }
+.agents-knowledge-picked li[data-missing=true] { border-color: var(--warning); color: var(--warning); }
+.agents-knowledge-picked button { flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; font: inherit; cursor: pointer; }
+.agents-knowledge-picked button:hover { background: var(--accent-wash); }
+.agents-knowledge-search { position: relative; }
+.agents-knowledge-search svg { position: absolute; top: 50%; left: 10px; transform: translateY(-50%); opacity: 0.7; pointer-events: none; }
+.agents-dialog .agents-knowledge-search input[role=combobox] { padding-left: 34px; }
+.agents-knowledge-list { position: absolute; top: 100%; left: 0; right: 0; z-index: 5; max-height: 240px; overflow-y: auto; margin: 4px 0 0; padding: 4px 0; list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 6px 18px var(--shadow-color-strong); }
+.agents-knowledge-list li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 6px 10px; cursor: pointer; overflow-wrap: anywhere; }
+.agents-knowledge-list li small { flex: none; opacity: 0.7; }
+.agents-knowledge-list li[data-active="true"] { background: var(--accent-wash); }
+.agents-knowledge-list .agents-knowledge-empty { cursor: default; opacity: 0.7; }
+.agents-dialog .agents-knowledge small.agents-knowledge-warning { color: var(--warning); }
+.agents-dialog input:not([type=checkbox]), .agents-dialog textarea, .agents-dialog select { min-width: 0; width: 100%; box-sizing: border-box; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; padding: 10px; }
+.agents-dialog textarea { resize: vertical; }
+.agents-dialog fieldset { border: 1px solid var(--border); margin: 20px 0; border-radius: 8px; padding: 12px; }
+.agents-mascots { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.agents-mascots button { display: grid; place-items: center; width: 44px; height: 44px; padding: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); cursor: pointer; }
+.agents-mascots button[aria-pressed=true] { outline: 2px solid var(--accent); background: var(--surface-2); }
+.agents-dialog .agents-checkbox { flex-direction: row; align-items: flex-start; }
+.agents-dialog .agents-checkbox input { margin-top: 4px; }
+.agent-selection-source { overflow-wrap: anywhere; color: var(--text-secondary); }
+.agent-selection-quote { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow-y: auto; padding: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; font: inherit; }
+.agents-warning { padding: 12px; background: var(--surface-2); border-left: 3px solid var(--warning); border-radius: 4px; }
+.agents-error { color: var(--danger); }
+/* Own buttons, not .chat-btn: ChatView.css is only loaded once a chat opens. */
+.agents-btn { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 4px 10px; font-size: 0.85rem; cursor: pointer; white-space: nowrap; }
+.agents-btn:hover:not(:disabled) { background: var(--surface-3); }
+.agents-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.agents-primary, .agents-btn.active { border-color: var(--accent); color: var(--accent); }
+.agents-job-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.agents-dialog footer { justify-content: flex-end; margin-top: 24px; }
+.agents-list { display: grid; gap: 12px; margin-top: 20px; }
+.agents-list article { display: flex; align-items: center; gap: 16px; border: 1px solid var(--border); border-radius: 8px; padding: 16px; }
+.agents-list article > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.agents-list article p { margin: 6px 0 0; }
+.agents-list .agent-status { overflow-wrap: anywhere; }
+.agents-list .agent-status[data-state="busy"] { color: var(--accent); }
+.agents-list .agent-status-error { color: var(--danger); font-size: 0.85rem; }
+.agents-list .agent-status[data-state="unavailable"], .agents-state .agent-status[data-state="unavailable"], .agents-dialog .agents-model-hint { color: var(--warning); }
+.agents-state { margin-top: 16px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; overflow-wrap: anywhere; }
+.agents-state p { margin: 0 0 8px; }
+.agents-state .agent-status-error, .agent-test .agent-status-error { color: var(--danger); }
+.agent-test { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.agent-test > div { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.agent-test .agent-test-answer { margin: 4px 0 0; white-space: pre-wrap; max-height: 240px; overflow-y: auto; }
+.agent-mascot { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; background: var(--surface-2); border-radius: 50%; color: var(--accent); vertical-align: middle; }
+.agent-mascot svg { width: 100%; height: 100%; display: block; }
+.agent-call-list { margin: 8px 0; }
+.agent-call { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.agent-call-body { display: flex; align-items: flex-start; flex-direction: column; gap: 8px; min-width: 0; }
+.agent-tag { margin-left: 6px; font-size: 11px; color: var(--text-secondary); }
+.chat-suggest-item .agent-mascot { margin-right: 6px; }
+.agent-state-thinking { animation: agent-thinking 1.4s ease-in-out infinite; }
+@keyframes agent-thinking { 50% { transform: translateY(-2px); } }
+@media (prefers-reduced-motion: reduce) { .agent-state-thinking { animation: none; } }
+.agents-runner-settings { line-height: 1.5; }
+.agent-runner-command { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.agent-runner-command code { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 768px) { .agents-dialog { padding: 16px; } .agents-fields { grid-template-columns: 1fr; } .agents-dialog input, .agents-dialog select, .agents-dialog textarea { font-size: 16px; } }

@@ -244,6 +244,46 @@ check("owen: comments work", code == 200 and "PRIVATE-COMMENT" in json.dumps(r),
 code, r = call("GET", "/api/note?ns=alpha&path=Shared/link.md", owen)
 check("owen: follows a link anywhere in the namespace", code == 200 and "TOP-SECRET" in json.dumps(r), (code, r))
 
+print("── comments through the real CLI (pat's API token) and the API")
+cli_home = subprocess.run(["mktemp", "-d"], capture_output=True, text=True).stdout.strip()
+def cli(*args, stdin=None):
+    p = subprocess.run(["./mdnest", *args], capture_output=True, text=True, input=stdin,
+                       env={**os.environ, "HOME": cli_home, "NO_COLOR": "1"})
+    return p.returncode, p.stdout + p.stderr
+rc, out = cli("login", "@e2e", BASE, pat_api)
+check("CLI: pat logs in with an API token", rc == 0, out)
+rc, out = cli("comment", "add", "@e2e/alpha/Shared/a.md", "Which task?", "--quote", "SHARED-TASK")
+root = out.split("Added comment ", 1)[-1].split(" ", 1)[0] if rc == 0 else ""
+check("CLI: comment on a passage", rc == 0 and root.startswith("c_"), out)
+code, r = call("GET", "/api/comments?ns=alpha&path=Shared/a.md", gus)
+mine = [c for c in r if c.get("id") == root] if isinstance(r, list) else []
+check("…stored as pat with its quote and offset", mine and mine[0]["author"] == "pat" and mine[0]["anchorText"] == "SHARED-TASK" and mine[0]["rangeStart"] == 19, r)
+rc, out = cli("comment", "add", "@e2e/alpha/Shared/a.md", "-", "--reply-to", root, stdin="These ones.\nSecond line")
+reply = out.split("Added comment ", 1)[-1].split(" ", 1)[0] if rc == 0 else ""
+check("CLI: reply in the thread, text from stdin", rc == 0 and reply.startswith("c_"), out)
+code, r = call("POST", "/api/comments?ns=alpha&path=Shared/a.md", gus, {"body": "gus agrees", "parentId": reply})
+gus_reply = r.get("id") if isinstance(r, dict) else ""
+check("a reader's reply to a reply goes to the thread", code == 201 and r.get("parentId") == root and r.get("anchorText") == "SHARED-TASK", (code, r))
+rc, out = cli("comment", "list", "@e2e/alpha/Shared/a.md")
+check("CLI: list shows the thread, its quote and both replies under it",
+      rc == 0 and out.startswith(f"{root}  pat  ") and '  on "SHARED-TASK"' in out and f"    {reply}  pat  " in out
+      and "      Second line" in out and f"    {gus_reply}  gus  " in out, out)
+code, r = call("DELETE", f"/api/comments?ns=alpha&path=Shared/a.md&id={root}", gus)
+check("a reader cannot delete pat's comment (403)", code == 403, (code, r))
+rc, out = cli("comment", "edit", "@e2e/alpha/Shared/a.md", gus_reply, "rewritten")
+check("CLI: pat cannot edit gus's words (exit 1, server's reason)", rc == 1 and "only the author" in out, out)
+rc, out = cli("comment", "resolve", "@e2e/alpha/Shared/a.md", reply)
+check("CLI: resolving a reply resolves the thread", rc == 0 and cli("comment", "list", "@e2e/alpha/Shared/a.md")[1].startswith("No open comments."), out)
+rc, out = cli("comment", "list", "@e2e/alpha/Shared/a.md", "--all")
+check("CLI: --all shows it resolved", rc == 0 and f"{root}  pat  " in out and "  resolved" in out, out)
+code, r = call("DELETE", f"/api/comments?ns=alpha&path=Shared/a.md&id={gus_reply}", gus)
+check("a reader deletes his own reply", code == 200, (code, r))
+rc, out = cli("comment", "delete", "@e2e/alpha/Shared/a.md", root)
+check("CLI: pat deletes his own comment", rc == 0 and cli("comment", "list", "@e2e/alpha/Shared/a.md", "--all")[1].strip() == "No comments.", out)
+rc, out = cli("comment", "add", "@e2e/alpha/Private/p.md", "peek")
+check("CLI: no comment outside pat's grant (exit 1, 403)", rc == 1 and "403" in out and "peek" not in disk("alpha/.mdnest/comments/" + PID + ".jsonl"), out)
+subprocess.run(["rm", "-rf", cli_home])
+
 print("── .git and .mdnest are never request paths (owen has full write)")
 payload = b'[core]\n\tfsmonitor = "touch /notes/PWNED; false"\n'
 for p in (".git/config", ".GIT/config", "Shared/../.git/config", ".mdnest/comments/" + PID + ".jsonl"):

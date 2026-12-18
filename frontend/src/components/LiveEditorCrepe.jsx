@@ -48,6 +48,7 @@ import { withDefaultImageTitle } from '../image-title-default.js';
 import { htmlToMarkdown, hasRichContent } from '../html-to-md.js';
 import { looksLikeMarkdown } from '../markdown-utils.js';
 import { parseWikiLink, resolveWikiLink, restoreWikilinks } from '../wikilink.js';
+import { restoreTocMarkers } from '../toc.js';
 import { splitFrontMatter, joinFrontMatter, frontMatterInner, withFrontMatterInner } from '../frontMatter.js';
 import MermaidBlock from './MermaidBlock.jsx';
 import MermaidViewer from './MermaidViewer.jsx';
@@ -58,12 +59,17 @@ import {
   clearEmptyBlockPlugin,
   tableCellCheckboxPlugin,
   wikilinkDecorationPlugin,
+  tocPlugin,
   LiveToolbar,
 } from './live-editor-plugins.jsx';
 
 import '@milkdown/crepe/theme/common/style.css';
 import '@milkdown/crepe/theme/frame-dark.css';
 import { markNoGrammarAssist, NO_GRAMMAR_ASSIST } from '../noGrammarAssist.js';
+
+// The serializer escapes the brackets of [[wikilinks]] and [TOC] lines; put
+// both back so a note keeps the bytes it was written with.
+const restoreLiterals = (markdown) => restoreTocMarkers(restoreWikilinks(markdown));
 
 // Detect plain text that looks like mermaid diagram source. Strict on
 // purpose:
@@ -489,6 +495,7 @@ export default function LiveEditorCrepe({
     tryUse(clearEmptyBlockPlugin, 'clearEmptyBlockPlugin');
     tryUse(tableCellCheckboxPlugin, 'tableCellCheckboxPlugin');
     tryUse(wikilinkDecorationPlugin, 'wikilinkDecorationPlugin');
+    tryUse(tocPlugin, 'tocPlugin');
     tryUse(composedMermaidPlugin, 'composedMermaidPlugin');
     tryUse(tableClickFixPlugin, 'tableClickFixPlugin');
     if (collabPlugin) tryUse(collabPlugin, 'collab');
@@ -523,7 +530,7 @@ export default function LiveEditorCrepe({
         // Milkdown's serializer escapes [[...]] to \[\[...]] in plain
         // text. Restore wikilink spans so documents containing them
         // round-trip byte-identical through the Live editor.
-        const body = restoreWikilinks(markdown);
+        const body = restoreLiterals(markdown);
         if (isBound()) {
           // Shared: saving is the session's job, decided by comparing with
           // the last saved text, so every change (ours or someone else's) is
@@ -725,7 +732,7 @@ export default function LiveEditorCrepe({
         crepeRef.current.editor.action(replaceAll(body));
       }
       lastLocalContentRef.current = content;
-      try { injectedEchoRef.current = toFull(restoreWikilinks(crepeRef.current.getMarkdown())); } catch { injectedEchoRef.current = null; }
+      try { injectedEchoRef.current = toFull(restoreLiterals(crepeRef.current.getMarkdown())); } catch { injectedEchoRef.current = null; }
     } catch { /* editor not ready or replaceAll failed */ } finally {
       suppressSaveRef.current = false;
     }
@@ -763,8 +770,8 @@ export default function LiveEditorCrepe({
         if (clean) {
           crepe.editor.action((ctx) => {
             const doc = ctx.get(parserCtx)(base);
-            const asWritten = doc && typeof doc !== 'string' ? restoreWikilinks(ctx.get(serializerCtx)(doc)) : base;
-            clean = restoreWikilinks(crepe.getMarkdown()) === asWritten;
+            const asWritten = doc && typeof doc !== 'string' ? restoreLiterals(ctx.get(serializerCtx)(doc)) : base;
+            clean = restoreLiterals(crepe.getMarkdown()) === asWritten;
           });
         }
       } catch { clean = false; }
@@ -812,7 +819,7 @@ export default function LiveEditorCrepe({
       if (!applied) {
         // The person edited a block the outside change also touched: merge
         // the text and replace what differs (the caret may move here).
-        const now = restoreWikilinks(crepe.getMarkdown());
+        const now = restoreLiterals(crepe.getMarkdown());
         const target = merge(base, now, theirs);
         if (target !== now) {
           try {
@@ -822,7 +829,7 @@ export default function LiveEditorCrepe({
           }
         }
       }
-      const shown = clean ? fullTheirs : toFull(restoreWikilinks(crepe.getMarkdown()));
+      const shown = clean ? fullTheirs : toFull(restoreLiterals(crepe.getMarkdown()));
       // The app sets this as its content next; it is what the editor holds.
       lastPropContentRef.current = shown;
       lastLocalContentRef.current = shown;
@@ -861,9 +868,9 @@ export default function LiveEditorCrepe({
     shared.attachEditor({
       editor: crepe.editor,
       frontMatter: () => fmRef.current,
-      serialize: () => restoreWikilinks(crepe.getMarkdown()),
+      serialize: () => restoreLiterals(crepe.getMarkdown()),
       schema: () => withView((view) => view.state.schema),
-      serializeNode: (node) => withView((_view, ctx) => restoreWikilinks(ctx.get(serializerCtx)(node))),
+      serializeNode: (node) => withView((_view, ctx) => restoreLiterals(ctx.get(serializerCtx)(node))),
       // A text as this editor would write it back, so "unchanged" can be
       // told apart from the serializer's own normalizing.
       normalize: (full) => {
@@ -872,7 +879,7 @@ export default function LiveEditorCrepe({
         try {
           withView((_view, ctx) => {
             const doc = ctx.get(parserCtx)(body);
-            if (doc && typeof doc !== 'string') out = restoreWikilinks(ctx.get(serializerCtx)(doc));
+            if (doc && typeof doc !== 'string') out = restoreLiterals(ctx.get(serializerCtx)(doc));
           });
         } catch { /* keep the text as it is */ }
         return joinFrontMatter(frontMatter, out);
@@ -1313,7 +1320,7 @@ export default function LiveEditorCrepe({
     setFrontMatter(fm);
     let body = splitFrontMatter(lastLocalContentRef.current || '').body;
     if (pendingEditRef.current && crepeRef.current) {
-      try { body = restoreWikilinks(crepeRef.current.getMarkdown()); } catch { /* keep the reported body */ }
+      try { body = restoreLiterals(crepeRef.current.getMarkdown()); } catch { /* keep the reported body */ }
     }
     const full = joinFrontMatter(fm, body);
     lastLocalContentRef.current = full;

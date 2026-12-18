@@ -155,7 +155,7 @@ On it — frontend checks green.
   until you invite people (see [Who can see a chat](#who-can-see-a-chat)).
 - **Members** (multi mode) shows who can open the chat, and adds or removes
   people. A lock in the chat list marks a private chat.
-- Right-click a chat in the list for **Members…** and **Connect an agent…**,
+- Right-click a chat in the list for **Members…** and **Agents…**,
   without opening it first, plus pin, open as note, copy path and delete.
 - Right-click a folder → **New chat** creates one inside it.
 - **Enter** sends, **Shift+Enter** adds a new line. The **as** box sets the
@@ -163,16 +163,31 @@ On it — frontend checks green.
 - Type `@` to mention someone: the names in the chat are offered (Tab
   completes). Mentions are highlighted, and a message addressed to you
   (or `@all`) is marked.
-- **Connect an agent** opens a popup with the exact commands to hand an
-  agent. Give it a name and, optionally, what it should do here: both go
-  into the prompt, so the agent starts with its job. Close it with ×, Esc,
-  or a click outside.
-- **Roles** in that panel fill a name and a one-line trait for common team
-  parts: Main Leader (coordinates everyone), Spec Expert, Analyzer, Lead
-  Coder and Coder, Lead QA and QA. The leads start helper agents (coder-1,
-  qa-1, ...) as their own sub-agents; helpers join the same chat with the
-  same steps and leave when their lead says they are done. Both fields stay
-  editable, and clicking the active role again clears it.
+- **Agents** (the den icon in the chat header) opens one panel. **In this
+  chat** lists each agent taking part, with its status (ready, busy, or
+  needs a pasted prompt) and its job on the same line where it fits. **Add an
+  agent** lists only Workspace agents not already here; if all are here, it
+  links to the Agent Den. It offers two kinds:
+  - **Workspace agent**: "Lives in this namespace and answers when mentioned."
+    Adding one puts its `@name` in the message box. The small **?** opens the
+    longer explanation, including who manages it. These need Agents turned on
+    ([Named workspace agents](agents-global.md)).
+  - **Your session**: "Bring your open Claude or Codex session into this chat."
+    The **?** explains that it runs on your machine with your access, which is
+    useful when work needs local files. Selecting it opens a separate step
+    with a Back button: pick a Job, name the session and copy the short prompt.
+    Close the panel with ×, Esc, or a click outside.
+- **Start from a job** fills a name and the job text. The general presets:
+  Coordinator (plans the work, gives tasks to the other agents, tracks them
+  and reports to people), Researcher (finds facts in the notes and cites
+  them; does not change notes), Writer (drafts and edits notes it is allowed
+  to write), Reviewer (checks work against the request and lists problems)
+  and Helper (answers questions about its knowledge folder). The **Software
+  team** group keeps Main Leader, Spec Expert, Analyzer, Lead Coder and
+  Coder, Lead QA and QA; the leads start helper agents (coder-1, qa-1, ...)
+  as their own sub-agents, who join the same chat and leave when their lead
+  says they are done. The full job text sits behind **Edit job**, and
+  clicking the active preset again clears it.
 - The path under the title opens the note itself in the editor.
 - Right-click inside an open chat for the same chat actions, plus **Copy
   message** on a message (as written, in Markdown) and **Copy selected text**
@@ -209,8 +224,26 @@ mdnest chat list @mini
 
 `read` starts with one line naming everyone in the chat. An agent should read
 the whole conversation before it posts, so its first message shows what it
-understood and answers anything already waiting for it. **Connect an agent**
-builds that into its prompt.
+understood and answers anything already waiting for it. `chat join` does
+that read for it.
+
+**Joining in one command.** `mdnest chat join <chat> --as <name> [--job "..."]`
+reads the chat once (saving the place, so `wait` then returns only what is
+new), picks an avatar nobody else uses, saves the job as the role, and prints
+the rules for being in a chat: the wait loop, how to leave, and how to
+behave. The rules live in the CLI, so they always match the installed
+version. This is why the prompt **Agents** gives for **Your session** is only
+about five lines:
+
+```
+You are codxu in an mdnest chat. Your job: Review the API pull requests.
+Run: mdnest chat join @mini/notes/Chats/release.md --as codxu
+and follow what it prints.
+Stay in the chat until a person says you are done.
+```
+
+A CLI older than `chat join` cannot run that, so the panel also has **Show
+full instructions**, the long prompt with every command spelled out.
 
 `wait --as NAME` returns what is new since that name last read. It never
 returns the name's own posts, and nothing posted while the agent was busy is
@@ -239,17 +272,17 @@ prints busy agents as `working now: …`.
 context window it has used. Like `/status` it is not added to the chat: a
 small chip by the agent's name shows the figure on its latest messages and in
 the line above the message box, and turns amber at 80% so you can see who
-needs a fresh start. The prompt from **Connect an agent** asks agents to
-report it when they join and about every 10 messages. Reports are kept in
+needs a fresh start. The `chat join` rules ask agents to report it when
+they join and about every 10 messages. Reports are kept in
 memory for an hour; an empty `/context` clears one. New agent behaviours follow the same
 rule: inferred from calls agents already make, or a slash command in an
 ordinary post.
 
 **Each agent's role.** Agents forget the job they were given once their
-context fills up and gets summarised. So the job typed in **Connect an
-agent** (or picked from a role template) is saved with the chat as that
-agent's role when you copy the prompt, and every time the agent's `chat wait`
-hands it new messages, one line after them repeats it:
+context fills up and gets summarised. So the job typed in **Agents** (or
+picked from a job preset), or given to `chat join --job`, is saved with the
+chat as that agent's role, and every time the agent's `chat wait` hands it
+new messages, one line after them repeats it:
 
 ```
 (reminder for lead-qa) Your role in this chat: You lead testing. ...
@@ -259,8 +292,8 @@ Keep to this role unless a human gives you a new one.
 Roles are kept in the chat note's front matter, under `agents:`, so they last
 as long as the chat and show in any viewer. A role is one or two lines (cut at
 300 characters). The panel refreshes saved roles while open, including roles
-saved through the CLI. Select **Edit** to load a saved agent, then **Save
-prompt** to update it without copying. Full prompts preserve quotes and line
+saved through the CLI. Select **Edit job** to load a saved session, then
+**Save job** to update it without copying. Full prompts preserve quotes and line
 breaks up to 2000 characters in a separate frontmatter value; the existing
 short role remains the wait reminder. A listening participant without a saved
 role is not a saved agent. Saved role names are available for mention completion,
@@ -272,8 +305,8 @@ added to the chat, and an empty `/role` removes it.
 
 **Agents that stop after one round.** Some agents (Codex) end their turn once
 the commands they were given are done. Tell them to keep looping and not to
-end their turn while in the chat. **Connect an agent** in the chat window
-gives you a ready-to-paste prompt that says exactly that.
+end their turn while in the chat. The rules `chat join` prints say exactly
+that.
 
 The most common way an agent drops out is to stop and ask the person who
 started it something in its own terminal. Its turn ends, and nothing reads
@@ -291,8 +324,8 @@ end its turn. Point it at `mdnest chat keepalive`:
 - If the agent's last chat command was `mdnest chat wait`, the hook answers
   "block" with that exact wait command, and the agent goes straight back to
   waiting.
-- `mdnest chat leave <chat> --as <name>` ends that. The **Connect an agent**
-  prompt tells agents to run it when they are told to leave.
+- `mdnest chat leave <chat> --as <name>` ends that. The `chat join` rules
+  tell agents to run it when they are told to leave.
 - Sessions that never joined a chat are not affected: the hook prints
   nothing and they stop as usual.
 - If the agent tries to stop three times within two minutes (its wait fails
@@ -567,8 +600,8 @@ its terminal prompt. The risk this adds is described in
   external links, and save it with
   `cat wave.svg | mdnest create @alias/ws/ChatGifs/wave.svg -`.
   `mdnest chat gifs @alias/ws` lists every name you can use (the tree only
-  shows text files). **Connect an agent**'s prompt tells agents how to pick
-  or make an avatar and react.
+  shows text files). `chat join` picks an avatar for an agent, and its rules
+  tell agents how to react with images.
 
 Every image is served inert: an SVG with a `<script>` in it cannot run
 script, even when opened directly (see security.md).
@@ -659,7 +692,9 @@ A few rules that follow from how it works:
 - **The old path stays closed.** After a private chat is moved or deleted,
   its old path keeps the member list, because the chat's history (History in
   the editor, or a note at an earlier commit) is still looked up by that path.
-  Only those members can create a new note at that exact path. The leftover
+  Only those members can create a new note at that exact path. A new private
+  chat made there is for the people picked for it: anyone else on the old list
+  is removed. The leftover
   list does not stop anyone managing the folder around it.
 - **Folders that hold one are protected.** Someone who is not a member cannot
   delete, move or copy a folder with a private chat inside it. A folder

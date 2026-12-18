@@ -302,6 +302,9 @@ func (h *TaskHandler) remove(w http.ResponseWriter, r *http.Request) {
 	_, end := detailBlockRange(lines, body.Line-1)
 	lines = append(lines[:body.Line-1], lines[end:]...)
 	newData := []byte(strings.Join(lines, "\n"))
+	if !agentEditAllowed(w, r, ns, relPath, string(data), string(newData)) {
+		return
+	}
 	if err := h.store.WriteFile(ctx, ns, relPath, newData); err != nil {
 		http.Error(w, `{"error":"failed to write note"}`, http.StatusInternalServerError)
 		return
@@ -373,6 +376,9 @@ func (h *TaskHandler) create(w http.ResponseWriter, r *http.Request) {
 	}
 	lines = append(lines, renderTaskBlock(board, req.taskSpec)...)
 	newData := []byte(strings.Join(lines, "\n") + "\n")
+	if !agentEditAllowed(w, r, ns, relPath, string(data), string(newData)) {
+		return
+	}
 	if err := h.store.WriteFile(ctx, ns, relPath, newData); err != nil {
 		http.Error(w, `{"error":"failed to write note"}`, http.StatusInternalServerError)
 		return
@@ -759,6 +765,9 @@ func (h *TaskHandler) mutate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	newData := []byte(strings.Join(lines, "\n"))
+	if !agentEditAllowed(w, r, ns, relPath, string(data), string(newData)) {
+		return
+	}
 	if err := h.store.WriteFile(ctx, ns, relPath, newData); err != nil {
 		http.Error(w, `{"error":"failed to write note"}`, http.StatusInternalServerError)
 		return

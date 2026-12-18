@@ -367,6 +367,72 @@ an HTML page's scripts run on that server. AI agents check it before they offer
 or use an optional feature; over MCP the same answer comes from the
 `server_features` tool.
 
+### Named workspace agents *(optional, server `ENABLE_AGENTS=true`)*
+
+```bash
+mdnest agent list @work/engineering
+mdnest agent show @work/engineering ProjectExpert
+mdnest agent list @work/engineering --json
+mdnest agent serve @work/engineering
+mdnest agent install-service @work/engineering --print
+mdnest agent install-service @work/engineering
+```
+
+`serve` needs Node 22 or newer and a signed-in CLI on the host. By default it
+uses restricted Claude (version 2.1.314 or newer) that can only search and read a
+temporary copy of the notes the caller may read, with a temporary HOME, no shell,
+web, writing or MCP,
+a five-minute child timeout and process-group cleanup. The runner's account
+must manage the namespace and be able to read the chat and knowledge. The
+server still filters every note through the caller's access. It sends a
+heartbeat every 30 seconds. `--once` handles one call, and `--timeout=1m` can
+shorten the child timeout, never extend it beyond five minutes. Codex is not
+runnable without an explicitly trusted runner.
+
+`serve --trusted` explicitly uses the operator's real HOME, normal environment,
+sign-in, user configuration and native Claude/Codex tools, sandbox and approvals
+in non-interactive mode. It keeps a fresh temporary working directory and the
+five-minute timeout/process-group cleanup. `install-service --trusted` stores
+`MDNEST_AGENT_TRUSTED=true`; default is false. It cannot be combined with
+`--pass-env`.
+
+**Trusted runner: runs with this machine's full user access; only turn this on
+where everyone who can use the agents is trusted.** Backend access checks still
+apply, but native tools can use broader files, credentials and network access,
+regardless of the agent's knowledge folders or managed-write policy. See
+[trusted runner](agents-global.md#trusted-runner-explicit-opt-in).
+
+`serve --pass-env ANTHROPIC_AUTH_TOKEN,ANTHROPIC_BASE_URL` explicitly forwards
+only the named auth/endpoint variables to the restricted Claude child. The
+allowlist also includes `ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN`.
+Default: `CLAUDE_CODE_OAUTH_TOKEN` when it is set, nothing else. The runner does
+not use your normal Claude login, see
+[signing Claude in](agents-global.md#sign-claude-in-for-the-runner). HOME, PATH, loader and execution variables are refused.
+Logs and the catalogue show selected names, not values. The same option on
+`install-service` writes only the `MDNEST_AGENT_PASS_ENV` name selector; the
+service manager must provide the values at runtime. See
+[environment forwarding](agents-global.md#explicit-claude-environment-forwarding).
+
+`install-service` writes a macOS launchd or Linux systemd user service;
+`--print` prints its contents without installing it. The file contains no
+credentials and never overwrites a different existing service file.
+
+A copied Manual prompt now includes `mdnest chat post ... --agent-call ID`.
+The same account that asked can use that id once to reply, including when it
+otherwise has only read access to the chat. It grants no general write access
+and expires after 30 minutes or a server restart. The id goes in a request
+header, not a URL, and is not printed in the command's result. A Manual reply
+may contain the [managed JSON answer](api.md#managed-answer-format) to propose
+one explicitly requested memory fact or checked note create. Login proposals
+are validated by the server; the CLI child still has no shell or file tools.
+
+`agent list` and `agent show` return definitions and whether they can run, with
+the reason and what to do when they can not. Prompt and memory are service
+configuration visible to every namespace reader, not a place for secrets.
+`mdnest features` also reports `agents` and `agent_modes`. The existing
+`agent install`, `status` and `remove` commands still manage AI-tool skills.
+See [Named workspace agents](agents-global.md).
+
 ### HTML pages *(server `ENABLE_PAGES=true`)*
 
 ```bash
@@ -420,6 +486,35 @@ mdnest search @work/engineering "database"
 mdnest search engineering "meeting"
 ```
 
+### Comments *(needs team setup: `AUTH_MODE=multi` and `ENABLE_LIVE_COLLAB=true`)*
+
+```bash
+mdnest comment list    @work/engineering/plan.md                  # open threads, replies under them
+mdnest comment list    @work/engineering/plan.md --all            # resolved threads too
+mdnest comment list    @work/engineering/plan.md --json           # raw API JSON
+mdnest comment add     @work/engineering/plan.md "Which Friday?" --quote "on Friday"
+mdnest comment add     @work/engineering/plan.md "Looks good"     # on the whole note
+mdnest comment add     @work/engineering/plan.md "The 12th" --reply-to c_1a2b3c4d
+mdnest comment edit    @work/engineering/plan.md c_1a2b3c4d "Which Friday, the 12th?"
+mdnest comment resolve @work/engineering/plan.md c_1a2b3c4d
+mdnest comment reopen  @work/engineering/plan.md c_1a2b3c4d
+mdnest comment delete  @work/engineering/plan.md c_1a2b3c4d
+```
+
+The same comment threads the web UI shows beside a note. `list` prints each
+thread's id, author, date and state, the passage it is about, its text and its
+replies. Text can come from stdin with `-`, as for notes. `--quote` attaches
+the comment to a passage: copy a few words exactly from the note's visible
+text, without Markdown markup, that appear once in the note. When the words are
+not in the note as written, the CLI warns that the comment may not be
+highlighted and saves it anyway. `--reply-to` and `resolve` take any comment id
+of the thread.
+
+Anyone who can read the note comments, replies and resolves. Only the author
+edits a comment; the author or an admin deletes one. A server without live
+collab answers "this server has comments off". `mdnest features` shows it as
+`live_collab`.
+
 ### Chat *(on by default; server `ENABLE_CHAT=false` turns it off)*
 
 A chat is a note tagged `mdnest-chat: true`; each post is appended to it.
@@ -428,6 +523,7 @@ See [chat.md](chat.md) for the format and the web UI.
 ```bash
 mdnest chat new  @work/engineering/Chats/release.md "Release"
 mdnest chat post @work/engineering/Chats/release.md "Migrations done" --as api-agent
+mdnest chat join @work/engineering/Chats/release.md --as api-agent --job "Review the release"
 mdnest chat read @work/engineering/Chats/release.md --as api-agent
 mdnest chat wait @work/engineering/Chats/release.md --as api-agent --timeout 120
 mdnest chat wait @work/engineering/Chats/release.md --as api-agent --mentions
@@ -435,6 +531,12 @@ mdnest chat status @work/engineering/Chats/release.md "running the migration" --
 mdnest chat leave @work/engineering/Chats/release.md --as api-agent
 mdnest chat list @work
 ```
+
+`chat join` reads the chat once (saving the place for `wait`), picks an unused
+avatar, saves `--job` as the agent's role in the chat, and prints the full
+wait loop and chat rules. The short prompt in the chat's **Agents** panel
+asks your Claude or Codex session to run it. The same panel has **Show full
+instructions** for a CLI without `chat join`.
 
 Use one name per agent with `--as` (or `MDNEST_CHAT_AS`) on every command.
 With a name, `read` marks the chat as read and `wait` returns only what is new

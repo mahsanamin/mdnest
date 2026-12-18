@@ -11,30 +11,30 @@ let host, root, roles;
 beforeEach(async () => {
   vi.useFakeTimers();
   roles = {};
-  getChat.mockImplementation(async () => ({ agents: { ...roles } }));
+  getChat.mockImplementation(async () => ({ agents: { ...roles }, messages: [] }));
   saveChatAgentRole.mockImplementation(async (_ns, _path, name, role) => { roles[name] = role; });
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
-  await act(async () => root.render(<ChatAgentPanel chat={{ ns: 'notes', path: 'team.md' }} serverAlias="local" onClose={() => {}} />));
+  await act(async () => root.render(<ChatAgentPanel chat={{ ns: 'notes', path: 'team.md' }} serverAlias="local" onClose={() => {}} workspaceAgents={[]} />));
 });
 afterEach(() => { act(() => root.unmount()); host.remove(); vi.useRealTimers(); vi.clearAllMocks(); });
-it('refreshes a role saved through the CLI while Agents is already open', async () => {
+it('refreshes a job saved through the CLI while Agents is already open', async () => {
   roles.builder = 'Review the implementation';
   await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
-  expect(host.querySelector('[data-testid=chat-agent-saved]')?.textContent).toContain('builder');
+  expect(host.querySelector('[data-testid=chat-agents-here]')?.textContent).toContain('builder');
   expect(host.textContent).toContain('Review the implementation');
 });
-it('loads an existing prompt for editing and saves it without copying', async () => {
+it('loads an existing job for editing and saves it without copying', async () => {
   roles.builder = 'Review "quotes"\nand a second line';
   await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
-  const edit = host.querySelector('[aria-label="Edit builder\'s prompt"]');
+  const edit = host.querySelector('[aria-label="Edit builder\'s job"]');
   expect(edit).not.toBeNull();
   await act(async () => edit.click());
   expect(host.querySelector('[aria-label="Agent name"]').value).toBe('builder');
-  expect(host.querySelector('[aria-label="What this agent should do"]').value).toBe(roles.builder);
+  expect(host.querySelector('[aria-label="Job"]').value).toBe(roles.builder);
   roles.builder = 'Changed through CLI while this form stays open';
   await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
-  expect(host.querySelector('[aria-label="What this agent should do"]').value).toBe('Review "quotes"\nand a second line');
-  const save = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Save prompt');
+  expect(host.querySelector('[aria-label="Job"]').value).toBe('Review "quotes"\nand a second line');
+  const save = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Save job');
   await act(async () => save.click());
   expect(saveChatAgentRole).toHaveBeenCalledWith('notes', 'team.md', 'builder', 'Review "quotes"\nand a second line');
 });

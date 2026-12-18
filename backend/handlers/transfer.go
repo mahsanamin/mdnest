@@ -59,7 +59,8 @@ type TransferHandler struct {
 	canWriteDest func(r *http.Request, ns, path string) bool
 	// pages carries an HTML page along with its handle (<name>.page.md) when
 	// the handle crosses namespaces. Nil unless ENABLE_PAGES.
-	pages pageCarrier
+	pages     pageCarrier
+	askGrants AskChatGrantStore
 }
 
 // pageCarrier is the part of PagesHandler a transfer uses (pages_handles.go).
@@ -68,6 +69,8 @@ type pageCarrier interface {
 	UndoCarry(toNS, destID string)
 	AfterMove(ctx context.Context, fromNS string, ids []string)
 }
+
+func (h *TransferHandler) SetAskGrantCleanup(grants AskChatGrantStore) { h.askGrants = grants }
 
 // SetPages makes a transfer between namespaces carry each page handle's page.
 func (h *TransferHandler) SetPages(p pageCarrier) { h.pages = p }
@@ -148,6 +151,10 @@ func (h *TransferHandler) HandleTransfer(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	if !checkAgentTransfer(w, r, t.fromNS, t.from, t.toNS, t.to, t.mode == "copy") {
+		return
+	}
+
 	ok := map[string]any{
 		"status": "ok",
 		"mode":   t.mode,
@@ -179,6 +186,10 @@ func (h *TransferHandler) HandleTransfer(w http.ResponseWriter, r *http.Request)
 		writeStatusJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to carry chat members"})
 		return
 	}
+	cleanupPath := t.from
+	if t.mode == "move" && h.askGrants != nil {
+		cleanupPath = askGrantSourcePath(ctx, h.store, t.fromNS, t.from)
+	}
 	if t.fromNS == t.toNS && t.mode == "move" {
 		// Same namespace: a plain rename, exactly what /api/move does.
 		err := h.store.Rename(ctx, t.fromNS, t.from, t.to)
@@ -196,6 +207,12 @@ func (h *TransferHandler) HandleTransfer(w http.ResponseWriter, r *http.Request)
 		}
 	}
 
+	if t.mode == "move" && h.askGrants != nil {
+		if err := h.askGrants.DeleteAskChatGrants(t.fromNS, "/"+cleanupPath); err != nil {
+			writeStatusJSON(w, 500, map[string]string{"error": "item was moved but ask-chat grant cleanup failed"})
+			return
+		}
+	}
 	if h.onChange != nil {
 		h.onChange(t.fromNS)
 		if t.toNS != t.fromNS {

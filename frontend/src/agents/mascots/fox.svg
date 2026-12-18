@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="mn" data-mascot="fox" data-state="idle" viewBox="0 0 96 96" width="96" height="96" role="img" aria-label="Fern the fox, idle">
+<title>Fern the fox</title><desc>Curious and practical, always interested in the details.</desc>
+<style>.mn>.mn-state{display:none}.mn[data-state="idle"]>.mn-idle,.mn[data-state="thinking"]>.mn-thinking,.mn[data-state="answering"]>.mn-answering,.mn[data-state="could-not-answer"]>.mn-unsure{display:inline}.mn .mn-dot{animation:mn-think 1.8s ease-in-out infinite}.mn .mn-dot:nth-child(2){animation-delay:.25s}.mn .mn-dot:nth-child(3){animation-delay:.5s}@keyframes mn-think{50%{opacity:.25}}@media(prefers-reduced-motion:reduce){.mn .mn-dot{animation:none}}</style>
+<g stroke="var(--text)" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round">
+<path d="M62 66Q88 53 85 77Q80 91 58 83" fill="var(--orange)"/>
+<path d="M80 68q7-4 5 9-2 5-7 7l-4-8Z" fill="var(--bg)" stroke="none"/>
+<path d="M32 67Q27 77 31 84H62Q69 76 62 66" fill="var(--orange)"/>
+<path d="M17 42 16 14 36 28Q48 23 60 28L80 14 79 42 85 51 67 67Q48 79 29 67L11 51Z" fill="var(--orange)"/>
+<path d="m22 26 3 14 8-8m41-6-3 14-8-8" fill="var(--bg)" stroke="none"/>
+<path d="M20 32Q32 25 48 34Q64 25 76 32L72 55 64 65Q48 76 32 65L24 55Z" fill="var(--bg)" stroke="none"/>
+<path d="m44 52 4 4 4-4Z" fill="var(--text)" stroke="none"/>
+</g>
+<g class="mn-state mn-idle" fill="var(--text)"><circle cx="35" cy="44" r="4"/><circle cx="61" cy="44" r="4"/><path d="M43 60q5 5 10 0" fill="none" stroke="var(--text)" stroke-width="3" stroke-linecap="round"/></g>
+<g class="mn-state mn-thinking" fill="var(--text)"><circle cx="36" cy="41" r="4"/><circle cx="62" cy="41" r="4"/><path d="M44 61h8" stroke="var(--text)" stroke-width="3" stroke-linecap="round"/><g fill="var(--orange)"><circle class="mn-dot" cx="55" cy="10" r="3"/><circle class="mn-dot" cx="66" cy="8" r="3"/><circle class="mn-dot" cx="77" cy="10" r="3"/></g></g>
+<g class="mn-state mn-answering" fill="var(--text)"><circle cx="35" cy="44" r="4"/><circle cx="61" cy="44" r="4"/><path d="M41 59h14q-7 13-14 0Z"/></g>
+<g class="mn-state mn-unsure" fill="none" stroke="var(--text)" stroke-width="3.5" stroke-linecap="round"><path d="m30 44 10 2m16 0 10-2m-34-8 7-2m18 0 7 2M44 62h8"/></g>
+</svg>

@@ -16,12 +16,14 @@ export function headingText(el) {
   return clone.textContent.replace(/^[▸▾]\s*/, '').replace(/\u{1F4CB}$/u, '').replace(/\s+/g, ' ').trim();
 }
 
-// The first heading under root whose text matches, or null.
-export function findHeading(root, heading) {
+// The first heading under root whose text matches, or null. occurrence picks
+// a later one when several headings read the same (0 = the first).
+export function findHeading(root, heading, occurrence = 0) {
   const want = String(heading || '').replace(/\s+/g, ' ').trim().toLowerCase();
   if (!root || !want) return null;
+  let seen = 0;
   for (const h of root.querySelectorAll(HEADING_SELECTOR)) {
-    if (headingText(h).toLowerCase() === want) return h;
+    if (headingText(h).toLowerCase() === want && seen++ === occurrence) return h;
   }
   return null;
 }

@@ -310,10 +310,11 @@ func chatControlLine(line string) bool {
 }
 
 type chatPostOptions struct {
-	Type    string
-	ReplyTo string
-	Meta    map[string]any
-	Done    bool
+	Type       string
+	ReplyTo    string
+	Meta       map[string]any
+	Done       bool
+	agentWrite bool // internal only: a reader's bounded agent request/reply, never a definition edit
 }
 
 func postOptions(r *http.Request) (chatPostOptions, error) {

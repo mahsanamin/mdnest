@@ -122,6 +122,17 @@ func (h *UploadHandler) HandleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if agentHandler(r) != nil {
+		before, _ := h.store.ReadFile(ctx, ns, destRel)
+		incoming, err := readAgentUpload(file)
+		if err != nil {
+			chatJSONError(w, 400, "failed to inspect upload")
+			return
+		}
+		if !agentEditAllowed(w, r, ns, destRel, string(before), string(incoming)) {
+			return
+		}
+	}
 	if err := h.store.WriteFrom(ctx, ns, destRel, file, header.Size); err != nil {
 		http.Error(w, `{"error":"failed to save file"}`, http.StatusInternalServerError)
 		return

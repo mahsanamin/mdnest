@@ -276,6 +276,7 @@ function PersonCard({ person, open, onToggle, isSuperAdmin, namespaces, groups, 
                     <span className="grants-item-ns">{g.namespace}</span>
                     <span className="grants-item-sep">/</span>
                     <code>{pathLabel(g.path)}</code>
+                    {g.label && <span className="admin-hint">{g.label}</span>}
                   </div>
                   <div className="grants-item-actions">
                     <PermToggle permission={g.permission} onToggle={() => run(() => adminUpdateGrant(g.id, g.permission === 'write' ? 'read' : 'write'))} />
@@ -648,6 +649,7 @@ function NamespaceCard({ ns, view, groups, people, open, onToggle, isSuperAdmin,
                         return (
                           <div key={r.path} className="adm-ns-access">
                             <code>{pathLabel(r.path)}</code>
+                            {d?.label && <span className="admin-hint">{d.label}</span>}
                             {d ? (
                               <PermToggle permission={d.permission} onToggle={() => run(() => adminUpdateGrant(d.id, d.permission === 'write' ? 'read' : 'write'))} />
                             ) : (

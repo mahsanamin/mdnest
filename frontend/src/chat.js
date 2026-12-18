@@ -191,6 +191,9 @@ export function mentionsName(text, name) {
   return false;
 }
 
+// mentionsSomeone: whether text has any @name at all.
+export const mentionsSomeone = (text) => [...String(text || '').matchAll(MENTION_RE)].length > 0;
+
 // chatLinkRenderer is the marked renderer for links in a message: every link
 // opens in a new tab. A link clicked in a chat used to replace mdnest itself,
 // which left the conversation (and any unsent draft) behind.
@@ -242,8 +245,24 @@ export function completeMention(text, caret, name) {
   return { text: head + after, caret: head.length };
 }
 
-// The prompt shown in a chat's "Connect an agent" panel, to paste into an
-// agent as-is. Two lessons are built in:
+// The short prompt the Agents panel copies for "Your session". The rules for
+// being in a chat live in the CLI (`mdnest chat join` prints them), so they
+// always match the installed version and a pasted prompt cannot go stale.
+// The job is prose for the agent and never reaches the shell command.
+export function shortAgentPrompt(alias, ns, path, name = 'AGENT_NAME', job = '') {
+  const target = shellQuote(`${alias ? `@${alias}/` : ''}${ns}/${path}`);
+  const as = shellQuote(name);
+  const text = String(job || '').replace(/\s+/g, ' ').trim();
+  return [
+    `You are ${name} in an mdnest chat.${text ? ` Your job: ${text}` : ''}`,
+    `Run: mdnest chat join ${target} --as ${as}`,
+    'and follow what it prints.',
+    'Stay in the chat until a person says you are done.',
+  ].join('\n');
+}
+
+// The full prompt, kept for a CLI too old to have `chat join`: the Agents
+// panel shows it behind "Show full instructions". Two lessons are built in:
 //   - one name, used on EVERY command. A literal `--as my-agent` in the old
 //     snippet is what agents posted as, whatever they were told they were
 //     called, and mentions only reach the name an agent actually uses;

@@ -2076,6 +2076,87 @@ pre:hover .code-copy-btn {
   text-decoration: underline;
 }
 
+/* [TOC]: the table of contents drawn from the note's headings, in Preview
+   and as a widget after the marker paragraph in the Live editor. */
+.note-toc {
+  margin: var(--space-3) 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius);
+  background: var(--surface);
+  user-select: none;
+}
+.note-toc-title {
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: var(--space-1);
+}
+.note-toc-empty {
+  color: var(--text-faint);
+  font-style: italic;
+}
+.note-toc ul {
+  list-style: none;
+  margin: 0;
+  padding-left: var(--space-4);
+}
+.note-toc > ul {
+  padding-left: 0;
+}
+.note-toc li {
+  margin: 2px 0;
+}
+.note-toc a.toc-link {
+  color: var(--accent);
+  text-decoration: none;
+  cursor: pointer;
+}
+.note-toc a.toc-link:hover {
+  text-decoration: underline;
+}
+/* The literal [TOC] line stays editable in the Live editor, but quiet. */
+.milkdown .toc-marker {
+  color: var(--text-faint);
+  font-size: 0.85em;
+}
+
+/* The side panel's Outline tab: the open note's headings. */
+.outline-panel ul {
+  list-style: none;
+  margin: 0;
+  padding: var(--space-2) 0;
+}
+.outline-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  border-left: 2px solid transparent;
+  border-radius: 0;
+  padding: 4px var(--space-2);
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.outline-item.outline-h1 { font-weight: 600; color: var(--text); }
+.outline-item:hover { background: var(--surface-2); color: var(--text); }
+.outline-item.active {
+  border-left-color: var(--accent);
+  background: var(--accent-wash);
+  color: var(--text);
+}
+.outline-empty {
+  padding: var(--space-5) var(--space-3);
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
 @media print {
   .comment-highlight {
     background-color: transparent !important;
@@ -6126,6 +6207,39 @@ pre:hover .code-copy-btn {
   color: var(--text);
 }
 
+/* Agent Den, beside the panel group. It opens the agent catalogue dialog, so
+   it is a plain action with no pressed state. Same metrics as the panel
+   buttons so the row stays even. The nest and faces take washes that every
+   theme defines; outlines and eyes follow currentColor, which keeps the
+   contrast of the button's own text in both themes. */
+.toolbar .toolbar-den-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 4px 8px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.toolbar .toolbar-den-btn:hover { background: var(--surface-2); color: var(--text); }
+.toolbar .toolbar-den-btn:focus-visible,
+.toolbar .toolbar-panel-btn:focus-visible,
+.toolbar-more-menu > button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.agent-den-icon { flex-shrink: 0; }
+.agent-den-icon .agent-den-nest { fill: var(--orange-wash-3); }
+.agent-den-icon .agent-den-face { fill: var(--accent-wash-3); }
+/* The ⋯ entry is only for bars without room for the button (below). */
+.toolbar-more-menu .more-agents { display: none; }
+
 /* The one coloured icon in the toolbar. Everything else is a currentColor
    stroke, which at 16px makes a sticky note indistinguishable from a document
    — the colour is what names it. Fills are theme tokens so it re-themes with
@@ -6811,6 +6925,11 @@ pre:hover .code-copy-btn {
   .toolbar .toolbar-panel-btn .toolbar-panel-label { display: none; }
   .toolbar .toolbar-panel-btn.active { background: var(--accent-wash); border: 1px solid var(--border-strong); }
   .toolbar-panel-group { gap: 0; }
+  /* Agent Den moves into the ⋯ menu on a phone, with its label and icon, so
+     the bar keeps its few touch-sized controls. Menu rows are 44px. */
+  .toolbar .toolbar-den-btn { display: none; }
+  .toolbar-more-menu .more-agents { display: flex; }
+  .toolbar-more-menu > button { min-height: 44px; }
   .toolbar .toolbar-hamburger:active,
   .toolbar .toolbar-comments:active,
   .toolbar .toolbar-more-btn:active,
@@ -6878,6 +6997,8 @@ pre:hover .code-copy-btn {
   .toolbar-view-btn { padding: 4px 8px; }
   /* Chats / Pages / Stickies: icons only, named by title and aria-label. */
   .toolbar-panel-btn > .toolbar-panel-label { display: none; }
+  /* Agent Den keeps its icon; its name stays in the tooltip and label. */
+  .toolbar-den-btn > .toolbar-den-label { display: none; }
 }
 @container toolbar (max-width: 980px) {
   .toolbar-utility .ws-status-text { display: none; }
@@ -6924,6 +7045,10 @@ pre:hover .code-copy-btn {
     .toolbar > .toolbar-view-toggle { display: none; }
     .toolbar-more-menu .more-view { display: flex; }
     .toolbar-more-menu .toolbar-more-sep.more-view { display: block; }
+    /* And Agent Den goes into the same menu, so the panel group and ⋯ still
+       fit beside the note with the side panel open. */
+    .toolbar .toolbar-den-btn { display: none; }
+    .toolbar-more-menu .more-agents { display: flex; }
   }
 }
 

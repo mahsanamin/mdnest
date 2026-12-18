@@ -389,6 +389,10 @@ var migrations = []struct {
 			CREATE INDEX IF NOT EXISTS sso_refresh_sessions_previous ON sso_refresh_sessions (previous_token_hash);
 		`,
 	},
+	{
+		name: "021_access_grant_labels",
+		sql:  `ALTER TABLE access_grants ADD COLUMN IF NOT EXISTS label TEXT NOT NULL DEFAULT '';`,
+	},
 }
 
 // Migrate runs all pending migrations. Safe to call on every startup.

@@ -2,6 +2,54 @@
 
 The long form of the CLI rules in the root `AGENTS.md`. Read it before changing `./mdnest` or `./mdnest-server`.
 
+## Login runner modes
+
+What the restricted Claude may do is in one place, `restrictedClaudeArgs`. A
+changed flag there needs a matching entry in the help-text check, so a CLI
+without it makes Login mode unavailable. After a change run
+`tests/global-agent-runner.mjs` (fake CLI) and
+`tests/agent-quality/lockdown.mjs` (real CLI, needs a sign-in). Constants of the
+agent runner must sit above the line that starts it, or they are not set yet
+when it runs. `--tools` takes a list, so the prompt goes in on stdin.
+
+The default named-agent runner uses the existing restricted Claude path. It
+keeps an empty temporary HOME, read-only file tools, no user configuration, the explicit
+optional auth-variable allowlist, and bounded process output. Sign-in is a token
+from the environment, never the operator's Claude folder: on macOS the Keychain
+is found through HOME, so with a temporary HOME the CLI falls back to whatever
+`.credentials.json` it sees, which can be an old revoked login, and refreshing a
+copy can change the operator's own sign-in. `claude auth status` says logged in
+for any token, so only a real call proves it. A sign-in problem must never exit
+the runner, or the service manager restarts it in a loop. Never turn this
+into the trusted path because a server job asks for it. The local operator must
+select `--trusted` or set `MDNEST_AGENT_TRUSTED=true` in the service configuration.
+
+Trusted mode uses real HOME and normal user configuration/environment. Strip
+internal `MDNEST_RUNNER_*` transport variables, but do not claim this confines
+host credentials: the native tools can read the operator's normal files. Both
+CLIs retain their default sandbox/approval policy, without a dangerous bypass.
+The startup warning, catalogue badge and user/security docs must say:
+
+Trusted runner: runs with this machine's full user access; only turn this on
+where everyone who can use the agents is trusted.
+
+Every call still owns a fresh temporary work directory and process group, with
+a five-minute ceiling. Delete only that temporary directory, never the real
+HOME. Claude uses `--no-session-persistence`; Codex uses `--ephemeral` and
+`--no-daemon` so temporary calls do not leave transcripts or depend on a shared
+background process. Native progress output is drained without logging it;
+Codex's bounded final reply comes from `--output-last-message`. Keep capability
+probe output separate from discarded model progress.
+
+The earlier container experiment was dropped on 2026-11-29. The default Docker
+policy stopped bubblewrap at namespace creation. Later no-network commands
+with fake credentials stopped at CLI/config parsing before any canary ran.
+No real credential was mounted and no Codex model call was made in a container.
+The probe image and scratch files were removed. No container implementation,
+namespace-isolation claim or provider-only network guarantee is shipped.
+
+## Client CLI conventions
+
 - Runs under `set -e` — a helper used as a bare statement must `return 0` on its success path or it aborts the script. (This also leaks into anything that *sources* the CLI: `tests/cli-unit.sh` does `set +e` right after the `MDNEST_LIB=1 source` for exactly this reason.)
 - **Under `set -e`, a PLAIN assignment from a command substitution is a silent script-killer** (v4.3.2+). `x=$(cmd)` takes the substitution's exit status, so the script dies on that line and everything below it — *including the error handling written for exactly that failure* — never runs. This is not a hypothetical: it shipped in `api()` in v1.0 and survived 47 releases. `mdnest servers` printed the table header, exited with curl's `28`, and never reached the `unreachable (DNS|refused|timeout|TLS)` labels or the "works in your browser?" hint; because the server list is globbed alphabetically, one dead server also hid every healthy server sorting after it. Write `x=$(cmd) || x=""` — always — and do **not** follow it with `rc=$?`, which overwrites the real status with the now-successful assignment's `0` and reports `unreachable (curl 0)`. `run_errexit_lint` in `tests/cli-unit.sh` fails the build on a new unguarded site; it proves itself against a probe file, because a lint that cannot fail is worse than none. Two exemptions, both verified rather than assumed: `local x=$(...)` is safe (`local` is a builtin, so the status is the builtin's own — which is why the CLI is full of them), and a substitution ending `|| true)` is already guarded from the inside.
 - **The same class also hides in a trailing `&&` list, and the lint cannot see it.** `[ -n "$x" ] && do_thing` as the *last statement of a function* makes a false test the function's return value, which `set -e` then treats as a failure. This was reintroduced *inside* the fix for it, and the behavioural test (`run_unreachable_suite`, "servers: unreachable server still exits 0") caught it, not the lint. Conditions inside an `if` are exempt from errexit; a trailing `&&` list is not. Prefer `if`.

@@ -21,15 +21,18 @@ import (
 const maxNoteSize = 10 << 20 // 10MB
 
 type NoteHandler struct {
-	store    storage.Storage
-	hub      *collab.Hub      // nil when collab disabled
-	activity ActivityRecorder // nil in single mode: no identities to attribute
-	idents   IdentityResolver // nil unless multi mode: resolves git author email
+	store     storage.Storage
+	hub       *collab.Hub      // nil when collab disabled
+	activity  ActivityRecorder // nil in single mode: no identities to attribute
+	askGrants AskChatGrantStore
+	idents    IdentityResolver // nil unless multi mode: resolves git author email
 }
 
 func NewNoteHandler(store storage.Storage) *NoteHandler {
 	return &NoteHandler{store: store}
 }
+
+func (h *NoteHandler) SetAskGrantCleanup(grants AskChatGrantStore) { h.askGrants = grants }
 
 // SetCollabHub sets the collaboration hub for broadcasting file changes.
 func (h *NoteHandler) SetCollabHub(hub *collab.Hub) {
@@ -286,6 +289,9 @@ func (h *NoteHandler) updateNote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !agentEditAllowed(w, r, ns, relPath, string(currentData), writeContent) {
+		return
+	}
 	if err := h.store.WriteFile(ctx, ns, relPath, []byte(writeContent)); err != nil {
 		http.Error(w, `{"error":"failed to write file"}`, http.StatusInternalServerError)
 		return
@@ -393,6 +399,9 @@ func (h *NoteHandler) createNote(w http.ResponseWriter, r *http.Request) {
 	if id, clean := StripAllNoteIDs(string(body)); id != "" {
 		body = []byte(clean)
 	}
+	if !agentEditAllowed(w, r, ns, relPath, "", string(body)) {
+		return
+	}
 	if err := h.store.WriteFile(ctx, ns, relPath, body); err != nil {
 		http.Error(w, `{"error":"failed to write file"}`, http.StatusInternalServerError)
 		return
@@ -430,6 +439,10 @@ func (h *NoteHandler) deleteNote(w http.ResponseWriter, r *http.Request) {
 		denyChatRemoval(w, blocked, info.IsDir)
 		return
 	}
+	cleanupPath := relPath
+	if h.askGrants != nil {
+		cleanupPath = askGrantSourcePath(ctx, h.store, ns, relPath)
+	}
 	if info.IsDir {
 		err = h.store.RemoveAll(ctx, ns, relPath)
 	} else {
@@ -440,6 +453,12 @@ func (h *NoteHandler) deleteNote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
+	if h.askGrants != nil {
+		if err := h.askGrants.DeleteAskChatGrants(ns, "/"+cleanupPath); err != nil {
+			chatJSONError(w, 500, "note was deleted but ask-chat grant cleanup failed")
+			return
+		}
+	}
 	json.NewEncoder(w).Encode(map[string]string{"status": "deleted"})
 }
 
@@ -515,6 +534,9 @@ func (h *NoteHandler) patchNote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !agentEditAllowed(w, r, ns, relPath, existing, result) {
+		return
+	}
 	if err := h.store.WriteFile(ctx, ns, relPath, []byte(result)); err != nil {
 		http.Error(w, `{"error":"failed to write file"}`, http.StatusInternalServerError)
 		return

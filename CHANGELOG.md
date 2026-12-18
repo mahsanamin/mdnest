@@ -4,6 +4,96 @@ All notable changes to mdnest are documented here.
 
 ---
 
+## v4.8.19: Workspace agents (optional preview), comments from the CLI and MCP, and a table of contents
+
+### Added
+
+- **Workspace agents** *(optional preview: `ENABLE_AGENTS`)*. A workspace
+  admin creates named agents in the toolbar's **Agent Den**. Each agent is a
+  note under `Agents/` with a job, a mascot, one to five knowledge folders and
+  a run mode. Anyone who can read the workspace calls one with `@Handle` in a
+  chat, or asks it in a private chat about selected text. With the flag off,
+  mdnest registers no agent routes, loads no agent UI code and calls no AI
+  provider. See [docs/agents-global.md](docs/agents-global.md).
+  - **Three run modes.** Manual shows a prompt to copy into your own AI tool.
+    Login runs the Claude CLI on a host you start with `mdnest agent serve`.
+    OpenRouter makes the call from the server with a key and a model list that
+    the install owner sets. In OpenRouter mode, note text, the agent's job and
+    memory, and recent chat messages are sent to the configured provider.
+  - **An agent reads only its knowledge folders**, and only the notes the
+    person asking can read. In Login mode Claude searches a temporary copy of
+    those notes and can reach nothing else on the machine: no shell, no web,
+    no file changes. The other modes get the best matching notes in the
+    request.
+  - **Calls do not hang.** A call that fails, times out or has no runner gets
+    a message in the chat. Calls queue per agent, `@all` gets one answer, and
+    agents hand off to each other at most 3 times per message.
+  - **Notes change only on a plain request.** An agent with `can-write` can
+    create or edit one named note in its folders when a person asks for it in
+    the web app and may write there. It cannot delete or move notes. "Remember
+    ..." adds one fact to the agent's memory.
+  - **A trusted runner** *(off by default: `AGENTS_ALLOW_TRUSTED_RUNNERS`)* can
+    run Claude or Codex with the operator's own sign-in and tools. Everyone who
+    can call the agent then acts with that user's access to the machine.
+  - `mdnest agent list|show|serve|install-service` and the MCP tool
+    `list_agents`. The chat header's **Agents** panel lists who is taking part,
+    and `mdnest chat join` lets a session join a chat with a job.
+  - Known limits: an answer can quote a note that other readers of the chat
+    cannot open, everyone who can use an agent can read its job and memory,
+    and a note written by an agent can hold an image from another website.
+    Login mode was tested with Claude on macOS only.
+- **Comments from the CLI and MCP** *(needs team setup: `ENABLE_LIVE_COLLAB`)*.
+  `mdnest comment list|add|edit|resolve|reopen|delete` and the MCP tools
+  `list_comments`, `add_comment`, `edit_comment`, `resolve_comment` and
+  `delete_comment` read and write the comment threads beside a note, as the
+  signed-in user and with the same rules as the web UI. A comment can quote a
+  passage of the note, cover the whole note, or reply in a thread. See
+  "Comments" in [docs/cli.md](docs/cli.md) and "Comment tools" in
+  [docs/mcp.md](docs/mcp.md).
+- **Table of contents: `[TOC]`.** A line holding only `[TOC]` shows a nested
+  list of links to the note's headings, in the preview and in the Live editor,
+  and keeps up as headings change. A click scrolls to the heading, also the
+  right one of two with the same text. `[TOC:3]` stops at level 3. The file
+  keeps the literal `[TOC]` line. See "Table of contents" in
+  [docs/user-guide.md](docs/user-guide.md).
+- **Outline side panel.** The toolbar's Outline button lists the open note's
+  headings in the side panel. A click scrolls to one, and the section being
+  read is highlighted as you scroll. Offered where the side panel fits, not on
+  a phone. See "Outline" in [docs/user-guide.md](docs/user-guide.md).
+
+### Fixed
+
+- **Agents: an answer no longer loads images from other websites**
+  *(optional: `ENABLE_AGENTS`)*. The server stores them as plain links. Images
+  in the workspace and `gif:` images still show.
+- **Agents: a question never changes a note or an agent's memory**
+  *(optional: `ENABLE_AGENTS`)*. "update me on Shared/plan.md" counted as a
+  request to edit. Now the message must plainly ask for the change, an edit
+  must name the note, and the agent can change only that note. The server adds
+  a line to the reply that names the changed note, or says that nothing was
+  changed and why. Messages from the CLI or an API token still can not ask for
+  a change, and the reply now says so. See
+  [docs/agents-global.md](docs/agents-global.md).
+- **Agents: only people who manage agents can add a definition**, also while a
+  folder is being moved into `Agents/` *(optional: `ENABLE_AGENTS`)*. A save or
+  move that could add one at that moment answers `409`; try again.
+- **Agents: note links without the workspace name open**
+  *(optional: `ENABLE_AGENTS`)*. The server completes the link when exactly one
+  note matches.
+- **Private chats: a new chat does not keep the members of a deleted one**
+  *(needs team setup)*. A private chat made at the path of a deleted private
+  chat could still be read by the old chat's members.
+- **vite 6.4.6** (from 6.4.5), for the critical advisory GHSA-p4f5-76q4-ffq7 in
+  its dev server. vite only builds the web app and runs it in development.
+- **Comments: the server applies the web UI's delete rule.** The web UI offers
+  Delete only to a comment's author and to admins, but `DELETE /api/comments`
+  accepted it from anyone who could read the note. It now answers `403` to
+  everyone else.
+- **Comments: replies always land in their thread.** A reply to a reply, or to
+  a deleted comment, was saved but never shown. A reply now goes to its
+  thread's first comment (`404` when there is none), and resolving a reply
+  resolves its thread.
+
 ## v4.8.18: MCP clients stay signed in, Helm under Pod Security restricted, and a Critical cross-spawn fix
 
 ### Added
