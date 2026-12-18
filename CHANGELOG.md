@@ -4,10 +4,44 @@ All notable changes to mdnest are documented here.
 
 ---
 
-## v4.8.19 (in progress)
+## v4.8.19: Workspace agents (optional preview), comments from the CLI and MCP, and a table of contents
 
 ### Added
 
+- **Workspace agents** *(optional preview: `ENABLE_AGENTS`)*. A workspace
+  admin creates named agents in the toolbar's **Agent Den**. Each agent is a
+  note under `Agents/` with a job, a mascot, one to five knowledge folders and
+  a run mode. Anyone who can read the workspace calls one with `@Handle` in a
+  chat, or asks it in a private chat about selected text. With the flag off,
+  mdnest registers no agent routes, loads no agent UI code and calls no AI
+  provider. See [docs/agents-global.md](docs/agents-global.md).
+  - **Three run modes.** Manual shows a prompt to copy into your own AI tool.
+    Login runs the Claude CLI on a host you start with `mdnest agent serve`.
+    OpenRouter makes the call from the server with a key and a model list that
+    the install owner sets. In OpenRouter mode, note text, the agent's job and
+    memory, and recent chat messages are sent to the configured provider.
+  - **An agent reads only its knowledge folders**, and only the notes the
+    person asking can read. In Login mode Claude searches a temporary copy of
+    those notes and can reach nothing else on the machine: no shell, no web,
+    no file changes. The other modes get the best matching notes in the
+    request.
+  - **Calls do not hang.** A call that fails, times out or has no runner gets
+    a message in the chat. Calls queue per agent, `@all` gets one answer, and
+    agents hand off to each other at most 3 times per message.
+  - **Notes change only on a plain request.** An agent with `can-write` can
+    create or edit one named note in its folders when a person asks for it in
+    the web app and may write there. It cannot delete or move notes. "Remember
+    ..." adds one fact to the agent's memory.
+  - **A trusted runner** *(off by default: `AGENTS_ALLOW_TRUSTED_RUNNERS`)* can
+    run Claude or Codex with the operator's own sign-in and tools. Everyone who
+    can call the agent then acts with that user's access to the machine.
+  - `mdnest agent list|show|serve|install-service` and the MCP tool
+    `list_agents`. The chat header's **Agents** panel lists who is taking part,
+    and `mdnest chat join` lets a session join a chat with a job.
+  - Known limits: an answer can quote a note that other readers of the chat
+    cannot open, everyone who can use an agent can read its job and memory,
+    and a note written by an agent can hold an image from another website.
+    Login mode was tested with Claude on macOS only.
 - **Comments from the CLI and MCP** *(needs team setup: `ENABLE_LIVE_COLLAB`)*.
   `mdnest comment list|add|edit|resolve|reopen|delete` and the MCP tools
   `list_comments`, `add_comment`, `edit_comment`, `resolve_comment` and
@@ -63,48 +97,6 @@ All notable changes to mdnest are documented here.
 ## v4.8.18: MCP clients stay signed in, Helm under Pod Security restricted, and a Critical cross-spawn fix
 
 ### Added
-
-- **Named workspace agents (optional, development preview).** Admin-managed
-  definition notes under `Agents/`, a lazy-loaded list and editor opened from
-  the toolbar's Agent Den action (in the ⋯ menu on a phone), chat mention
-  completion and Manual copy-prompt cards. Off by default with `ENABLE_AGENTS`.
-  Every namespace reader can see an agent's prompt and memory. The server
-  protects definitions across note, upload, task, move and copy write paths.
-  `mdnest agent list|show` and MCP `list_agents` expose the catalogue.
-  [docs/agents-global.md](docs/agents-global.md) explains the limits of a copied
-  Manual prompt. Login mode uses an isolated Claude host runner with caller-
-  and runner-scoped context, current-token checks, heartbeats, one-use leases,
-  queue limits, timeout cleanup and thinking/error states. Settings shows the
-  runner status. `agent serve` and `agent install-service` start it on the host.
-  Claude authentication/endpoint environment forwarding is explicit and
-  allowlisted; logs, catalogue and service files show selected names only.
-  An explicit trusted runner can instead use native Claude or Codex with the
-  operator's real HOME, sign-in and normal tools/sandbox/approvals. It is off by
-  default and warns at startup and in the catalogue that every caller must be
-  trusted with the machine's full user access. Restricted defaults are unchanged;
-  Codex needs the trusted opt-in. Read-only callers can ask agents, and Manual calls delegate exactly one reply without
-  granting general write access. OpenRouter mode makes server-side calls with
-  an install-owned env/file key, an exact model allowlist and an optional
-  OpenAI-compatible gateway URL. It limits time, output and per-namespace daily
-  attempts, persists only counters in the secrets volume, refuses redirects and
-  tool calls, and posts safe failure notices. Tests use a fake provider only.
-  In chats, a Manual mention always shows a copy-prompt card and note; `@all`
-  goes to the Coordinator or the first ready agent only; an ask-chat answers
-  only for its own agent; agents may hand off to one other agent, at most 3
-  agent-to-agent turns per human message; and the Agent Den shows each agent's
-  live status. The chat header's **Agents** panel lists who is taking part
-  and offers Workspace agents from the Agent Den or Your session with Job
-  presets, a short `mdnest chat join` prompt and a long-instructions fallback.
-  The new CLI join command reads the chat, saves the place, picks an avatar,
-  saves the job and prints the chat rules. Manual waiting shows only one cue
-  per viewer: a card for the asker, a short chat note for other readers.
-  Selected text in Basic, Live and Preview can open a private ask-chat with its
-  source path and heading. The server reuses one chat per account and agent;
-  exact-file grants are labelled and revocable in Admin. Explicit remember
-  requests can append one fact to the agent's capped Memory section. Managed
-  create/edit proposals need `can-write`, caller write access, knowledge-folder
-  containment and an unchanged read version for edits. Delete and move remain
-  refused, and no model tools are enabled.
 
 - **Helm chart: run under Pod Security "restricted" with a read-only root
   filesystem.** `backend`, `writer`, `frontend` and `mcp` take `extraVolumes`
