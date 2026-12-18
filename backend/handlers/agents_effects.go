@@ -104,28 +104,6 @@ func sameAgentPolicy(a, b Agent) bool {
 	b.blocked = false
 	return reflect.DeepEqual(a, b)
 }
-func agentUserIntent(question string) string {
-	text := strings.TrimSpace(strings.ToLower(question))
-	if strings.HasPrefix(text, "@") {
-		_, text, _ = strings.Cut(text, " ")
-		text = strings.TrimSpace(text)
-	}
-	text = strings.TrimPrefix(text, "please ")
-	return text
-}
-func agentRememberRequested(question string) bool {
-	text := agentUserIntent(question)
-	return text == "remember" || strings.HasPrefix(text, "remember ")
-}
-func agentWriteRequested(question string) bool {
-	text := agentUserIntent(question)
-	for _, verb := range []string{"create", "write", "edit", "update", "save", "append", "change"} {
-		if text == verb || strings.HasPrefix(text, verb+" ") {
-			return true
-		}
-	}
-	return false
-}
 func parseManagedAnswer(raw string) (managedAgentAnswer, error) {
 	text := strings.TrimSpace(raw)
 	if strings.HasPrefix(text, "```json\n") && strings.HasSuffix(text, "\n```") {
@@ -172,6 +150,10 @@ func (h *AgentsHandler) setReadVersions(j *agentCall, versions map[string]string
 	h.runtime.mu.Unlock()
 	j.versions = versions
 }
+
+// applyManagedAnswer makes the one change an answer proposes, if the person
+// asked for it, and returns the text to store in the chat. The server, not the
+// model, says which note was changed.
 func (h *AgentsHandler) applyManagedAnswer(caller *http.Request, j *agentCall, raw string) (string, error) {
 	result, err := parseManagedAnswer(raw)
 	if err != nil {
@@ -185,18 +167,53 @@ func (h *AgentsHandler) applyManagedAnswer(caller *http.Request, j *agentCall, r
 	if result.Memory != "" && j.agent.Mode == "manual" {
 		return "", errors.New("a manual reply cannot add to agent memory")
 	}
+	direct := j.chain.askedBy == "" && !j.test // not a hand-off between agents
+	note := ""
+	if direct && j.agent.Mode != "manual" && !agentCanRemember(j) && agentLooksLikeRemember(j.question) {
+		note = "I did not add anything to my memory. "
+		switch {
+		case !j.chain.human && result.Memory != "":
+			j.refused = agentBlockedNotPerson
+			return "", errors.New("memory was not requested by a person")
+		case !j.chain.human:
+			note += agentBlockedNotPerson
+		case !agentMayTeach(caller, j):
+			note += agentBlockedMemory
+		default:
+			note += "To have me remember something, start your message with: `Remember that`, then the fact, without a question."
+		}
+		result.Memory = ""
+	}
 	if result.Memory != "" && (!agentCanRemember(j) || j.memoryUsed) {
 		return "", errors.New("memory was not requested by the caller")
 	}
 	if len(result.Writes) > 0 {
-		if !j.agent.CanWrite || !agentCanWriteNote(j) {
-			return "", errors.New("a note write was not authorized")
+		if !j.agent.CanWrite {
+			return "", errAgentWriteNotAsked
 		}
-		if err := h.applyAgentWrite(caller, j, result.Writes[0]); err != nil {
+		if note, err = h.agentWriteAllowed(caller, j, result.Writes[0]); err != nil {
 			return "", err
+		}
+		if note == "" {
+			if err := h.applyAgentWrite(caller, j, result.Writes[0]); err != nil {
+				return "", err
+			}
+			j.wrote = result.Writes[0].Path
+			note = "Changed note: " + agentNoteLink(j.ns, j.wrote)
+			if result.Writes[0].Mode == "create" {
+				note = "Created note: " + agentNoteLink(j.ns, j.wrote)
+			}
+		}
+	} else if direct && note == "" && j.agent.CanWrite && !agentCanWriteNote(j) {
+		// A clear request lands here too when no person posted it.
+		if p, yes := agentLooksLikeEdit(j.question); yes || parseAgentWriteRequest(j.question).ok {
+			note = h.agentRefusedRequest(caller, j, p)
 		}
 	}
 	if result.Memory != "" {
+		if !agentMayTeach(caller, j) {
+			j.refused = agentBlockedMemory
+		}
 		if err := h.appendAgentMemory(caller, j, result.Memory); err != nil {
 			return "", err
 		}
@@ -206,7 +223,24 @@ func (h *AgentsHandler) applyManagedAnswer(caller *http.Request, j *agentCall, r
 		}
 		h.runtime.mu.Unlock()
 	}
-	return result.Answer, nil
+	answer := h.cleanAgentAnswer(caller, j.ns, result.Answer)
+	if note != "" {
+		// Above the answer: below it, an open code block would swallow it.
+		answer = note + "\n\n" + answer
+	}
+	return answer, nil
+}
+
+// replyRefused is the reason posted when an answer could not be. If its note
+// change was already saved, nothing else in the chat would tell.
+func (j *agentCall) replyRefused(ns string) string {
+	if j.wrote == "" {
+		if j.refused != "" {
+			return "it did not change anything. " + j.refused
+		}
+		return agentReplyRefused
+	}
+	return "it changed the note " + agentNoteLink(ns, j.wrote) + ", but its reply could not be posted. Open the note to check the change."
 }
 func (h *AgentsHandler) agentWritePath(caller *http.Request, j *agentCall, requested string) (string, error) {
 	p, ok := SafeRelPath(requested)
@@ -387,18 +421,9 @@ func (h *AgentsHandler) appendAgentMemory(caller *http.Request, j *agentCall, fa
 	if !agentCanRemember(j) {
 		return errors.New("memory was not requested")
 	}
-	// Memory goes into every later call of this agent, whoever asks, so the
-	// person asking must be able to change all of its knowledge (or manage
-	// agents). One writable folder would let them plant a fact for the others.
-	roots, err := agentKnowledgeFolders(j.agent.Knowledge)
-	if err != nil {
-		return err
-	}
-	allowed := true
-	for _, root := range roots {
-		allowed = allowed && agentCanWrite(caller, j.ns, root)
-	}
-	if !allowed && !agentAdmin(caller, j.ns) {
+	// One writable folder is not enough: it would let someone plant a fact for
+	// people who read the others.
+	if !agentMayTeach(caller, j) {
 		return errors.New("only someone who can write all of the agent's knowledge folders can add to its memory")
 	}
 	p, ok := SafeRelPath(j.agent.Path)

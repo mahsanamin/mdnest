@@ -308,9 +308,13 @@ func TestAgentsProviderMayAskForNotesOnce(t *testing.T) {
 // must not make that note editable.
 func TestAgentsOnlyNotesSuppliedWholeCanBeEdited(t *testing.T) {
 	for _, tt := range []struct {
-		path string
-		code int
-	}{{"Shared/target.md", 200}, {"Shared/zz-other.md", 403}, {"Shared/long.md", 403}} {
+		path, named string
+		code        int
+	}{
+		{"Shared/target.md", "Shared/target.md", 200},
+		{"Shared/long.md", "Shared/long.md", 403},
+		{"Shared/zz-other.md", "Shared/target.md", 200}, // another note: the answer is posted, the change is not made
+	} {
 		t.Run(tt.path, func(t *testing.T) {
 			ts, caller, runner := runnerFixture(t, "Shared")
 			setWritableAgent(t, ts, "Shared", true)
@@ -323,14 +327,14 @@ func TestAgentsOnlyNotesSuppliedWholeCanBeEdited(t *testing.T) {
 			seedAgent(t, ts, "alpha", "Shared/zz-other.md", "Human text.")
 			ageNote(t, ts, "Shared/zz-other.md", 1000*time.Hour)
 			ageNote(t, ts, "Shared/target.md", 900*time.Hour) // not saved by being new
-			askAgent(t, ts, caller, "Edit the note Shared/target.md")
+			askAgent(t, ts, caller, "Edit the note "+tt.named)
 			call := claimAgent(t, ts, runner)
 			if code, body := agentNotes(ts, runner, call); code != 200 || !strings.Contains(body, `"editable":true`) || !strings.Contains(body, tt.path) {
 				t.Fatalf("%d %s", code, body)
 			}
 			code, body := agentResult(ts, runner, call, managedAnswer("Done.", "", map[string]string{"path": tt.path, "mode": "edit", "content": "Replaced.\n"}))
-			if code != tt.code {
-				t.Fatalf("%d %s", code, body)
+			if saved := strings.Contains(chatflowFile(t, ts, tt.path), "Replaced."); code != tt.code || saved != (tt.path == "Shared/target.md") {
+				t.Fatalf("%d %s, saved: %v", code, body, saved)
 			}
 		})
 	}

@@ -140,14 +140,32 @@ still enforces that account's grants and protects agent definitions.
 
 Read-only is the default.
 With **Allow creating and editing notes** enabled, a managed Login or OpenRouter
-call can propose one create or edit inside one of its knowledge folders, only when your question
-starts with a write request such as "Create", "Edit" or "Update". Your own
+call can propose one create or edit inside one of its knowledge folders, only when your message
+is a clear request for that:
+
+- It starts with `create`, `write`, `edit`, `update`, `save`, `append` or
+  `change`. The agent's own @mention and a "please" before it are fine.
+- The note comes right after, as in `edit Shared/plan.md and add the new date`
+  or `create a note about the launch`.
+- You post it yourself in the web app. A message from the mdnest CLI, an API
+  token or a joined session never counts, however it is worded.
+- Nothing in it is a question. "update me on Shared/plan.md" and "could you
+  edit Shared/plan.md?" change nothing.
+
+To edit a note, name it: the agent can change that note and no other. If two
+notes have the same name, write the full path. A request that names no note can
+only create a new one. When a message looks like an edit but is not a clear
+request, the reply says that nothing was changed and what to write instead. If
+other words would not help, for example because you have no write access, it
+gives that reason.
+When a note was changed, the reply starts with "Changed note" or "Created note"
+and a link. The server writes that line, not the model. Your own
 account must also be allowed to write that note. The server checks the path,
 policy and content before saving. It never accepts delete, move, chat,
 agent-definition or page-handle changes. An edit must name a note fully supplied
 in that call's request and still have the same read version, so a later human
 edit is not overwritten. A note that was cut, or that Claude only found while
-searching its folder, cannot be edited. Name the note in your question.
+searching its folder, cannot be edited.
 
 A Manual prompt cannot remove the external session's existing token rights.
 Its reply can use the same checked JSON proposal format described in the
@@ -162,6 +180,18 @@ stopped, or the server restarted. Open calls live only in server memory. A
 normal restart (for example `docker restart` or a deploy) posts "the server
 restarted" in each chat with an open call. A crash or `kill -9` of the backend
 loses open calls without a chat message; mention the agent again.
+
+## Images and links in an answer
+
+An image from another website is stored as a plain link in an agent's answer.
+A browser loads an image as soon as the chat opens, and its address could carry
+text from your notes to that website. Images in the workspace and `gif:` images
+still show. HTML in an answer that could load something is shown as text. The
+same happens inside code samples, so an HTML sample can have an extra space
+after a `<`.
+
+If a link to a note leaves out the workspace name, the server completes it when
+exactly one note you can read matches. Otherwise the link stays as it was.
 
 ## Ask about selected text
 
@@ -186,7 +216,7 @@ control and grant that account read access if it must answer in an existing chat
 
 ## Ask an agent to remember
 
-Start a question with **Remember that ...**, for example
+Start a message with **Remember that ...**, without a question in it, for example
 `@ProjectExpert remember that the review is Friday`. The model can propose one
 short fact for its own Memory section. The server appends one line, keeps at most
 8 KB and drops the oldest whole lines first. This works with `can-write: false`;
@@ -199,10 +229,9 @@ An agent's hand-off, a joined session posting under another display name or
 an API token cannot by itself approve a managed create/edit or memory append:
 the original browser-authenticated person must explicitly ask for that kind
 of effect, and the hand-off must also explicitly ask. The server still checks
-`can-write`, the knowledge folders and the caller's current write grant. It
-checks the *kind* of request, not whether the final note path matches the
-person's words exactly, so review the proposed change and keep write grants
-narrow. In trusted runner mode, native host tools have broader access than
+`can-write`, the knowledge folders and the caller's current write grant, and
+that an edit is to the note the person named. It does not judge the new text,
+so review the change and keep write grants narrow. In trusted runner mode, native host tools have broader access than
 these managed proposals; see [Trusted runner](#trusted-runner-explicit-opt-in).
 Memory is visible to every namespace reader, so never ask it to remember secrets.
 The model may decline or omit a proposal; check the saved memory if it matters.

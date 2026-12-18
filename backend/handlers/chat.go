@@ -864,15 +864,12 @@ func (h *ChatHandler) HandleConvert(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		askChat := r.Context().Value(agentSelectionCreateKey{}) != nil
-		if askChat {
-			// A list left by a deleted chat the caller was not in: joining it
-			// would open that chat's history to them.
-			left, err := h.members.Members(ns, "/"+relPath)
-			if err != nil || (len(left) > 0 && !containsInt(left, uc.ID)) {
-				chatJSONError(w, http.StatusConflict, "the ask-chat path belonged to another private chat")
-				return
-			}
+		// A list left by a deleted chat the caller was not in: joining it
+		// would open that chat's history to them.
+		left, err := h.members.Members(ns, "/"+relPath)
+		if err != nil || (len(left) > 0 && !containsInt(left, uc.ID)) {
+			chatJSONError(w, http.StatusConflict, "this path belonged to another private chat; pick another name")
+			return
 		}
 		for _, id := range append([]int{uc.ID}, invite...) {
 			if err := h.members.Add(ns, "/"+relPath, id, uc.ID); err != nil {
@@ -880,7 +877,8 @@ func (h *ChatHandler) HandleConvert(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		if askChat && !h.keepOnlyMembers(ns, "/"+relPath, append([]int{uc.ID}, invite...)) {
+		// The people in a deleted chat are not in the new one at its path.
+		if !h.keepOnlyMembers(ns, "/"+relPath, append([]int{uc.ID}, invite...)) {
 			chatJSONError(w, http.StatusInternalServerError, "failed to make the chat private")
 			return
 		}

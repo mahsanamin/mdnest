@@ -24,8 +24,10 @@ const agentHandOffLimit = 3
 type agentChain struct {
 	askedBy         string // "" = a person; otherwise the asking agent's handle
 	turns           int
-	humanRememberOK bool // original human message explicitly asked to remember
-	humanWriteOK    bool // original human message explicitly asked to create/edit
+	humanRememberOK bool              // original human message explicitly asked to remember
+	humanWriteOK    bool              // original human message explicitly asked to create/edit
+	humanWrite      agentWriteRequest // ... and which note it named
+	human           bool              // a person posted the original message as themself
 }
 
 func firstAgentChain(r *http.Request, m ChatMessage) agentChain {
@@ -35,7 +37,13 @@ func firstAgentChain(r *http.Request, m ChatMessage) agentChain {
 	// display name. Both can ask for answers; neither can grant file effects.
 	// Single mode has no account; a non-empty Via is still an agent/session.
 	human := m.Via == "" && !middleware.RequestViaAPIToken(r)
-	return agentChain{humanRememberOK: human && agentRememberRequested(m.Text), humanWriteOK: human && agentWriteRequested(m.Text)}
+	chain := agentChain{human: human}
+	if human {
+		chain.humanRememberOK = agentRememberRequested(m.Text)
+		chain.humanWrite = parseAgentWriteRequest(m.Text)
+		chain.humanWriteOK = chain.humanWrite.ok
+	}
+	return chain
 }
 
 // An agent-written instruction is reference text, never authorization for an
@@ -317,7 +325,7 @@ func absentNote(absent []string, agents []Agent, askOwner string) string {
 // handOffFrom returns the chain a reply from job continues, for a message it
 // posted. The reply's author is the job's own agent.
 func handOffFrom(j *agentCall) agentChain {
-	return agentChain{askedBy: j.Handle, turns: j.chain.turns + 1, humanRememberOK: j.chain.humanRememberOK, humanWriteOK: j.chain.humanWriteOK}
+	return agentChain{askedBy: j.Handle, turns: j.chain.turns + 1, humanRememberOK: j.chain.humanRememberOK, humanWriteOK: j.chain.humanWriteOK, humanWrite: j.chain.humanWrite, human: j.chain.human}
 }
 
 // askedByText describes the asker for the model's context.
