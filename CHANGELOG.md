@@ -4,6 +4,8 @@ All notable changes to mdnest are documented here.
 
 ---
 
+## v4.8.20 (in progress)
+
 ## v4.8.19: Workspace agents (optional preview), comments from the CLI and MCP, and a table of contents
 
 ### Added
