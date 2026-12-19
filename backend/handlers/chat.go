@@ -37,6 +37,7 @@ import (
 const maxChatMessage = 64 << 10 // 64KB — a message, not a document
 
 type ChatHandler struct {
+	notesFirst           *decisionService
 	store                storage.Storage
 	nsFilter             func(r *http.Request, namespaces []string) []string
 	canRead              func(r *http.Request, ns, path string) bool
@@ -480,8 +481,12 @@ func (h *ChatHandler) appendStructuredMessage(r *http.Request, ns, relPath, labe
 		r, release = h.globalAgents.serviceChatRequest(r, ns, relPath)
 		defer release()
 	}
+	return h.appendChatLocked(r, ns, relPath, label, via, text, options, lockNote(ns, relPath))
+}
+
+// appendChatLocked takes ownership of unlock so notifications run outside the note lock.
+func (h *ChatHandler) appendChatLocked(r *http.Request, ns, relPath, label, via, text string, options chatPostOptions, unlock func()) (ChatDoc, int, string) {
 	ctx := r.Context()
-	unlock := lockNote(ns, relPath)
 	data, err := h.store.ReadFile(ctx, ns, relPath)
 	if errors.Is(err, storage.ErrNotExist) {
 		unlock()

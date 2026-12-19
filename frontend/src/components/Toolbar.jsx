@@ -36,7 +36,7 @@ const PANEL_ICONS = {
   ),
 };
 
-function Toolbar({ currentPath, onToggleSidebar, onRevealInTree, onChangePassword, onManageUsers, onRename, onDelete, viewMode, onViewModeChange, editorMode, onEditorModeChange, onRefresh, wsStatus, commentCount, onToggleComments, onSetBoardActive, boardActive, onSetChatsActive, chatsActive, chatsBackLabel, marpLocked, liveLockReason, basicLockReason, mobileView, onMobileViewChange, drawingDoc, drawingSource, onDrawingSourceChange, theme, onToggleTheme, presence, approvalCount = 0, onShowApprovals, pageActive = false, pagesActive = false, panelButtons, onOpenAgents, agentsNamespace }) {
+function Toolbar({ notesFirst, currentPath, onToggleSidebar, onRevealInTree, onChangePassword, onManageUsers, onRename, onDelete, viewMode, onViewModeChange, editorMode, onEditorModeChange, onRefresh, wsStatus, commentCount, onToggleComments, onSetBoardActive, boardActive, onSetChatsActive, chatsActive, chatsBackLabel, marpLocked, liveLockReason, basicLockReason, mobileView, onMobileViewChange, drawingDoc, drawingSource, onDrawingSourceChange, theme, onToggleTheme, presence, approvalCount = 0, onShowApprovals, pageActive = false, pagesActive = false, panelButtons, onOpenAgents, agentsNamespace }) {
   const [refreshing, setRefreshing] = useState(false);
   // Phone overflow menu. On a phone the bar keeps only what is used per note
   // (sidebar, filename, comments, the mode switch); every other control lives
@@ -158,7 +158,7 @@ function Toolbar({ currentPath, onToggleSidebar, onRevealInTree, onChangePasswor
       )}
       </div>
 
-      {showEditorToggle && (
+      {showEditorToggle && (!notesFirst || drawingDoc) && (
         <div className="editor-mode-toggle">
           {/* A drawing is still a markdown file, so the toggle offers its two
               real views: the canvas, or the source behind it. Live is not one
@@ -267,7 +267,22 @@ function Toolbar({ currentPath, onToggleSidebar, onRevealInTree, onChangePasswor
           never get trapped in a mode that crashed on the previous file. The
           buttons just mutate the persisted preference; they take effect
           when the next file is opened. */}
-      {onViewModeChange && (
+      {notesFirst && !drawingDoc && !boardActive && !chatsActive && onEditorModeChange && (
+        <select className="nf-mode" aria-label="Note mode" data-testid="nf-mode"
+          value={mobilePreview || (!onMobileViewChange && viewMode === 'preview') ? 'preview' : editorMode}
+          onChange={e => {
+            const mode = e.target.value;
+            const view = mode === 'preview' ? 'preview' : 'editor';
+            if (onMobileViewChange) onMobileViewChange(view);
+            else onViewModeChange?.(view);
+            if (view === 'editor') onEditorModeChange(mode);
+          }}>
+          <option value="basic" disabled={!!basicLockReason} title={basicLockReason || undefined}>Basic</option>
+          <option value="live" disabled={marpLocked} title={liveLockReason || undefined}>Live</option>
+          <option value="preview">Preview</option>
+        </select>
+      )}
+      {!notesFirst && onViewModeChange && (
         <div className="toolbar-view-toggle">
           <button
             className={viewMode === 'editor' ? 'active' : ''}

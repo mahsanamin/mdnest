@@ -5,6 +5,7 @@ import Login from './components/Login.jsx';
 import LoginFirebase from './components/LoginFirebase.jsx';
 import LoginSSO from './components/LoginSSO.jsx';
 import LoginDev from './components/LoginDev.jsx';
+import NoteActions, { readPassage } from './components/NoteActions.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import Toolbar from './components/Toolbar.jsx';
 import { lazy, Suspense } from 'react';
@@ -554,6 +555,30 @@ function App() {
   // not registered at all, so the button must not be offered.
   const taskBoardEnabled = !!appConfig?.taskBoard;
   const chatEnabled = !!appConfig?.chat;
+  const preferenceKey = chatEnabled && appConfig?.notesFirst && (!isMulti || userInfo?.username)
+    ? 'mdnest_notes_first:' + JSON.stringify(isMulti ? userInfo.username : null) : null;
+  const [preference, setPreference] = useState(null);
+  const notesFirst = authenticated && !!preferenceKey && (preference?.key === preferenceKey
+    ? preference.enabled
+    : new URLSearchParams(location.search).get('notesFirst') === '1' || localStorage.getItem(preferenceKey) === '1');
+  const [chatList, setChatList] = useState(false);
+  const [discussion, setDiscussion] = useState(null);
+  const [quote, setQuote] = useState(null);
+  const [returnRoom, setReturnRoom] = useState(false);
+  const room = notesFirst && discussion?.ns === selectedNs && discussion?.key === preferenceKey ? discussion.chat : null;
+  const roomShown = !!room && sidePanel === 'discussion';
+  const onePane = isMobile || viewportWidth - sidebarWidth < 700;
+  useEffect(() => {
+    setDiscussion(null);
+    setChatList(false);
+    setReturnRoom(false);
+    setAskSelection(null);
+    setSidePanel(tab => tab === 'discussion' ? 'closed' : tab);
+  }, [notesFirst, preferenceKey, selectedNs, authenticated]);
+  useEffect(() => {
+    setQuote(null);
+    if (notesFirst) setPendingCommentSelection(null);
+  }, [notesFirst, preferenceKey, selectedNs, currentPath, authenticated]);
   const pagesEnabled = !!appConfig?.pages?.enabled;
   // HTML pages live in the tree as handle files (<name>.page.md). With pages
   // on, opening one shows the page in the sandboxed viewer instead of the
@@ -1599,7 +1624,7 @@ function App() {
   // Remember the panel, not the board: the board has a URL, and restoring it
   // from storage as well would let a stale flag fight the address bar.
   useEffect(() => {
-    if (sidePanel === 'board') return;
+    if (sidePanel === 'board' || sidePanel === 'discussion') return;
     localStorage.setItem('mdnest_stickies_open', sidePanel === 'closed' ? '0' : '1');
     if (sidePanel !== 'closed') localStorage.setItem('mdnest_side_panel_tab', sidePanel);
   }, [sidePanel]);
@@ -1895,7 +1920,7 @@ function App() {
     return names;
   }, [loadNamespaces, handleSelectNs, isMulti]);
 
-  const openNote = useCallback(async (path, heading) => {
+  const openNote = useCallback(async (path, heading, fromRoom = false) => {
     if (!selectedNs) return;
     pendingHeadingRef.current = heading || null;
     if (heading && path === currentPath) { scrollToPendingHeading(); return; }
@@ -1908,8 +1933,30 @@ function App() {
     // Write out the previous file's pending edits instead of dropping them.
     // Must happen before getNote(), which replaces the shared etagRef.
     await flushPendingSave();
+    // A link can be followed while a previous save is already in flight.
+    // Keep the old editor on failure, and if typing resumes during the GET.
+    const safeToLeave = () => {
+      if (selectedNsRef.current !== selectedNs || currentPathRef.current !== currentPath) return false;
+      if (pendingSaveRef.current || (!sharedBoundRef.current && contentRef.current != null && contentRef.current !== savedContentRef.current)) {
+        setNotice({ kind: 'error', text: 'Save your changes before opening the link.' });
+        return false;
+      }
+      return true;
+    };
+    if (fromRoom) {
+      await saveChainRef.current;
+      if (!safeToLeave()) return;
+    }
     try {
       const { text, etag } = await getNote(selectedNs, path);
+      if (fromRoom && !safeToLeave()) return;
+      // A tree click on a chat should not replace the active document even
+      // briefly. Opening its raw source from the room is still intentional.
+      if (notesFirst && chatRedirectFor.current === `${selectedNs}/${path}` && isChatDoc(text)) {
+        chatRedirectFrom.current = null;
+        noteLoadedRef.current?.(selectedNs, path, text, true);
+        return;
+      }
       setCurrentPath(path);
       setContent(text);
       setSavedContent(text);
@@ -1925,12 +1972,13 @@ function App() {
         listComments(selectedNs, path).then(setComments).catch(() => setComments([]));
       }
       noteLoadedRef.current?.(selectedNs, path, text);
+      return true;
     } catch (e) {
       if (chatRedirectFor.current === `${selectedNs}/${path}`) chatRedirectFor.current = null;
       if (e.name !== 'PermissionError') console.error('Failed to open note:', e);
       setNotice({ kind: 'error', text: noteOpenError(e, selectedNs, path) });
     }
-  }, [selectedNs, currentPath, scrollToPendingHeading, restoreScrollPosition, commentsEnabled, setLastPath, flushPendingSave, tree]);
+  }, [selectedNs, currentPath, scrollToPendingHeading, restoreScrollPosition, commentsEnabled, setLastPath, flushPendingSave, tree, notesFirst]);
 
   // Stable identity on purpose: this is handed to every task card, which is
   // memoised. An inline arrow here would be a new function on every App
@@ -1957,6 +2005,7 @@ function App() {
     // from the list's right-click menu must leave the open chat alone.
     setOpenChat((cur) => (cur && cur.ns === ns && cur.path === path ? null : cur));
     setDockedChats((m) => withoutChat(m, ns, path));
+    setDiscussion(cur => cur?.ns === ns && cur.chat.path === path ? null : cur);
     return true;
   }, [selectedNs, currentPath, getLastPath, setLastPath, refreshTree]);
 
@@ -2071,7 +2120,7 @@ function App() {
   // Pin button is offered. While full-screen chats are open the docked chat
   // is not shown, so the same chat is never mounted, and polled, twice.
   const chatCanDock = chatEnabled && !isMobile && canDockChat(viewportWidth, sidebarWidth);
-  const chatDocked = sidePanel === 'chat' && chatCanDock && !chatsOpen;
+  const chatDocked = !notesFirst && sidePanel === 'chat' && chatCanDock && !chatsOpen;
   // The Pages tab (HTML pages on): a compact list beside the note. A Pages
   // tab remembered from before pages were turned off shows Stickies.
   const pagesDocked = sidePanel === 'pages' && pagesEnabled && !!selectedNs;
@@ -2102,7 +2151,14 @@ function App() {
         openSidePanel('outline');
       },
     },
-    chatEnabled && {
+    notesFirst && selectedNs ? {
+      id: 'chats', label: 'Chats', title: 'Open workspace chats',
+      active: chatList || roomShown,
+      onClick: () => {
+        setChatList(true);
+        setSidebarVisible(true);
+      },
+    } : chatEnabled && {
       id: 'chats',
       label: 'Chats',
       title: chatsOpen ? 'Close chats' : chatCanDock ? 'Chats, in the side panel' : 'All chats',
@@ -2149,6 +2205,30 @@ function App() {
     setShowComments(false); // comments own the same edge
     setSidePanel(tab);
   }, []);
+  const showDiscussion = useCallback((chat) => {
+    if (!chat) {
+      setSidePanel('closed');
+      setDiscussion(null);
+      setChatList(true);
+      setSidebarVisible(true);
+      return;
+    }
+    if (chat.ns !== selectedNsRef.current) return;
+    setDiscussion({ ns: chat.ns, chat, key: preferenceKey });
+    setSidebarVisible(false);
+    setReturnRoom(false);
+    openSidePanel('discussion');
+  }, [openSidePanel, preferenceKey]);
+
+  // A pasted chat route and the tree's New chat action also use the one room.
+  useEffect(() => {
+    if (!notesFirst || !chatsOpen || !selectedNs || (openChat && openChat.ns !== selectedNs)) return;
+    setChatsOpen(false);
+    setQuote(null);
+    setChatList(true);
+    showDiscussion(openChat);
+  }, [notesFirst, chatsOpen, selectedNs, openChat, showDiscussion]);
+
   // Pin: leave full-screen chats for where you came from, with this chat
   // docked beside it.
   const pinChat = useCallback((chat) => {
@@ -2167,7 +2247,7 @@ function App() {
   // rather than in an effect on `content`: that effect stayed armed when the
   // click reloaded identical text (or the load failed), then fired on the
   // next keystroke.
-  noteLoadedRef.current = (ns, path, text) => {
+  noteLoadedRef.current = (ns, path, text, keepNote = false) => {
     const want = chatRedirectFor.current;
     // Only the load of the note the redirect was armed for may use it up. An
     // earlier load of another note finishing after the click (the note that
@@ -2181,6 +2261,15 @@ function App() {
     chatRedirectDock.current = false;
     if (!chatEnabled || !isChatDoc(text)) return;
     const back = from && !(from.ns === ns && from.path === path) ? from : 'none';
+    if (notesFirst) {
+      showDiscussion({ ns, path });
+      if (!keepNote) {
+        setCurrentPath(null);
+        setContent(null);
+        setSavedContent('');
+      }
+      return;
+    }
     if (dock && chatCanDock) {
       // Pinned mode stays pinned: the new chat takes the panel (opened if it
       // was closed) and the note that was open comes back underneath, as
@@ -2484,29 +2573,14 @@ function App() {
   }, [content, currentPath, selectedNs]);
 
   const handleNoteSelectionMenu = useCallback((e) => {
-    if (!appConfig?.agents?.enabled || !chatEnabled || !currentPath || !selectedNs) return;
+    if ((!notesFirst && !appConfig?.agents?.enabled) || !chatEnabled || !currentPath || !selectedNs) return;
     const surface = editorWrapperRef.current?.contains(e.target) ? editorWrapperRef.current : previewWrapperRef.current?.contains(e.target) ? previewWrapperRef.current : null;
     if (!surface) return;
-    let selection = '', heading = '';
-    if (e.target.matches('.editor-textarea')) {
-      selection = e.target.value.slice(e.target.selectionStart, e.target.selectionEnd);
-      for (const line of e.target.value.slice(0, e.target.selectionStart).split('\n')) {
-        if (/^#{1,6} /.test(line)) heading = line.replace(/^#+\s*/, '');
-      }
-    } else {
-      const selected = window.getSelection();
-      if (!selected?.rangeCount) return;
-      const range = selected.getRangeAt(0);
-      if (!surface.contains(range.startContainer) || !surface.contains(range.endContainer)) return;
-      selection = selected.toString();
-      for (const h of surface.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
-        if (h.contains(range.startContainer) || (h.compareDocumentPosition(range.startContainer) & Node.DOCUMENT_POSITION_FOLLOWING)) heading = h.textContent;
-      }
-    }
-    if (!selection.trim()) return;
+    const passage = readPassage(surface, e.target);
+    if (!passage) return;
     e.preventDefault(); e.stopPropagation();
-    setCtxMenu({ visible: true, x: e.clientX, y: e.clientY, target: { type: 'note-selection', ns: selectedNs, path: currentPath, selection, heading } });
-  }, [appConfig?.agents?.enabled, chatEnabled, currentPath, selectedNs]);
+    setCtxMenu({ visible: true, x: e.clientX, y: e.clientY, target: { type: 'note-selection', ns: selectedNs, path: currentPath, ...passage } });
+  }, [notesFirst, appConfig?.agents?.enabled, chatEnabled, currentPath, selectedNs]);
 
   const handleContextMenu = useCallback((x, y, target) => {
     setCtxMenu({ visible: true, x, y, target });
@@ -2696,7 +2770,19 @@ function App() {
         try { if (await copyPlainText(target.selection) === false) throw new Error('Could not copy the selection.'); }
         catch (e) { setNotice({ kind: 'error', text: e.message }); }
         break;
-      case 'ask-agent': setAskSelection(target); break;
+      case 'discuss':
+        setQuote({ ns: target.ns, path: target.path, text: target.selection });
+        setSidePanel('closed');
+        setShowComments(false);
+        setChatList(true);
+        setSidebarVisible(true);
+        break;
+      case 'comment-selection':
+        setSidePanel('closed');
+        setPendingCommentSelection({ anchorText: target.selection, rangeStart: target.rangeStart, rangeEnd: target.rangeEnd });
+        setShowComments(true);
+        break;
+      case 'ask-agent': setQuote(null); setAskSelection(target); break;
       case 'new-note': await doCreateNote(target); break;
       case 'new-drawing': await doCreateDrawing(target); break;
       case 'new-slides': doCreateSlides(target); break;
@@ -3078,10 +3164,50 @@ function App() {
     />;
   }
 
+  const passageActions = [
+    notesFirst && { action: 'discuss', label: 'Discuss', icon: 'chat', id: 'nf-selection-discuss' },
+    appConfig?.agents?.enabled && { action: 'ask-agent', label: notesFirst ? 'Ask privately' : 'Ask an agent...', icon: 'chat', id: 'nf-private' },
+    notesFirst && commentsEnabled && { action: 'comment-selection', label: 'Comment', icon: 'chat', id: 'nf-comment' },
+  ].filter(Boolean);
+
+  const closeRoom = () => {
+    setSidePanel('closed');
+    setQuote(null);
+    if (!currentPath || (onePane && chatList && !quote)) { setChatList(true); setSidebarVisible(true); }
+  };
+  const openLinkedNote = async (ns, path) => {
+    if (ns !== selectedNs) {
+      setNotice({ kind: 'error', text: 'Open this link from its own workspace.' });
+      return;
+    }
+    if (path !== currentPath && !await openNote(path, null, true)) return;
+    setShowTaskBoard(false);
+    setPagesViewOpen(false);
+    setSidebarVisible(false);
+    if (onePane && roomShown) {
+      setSidePanel('closed');
+      setReturnRoom(true);
+    }
+  };
+  const workspaceChat = (list) => (
+    <ChunkErrorBoundary label="chats" resetKey={selectedNs} onDismiss={list ? () => setChatList(false) : closeRoom}>
+      <Suspense fallback={<div className="editor-loading">Loading chats...</div>}>
+        <ChatView key={preferenceKey + selectedNs} notesFirst docked listOnly={list} roomOnly={!list}
+          ns={selectedNs} namespaces={namespaces} account={isMulti ? userInfo?.username : null}
+          serverAlias={appConfig.serverAlias} agentsEnabled={!!appConfig.agents?.enabled}
+          onOpenAgents={appConfig.agents?.enabled ? openAgents : null}
+          isMobile={onePane} openChat={roomShown ? room : null} onSelectChat={showDiscussion}
+          quote={quote?.ns === selectedNs && quote.path === currentPath ? quote : null}
+          onClearQuote={() => setQuote(null)} onOpenNote={openLinkedNote} onDeleteChat={deleteChat}
+          onClose={list ? () => { setSidebarVisible(false); setChatList(false); setQuote(null); } : closeRoom} />
+      </Suspense>
+    </ChunkErrorBoundary>
+  );
+
   return (
-    <div className={`app${chatsOpen && chatEnabled ? ' app--chats' : ''}`}>
+    <div className={`app${notesFirst ? ' notes-first' : ''}${!notesFirst && chatsOpen && chatEnabled ? ' app--chats' : ''}`}>
       {agentsOpen && appConfig?.agents?.enabled && selectedNs && <ChunkErrorBoundary label="agents" resetKey={selectedNs} onDismiss={closeAgents}><Suspense fallback={<div className="editor-loading">Loading agents...</div>}><Agents key={selectedNs} ns={selectedNs} serverAlias={appConfig?.serverAlias} onClose={closeAgents} onSaved={refreshTree} /></Suspense></ChunkErrorBoundary>}
-      {askSelection && appConfig?.agents?.enabled && chatEnabled && <ChunkErrorBoundary label="ask an agent" resetKey={`${askSelection.ns}/${askSelection.path}`} onDismiss={() => setAskSelection(null)}><Suspense fallback={<div className="editor-loading">Loading agents...</div>}><AskSelection {...askSelection} onClose={() => setAskSelection(null)} onBeforeAsk={flushPendingSave} onAsked={(chat) => { setAskSelection(null); refreshTree(); if (chatCanDock) pinChat(chat); else expandChat(chat); }} /></Suspense></ChunkErrorBoundary>}
+      {askSelection && appConfig?.agents?.enabled && chatEnabled && <ChunkErrorBoundary label="ask an agent" resetKey={`${askSelection.ns}/${askSelection.path}`} onDismiss={() => setAskSelection(null)}><Suspense fallback={<div className="editor-loading">Loading agents...</div>}><AskSelection notesFirst={notesFirst} {...askSelection} onClose={() => setAskSelection(null)} onBeforeAsk={flushPendingSave} onAsked={(chat) => { setAskSelection(null); refreshTree(); if (notesFirst) showDiscussion(chat); else if (chatCanDock) pinChat(chat); else expandChat(chat); }} /></Suspense></ChunkErrorBoundary>}
       {appConfig?.devLoginEnabled && (
         // Small fixed-position warning pill — visible on every
         // authenticated screen but unobtrusive. Hover for the full
@@ -3099,13 +3225,23 @@ function App() {
           </span>
         </div>
       )}
+      {notesFirst && currentPath && !showTaskBoard && !pagesViewShown && !pageHandleActive && !askSelection && !quote && !(onePane && roomShown) && (
+        <NoteActions key={selectedNs + '/' + currentPath} editor={editorWrapperRef} preview={previewWrapperRef}
+          actions={passageActions} onChoose={(action, passage) => handleContextAction(action, { ...passage, ns: selectedNs, path: currentPath })} />
+      )}
       <Sidebar
+        workspaceNav={notesFirst && selectedNs ? {
+          chats: chatList,
+          select: chats => { setChatList(chats); if (!chats) setQuote(null); },
+          list: chatList && (!isMobile || sidebarVisible) ? workspaceChat(true) : null,
+          agents: appConfig.agents?.enabled ? openAgents : null,
+        } : null}
         tree={tree}
         treeLoading={treeLoading}
         // Opening a file hands the create-target back to that file's folder,
         // so it tracks where you actually are rather than the last folder
         // you happened to expand.
-        onSelect={(p) => { setPickedFolder(null); setChatsOpen(false); setPagesViewOpen(false); chatRedirectFor.current = `${selectedNs}/${p}`; chatRedirectDock.current = chatDocked || chatMode === 'pinned'; chatRedirectFrom.current = currentPath ? { ns: selectedNs, path: currentPath } : null; openNote(p); }}
+        onSelect={(p) => { setReturnRoom(false); setPickedFolder(null); setChatsOpen(false); setPagesViewOpen(false); chatRedirectFor.current = `${selectedNs}/${p}`; chatRedirectDock.current = chatDocked || chatMode === 'pinned'; chatRedirectFrom.current = currentPath ? { ns: selectedNs, path: currentPath } : null; openNote(p); }}
         currentPath={currentPath}
         namespaces={namespaces}
         selectedNs={selectedNs}
@@ -3113,7 +3249,7 @@ function App() {
         onContextMenu={handleContextMenu}
         onDrop={canWrite('') ? handleTreeDrop : null}
         visible={sidebarVisible}
-        onClose={() => setSidebarVisible(false)}
+        onClose={() => { setSidebarVisible(false); if (!roomShown) setQuote(null); }}
         userInfo={userInfo}
         onLogout={logout}
         onAdminPanel={isAdmin && isMulti ? () => setShowAdminPanel(true) : null}
@@ -3145,8 +3281,11 @@ function App() {
         pageHandles={pagesEnabled}
         onDropFiles={pagesEnabled ? handleDropFiles : null}
       />
+      {roomShown && !onePane && <div id="nf-draft-preview" />}
       <div
         className="main"
+        inert={roomShown && onePane}
+        hidden={roomShown && !onePane && !currentPath && !showTaskBoard && !pagesViewShown}
         style={
           isMobile ? undefined
             : commentsEnabled && showComments && currentPath ? { marginRight: commentWidth }
@@ -3154,7 +3293,9 @@ function App() {
             : undefined
         }
       >
+        {notesFirst && returnRoom && room && !roomShown && <button className="nf-back" data-testid="nf-back" onClick={() => showDiscussion(room)}>← Back to chat</button>}
         <Toolbar
+          notesFirst={notesFirst}
           // A page has its own bar (title, author, date): the toolbar stops
           // naming the note underneath it and offers nothing that acts on it.
           pageActive={pageHandleActive}
@@ -3164,7 +3305,7 @@ function App() {
           theme={resolvedTheme}
           onToggleTheme={toggleTheme}
           onToggleSidebar={() => setSidebarVisible((v) => !v)}
-          onRevealInTree={revealInTree}
+          onRevealInTree={() => { setChatList(false); revealInTree(); }}
           onChangePassword={() => setShowChangePassword(true)}
           onRename={canWriteCurrent && !pagesViewShown ? handleToolbarRename : null}
           onDelete={canWriteCurrent && !pagesViewShown ? handleToolbarDelete : null}
@@ -3187,7 +3328,7 @@ function App() {
           liveLockReason={chatNoteActive && !marpActive ? 'Disabled for chats — the rich editor would rewrite the chat tag and turn it back into a plain note' : null}
           basicLockReason={sharedForcesLive ? 'Others are editing this note: it stays in Live so everyone edits the same text' : null}
           onSetBoardActive={taskBoardEnabled && selectedNs ? chooseBoardActive : null}
-          onSetChatsActive={chatEnabled ? setChatsActive : null}
+          onSetChatsActive={chatEnabled && !notesFirst ? setChatsActive : null}
           chatsBackLabel={chatsBackLabel}
           approvalCount={approvalsEnabled ? approvals.length + notices.length : 0}
           onShowApprovals={() => setShowApprovals(true)}
@@ -3315,7 +3456,7 @@ function App() {
               <PageView ns={selectedNs} path={currentPath} pageId={(/^page:\s*(\S+)/m.exec(content || '') || [])[1] || ''} />
             </Suspense>
             </ChunkErrorBoundary>
-          ) : chatsOpen && chatEnabled ? (
+          ) : !notesFirst && chatsOpen && chatEnabled ? (
             <ChunkErrorBoundary
               label="chats"
               resetKey="chats"
@@ -3452,7 +3593,7 @@ function App() {
                             ns={selectedNs}
                             currentPath={currentPath}
                             comments={commentsEnabled ? comments : []}
-                            onComment={!commentsEnabled ? null : (sel) => {
+                            onComment={notesFirst || !commentsEnabled ? null : (sel) => {
                               setPendingCommentSelection(sel);
                               setShowComments(true);
                             }}
@@ -3461,6 +3602,7 @@ function App() {
                             wikiIndex={wikiIndex}
                             onHighlightClick={!commentsEnabled ? null : (commentId) => {
                               setShowComments(true);
+                              if (notesFirst) setSidePanel('closed');
                               setHighlightedCommentId(commentId);
                               if (viewMode === 'preview') chooseViewMode('editor');
                             }}
@@ -3547,6 +3689,15 @@ function App() {
       </div>
       {showChangePassword && (
         <Settings
+          notesFirst={notesFirst}
+          onNotesFirst={preferenceKey ? enabled => {
+            setPreference({ key: preferenceKey, enabled });
+            localStorage.setItem(preferenceKey, enabled ? '1' : '0');
+            const url = new URL(location.href);
+            url.searchParams.delete('notesFirst');
+            history.replaceState(history.state, '', url);
+            setSidePanel('closed');
+          } : null}
           onClose={() => setShowChangePassword(false)}
           userProvider={appConfig?.userProvider}
           themePreference={themePreference}
@@ -3676,7 +3827,7 @@ function App() {
         y={ctxMenu.y}
         target={ctxMenu.target}
         title={ctxMenu.target?.type === 'note-selection' ? 'Selected text' : undefined}
-        groups={ctxMenu.target?.type === 'note-selection' ? [[{ action: 'copy-selection', label: 'Copy selection', icon: 'copy' }, { action: 'ask-agent', label: 'Ask an agent...', icon: 'chat' }]] : undefined}
+        groups={ctxMenu.target?.type === 'note-selection' ? [[{ action: 'copy-selection', label: 'Copy selection', icon: 'copy' }, ...passageActions]] : undefined}
         onAction={handleContextAction}
         onClose={handleCloseContextMenu}
         canWrite={canWrite}
@@ -3711,6 +3862,11 @@ function App() {
             setShowReleaseNotes(false);
           }}
         />
+      )}
+      {roomShown && (
+        <aside className={onePane ? 'nf-room nf-full' : 'nf-room'} aria-label="Discussion">
+          {workspaceChat(false)}
+        </aside>
       )}
       {panelShown && (
         <StickiesPanel

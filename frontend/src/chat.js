@@ -436,12 +436,14 @@ export function chatDeleteWarning(title, count) {
 // browsers where storage throws (private windows, blocked site data).
 const memDrafts = new Map();
 
-export function draftKey(ns, path) {
+export function draftKey(ns, path, account) {
+  // Never claim an unowned legacy draft for the first signed-in user.
+  if (account !== undefined) return 'mdnest_room_draft:' + JSON.stringify([account, ns, path]);
   return `mdnest_chat_draft:${ns}/${path}`;
 }
 
-export function loadDraft(ns, path) {
-  const k = draftKey(ns, path);
+export function loadDraft(ns, path, account) {
+  const k = draftKey(ns, path, account);
   try {
     const v = localStorage.getItem(k);
     if (v !== null) return v;
@@ -449,8 +451,8 @@ export function loadDraft(ns, path) {
   return memDrafts.get(k) || '';
 }
 
-export function saveDraft(ns, path, text) {
-  const k = draftKey(ns, path);
+export function saveDraft(ns, path, text, account) {
+  const k = draftKey(ns, path, account);
   if (text) memDrafts.set(k, text); else memDrafts.delete(k);
   try {
     if (text) localStorage.setItem(k, text); else localStorage.removeItem(k);
@@ -466,10 +468,34 @@ export function saveDraft(ns, path, text) {
 // heights for the same messages. null `n` means "at the bottom".
 const scrollSpots = new Map();
 
-export function rememberScroll(ns, path, spot) {
-  scrollSpots.set(`${ns}/${path}`, spot);
+export function rememberScroll(ns, path, spot, account) {
+  scrollSpots.set(draftKey(ns, path, account), spot);
 }
 
-export function recallScroll(ns, path) {
-  return scrollSpots.get(`${ns}/${path}`) || null;
+export function recallScroll(ns, path, account) {
+  return scrollSpots.get(draftKey(ns, path, account)) || null;
+}
+
+// The decision API writes namespace-relative wikilinks. Keep paths as data:
+// opening a citation goes through the same navigation as selecting a note.
+export function roomSources(text, ns) {
+  const paths = new Set();
+  for (const [, path] of (text || '').matchAll(/\[\[([^\[\]\r\n|]+?\.md)(?:\|[^\]\r\n]*)?\]\]/gi)) {
+    if (!path.split('/').some(segment => !segment || segment === '.' || segment === '..')) paths.add(path);
+  }
+  for (const [, href] of (text || '').matchAll(/\]\((#[^)]+)\)/g)) {
+    const path = roomLink(href, ns);
+    if (path) paths.add(path);
+  }
+  return [...paths];
+}
+
+export function roomLink(href, ns) {
+  if (!href?.startsWith('#')) return null;
+  try {
+    const target = decodeURIComponent(href.slice(1));
+    if (!target.startsWith(ns + '/')) return null;
+    const path = target.slice(ns.length + 1);
+    return /\.md$/i.test(path) && !path.split('/').some(p => !p || p === '.' || p === '..') ? path : null;
+  } catch { return null; }
 }

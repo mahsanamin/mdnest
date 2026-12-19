@@ -895,3 +895,117 @@
   font-size: 0.85rem;
 }
 .chat-gone span { flex: 1 1 260px; color: var(--text-secondary); }
+
+/* Notes First keeps one narrow column usable both beside a note and on phones. */
+.nf-room-view { width: 100%; height: 100%; }
+.nf-room-view .chat-list { min-width: 0; overflow-y: auto; }
+.nf-room-view .chat-list-items { min-height: 64px; }
+.nf-room-view .chat-list-header,
+.nf-room-view .chat-room-header { padding: 9px 12px; gap: 5px; flex-wrap: wrap; background: var(--bg); }
+.nf-room-view .chat-room-title { flex: 1 1 82px; }
+.nf-room-view .chat-room-path { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nf-room-view .chat-room { background: var(--surface); font-size: 0.86rem; line-height: 1.5; }
+.nf-room-view .chat-messages { width: 100%; max-width: 710px; margin: 0 auto; box-sizing: border-box; }
+.nf-room-view .chat-messages .chat-msg { align-self: stretch; align-items: flex-start; max-width: 100%; min-width: 0; padding-left: 37px; }
+.nf-room-view .chat-msg.first { margin-top: 18px; }
+.nf-room-view .chat-msg-meta { position: relative; flex-wrap: wrap; }
+.nf-room-view .chat-msg-meta > :first-child { position: absolute; left: -37px; top: 0; width: 28px; height: 28px; }
+.nf-room-view .chat-msg .chat-bubble { background: transparent; border: 0; padding: 4px 0; font-size: inherit; overflow-x: auto; }
+.nf-room-view .chat-bubble blockquote,
+.nf-room-view .nf-card blockquote {
+  background: var(--accent-wash);
+  border-left: 3px solid var(--accent);
+  border-radius: 0 8px 8px 0;
+  margin: 5px 0;
+  padding: 12px;
+  white-space: pre-wrap;
+}
+.nf-room-view .nf-card blockquote b { display: block; color: var(--accent); margin-bottom: 5px; }
+.nf-room-view .nf-links,
+.nf-room-view .nf-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.nf-room-view .nf-links button { color: var(--accent); background: none; border: none; font: inherit; font-size: 0.78rem; cursor: pointer; padding: 3px 0; overflow-wrap: anywhere; }
+.nf-room-view .nf-links button:hover { text-decoration: underline; }
+.nf-room-view .nf-info {
+  background: var(--accent-wash);
+  color: var(--text-secondary);
+  padding: 12px 14px;
+  border-radius: 10px;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+.nf-room-view .nf-card {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 0 1 auto;
+  min-width: 0;
+  width: min(660px, 94%);
+  max-height: 80%;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  margin: 10px auto 14px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+}
+.nf-room-view .nf-card > * { flex-shrink: 0; min-width: 0; }
+.nf-room-view .nf-card h3,
+.nf-room-view .nf-card p { margin: 0; }
+.nf-room-view .nf-card textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 52px;
+  max-height: 36vh;
+  resize: vertical;
+  background: var(--bg);
+  color: var(--text);
+  border: none;
+  font: inherit;
+}
+.nf-room-view .nf-card .chat-input { display: block; margin-top: 4px; width: 100%; box-sizing: border-box; }
+.nf-room-view .nf-guide { display: flex; align-items: flex-start; gap: 8px; }
+.nf-room-view .nf-buttons .chat-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 38px; flex: 1 auto; border-radius: 8px; }
+.nf-room-view .nf-card .chat-btn { white-space: normal; overflow-wrap: anywhere; }
+.nf-room-view .nf-decision { flex: 1 1 auto; max-height: none; }
+.nf-room-view .nf-decision textarea { min-height: 180px; flex: 1 0 auto; font-family: monospace; border: 1px solid var(--border); padding: 10px; }
+.nf-room-view .nf-decision pre { white-space: pre-wrap; margin: 0; }
+.nf-room-view .nf-decision .nf-buttons { margin-top: auto; }
+.nf-room-view .chat-room:has(.nf-decision) .chat-messages-wrap { display: none; }
+@media (max-width: 768px) {
+  .nf-room-view .nf-buttons .chat-btn { min-height: 44px; }
+  .nf-room-view .nf-card textarea, .nf-room-view .nf-card .chat-input { font-size: 16px; }
+}
+.nf-room-view .chat-room-header { min-height: 56px; box-sizing: border-box; padding-inline: 16px; }
+.nf-room-view .chat-room-header .chat-btn,
+.nf-room-view .chat-list-header .chat-btn-icon {
+  background: transparent;
+  border-color: transparent;
+  border-radius: 7px;
+  padding: 6px;
+  color: var(--text-secondary);
+}
+.nf-room-view .chat-room-header .chat-btn:hover,
+.nf-room-view .chat-list-header .chat-btn-icon:hover { color: var(--accent); background: var(--accent-wash); }
+.nf-room-view .chat-back { font-size: 18px; }
+.nf-room-view .chat-room-title h2 { font-size: 15px; }
+.nf-room-view .chat-list > .nf-info { margin: 8px 12px; line-height: 1.5; }
+.nf-room-view .chat-list > .nf-info p { margin-block: 6px; }
+.nf-room-view .chat-bubble blockquote { white-space: normal; }
+.nf-room-view .chat-bubble blockquote p { margin: 0; }
+.nf-room-view .chat-bubble h1 { font-size: 1.3em; }
+.nf-room-view .chat-bubble h2 { font-size: 1.12em; }
+.nf-room-view .chat-bubble h3 { font-size: 1em; }
+.nf-room-view .nf-revision {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  margin-top: 12px;
+  color: var(--accent);
+}
+.nf-room-view .nf-buttons button:not(.chat-btn-primary) { background: transparent; }
+.nf-room-view .nf-buttons button:not(.chat-btn-primary):hover { background: var(--accent-wash); }
+.nf-room-view .nf-card textarea { padding: 7px; border-radius: 6px; }
+.nf-room-view .nf-card summary { color: var(--accent); cursor: pointer; }
+.nf-room-view .nf-card .nf-info p { margin-top: 10px; }

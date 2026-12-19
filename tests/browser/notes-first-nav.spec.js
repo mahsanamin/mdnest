@@ -1,0 +1,30 @@
+import { test, expect } from '@playwright/test';
+
+test('Notes First preserves the file filter and editor when switching tabs', async ({ page }) => {
+  await page.goto('/');
+  const config = await page.evaluate(async () => (await fetch('/api/config')).json());
+  test.skip(!config.notesFirst || !config.chat, 'Requires Notes First and chat');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.fill('input[name=username]', process.env.MDNEST_USER || 'e2e');
+  await page.fill('input[name=password]', process.env.MDNEST_PASSWORD || 'e2epass123');
+  await page.click('button:has-text("Sign in")');
+  await expect(page.locator('.ns-label, .ns-select')).toBeVisible();
+  const ns = process.env.MDNEST_TEST_NS || 'testing_workspace';
+  const file = process.env.MDNEST_SEED_FILE || 'e2e-seed.md';
+  await page.goto(`/?notesFirst=1#${ns}/${file}`);
+  await page.getByTestId('nf-mode').selectOption('basic');
+  const editor = page.locator('.editor-textarea');
+  await expect(editor).toBeVisible();
+  const original = await editor.elementHandle();
+  const search = page.locator('.sidebar-search input');
+  await search.fill(file);
+  await page.getByTestId('nf-chats').click();
+  await expect(search).toBeHidden();
+  await expect(page.locator('.chat-list')).toHaveCount(1);
+  await page.getByTestId('nf-files').click();
+  await expect(search).toHaveValue(file);
+  expect(await original.evaluate(node => node.isConnected)).toBe(true);
+  await editor.selectText();
+  await page.getByTestId('nf-selection-discuss').click();
+  await expect(page.locator('.chat-list')).toContainText('Discuss a passage');
+});

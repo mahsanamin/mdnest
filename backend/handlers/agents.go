@@ -61,6 +61,7 @@ type AgentsHandler struct {
 	// allowTrusted is AGENTS_ALLOW_TRUSTED_RUNNERS: only the install owner may
 	// let a runner use the host's normal CLI tools and home folder.
 	allowTrusted bool
+	guideBusy    sync.Map   // one explicit Guide request per namespace and handle
 	mutation     sync.Mutex // serializes definition changes with folder moves and secondary writers
 	arrivals     agentArrivals
 }

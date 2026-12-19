@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { copyPlainText } from '../mermaid-text.js';
-import { listAgents, saveAgent, askAgent, askSelection, startAgentTest, readAgentTest, openAskChat } from './agentsApi.js';
+import { listAgents, saveAgent, askAgent, askSelection, selectionAudience, startAgentTest, readAgentTest, openAskChat } from './agentsApi.js';
 import { getTree } from '../api.js';
 import { agentNote, manualPrompt, agentCallView, agentTargets, agentStatusLine, knowledgeFolders, knowledgeOptions, splitKnowledge, joinKnowledge, addKnowledge, knowledgeWarning, searchesNotes, noteCount, plainReason, questionFor, CLAUDE_MODELS, claudeModelProblem, claudeModelWarning, serveCommand } from './agents.js';
 import { mascots, mascotStates } from './mascots/index.js';
@@ -175,13 +175,26 @@ export function AgentsSettings({ ns, serverAlias }) {
   </section>;
 }
 
-export function AskSelection({ ns, path, selection, heading, onBeforeAsk, onAsked, onClose }) {
+export function AskSelection({ ns, path, selection, heading, onBeforeAsk, onAsked, onClose, notesFirst = false }) {
   const [data, setData] = useState(null);
   const [handle, setHandle] = useState('');
   const [question, setQuestion] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const dialog = useRef(null);
+  const [audience, setAudience] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!notesFirst || !handle) return;
+    let active = true;
+    setAudience(null);
+    setError('');
+    selectionAudience(ns, path, handle).then((accounts) => {
+      if (active) setAudience({ ns, path, handle, accounts });
+    }).catch((e) => { if (active) setError(e.message); });
+    return () => { active = false; };
+  }, [ns, path, handle, notesFirst, attempt]);
+  const accounts = audience && audience.ns === ns && audience.path === path && audience.handle === handle ? audience.accounts : null;
   useEffect(() => {
     let active = true;
     listAgents(ns).then((value) => { if (active) { setData(value); setHandle(value.agents.find((a) => a.runnable)?.handle || ''); } }).catch((e) => { if (active) setError(e.message); });
@@ -200,24 +213,29 @@ export function AskSelection({ ns, path, selection, heading, onBeforeAsk, onAske
   const ask = async (e) => {
     e.preventDefault(); setBusy(true); setError('');
     try {
+      if (notesFirst && !accounts) return;
       await onBeforeAsk();
-      const result = await askSelection(ns, path, handle, selection, heading || '', question);
+      const result = await askSelection(ns, path, handle, selection, heading || '', question, notesFirst ? accounts : undefined);
       onAsked(result.chat);
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
   };
   return <div className="agents-backdrop"><section className="agents-dialog" role="dialog" aria-modal="true" aria-labelledby="ask-selection-title" tabIndex={-1} ref={dialog} onKeyDown={keyDown}>
-    <header><h2 id="ask-selection-title">Ask an agent</h2><button className="agents-btn" disabled={busy} onClick={onClose}>Close</button></header>
+    <header><h2 id="ask-selection-title">{notesFirst ? 'Ask privately' : 'Ask an agent'}</h2><button className="agents-btn" disabled={busy} onClick={onClose}>Close</button></header>
     <p className="agent-selection-source">{path}{heading ? ` (${heading})` : ''}</p>
     <pre className="agent-selection-quote">{selection}</pre>
-    <p>This opens your private ask-chat for this agent. A new Login chat also includes the connected runner accounts so they can answer. The selected text is shared in that chat.</p>
+    {notesFirst ? <>
+      <p>This sends the passage and your question to your private chat with this agent. No shared discussion is copied.</p>
+      {handle && <p role="status">{accounts ? (accounts.length ? `Runner accounts with access: ${accounts.map((u) => u.username).join(', ')}` : 'Only your account has access to this chat.') : !error && 'Checking access...'}</p>}
+      {error && handle && <button type="button" className="agents-btn" onClick={() => setAttempt((i) => i + 1)}>Check access again</button>}
+    </> : <p>This opens your private ask-chat for this agent. A new Login chat also includes the connected runner accounts so they can answer. The selected text is shared in that chat.</p>}
     {error && <p className="agents-error" role="alert">{error}</p>}
     {!data && !error && <p role="status">Loading agents...</p>}
     {data && <form onSubmit={ask}>
       <label>Agent<select value={handle} required disabled={busy} onChange={(e) => setHandle(e.target.value)}><option value="" disabled>Choose an agent</option>{data.agents.map((a) => <option key={a.handle} value={a.handle} disabled={!a.runnable}>@{a.handle} ({a.mode || 'off'}){a.runnable ? '' : `: ${plainReason(a.whyNot)}`}</option>)}</select></label>
       {!data.agents.some((a) => a.runnable) && <p>No agents are ready. Ask a workspace admin to enable one or connect its runner.</p>}
       <label>Question<textarea rows={4} required maxLength={8192} value={question} disabled={busy} onChange={(e) => setQuestion(e.target.value)} /></label>
-      <footer><button type="button" className="agents-btn" disabled={busy} onClick={onClose}>Cancel</button><button className="agents-btn agents-primary" disabled={busy || !handle || !question.trim()}>{busy ? 'Asking...' : 'Ask'}</button></footer>
+      <footer><button type="button" className="agents-btn" disabled={busy} onClick={onClose}>Cancel</button><button className="agents-btn agents-primary" disabled={busy || !handle || !question.trim() || (notesFirst && !accounts)}>{busy ? 'Asking...' : 'Ask'}</button></footer>
     </form>}
   </section></div>;
 }

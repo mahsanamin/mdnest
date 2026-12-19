@@ -17,6 +17,42 @@ app role (`MDNEST_ROLE=app`, the HA Helm setup): posts are serialised inside
 one backend process, which cannot stop two replicas appending at once, so
 chat stays off there unless you set `ENABLE_CHAT=true`.
 
+## Notes First (optional preview)
+
+On a single backend with local files, enable chat and set
+`ENABLE_NOTES_FIRST=true`. Each person can turn **Notes First** on or off in
+**Settings > Appearance** in their browser. Open `/?notesFirst=1` to try it.
+The Files and Chats tabs share one sidebar. Pin a room to keep it in the list.
+Open it beside a note to read both. On a phone, use Back to return to the note.
+
+Select a passage and choose **Discuss**. Pick a room or start a new one.
+With team accounts, a new room for a quotation is invite only. Check the
+excerpt and audience before sending. Everyone in the room must be able to
+read the original note. If the saved text has changed, select it again.
+**Comment** appears when comments are available. **Ask privately** uses your
+private chat with the selected agent and shows any runner accounts with access.
+
+In a regular room, **Reply to team** sends a message without calling a model,
+even if it mentions an agent. For an answer, choose **Ask an agent**, pick one
+read-only OpenRouter agent and add up to six notes from its knowledge folders.
+This needs an administrator to configure agents and a model. The provider
+receives recent room messages, the agent prompt and memory, the question and
+the selected notes. The room must have access to those files. The question
+and answer appear together on success. A changed discussion or revoked access
+can stop the request. You can still send your question to people.
+
+Choose **Edit as draft** on a message or **New draft**. Posting a revision
+shares the Markdown and sources with the room. Pick an existing folder and
+an unused filename. **Review save** checks who can read the file. The file
+cannot have a wider audience than the room. **Create note** saves only the
+draft and its sources. **Share link** is a separate step and requires all
+room members to have access to the new note.
+
+Keep the review open to retry a save or link post. Confirmations expire after
+30 minutes and do not survive a server restart. If a confirmation expires,
+check Files for the note before starting another review. The filesystem must
+support hard links. This preview does not support the multi-replica app role.
+
 ## Optional local coordination
 
 The [CLI guide](cli.md#optional-local-chat-workers) describes structured messages,

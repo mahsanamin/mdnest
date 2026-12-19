@@ -829,6 +829,12 @@ func main() {
 	configHandler.SetMarpThemes(enableMarpThemes)
 	configHandler.SetExcalidraw(enableExcalidraw)
 	configHandler.SetChat(enableChat)
+	// Decisions rely on the same in-process note locks as chat posts.
+	notesFirst := enableChat && env("ENABLE_NOTES_FIRST", "false") == "true" && env("MDNEST_ROLE", "single") != "app"
+	configHandler.SetNotesFirst(notesFirst)
+	if notesFirst {
+		chatHandler.SetNotesFirst(absNotesDir, grantStore, nsAdminStore, groupStore)
+	}
 	configHandler.SetAgents(agentsHandler)
 	configHandler.SetAgentApprovals(enableApprovals)
 	configHandler.SetDefaultTheme(env("DEFAULT_THEME", "auto"))
@@ -1058,6 +1064,7 @@ func main() {
 	}
 	if enableChat {
 		routes.chat = chatHandler
+		routes.notesFirst = notesFirst
 	}
 	if enableCollab {
 		routes.ws = handlers.NewWSHandler(collabHub, jwtSecret, perms)

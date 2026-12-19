@@ -7491,3 +7491,137 @@ body.sidebar-resizing iframe {
     transition: none;
   }
 }
+
+/* Notes First keeps the tree mounted across tab changes, including its
+   scroll container, search input and expanded folders. */
+.nf-tabs, .nf-actions {
+  display: flex;
+  gap: 3px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.nf-tabs { margin: 12px; }
+.nf-tabs button, .nf-actions button, .nf-den, .nf-mode, .nf-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.nf-tabs button { flex: 1; }
+.nf-tabs button[aria-pressed=true] {
+  color: var(--accent);
+  background: var(--bg);
+  box-shadow: 0 1px 4px var(--border);
+}
+.notes-first .sidebar-tree-controls[hidden],
+.nf-list ~ :is(.sidebar-search, .sidebar-actions, .sidebar-tree, .sync-status-bar, .search-status, .search-results) { display: none; }
+.nf-list, .nf-room {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.nf-list { flex: 1; }
+.nf-room {
+  width: clamp(330px, 34vw, 540px);
+  border-left: 1px solid var(--border);
+  background: var(--bg);
+}
+.nf-room.nf-full { position: fixed; inset: 0; width: auto; z-index: 6000; }
+.nf-den { justify-content: flex-start; margin: 6px 10px; }
+.nf-mode { padding-inline: 4px; color: var(--text); background: var(--bg); }
+.nf-back, .nf-actions button:hover, .nf-den:hover, .nf-tabs button:hover {
+  background: var(--accent-wash);
+  color: var(--accent);
+}
+.nf-actions {
+  position: fixed;
+  z-index: 1000;
+  background: var(--bg);
+  box-shadow: 0 4px 16px var(--border);
+  border: 1px solid var(--border);
+  max-width: calc(100vw - 8px);
+}
+.nf-actions button:first-child { background: var(--accent); color: var(--text-inverse); }
+.nf-setting { display: flex; gap: 8px; margin: 18px 0; }
+.notes-first .toolbar-more-menu button.more-view { display: flex; }
+@media (max-width: 768px) {
+  .nf-actions button { padding: 10px 7px; }
+  .nf-tabs button { min-height: 40px; }
+}
+.notes-first .main[hidden] { display: none; }
+.notes-first .main[hidden] ~ .nf-room { flex: 1; }
+.notes-first .download-bar { z-index: 8500; }
+.nf-sidebar-back { display: none; }
+.notes-first .toolbar-den-btn { display: none; }
+.notes-first .toolbar .toolbar-panel-chats {
+  color: var(--accent);
+  background: var(--accent-wash);
+}
+@media (max-width: 768px) {
+  .nf-mode { order: 3; min-height: 40px; }
+  .nf-sidebar-back {
+    display: block;
+    min-width: 40px;
+    min-height: 40px;
+    background: transparent;
+    color: var(--text);
+    border: 0;
+    font-size: 20px;
+  }
+}
+
+/* The review takes the note's place without unmounting the editor. */
+#nf-draft-preview:empty,
+#nf-draft-preview:not(:empty) + .main { display: none; }
+#nf-draft-preview {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  background: var(--bg);
+  color: var(--text);
+}
+#nf-draft-preview header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 56px;
+  padding-inline: 20px;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+#nf-draft-preview header span { color: var(--text-secondary); font-size: 13px; }
+#nf-draft-preview article {
+  max-width: 720px;
+  margin-inline: auto;
+  padding: 36px clamp(22px, 3vw, 54px);
+  font-size: 15px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+#nf-draft-preview :is(h1, h2, h3) { line-height: 1.25; margin: 0.9em 0 0.5em; }
+#nf-draft-preview :is(td, th) { padding: 8px; border-bottom: 1px solid var(--border); }
+#nf-draft-preview table { border-collapse: collapse; width: 100%; }
+#nf-draft-preview pre { white-space: pre-wrap; }
+:root[data-theme="light"] .notes-first {
+  --bg: var(--text-inverse);
+  --surface: color-mix(in srgb, var(--surface-tint) 48%, var(--bg));
+  --surface-2: var(--surface-tint);
+  --border: color-mix(in srgb, var(--border-strong) 42%, var(--bg));
+  --accent-wash: color-mix(in srgb, var(--accent) 8%, var(--bg));
+}
+.notes-first .toolbar { min-height: 56px; box-sizing: border-box; background: var(--bg); }
+.notes-first .toolbar button:not(.active):not(:hover) { background: transparent; border-color: transparent; }
+.notes-first .nf-tabs { margin-block: 16px; }

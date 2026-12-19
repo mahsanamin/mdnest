@@ -113,6 +113,7 @@ boot_shard() {
     -e ENABLE_MARP_THEMES=true \
     -e ENABLE_LIVE_COLLAB=true \
     -e ENABLE_AGENT_APPROVALS=true \
+    -e ENABLE_NOTES_FIRST=true \
     -e ENABLE_AGENTS=true \
     -e AGENTS_ALLOW_TRUSTED_RUNNERS=true \
     -v "$NOTES_DIR:/notes" "$BE_IMAGE" >/dev/null

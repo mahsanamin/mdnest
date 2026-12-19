@@ -57,9 +57,27 @@ if grep -qx 'ENABLE_CHAT=true' "$sb/.env" 2>/dev/null; then
 else
   bad "unset ENABLE_CHAT is written as true (on by default)" "got: $(grep '^ENABLE_CHAT=' "$sb/.env" 2>/dev/null || echo '<no ENABLE_CHAT line>')"
 fi
+if grep -q '^ENABLE_NOTES_FIRST=' "$sb/.env" 2>/dev/null; then
+  bad "Notes First defaults off" "unexpected setting"
+else
+  ok "Notes First defaults off"
+fi
 rm -rf "$sb"
 
-sb="$(generate 'ENABLE_CHAT=false')"
+sb="$(generate 'ENABLE_NOTES_FIRST=true')"
+if grep -qx 'ENABLE_NOTES_FIRST=true' "$sb/.env"; then
+  ok "Notes First opt-in reaches the backend"
+else
+  bad "Notes First opt-in" "setting missing"
+fi
+rm -rf "$sb"
+
+sb="$(generate 'ENABLE_CHAT=false' 'ENABLE_NOTES_FIRST=true')"
+if grep -q '^ENABLE_NOTES_FIRST=' "$sb/.env"; then
+  bad "Notes First needs chat" "unexpected setting"
+else
+  ok "Notes First needs chat"
+fi
 if grep -qx 'ENABLE_CHAT=false' "$sb/.env" 2>/dev/null; then
   ok "ENABLE_CHAT=false (the off switch) reaches .env"
 else
