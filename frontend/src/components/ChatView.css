@@ -908,7 +908,13 @@
 /* The transcript takes the remaining height. A long history must never
    squeeze the composer until its question and send button disappear. */
 .nf-room-view .chat-messages-wrap { flex-basis: 0; }
-.nf-room-view .chat-messages { width: 100%; max-width: 840px; margin: 0 auto; box-sizing: border-box; }
+/* The list is a sibling of the room. Use the rest of the desktop for
+   messages and the reply box, with matching gutters on both sides. */
+.nf-room-view .chat-messages { width: 100%; box-sizing: border-box; }
+.nf-focus .nf-room-view .chat-messages { padding: 18px clamp(18px, 3vw, 56px); }
+.nf-focus .nf-room-view .nf-card { width: calc(100% - 2 * clamp(18px, 3vw, 56px)); }
+.nf-focus .nf-room-view .chat-room { font-size: 0.94rem; }
+.nf-focus .nf-room-view .chat-bubble p { max-width: 84ch; }
 .nf-room-view .chat-messages .chat-msg { align-self: stretch; align-items: flex-start; max-width: 100%; min-width: 0; padding-left: 37px; }
 .nf-room-view .chat-msg.first { margin-top: 18px; }
 .nf-room-view .chat-msg-meta { position: relative; flex-wrap: wrap; }
@@ -926,8 +932,12 @@
 .nf-room-view .nf-card blockquote b { display: block; color: var(--accent); margin-bottom: 5px; }
 .nf-room-view .nf-links,
 .nf-room-view .nf-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.nf-room-view .nf-links button { color: var(--accent); background: none; border: none; font: inherit; font-size: 0.78rem; cursor: pointer; padding: 3px 0; overflow-wrap: anywhere; }
-.nf-room-view .nf-links button:hover { text-decoration: underline; }
+.nf-room-view .nf-links button, .nf-room-view .nf-edit { color: var(--accent); background: none; border: none; font: inherit; font-size: 0.78rem; cursor: pointer; padding: 3px 0; overflow-wrap: anywhere; }
+.nf-room-view .nf-links button:hover, .nf-room-view .nf-edit:hover { text-decoration: underline; }
+.nf-room-view .chat-msg-meta .nf-edit { padding-block: 0; }
+@media (min-width: 769px) and (hover: hover) and (pointer: fine) {
+  .nf-room-view .chat-msg:not(:hover):not(:focus-within) .nf-edit { opacity: 0; }
+}
 .nf-room-view .nf-info {
   background: var(--accent-wash);
   color: var(--text-secondary);
@@ -1055,4 +1065,3 @@
   color: var(--text-secondary);
 }
 .nf-empty strong { font-size: 1.2rem; color: var(--text); }
-.nf-audience { text-align: center; color: var(--text-secondary); font-size: 0.8rem; padding: 6px; }

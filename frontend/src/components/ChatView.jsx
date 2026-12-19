@@ -1080,6 +1080,11 @@ function ChatRoom({ notesFirst, roomControls, isMobile, quote, onClearQuote, cha
         {grouped.map((m) => {
           const own = isOwnMessage(m, account, effectiveAs);
           const forMe = !own && mentionsName(m.text, effectiveAs);
+          const draftAction = decisionRoom && !quote && doc?.canPost && !approvalIdIn(m.text) && (
+            <button className="nf-edit" data-testid="nf-edit" onClick={() => edit(m)}>
+              {m.meta?.decisionDraft ? 'Revise draft' : 'Edit as draft'}
+            </button>
+          );
           return (
             <div key={m.n} data-n={m.n} className={`chat-msg${own ? ' own' : ''}${forMe ? ' mentions-me' : ''}${m.startsGroup ? ' first' : ''}`}>
               {m.startsGroup && (
@@ -1095,7 +1100,7 @@ function ChatRoom({ notesFirst, roomControls, isMobile, quote, onClearQuote, cha
                       : <span className="chat-avatar chat-avatar-initial" style={{ background: `var(${colorForAuthor(m.author)})` }} aria-hidden="true">{initialOf(m.author)}</span>;
                   })()}
                   <span className="chat-msg-author" style={{ color: `var(${colorForAuthor(m.author)})` }}
-                    title={roleFor(agents, m.author) ? `Role: ${roleFor(agents, m.author)}` : undefined}>{m.author}</span>
+                    title={roleFor(agents, m.author) ? `Role: ${roleFor(agents, m.author)}` : undefined}>{m.author}{notesFirst && own && ' (you)'}</span>
                   {m.via && <span className="chat-msg-via">via {m.via}</span>}
                   {latestGroupOf[m.author] === m.n && contextLabel(contexts[m.author]) && (
                     <span className={`chat-context${contexts[m.author].pct >= CONTEXT_HIGH ? ' high' : ''}`}
@@ -1104,6 +1109,7 @@ function ChatRoom({ notesFirst, roomControls, isMobile, quote, onClearQuote, cha
                     </span>
                   )}
                   <span className="chat-msg-time" title={m.time}>{formatChatTime(m.time)}</span>
+                  {draftAction}
                 </div>
               )}
               {approvalIdIn(m.text) ? (
@@ -1123,8 +1129,7 @@ function ChatRoom({ notesFirst, roomControls, isMobile, quote, onClearQuote, cha
                 {roomSources(m.text, chat.ns).map(path => (
                   <button key={path} onClick={() => onOpenNote(chat.ns, path)}>{path}</button>
                 ))}
-                {decisionRoom && !quote && doc?.canPost && !approvalIdIn(m.text) &&
-                  <button data-testid="nf-edit" onClick={() => edit(m)}>{m.meta?.decisionDraft ? 'Revise draft' : 'Edit as draft'}</button>}
+                {!m.startsGroup && draftAction}
               </div>}
               {/* In a discussion an @name is plain text. Only a recorded
                   call needs a status card, even when a Guide was asked. */}
@@ -1296,7 +1301,6 @@ function ChatRoom({ notesFirst, roomControls, isMobile, quote, onClearQuote, cha
           const path = roomLink(e.target.closest('a')?.getAttribute('href'), chat.ns);
           if (path) { e.preventDefault(); onOpenNote(chat.ns, path); }
         }}>
-          {decisionRoom && doc && agentsEnabled && messages.length > 0 && <div className="nf-audience">Replies stay in this room. Use Ask an agent for a model response.</div>}
           {messageList}
         </div>
         {unseen > 0 && (

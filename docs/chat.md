@@ -27,10 +27,10 @@ area. **Chats** opens your last room or shows recent conversations and
 **New chat**. Pin a room to keep it in the list.
 
 On a wide screen with a note open, choose **Beside note**. Drag the divider
-or focus it and use the arrow keys to resize the chat. **Chat only** hides
-the note. **Full screen** also hides the sidebar. Choose **Restore** to
-return to the previous layout. Your unfinished reply stays in the box.
-On a phone, use **Back** to leave the conversation.
+or focus it and use the arrow keys to resize the chat. **Expand chat** hides
+the note and keeps the chat list on the left. You can switch conversations
+and return to your unfinished reply. **Beside note** brings the note back
+at the width you chose. On a phone, use **Back** to leave the conversation.
 
 Open **Agents** in the room header to see who has joined. Choose **Your
 session** to get the instructions for connecting a running session. For a

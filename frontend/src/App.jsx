@@ -568,9 +568,8 @@ function App() {
   const room = notesFirst && discussion?.ns === selectedNs && discussion?.key === preferenceKey ? discussion.chat : null;
   const roomShown = !!room && sidePanel === 'discussion';
   // A room opened directly owns the workspace. Discuss keeps the source
-  // beside it. Full screen only changes the layout, never the mounted chat.
+  // beside it. Expanding keeps the room and the chat list mounted.
   const [besideNote, setBesideNote] = useState(false);
-  const [fullRoom, setFullRoom] = useState(false);
   const [chatHome, setChatHome] = useState(null);
   const onePane = isMobile || viewportWidth - sidebarWidth < 760;
   useEffect(() => {
@@ -591,7 +590,7 @@ function App() {
   const pageHandleActive = pagesEnabled && !!currentPath && currentPath.endsWith('.page.md') && !chatsOpen && !showTaskBoard && !pagesViewOpen;
   const pagesViewShown = pagesEnabled && pagesViewOpen && !!selectedNs;
   const canSplit = !onePane && !!currentPath && !showTaskBoard && !pagesViewShown;
-  const splitRoom = roomShown && besideNote && canSplit && !fullRoom;
+  const splitRoom = roomShown && besideNote && canSplit;
   const homeShown = notesFirst && chatList && !isMobile && !roomShown && !quote && sidePanel === 'closed';
   const chatInFront = homeShown || (roomShown && !splitRoom);
 
@@ -2218,7 +2217,6 @@ function App() {
   };
   const showDiscussion = useCallback((chat, split = false) => {
     if (chat && chat.ns !== selectedNsRef.current) return;
-    setFullRoom(false);
     setBesideNote(split);
     setChatList(true);
     if (!split) setQuote(null);
@@ -3199,7 +3197,6 @@ function App() {
       else if (!quote) openSidePanel('closed');
     } else {
       setQuote(null);
-      setFullRoom(false);
       if (roomShown && canSplit) setBesideNote(true);
       else if (roomShown) setSidePanel('closed');
     }
@@ -3215,7 +3212,6 @@ function App() {
     setSidebarVisible(false);
     if (!roomShown) setChatList(false);
     else if (!onePane) {
-      setFullRoom(false);
       setBesideNote(true);
     } else {
       setSidePanel('closed');
@@ -3233,18 +3229,17 @@ function App() {
           isMobile={isMobile} openChat={roomShown ? room : null}
           onSelectChat={chat => showDiscussion(chat, !!quote && !!chat)}
           chatHome={list && homeShown ? chatHome : null}
-          roomControls={!list && !isMobile && <>
-            {canSplit && !fullRoom && (
-              <button className="chat-btn nf-layout" data-testid="nf-split" onClick={() => setBesideNote(!splitRoom)}
-                title={splitRoom ? 'Focus on this chat' : 'Show chat beside ' + currentPath}>
-                {PIN_SIDE_ICON} {splitRoom ? 'Chat only' : 'Beside note'}
-              </button>
-            )}
-            <button className="chat-btn nf-layout" data-testid={fullRoom ? 'nf-restore' : 'chat-expand'}
-              title={fullRoom ? 'Exit full screen' : 'Expand to full screen'} onClick={() => setFullRoom(!fullRoom)}>
-              {EXPAND_ICON} {fullRoom ? 'Restore' : 'Full screen'}
+          roomControls={!list && canSplit && (
+            <button className="chat-btn nf-layout" data-testid={splitRoom ? 'chat-expand' : 'nf-split'}
+              title={splitRoom ? 'Hide the note and keep the chat list' : 'Show chat beside ' + currentPath}
+              onClick={() => {
+                if (splitRoom) setChatList(true);
+                setBesideNote(!splitRoom);
+              }}>
+              {splitRoom ? EXPAND_ICON : PIN_SIDE_ICON}
+              {splitRoom ? 'Expand chat' : 'Beside note'}
             </button>
-          </>}
+          )}
           quote={quote?.ns === selectedNs && quote.path === currentPath ? quote : null}
           onClearQuote={() => { setQuote(null); if (!roomShown) setChatList(false); }} onOpenNote={openLinkedNote} onDeleteChat={deleteChat}
           onClose={list ? () => { setSidebarVisible(false); setChatList(false); setQuote(null); } : closeRoom} />
@@ -3912,7 +3907,7 @@ function App() {
         />
       )}
       {roomShown && (
-        <aside className={`nf-room ${splitRoom ? 'nf-split' : fullRoom || isMobile ? 'nf-full' : 'nf-focus'}`}
+        <aside className={`nf-room ${splitRoom ? 'nf-split' : isMobile ? 'nf-full' : 'nf-focus'}`}
           style={splitRoom ? { width: roomWidth } : undefined} aria-label="Discussion">
           {splitRoom && <PanelResizeHandle width={roomWidth} minWidth={360}
             maxWidth={panelBounds.max} onWidthChange={resizePanel} />}

@@ -38,6 +38,7 @@ test('Opening a chat from Files focuses the room and keeps drafts across layouts
   const file = process.env.MDNEST_SEED_FILE || 'e2e-seed.md';
   const room = 'Review-' + Date.now().toString(36) + '.md';
   const title = 'Design review';
+  const other = new URLSearchParams({ ns, path: room.replace('Review-', 'Plan-'), title: 'Planning ' + room });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   const config = await page.evaluate(async () => (await fetch('/api/config')).json());
@@ -51,6 +52,7 @@ test('Opening a chat from Files focuses the room and keeps drafts across layouts
   const params = new URLSearchParams({ ns, path: room, title });
   expect((await page.request.post('/api/chat/convert?' + params, { headers })).status()).toBe(201);
   try {
+    expect((await page.request.post('/api/chat/convert?' + other, { headers })).status()).toBe(201);
     // A long conversation must scroll independently of the question box.
     const data = Array.from({ length: 32 }, (_, i) => `- Review point ${i + 1}`).join('\n');
     const reply = { action: 'message', text: 'For @Guide later\n\n' + data };
@@ -105,17 +107,31 @@ test('Opening a chat from Files focuses the room and keeps drafts across layouts
     await expect(divider).toHaveAttribute('aria-valuenow', String(start + 56));
     await page.screenshot({ path: test.info().outputPath('split.png') });
     await page.getByTestId('chat-expand').click();
-    await expect(page.locator('.sidebar')).toBeHidden();
+    const list = page.locator('.chat-list');
+    await expect(list).toBeVisible();
     await expect(editor).toBeHidden();
     await expect(message).toHaveValue('Can we try the new layout?');
-    await page.getByTestId('nf-restore').click();
+    expect((await message.boundingBox()).width).toBeGreaterThan(900);
+    await list.locator('.chat-list-item', { hasText: other.get('title') }).click();
+    await expect(page.locator('.chat-room-title h2')).toHaveText(other.get('title'));
+    await expect(message).toHaveValue('');
+    await expect(editor).toBeHidden();
+    await list.locator('.chat-list-item', { hasText: title }).click();
+    await expect(message).toHaveValue('Can we try the new layout?');
+    await page.getByTestId('nf-split').click();
     await expect(divider).toHaveAttribute('aria-valuenow', String(start + 56));
+    await page.getByTestId('nf-files').click();
+    await expect(list).toBeHidden();
+    await page.getByRole('button', { name: 'Expand chat' }).click();
+    await expect(list).toBeVisible();
+    await expect(editor).toBeHidden();
     await page.getByRole('button', { name: 'Close chat' }).click();
     await expect(editor).toBeVisible();
     await page.locator('.toolbar-panel-chats').click();
     await expect(editor).toBeHidden();
     await expect(message).toHaveValue('Can we try the new layout?');
   } finally {
+    await page.request.delete('/api/note?' + other, { headers });
     await page.request.delete('/api/note?' + params, { headers });
   }
 });
