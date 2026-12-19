@@ -12,6 +12,76 @@ import {
 
 const RESIZE_STEP = 16; // px per arrow key on the resize handle
 
+export function PanelResizeHandle({ width, minWidth, maxWidth, onWidthChange }) {
+  const clampWidth = (w) => Math.min(maxWidth, Math.max(minWidth, w));
+  return (
+    <div
+      className="stickies-resize-handle"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize the side panel"
+      aria-valuenow={width}
+      aria-valuemin={minWidth}
+      aria-valuemax={maxWidth}
+      tabIndex={0}
+      title="Drag, or use the arrow keys, to resize"
+      onKeyDown={(e) => {
+        // Anchored to the right edge: Left widens, Right narrows.
+        let next = null;
+        if (e.key === 'ArrowLeft') next = (width || minWidth) + RESIZE_STEP;
+        else if (e.key === 'ArrowRight') next = (width || minWidth) - RESIZE_STEP;
+        else if (e.key === 'Home') next = minWidth;
+        else if (e.key === 'End') next = maxWidth;
+        if (next === null) return;
+        e.preventDefault();
+        onWidthChange(clampWidth(next));
+      }}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        const startX = e.clientX;
+        const startWidth = width || 320;
+        let next = null;
+        let frame = 0;
+        // At most one width change per screen frame: each one re-renders
+        // the app, and a mouse can report several moves per frame.
+        const flush = () => {
+          frame = 0;
+          if (next !== null) onWidthChange(next);
+        };
+        const onMove = (ev) => {
+          // Released somewhere we never heard about: end the drag.
+          if (ev.buttons === 0) { onUp(); return; }
+          // Anchored to the right edge, so dragging left widens it.
+          next = clampWidth(startWidth + startX - ev.clientX);
+          if (!frame) frame = requestAnimationFrame(flush);
+        };
+        const onUp = () => {
+          if (frame) { cancelAnimationFrame(frame); flush(); }
+          document.removeEventListener('pointermove', onMove);
+          document.removeEventListener('pointerup', onUp);
+          document.removeEventListener('pointercancel', onUp);
+          window.removeEventListener('blur', onUp);
+          document.body.style.cursor = '';
+          document.body.style.userSelect = '';
+          document.body.classList.remove('side-panel-resizing');
+        };
+        document.body.style.cursor = 'col-resize';
+        document.body.style.userSelect = 'none';
+        // While dragging: no easing (the edge follows the pointer), and
+        // iframes (an HTML page, a preview) ignore the pointer, so moving
+        // over them, or letting go over them, still reaches this handler.
+        // Without that the drag stalls going left and never ends.
+        document.body.classList.add('side-panel-resizing');
+        document.addEventListener('pointermove', onMove);
+        document.addEventListener('pointerup', onUp);
+        document.addEventListener('pointercancel', onUp);
+        window.addEventListener('blur', onUp);
+      }}
+    />
+  );
+}
+
 const TAB_LABELS = { chat: 'Chat', stickies: 'Stickies', pages: 'Pages', outline: 'Outline' };
 
 // The right-edge side panel. Its first job was the sticky board as a drawer,
@@ -38,7 +108,6 @@ function StickiesPanel({
   onExpandTab, expandChatInPanel = true,
 }) {
   const focusIdRef = useRef(null); // card to focus after the next render
-  const clampWidth = (w) => Math.min(maxWidth, Math.max(minWidth, w));
   const tabs = onTab && offered && offered.length > 1 ? offered : null;
   const showChat = tab === 'chat' && !!tabs && tabs.includes('chat');
   const showPages = tab === 'pages' && !!tabs && tabs.includes('pages');
@@ -80,72 +149,7 @@ function StickiesPanel({
       onKeyDown={onKeyDown}
       data-testid="side-panel"
     >
-      {onWidthChange && (
-        <div
-          className="stickies-resize-handle"
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Resize the side panel"
-          aria-valuenow={width}
-          aria-valuemin={minWidth}
-          aria-valuemax={maxWidth}
-          tabIndex={0}
-          title="Drag, or use the arrow keys, to resize"
-          onKeyDown={(e) => {
-            // Anchored to the right edge: Left widens, Right narrows.
-            let next = null;
-            if (e.key === 'ArrowLeft') next = (width || minWidth) + RESIZE_STEP;
-            else if (e.key === 'ArrowRight') next = (width || minWidth) - RESIZE_STEP;
-            else if (e.key === 'Home') next = minWidth;
-            else if (e.key === 'End') next = maxWidth;
-            if (next === null) return;
-            e.preventDefault();
-            onWidthChange(clampWidth(next));
-          }}
-          onPointerDown={(e) => {
-            if (e.button !== 0) return;
-            e.preventDefault();
-            const startX = e.clientX;
-            const startWidth = width || 320;
-            let next = null;
-            let frame = 0;
-            // At most one width change per screen frame: each one re-renders
-            // the app, and a mouse can report several moves per frame.
-            const flush = () => {
-              frame = 0;
-              if (next !== null) onWidthChange(next);
-            };
-            const onMove = (ev) => {
-              // Released somewhere we never heard about: end the drag.
-              if (ev.buttons === 0) { onUp(); return; }
-              // Anchored to the right edge, so dragging left widens it.
-              next = clampWidth(startWidth + startX - ev.clientX);
-              if (!frame) frame = requestAnimationFrame(flush);
-            };
-            const onUp = () => {
-              if (frame) { cancelAnimationFrame(frame); flush(); }
-              document.removeEventListener('pointermove', onMove);
-              document.removeEventListener('pointerup', onUp);
-              document.removeEventListener('pointercancel', onUp);
-              window.removeEventListener('blur', onUp);
-              document.body.style.cursor = '';
-              document.body.style.userSelect = '';
-              document.body.classList.remove('side-panel-resizing');
-            };
-            document.body.style.cursor = 'col-resize';
-            document.body.style.userSelect = 'none';
-            // While dragging: no easing (the edge follows the pointer), and
-            // iframes (an HTML page, a preview) ignore the pointer, so moving
-            // over them, or letting go over them, still reaches this handler.
-            // Without that the drag stalls going left and never ends.
-            document.body.classList.add('side-panel-resizing');
-            document.addEventListener('pointermove', onMove);
-            document.addEventListener('pointerup', onUp);
-            document.addEventListener('pointercancel', onUp);
-            window.addEventListener('blur', onUp);
-          }}
-        />
-      )}
+      {onWidthChange && <PanelResizeHandle {...{ width, minWidth, maxWidth, onWidthChange }} />}
 
       <div className="stickies-header">
         <h3 data-testid="side-panel-title" data-tab={shownTab}>

@@ -62,7 +62,7 @@ import { findHeading } from './headingLink.js';
 import { outlineScroller } from './outline.js';
 import OutlinePanel from './components/OutlinePanel.jsx';
 import CommentSidebar from './components/CommentSidebar.jsx';
-import StickiesPanel from './components/StickiesPanel.jsx';
+import StickiesPanel, { PanelResizeHandle } from './components/StickiesPanel.jsx';
 import { canDockChat, canDockPages, sidePanelBounds, sidePanelWidth } from './sidePanel.js';
 import StickiesBoard from './components/StickiesBoard.jsx';
 import ShareDialog from './components/ShareDialog.jsx';
@@ -567,7 +567,12 @@ function App() {
   const [returnRoom, setReturnRoom] = useState(false);
   const room = notesFirst && discussion?.ns === selectedNs && discussion?.key === preferenceKey ? discussion.chat : null;
   const roomShown = !!room && sidePanel === 'discussion';
-  const onePane = isMobile || viewportWidth - sidebarWidth < 700;
+  // A room opened directly owns the workspace. Discuss keeps the source
+  // beside it. Full screen only changes the layout, never the mounted chat.
+  const [besideNote, setBesideNote] = useState(false);
+  const [fullRoom, setFullRoom] = useState(false);
+  const [chatHome, setChatHome] = useState(null);
+  const onePane = isMobile || viewportWidth - sidebarWidth < 760;
   useEffect(() => {
     setDiscussion(null);
     setChatList(false);
@@ -585,6 +590,10 @@ function App() {
   // editor; with pages off it is an ordinary small note.
   const pageHandleActive = pagesEnabled && !!currentPath && currentPath.endsWith('.page.md') && !chatsOpen && !showTaskBoard && !pagesViewOpen;
   const pagesViewShown = pagesEnabled && pagesViewOpen && !!selectedNs;
+  const canSplit = !onePane && !!currentPath && !showTaskBoard && !pagesViewShown;
+  const splitRoom = roomShown && besideNote && canSplit && !fullRoom;
+  const homeShown = notesFirst && chatList && !isMobile && !roomShown && !quote && sidePanel === 'closed';
+  const chatInFront = homeShown || (roomShown && !splitRoom);
 
   // "Basic" on a drawing shows the file's markdown source rather than the
   // canvas. Per-note and not persisted: a drawing should open as a drawing, so
@@ -2154,10 +2163,7 @@ function App() {
     notesFirst && selectedNs ? {
       id: 'chats', label: 'Chats', title: 'Open workspace chats',
       active: chatList || roomShown,
-      onClick: () => {
-        setChatList(true);
-        setSidebarVisible(true);
-      },
+      onClick: () => selectWorkspace(true),
     } : chatEnabled && {
       id: 'chats',
       label: 'Chats',
@@ -2201,19 +2207,27 @@ function App() {
   const panelView = chatDocked ? 'chat' : sidePanel === 'pages' ? 'pages' : 'stickies';
   const panelBounds = sidePanelBounds(viewportWidth, sidebarWidth, panelView);
   const panelWidth = sidePanelWidth(chatPanelWidth, viewportWidth, sidebarWidth, panelView);
+  const roomWidth = Math.max(360, panelWidth);
   const openSidePanel = useCallback((tab) => {
     setShowComments(false); // comments own the same edge
     setSidePanel(tab);
   }, []);
-  const showDiscussion = useCallback((chat) => {
+  const resizePanel = (width) => {
+    setChatPanelWidth(width);
+    localStorage.setItem('mdnest_chat_panel_width', String(width));
+  };
+  const showDiscussion = useCallback((chat, split = false) => {
+    if (chat && chat.ns !== selectedNsRef.current) return;
+    setFullRoom(false);
+    setBesideNote(split);
+    setChatList(true);
+    if (!split) setQuote(null);
     if (!chat) {
       setSidePanel('closed');
       setDiscussion(null);
-      setChatList(true);
       setSidebarVisible(true);
       return;
     }
-    if (chat.ns !== selectedNsRef.current) return;
     setDiscussion({ ns: chat.ns, chat, key: preferenceKey });
     setSidebarVisible(false);
     setReturnRoom(false);
@@ -3173,8 +3187,23 @@ function App() {
   const closeRoom = () => {
     setSidePanel('closed');
     setQuote(null);
-    if (!currentPath || (onePane && chatList && !quote)) { setChatList(true); setSidebarVisible(true); }
+    const backToList = !currentPath || (isMobile && chatList && !quote);
+    setChatList(backToList);
+    setSidebarVisible(backToList);
   };
+  function selectWorkspace(chats) {
+    setChatList(chats);
+    if (chats) {
+      if (isMobile) setSidebarVisible(true);
+      else if (room && !quote) showDiscussion({ ns: room.ns, path: room.path });
+      else if (!quote) openSidePanel('closed');
+    } else {
+      setQuote(null);
+      setFullRoom(false);
+      if (roomShown && canSplit) setBesideNote(true);
+      else if (roomShown) setSidePanel('closed');
+    }
+  }
   const openLinkedNote = async (ns, path) => {
     if (ns !== selectedNs) {
       setNotice({ kind: 'error', text: 'Open this link from its own workspace.' });
@@ -3184,8 +3213,13 @@ function App() {
     setShowTaskBoard(false);
     setPagesViewOpen(false);
     setSidebarVisible(false);
-    if (onePane && roomShown) {
+    if (!roomShown) setChatList(false);
+    else if (!onePane) {
+      setFullRoom(false);
+      setBesideNote(true);
+    } else {
       setSidePanel('closed');
+      setChatList(false);
       setReturnRoom(true);
     }
   };
@@ -3196,9 +3230,23 @@ function App() {
           ns={selectedNs} namespaces={namespaces} account={isMulti ? userInfo?.username : null}
           serverAlias={appConfig.serverAlias} agentsEnabled={!!appConfig.agents?.enabled}
           onOpenAgents={appConfig.agents?.enabled ? openAgents : null}
-          isMobile={onePane} openChat={roomShown ? room : null} onSelectChat={showDiscussion}
+          isMobile={isMobile} openChat={roomShown ? room : null}
+          onSelectChat={chat => showDiscussion(chat, !!quote && !!chat)}
+          chatHome={list && homeShown ? chatHome : null}
+          roomControls={!list && !isMobile && <>
+            {canSplit && !fullRoom && (
+              <button className="chat-btn nf-layout" data-testid="nf-split" onClick={() => setBesideNote(!splitRoom)}
+                title={splitRoom ? 'Focus on this chat' : 'Show chat beside ' + currentPath}>
+                {PIN_SIDE_ICON} {splitRoom ? 'Chat only' : 'Beside note'}
+              </button>
+            )}
+            <button className="chat-btn nf-layout" data-testid={fullRoom ? 'nf-restore' : 'chat-expand'}
+              title={fullRoom ? 'Exit full screen' : 'Expand to full screen'} onClick={() => setFullRoom(!fullRoom)}>
+              {EXPAND_ICON} {fullRoom ? 'Restore' : 'Full screen'}
+            </button>
+          </>}
           quote={quote?.ns === selectedNs && quote.path === currentPath ? quote : null}
-          onClearQuote={() => setQuote(null)} onOpenNote={openLinkedNote} onDeleteChat={deleteChat}
+          onClearQuote={() => { setQuote(null); if (!roomShown) setChatList(false); }} onOpenNote={openLinkedNote} onDeleteChat={deleteChat}
           onClose={list ? () => { setSidebarVisible(false); setChatList(false); setQuote(null); } : closeRoom} />
       </Suspense>
     </ChunkErrorBoundary>
@@ -3225,14 +3273,14 @@ function App() {
           </span>
         </div>
       )}
-      {notesFirst && currentPath && !showTaskBoard && !pagesViewShown && !pageHandleActive && !askSelection && !quote && !(onePane && roomShown) && (
+      {notesFirst && currentPath && !showTaskBoard && !pagesViewShown && !pageHandleActive && !askSelection && !quote && !chatInFront && (
         <NoteActions key={selectedNs + '/' + currentPath} editor={editorWrapperRef} preview={previewWrapperRef}
           actions={passageActions} onChoose={(action, passage) => handleContextAction(action, { ...passage, ns: selectedNs, path: currentPath })} />
       )}
       <Sidebar
         workspaceNav={notesFirst && selectedNs ? {
           chats: chatList,
-          select: chats => { setChatList(chats); if (!chats) setQuote(null); },
+          select: selectWorkspace,
           list: chatList && (!isMobile || sidebarVisible) ? workspaceChat(true) : null,
           agents: appConfig.agents?.enabled ? openAgents : null,
         } : null}
@@ -3281,11 +3329,11 @@ function App() {
         pageHandles={pagesEnabled}
         onDropFiles={pagesEnabled ? handleDropFiles : null}
       />
-      {roomShown && !onePane && <div id="nf-draft-preview" />}
+      {homeShown && <main className="nf-home" ref={setChatHome} />}
+      {splitRoom && <div id="nf-draft-preview" />}
       <div
         className="main"
-        inert={roomShown && onePane}
-        hidden={roomShown && !onePane && !currentPath && !showTaskBoard && !pagesViewShown}
+        hidden={chatInFront}
         style={
           isMobile ? undefined
             : commentsEnabled && showComments && currentPath ? { marginRight: commentWidth }
@@ -3864,7 +3912,10 @@ function App() {
         />
       )}
       {roomShown && (
-        <aside className={onePane ? 'nf-room nf-full' : 'nf-room'} aria-label="Discussion">
+        <aside className={`nf-room ${splitRoom ? 'nf-split' : fullRoom || isMobile ? 'nf-full' : 'nf-focus'}`}
+          style={splitRoom ? { width: roomWidth } : undefined} aria-label="Discussion">
+          {splitRoom && <PanelResizeHandle width={roomWidth} minWidth={360}
+            maxWidth={panelBounds.max} onWidthChange={resizePanel} />}
           {workspaceChat(false)}
         </aside>
       )}
@@ -3913,7 +3964,7 @@ function App() {
             width: panelWidth,
             minWidth: panelBounds.min,
             maxWidth: panelBounds.max,
-            onWidthChange: (w) => { setChatPanelWidth(w); localStorage.setItem('mdnest_chat_panel_width', String(w)); },
+            onWidthChange: resizePanel,
           })}
           chat={chatDocked && (
             <ChunkErrorBoundary

@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Marked } from 'marked';
 import { listChats, getChat, postChatMessage, convertToChat, listChatGifs, getToken, fetchPreferencesStrict, savePreferences, getChatMembers, addChatMember, removeChatMember, getNamespaceUsers, saveChatAgentRole } from '../api.js';
@@ -20,7 +21,7 @@ import ContextMenu from './ContextMenu.jsx';
 import ApprovalCard from './ApprovalCard.jsx';
 import AgentDenIcon from './AgentDenIcon.jsx';
 import { approvalIdIn, withoutApprovalMarker } from '../approvals.js';
-import { DecisionEditor, Discussion, RoomComposer } from './RoomActions.jsx';
+import { DecisionEditor, Discussion, RoomAgentChoices, RoomComposer } from './RoomActions.jsx';
 import './ChatView.css';
 import { NO_GRAMMAR_ASSIST } from '../noGrammarAssist.js';
 
@@ -299,7 +300,7 @@ function ChatList({ scope, chats, loading, error, openChat, onSelect, filter, on
               )}
               <button
                 className={`chat-list-item${active ? ' active' : ''}`}
-                onClick={() => onSelect({ ns: c.ns, path: c.path })}
+                onClick={() => onSelect({ ns: c.ns, path: c.path, ...(scope !== undefined && { private: c.private }) })}
                 onContextMenu={onMenu ? (e) => { e.preventDefault(); onMenu(e.clientX, e.clientY, c); } : undefined}
               >
                 <span className="chat-list-top">
@@ -526,7 +527,7 @@ function agentStatusLabel(a, mentioned) {
   return 'Ready';
 }
 
-export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = null, agentsEnabled = false, onMention, onOpenDen, AgentMascot = null }) {
+export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = null, agentsEnabled = false, onMention, onOpenDen, AgentMascot = null, decisionRoom, onChoose }) {
   const [roles, setRoles] = useState({}); // each session's saved job, by name (kept in the note)
   const [prompts, setPrompts] = useState({});
   const [messages, setMessages] = useState([]);
@@ -608,7 +609,7 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
   for (const a of denAgents) {
     const key = a.handle.toLowerCase();
     const lastPosted = messages.findLastIndex((m) => m.author?.toLowerCase() === key && m.meta?.globalAgent && m.meta?.agentMode);
-    const lastMention = messages.findLastIndex((m) => m.author?.toLowerCase() !== key && (askAgent ? m.author !== 'System' : mentionsName(m.text, a.handle) && !/(^|[^\w@])@(all|everyone)\b/i.test(m.text || '')));
+    const lastMention = decisionRoom ? -1 : messages.findLastIndex((m) => m.author?.toLowerCase() !== key && (askAgent ? m.author !== 'System' : mentionsName(m.text, a.handle) && !/(^|[^\w@])@(all|everyone)\b/i.test(m.text || '')));
     if (!askAgent && lastPosted < 0 && lastMention < 0) continue;
     seen.add(key);
     here.push({ kind: 'workspace', name: a.handle, agent: a, mentioned: lastMention > lastPosted });
@@ -639,7 +640,7 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
         <strong>Agents</strong>
         <button className="chat-btn chat-btn-icon chat-agent-close" onClick={onClose} title="Close (Esc)" aria-label="Close">{closeIcon}</button>
       </div>
-      <p className="chat-agent-sub">In <b>{chat.title || chat.path}</b>. {adding === 'session' ? 'Bring your own session into this chat.' : askAgent && chat.askDirect ? `Type a question and ${askAgent} answers. No @name needed.` : <>Mention an agent with <code>@name</code> to ask it something.</>}</p>
+      <p className="chat-agent-sub">In <b>{chat.title || chat.path}</b>. {adding === 'session' ? 'Bring your own session into this chat.' : decisionRoom ? 'Ask a workspace agent or connect your own session.' : askAgent && chat.askDirect ? `Type a question and ${askAgent} answers. No @name needed.` : <>Mention an agent with <code>@name</code> to ask it something.</>}</p>
       {adding === 'session' && <button type="button" className="chat-btn chat-agent-back" onClick={() => setAdding('')}><span aria-hidden="true">← </span>Back to agents</button>}
       {chat.private && !askAgent && (
         <p className="chat-agent-private" data-testid="chat-agent-private">
@@ -677,6 +678,12 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
         <div className="chat-agent-kind-choice">
           <div className="chat-agent-kind-card" data-testid="chat-add-workspace">
             <strong>Workspace agent</strong>
+            {decisionRoom ? <>
+              {!agentsEnabled ? <p className="chat-agent-hint">Workspace agents are turned off.</p>
+                : onChoose ? <RoomAgentChoices chat={chat} onChoose={agent => { onChoose(agent); onClose(); }} />
+                : <p className="chat-agent-hint">Return to the message box to ask an agent.</p>}
+              {agentsEnabled && onOpenDen && <button type="button" className="chat-agent-den-link" onClick={onOpenDen}>Open Agent Den</button>}
+            </> : <>
             <p className="chat-agent-hint">{WORKSPACE_AGENT_HELP} <button type="button" className="chat-agent-info" data-testid="agent-kind-info" aria-label="About workspace agents" aria-expanded={infoOpen === 'workspace'} onClick={() => setInfoOpen(infoOpen === 'workspace' ? '' : 'workspace')}>?</button></p>
             {infoOpen === 'workspace' && <p className="chat-agent-hint chat-agent-info-text">{WORKSPACE_AGENT_DETAILS}</p>}
             {den === null && <p className="chat-agent-hint">Loading the Agent Den...</p>}
@@ -690,6 +697,7 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
                   title={onMention ? `Put @${a.handle} in the message box` : undefined}>Mention</button>
               </div>
             ))}
+            </>}
           </div>
           <div className="chat-agent-kind-card">
             <strong>Your session</strong>
@@ -763,7 +771,7 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
   );
 }
 
-function ChatRoom({ notesFirst, isMobile, quote, onClearQuote, chat, account, serverAlias, agentsEnabled, onOpenNote, onOpenChat, onBack, onActivity, onDialog, onGone, onUnavailable, action }) {
+function ChatRoom({ notesFirst, roomControls, isMobile, quote, onClearQuote, chat, account, serverAlias, agentsEnabled, onOpenNote, onOpenChat, onBack, onActivity, onDialog, onGone, onUnavailable, action }) {
   const [agentUI, setAgentUI] = useState(null);
   const [globalAgents, setGlobalAgents] = useState([]);
   const [agentCalls, setAgentCalls] = useState([]);
@@ -798,6 +806,7 @@ function ChatRoom({ notesFirst, isMobile, quote, onClearQuote, chat, account, se
   // Kept per chat, so opening another chat and coming back keeps what was typed.
   const scope = notesFirst ? account || null : undefined;
   const [editing, edit] = useState(null);
+  const [requestedAgent, requestAgent] = useState(null);
   const [draft, setDraft] = useState(() => loadDraft(chat.ns, chat.path, scope));
   useEffect(() => { saveDraft(chat.ns, chat.path, draft, scope); }, [chat.ns, chat.path, draft, scope]);
   const [sending, setSending] = useState(false);
@@ -940,9 +949,22 @@ function ChatRoom({ notesFirst, isMobile, quote, onClearQuote, chat, account, se
     }
   }, [messages]);
 
+  // Keep the newest message visible when the same room gets narrower.
+  // A reader further up the conversation keeps their own position.
+  const following = useRef(true);
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!notesFirst || !el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (following.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [notesFirst]);
   const onScroll = () => {
     const el = scrollRef.current;
-    if (el && atBottom(el)) setUnseen(0);
+    following.current = !!el && atBottom(el);
+    if (following.current) setUnseen(0);
   };
 
   // Remember the reading spot when this view goes away (a tab switch, Expand,
@@ -1049,7 +1071,12 @@ function ChatRoom({ notesFirst, isMobile, quote, onClearQuote, chat, account, se
     <>
         {doc?.description && <Html className="chat-description" html={renderMessage(doc.description, chat.ns, gifs)} />}
         {!doc && !error && <div className="chat-empty">Loading…</div>}
-        {doc && messages.length === 0 && <div className="chat-empty">No messages yet — say hello.</div>}
+        {doc && messages.length === 0 && (decisionRoom && doc.canPost
+          ? <div className="nf-empty">
+              <strong>Start the conversation</strong>
+              <span>Write the first message{agentsEnabled ? ' or ask an agent to join in' : ''}.</span>
+            </div>
+          : <div className="chat-empty">No messages yet — say hello.</div>)}
         {grouped.map((m) => {
           const own = isOwnMessage(m, account, effectiveAs);
           const forMe = !own && mentionsName(m.text, effectiveAs);
@@ -1099,7 +1126,10 @@ function ChatRoom({ notesFirst, isMobile, quote, onClearQuote, chat, account, se
                 {decisionRoom && !quote && doc?.canPost && !approvalIdIn(m.text) &&
                   <button data-testid="nf-edit" onClick={() => edit(m)}>{m.meta?.decisionDraft ? 'Revise draft' : 'Edit as draft'}</button>}
               </div>}
-              {agentUI && <agentUI.AgentCalls message={m} agents={globalAgents} calls={agentCalls} crew={doc?.crew} askOwner={doc?.askAgent || ''} chat={chat} serverAlias={serverAlias} />}
+              {/* In a discussion an @name is plain text. Only a recorded
+                  call needs a status card, even when a Guide was asked. */}
+              {agentUI && (!decisionRoom || agentCalls.some(call => call.messageId === m.id)) &&
+                <agentUI.AgentCalls message={m} agents={globalAgents} calls={agentCalls} crew={doc?.crew} askOwner={doc?.askAgent || ''} chat={chat} serverAlias={serverAlias} />}
               {agentUI && doc?.canPost !== false && m.meta?.agentElsewhere && !m.via && messages.some((q) => q.id === m.reply_to && isOwnMessage(q, account, effectiveAs)) && <agentUI.AskElsewhere message={m} messages={messages} agents={globalAgents} chat={chat} onOpen={onOpenChat} />}
             </div>
           );
@@ -1131,7 +1161,21 @@ function ChatRoom({ notesFirst, isMobile, quote, onClearQuote, chat, account, se
       if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
     });
   };
-  const openAgents = () => onDialog?.('agent', { workspaceAgents: globalAgents, onMention: mentionAgent, AgentMascot: agentUI?.Mascot || null, askAgent, askDirect });
+  const openAgents = () => onDialog?.('agent', {
+    title: doc?.title || chat.title, workspaceAgents: globalAgents, onMention: mentionAgent,
+    AgentMascot: agentUI?.Mascot || null, askAgent, askDirect, decisionRoom,
+    onChoose: decisionRoom && doc?.canPost && !quote && !editing ? requestAgent : null,
+  });
+  const focusTitle = useRef(null);
+  useEffect(() => {
+    if (notesFirst && !quote) focusTitle.current?.focus({ preventScroll: true });
+  }, [notesFirst, chat.ns, chat.path]);
+  const openedAgents = useRef(null);
+  useEffect(() => {
+    if (!chat.openAgents || !doc || openedAgents.current === chat) return;
+    openedAgents.current = chat;
+    openAgents();
+  }, [chat, doc]);
   const applySuggestion = (name) => {
     const r = completeMention(draft, caret, name);
     setDraft(r.text);
@@ -1156,6 +1200,7 @@ function ChatRoom({ notesFirst, isMobile, quote, onClearQuote, chat, account, se
   const onRoomMenuAction = (action) => {
     const m = roomMenu;
     if (!m) return;
+    if (action === 'refresh-chat') { setReloadNonce(n => n + 1); onActivity?.(); }
     if (action === 'copy-selection') copyPlainText(m.selection);
     if (action === 'copy-message') {
       const msg = messages.find((x) => x.n === m.n);
@@ -1176,19 +1221,19 @@ function ChatRoom({ notesFirst, isMobile, quote, onClearQuote, chat, account, se
         y={roomMenu?.y || 0}
         target={roomMenu}
         title={doc?.title || chat.path}
-        groups={chatRoomMenuGroups({
+        groups={[...chatRoomMenuGroups({
           hasMessage: roomMenu?.n != null,
           hasSelection: !!roomMenu?.selection,
           canDelete: !!onDialog && !!doc?.canDelete,
           canMembers: !!account && !!onDialog,
-        })}
+        }), ...(notesFirst ? [[{ label: 'Refresh chat', action: 'refresh-chat', icon: 'refresh' }]] : [])]}
         onClose={() => setRoomMenu(null)}
         onAction={(action) => onRoomMenuAction(action)}
       />
       <header className="chat-room-header">
         {onBack && <button className="chat-btn chat-back" onClick={onBack} aria-label={notesFirst ? (isMobile ? 'Back' : 'Close chat') : 'Back to chats'}>{notesFirst && !isMobile ? '×' : '‹'}</button>}
         <div className="chat-room-title">
-          <h2>{doc?.title || chat.path}</h2>
+          <h2 tabIndex={notesFirst ? -1 : undefined} ref={focusTitle}>{doc?.title || chat.path}</h2>
           {askAgent && <p className="chat-ask-banner" data-testid="chat-ask-banner">{askDirect ? 'Private chat' : 'Chat'} with {askAgent}. Other agents do not answer here.</p>}
           <button className="chat-room-path" onClick={() => onOpenNote(chat.ns, chat.path)} title="Open the note behind this chat">
             {chat.ns}/{chat.path}
@@ -1200,11 +1245,19 @@ function ChatRoom({ notesFirst, isMobile, quote, onClearQuote, chat, account, se
             Members
           </button>
         )}
-        {!decisionRoom && onDialog && !gone && (
+        {onDialog && !gone && (
           <button className="chat-btn chat-agents-btn" onClick={openAgents} title="Agents in this chat, and how to add one" aria-label="Agents" data-testid="chat-agents-toggle">
             <AgentDenIcon size={16} />
             <span>Agents</span>
           </button>
+        )}
+        {roomControls}
+        {notesFirst && !gone && (
+          <button type="button" className="chat-btn chat-btn-icon nf-more" aria-label="More chat options"
+            aria-haspopup="menu" title="More chat options" onClick={event => {
+              const rect = event.currentTarget.getBoundingClientRect();
+              setRoomMenu({ x: rect.left, y: rect.bottom, n: null });
+            }}>•••</button>
         )}
         {action && (
           <button className={`chat-btn chat-room-action${action.label ? '' : ' chat-btn-icon'}`} onClick={action.onClick}
@@ -1213,7 +1266,7 @@ function ChatRoom({ notesFirst, isMobile, quote, onClearQuote, chat, account, se
             {action.label && <span className="chat-label-long">{action.label}</span>}
           </button>
         )}
-        <button
+        {!notesFirst && <button
           className={`chat-btn chat-btn-icon chat-refresh${reloading ? ' spinning' : ''}`}
           onClick={() => { setReloading(true); setReloadNonce((n) => n + 1); onActivity?.(); }}
           disabled={reloading}
@@ -1221,10 +1274,10 @@ function ChatRoom({ notesFirst, isMobile, quote, onClearQuote, chat, account, se
           aria-label="Refresh this chat"
         >
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>
-        </button>
+        </button>}
         {/* Only the chat's owner or an admin may delete it (the server
             decides, and says so as canDelete). */}
-        {onDialog && doc?.canDelete && !gone && (
+        {!notesFirst && onDialog && doc?.canDelete && !gone && (
           <button
             className="chat-btn chat-btn-icon chat-delete"
             onClick={() => onDialog('delete', { title: doc.title, count: countRef.current })}
@@ -1243,7 +1296,7 @@ function ChatRoom({ notesFirst, isMobile, quote, onClearQuote, chat, account, se
           const path = roomLink(e.target.closest('a')?.getAttribute('href'), chat.ns);
           if (path) { e.preventDefault(); onOpenNote(chat.ns, path); }
         }}>
-          {decisionRoom && doc && <div className="nf-info">{doc.private ? 'Invite-only chat.' : 'Replies go to this room.'}{agentsEnabled && ' Only Ask an agent sends a question to a model.'}</div>}
+          {decisionRoom && doc && agentsEnabled && messages.length > 0 && <div className="nf-audience">Replies stay in this room. Use Ask an agent for a model response.</div>}
           {messageList}
         </div>
         {unseen > 0 && (
@@ -1280,7 +1333,7 @@ function ChatRoom({ notesFirst, isMobile, quote, onClearQuote, chat, account, se
           chat={{ ...chat, title: doc.title }} quote={quote} onCancel={onClearQuote} onPosted={posted} />
         : editing !== null ? <DecisionEditor renderPreview={renderDecisionPreview} chat={{ ...chat, title: doc.title }} initial={editing}
           onClose={() => edit(null)} onPosted={posted} onOpenNote={onOpenNote} />
-        : <RoomComposer chat={{ ...chat, title: doc.title }} agentsEnabled={agentsEnabled}
+        : <RoomComposer requestedAgent={requestedAgent} onAgentReady={requestAgent} chat={{ ...chat, title: doc.title }} agentsEnabled={agentsEnabled}
           draft={draft} setDraft={setDraft} onPosted={posted} onEdit={text => edit({ text })} />
       ) : (<>
       {showGifs && (
@@ -1407,7 +1460,7 @@ function ChatView(props) {
   return <ChatWorkspace key={key} {...props} />;
 }
 
-function ChatWorkspace({ notesFirst, listOnly, roomOnly, quote, onClearQuote, ns, namespaces, onSelectNs, account, serverAlias, agentsEnabled, onOpenAgents, isMobile, docked, roomAction, openChat, onSelectChat, onOpenNote, onDeleteChat, onClose }) {
+function ChatWorkspace({ notesFirst, chatHome, roomControls, listOnly, roomOnly, quote, onClearQuote, ns, namespaces, onSelectNs, account, serverAlias, agentsEnabled, onOpenAgents, isMobile, docked, roomAction, openChat, onSelectChat, onOpenNote, onDeleteChat, onClose }) {
   const [chats, setChats] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -1490,10 +1543,33 @@ function ChatWorkspace({ notesFirst, listOnly, roomOnly, quote, onClearQuote, ns
   const showRoom = !listOnly && !!openChat;
   const narrow = collapsed && !compact;
   const pinnedHere = chatsForTab(chats, pins || [], 'pinned');
+  const newChatForm = creating && (
+    <NewChatForm
+      inviteOnly={!!(notesFirst && quote)}
+      ns={ns}
+      account={account}
+      canPrivate={!!account}
+      onCancel={() => setCreating(false)}
+      onCreated={(c) => { setCreating(false); refresh(); onSelectChat(c); }}
+    />
+  );
   const railChats = tab === 'pinned' && pinnedHere.length ? pinnedHere : chats;
 
   return (
     <div className={`chat-panel${docked || listOnly ? ' docked' : ''}${notesFirst ? ' nf-room-view' : ''}`}>
+      {chatHome && createPortal(
+        <section className="nf-welcome" aria-label="Workspace chats">
+          <h1>Chats</h1>
+          <p>{chats.length ? 'Pick a conversation or start a new one.' : 'Start a conversation in ' + ns + '.'}</p>
+          {newChatForm || <button className="chat-btn chat-btn-primary" onClick={() => setCreating(true)}>+ New chat</button>}
+          {chats.length > 0 && <h2>Recent chats</h2>}
+          {chats.slice(0, 5).map(c => (
+            <button className="nf-recent" key={c.path} onClick={() => onSelectChat({ ns: c.ns, path: c.path, private: c.private })}>
+              <strong>{c.title || c.path}</strong>
+              <span>{c.lastText ? plainPreview(c.lastText) : 'No messages yet'}</span>
+            </button>
+          ))}
+        </section>, chatHome)}
       {showList && narrow && (
         // Collapsed: a slim strip with the way back out and one initial per
         // chat (the Pinned tab's chats when you are on it), unread marked.
@@ -1563,16 +1639,7 @@ function ChatWorkspace({ notesFirst, listOnly, roomOnly, quote, onClearQuote, ns
               <button className="chat-btn" onClick={onClearQuote}>Cancel</button>
             </div>
           )}
-          {creating && (
-            <NewChatForm
-              inviteOnly={!!(notesFirst && quote)}
-              ns={ns}
-              account={account}
-              canPrivate={!!account}
-              onCancel={() => setCreating(false)}
-              onCreated={(c) => { setCreating(false); refresh(); onSelectChat(c); }}
-            />
-          )}
+          {!chatHome && newChatForm}
           {chats.length > 0 && (
             <ChatTabs tab={tab} onTab={chooseTab} pinnedCount={pinnedHere.length} allCount={chats.length} />
           )}
@@ -1596,6 +1663,10 @@ function ChatWorkspace({ notesFirst, listOnly, roomOnly, quote, onClearQuote, ns
               if (action === 'pin-chat' || action === 'unpin-chat') togglePinFor(c);
               if (action === 'open-note') onOpenNote(c.ns, c.path);
               if (action === 'chat-members') setDialog({ kind: 'members', chat: c });
+              if (action === 'connect-agent' && notesFirst) {
+                onSelectChat({ ns: c.ns, path: c.path, private: c.private, openAgents: true });
+                return;
+              }
               if (action === 'connect-agent') setDialog({ kind: 'agent', chat: { ...c, onMention: (handle) => {
                 const existing = loadDraft(c.ns, c.path, scope);
                 if (!mentionsName(existing, handle)) saveDraft(c.ns, c.path, `@${handle} ${existing.replace(/^\s+/, '')}`, scope);
@@ -1626,12 +1697,12 @@ function ChatWorkspace({ notesFirst, listOnly, roomOnly, quote, onClearQuote, ns
           }}
           onBack={roomOnly ? onClose : compact ? () => onSelectChat(null) : null}
           onUnavailable={docked || roomOnly ? () => onSelectChat(null) : null}
-          action={roomAction}
+          action={roomAction} roomControls={roomControls}
           onActivity={refresh}
           onDialog={(kind, extra) => {
             if (kind === 'delete' && !onDeleteChat) return;
             const entry = chats.find((c) => c.ns === openChat.ns && c.path === openChat.path);
-            setDialog({ kind, chat: { ...openChat, title: entry?.title, private: entry?.private, ...extra } });
+            setDialog({ kind, chat: { ...openChat, title: entry?.title || openChat.title, private: entry?.private ?? openChat.private, ...extra } });
           }}
           onGone={() => { onSelectChat(null); refresh(); }}
         />
@@ -1666,6 +1737,7 @@ function ChatWorkspace({ notesFirst, listOnly, roomOnly, quote, onClearQuote, ns
           <ChatAgentPanel chat={dialog.chat} serverAlias={serverAlias} onClose={closeDialog}
             workspaceAgents={dialog.chat.workspaceAgents || null} agentsEnabled={!!agentsEnabled}
             AgentMascot={dialog.chat.AgentMascot || null}
+            decisionRoom={dialog.chat.decisionRoom} onChoose={dialog.chat.onChoose}
             onMention={dialog.chat.onMention}
             onOpenDen={() => { closeDialog(); onOpenAgents?.(); }} />
         </ChatDialog>

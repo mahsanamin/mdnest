@@ -22,8 +22,20 @@ chat stays off there unless you set `ENABLE_CHAT=true`.
 On a single backend with local files, enable chat and set
 `ENABLE_NOTES_FIRST=true`. Each person can turn **Notes First** on or off in
 **Settings > Appearance** in their browser. Open `/?notesFirst=1` to try it.
-The Files and Chats tabs share one sidebar. Pin a room to keep it in the list.
-Open it beside a note to read both. On a phone, use Back to return to the note.
+Open a conversation from **Files** or **Chats** to bring it into the main
+area. **Chats** opens your last room or shows recent conversations and
+**New chat**. Pin a room to keep it in the list.
+
+On a wide screen with a note open, choose **Beside note**. Drag the divider
+or focus it and use the arrow keys to resize the chat. **Chat only** hides
+the note. **Full screen** also hides the sidebar. Choose **Restore** to
+return to the previous layout. Your unfinished reply stays in the box.
+On a phone, use **Back** to leave the conversation.
+
+Open **Agents** in the room header to see who has joined. Choose **Your
+session** to get the instructions for connecting a running session. For a
+workspace agent, choose **Ask** next to its name, review the question and
+sources, then send. Choosing a name alone sends nothing.
 
 Select a passage and choose **Discuss**. Pick a room or start a new one.
 With team accounts, a new room for a quotation is invite only. Check the

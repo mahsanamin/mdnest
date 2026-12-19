@@ -905,7 +905,10 @@
 .nf-room-view .chat-room-title { flex: 1 1 82px; }
 .nf-room-view .chat-room-path { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nf-room-view .chat-room { background: var(--surface); font-size: 0.86rem; line-height: 1.5; }
-.nf-room-view .chat-messages { width: 100%; max-width: 710px; margin: 0 auto; box-sizing: border-box; }
+/* The transcript takes the remaining height. A long history must never
+   squeeze the composer until its question and send button disappear. */
+.nf-room-view .chat-messages-wrap { flex-basis: 0; }
+.nf-room-view .chat-messages { width: 100%; max-width: 840px; margin: 0 auto; box-sizing: border-box; }
 .nf-room-view .chat-messages .chat-msg { align-self: stretch; align-items: flex-start; max-width: 100%; min-width: 0; padding-left: 37px; }
 .nf-room-view .chat-msg.first { margin-top: 18px; }
 .nf-room-view .chat-msg-meta { position: relative; flex-wrap: wrap; }
@@ -940,7 +943,7 @@
   gap: 10px;
   flex: 0 1 auto;
   min-width: 0;
-  width: min(660px, 94%);
+  width: min(816px, 94%);
   max-height: 80%;
   overflow-y: auto;
   overflow-wrap: anywhere;
@@ -989,7 +992,7 @@
 .nf-room-view .chat-room-header .chat-btn:hover,
 .nf-room-view .chat-list-header .chat-btn-icon:hover { color: var(--accent); background: var(--accent-wash); }
 .nf-room-view .chat-back { font-size: 18px; }
-.nf-room-view .chat-room-title h2 { font-size: 15px; }
+.nf-room-view .chat-room-title h2 { font-size: 1.05rem; }
 .nf-room-view .chat-list > .nf-info { margin: 8px 12px; line-height: 1.5; }
 .nf-room-view .chat-list > .nf-info p { margin-block: 6px; }
 .nf-room-view .chat-bubble blockquote { white-space: normal; }
@@ -1009,3 +1012,47 @@
 .nf-room-view .nf-card textarea { padding: 7px; border-radius: 6px; }
 .nf-room-view .nf-card summary { color: var(--accent); cursor: pointer; }
 .nf-room-view .nf-card .nf-info p { margin-top: 10px; }
+
+.nf-room-view .chat-list-item.active {
+  background: var(--accent-wash);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.nf-room-view .chat-list-item.active .chat-list-title { color: var(--accent); }
+.nf-room-view .chat-room-header :is(.chat-agents-btn, .nf-layout) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 10px;
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+.nf-room-view .chat-room-header .chat-agents-btn {
+  background: var(--accent-wash);
+  border-color: transparent;
+  color: var(--accent);
+}
+.nf-room-view .chat-room-header .chat-agents-btn span { display: inline; }
+.nf-room-view .chat-room-header .nf-more { letter-spacing: 1px; }
+
+.nf-room-view .nf-card:focus-within { border-color: var(--accent); }
+.nf-room-view .nf-buttons:has([data-testid="nf-message"]) .chat-btn { flex: 0 1 auto; }
+.nf-room-view [data-testid="nf-message"] { order: 1; margin-left: auto; }
+.nf-room.nf-split .chat-room-title { flex-basis: calc(100% - 48px); }
+.nf-room.nf-split .chat-room-header { padding: 8px 12px; }
+.nf-room.nf-split .chat-room-header .chat-btn { padding: 6px; }
+.nf-room.nf-split .nf-more { margin-left: auto; }
+@media (max-width: 768px) {
+  .nf-room-view .chat-room-header .chat-btn { min-height: 40px; }
+}
+
+.nf-empty {
+  display: grid;
+  gap: 6px;
+  margin: auto;
+  padding: 20px;
+  text-align: center;
+  color: var(--text-secondary);
+}
+.nf-empty strong { font-size: 1.2rem; color: var(--text); }
+.nf-audience { text-align: center; color: var(--text-secondary); font-size: 0.8rem; padding: 6px; }

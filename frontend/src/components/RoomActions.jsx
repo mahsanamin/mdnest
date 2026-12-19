@@ -107,9 +107,31 @@ function SourcePicker({ chat, paths, setPaths, tree, limit = 16 }) {
   </>;
 }
 
-function GuidePicker({ chat, paths, setPaths, selected, onSelect }) {
+// Use the same room-scoped catalogue as the composer. Choosing someone
+// only prepares a question. Sending still requires an explicit click.
+export function RoomAgentChoices({ chat, onChoose }) {
+  const result = useLoad(() => post(chat, {}), [chat.ns, chat.path]);
+  return <>
+    <p className="chat-agent-hint">Choose a read-only agent. Review your question and sources before sending.</p>
+    <LoadStatus result={result} />
+    {result.data && !result.data.agents?.length && <p className="chat-agent-hint">No read-only agent is available for this room.</p>}
+    {result.data?.agents?.map(agent => (
+      <div key={agent.id} className="chat-den-agent">
+        <strong>@{agent.name}</strong>
+        <button type="button" className="chat-btn" onClick={() => onChoose(agent)}>Ask {agent.name}</button>
+      </div>
+    ))}
+  </>;
+}
+
+function GuidePicker({ chat, paths, setPaths, selected, onSelect, requestedAgent, onAgentReady }) {
   const result = useLoad(() => post(chat, {}), []);
   const tree = useLoad(() => getTree(chat.ns).then(treeChoices), []);
+  useEffect(() => {
+    if (!result.data || !requestedAgent) return;
+    onSelect(result.data.agents?.find(agent => agent.id === requestedAgent.id) || null);
+    onAgentReady(null);
+  }, [requestedAgent, onAgentReady, result.data, onSelect]);
   return <>
     <strong>Available for this room</strong>
     <LoadStatus result={result} />
@@ -123,14 +145,22 @@ function GuidePicker({ chat, paths, setPaths, selected, onSelect }) {
   </>;
 }
 
-export function RoomComposer({ chat, agentsEnabled, draft, setDraft, onPosted, onEdit }) {
+export function RoomComposer({ chat, agentsEnabled, requestedAgent, onAgentReady, draft, setDraft, onPosted, onEdit }) {
   const [asking, setAsking] = useState(false);
   const [selected, select] = useState(null);
   const [paths, setPaths] = useState([]);
   const { busy, error, submit, clear } = useSubmit();
+  const input = useRef(null);
+  useEffect(() => {
+    if (!requestedAgent || busy) return;
+    setAsking(true);
+    select(null);
+    input.current?.focus();
+  }, [requestedAgent, busy]);
   function toggleAsk() {
     clear();
     select(null);
+    onAgentReady?.(null);
     setAsking(!asking);
   }
   const send = () => submit(() => post(chat, asking
@@ -143,8 +173,8 @@ export function RoomComposer({ chat, agentsEnabled, draft, setDraft, onPosted, o
       onPosted();
     });
   return <fieldset className="nf-card" disabled={busy}>
-    {asking && <GuidePicker {...{ chat, paths, setPaths, selected }} onSelect={select} />}
-    <textarea {...NO_GRAMMAR_ASSIST} aria-label="Message" value={draft} placeholder={asking ? 'Ask a question or request a revision' : `Reply to ${chat.title || chat.path}`}
+    {asking && <GuidePicker {...{ chat, paths, setPaths, selected, requestedAgent, onAgentReady }} onSelect={select} />}
+    <textarea {...NO_GRAMMAR_ASSIST} ref={input} aria-label="Message" value={draft} placeholder={asking ? 'Ask a question or request a revision' : `Reply to ${chat.title || chat.path}`}
       onChange={e => setDraft(e.target.value)} onKeyDown={e => {
         if (!asking && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
           e.preventDefault();
@@ -158,8 +188,8 @@ export function RoomComposer({ chat, agentsEnabled, draft, setDraft, onPosted, o
         <button className="chat-btn" onClick={toggleAsk}>Cancel</button>
         <button className="chat-btn chat-btn-primary" data-testid="nf-guide-send" disabled={!selected || !draft.trim()} onClick={send}>Ask {selected?.name || 'agent'}</button>
       </> : <>
-        <button className="chat-btn" data-testid="nf-message" disabled={!draft.trim()} onClick={send}>Reply to team</button>
-        {agentsEnabled && <button className="chat-btn chat-btn-primary" data-testid="nf-ask" onClick={toggleAsk}><AgentDenIcon size={16} /> Ask an agent</button>}
+        <button className="chat-btn chat-btn-primary" data-testid="nf-message" disabled={!draft.trim()} onClick={send}>Reply to team</button>
+        {agentsEnabled && <button className="chat-btn" data-testid="nf-ask" onClick={toggleAsk}><AgentDenIcon size={16} /> Ask an agent</button>}
         <button className="chat-btn" onClick={() => onEdit(draft)}>New draft</button>
       </>}
     </div>
