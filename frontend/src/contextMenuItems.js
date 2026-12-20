@@ -6,8 +6,8 @@
 // exist. Items now come in fixed groups, in this order, with Delete always
 // last and on its own:
 //
-//   create    New note / folder / drawing / slides / chat, Paste here (folder, root)
-//   organize  Rename, Move to…, Copy to…
+//   create    New note / folder / drawing / slides / chat, Paste text as note (folder, root)
+//   organize  Rename, Move to…, Copy, Paste here, Copy to…
 //   share     Download, Copy file contents, Copy browser link, Copy path for CLI
 //   info      History, Authors (files); Task board (folder, root)
 //   admin     Manage access
@@ -17,8 +17,16 @@
 // draws a divider between non-empty groups. Labels are what the browser specs
 // click, so change one only together with tests/browser.
 
+import { isInvalidDestination } from './transfer.js';
+
+export function canPasteItem(item, ns, folder) {
+  return !!(item?.ns && item.path && ns) && !isInvalidDestination({
+    sourceNs: item.ns, sourcePath: item.path, destNs: ns, destFolder: folder,
+  });
+}
+
 export function contextMenuGroups({
-  target, hasWrite = true, isAdmin = false, multi = false, excalidraw = false, marp = false, chat = false, taskBoard = false,
+  target, copiedItem, selectedNs, hasWrite = true, isAdmin = false, multi = false, excalidraw = false, marp = false, chat = false, taskBoard = false,
 }) {
   const isFolder = !!target && (target.type === 'folder' || target.type === 'directory');
   const isFile = !!target && !isFolder && !!target.path;
@@ -33,7 +41,7 @@ export function contextMenuGroups({
     if (marp) create.push({ label: 'New slides', action: 'new-slides', icon: 'slides' });
     if (chat) create.push({ label: 'New chat', action: 'new-chat', icon: 'chat' });
     // A new note from the clipboard, e.g. one copied with "Copy file contents" on another server.
-    create.push({ label: 'Paste here', action: 'paste-here', icon: 'paste' });
+    create.push({ label: 'Paste text as note…', action: 'paste-text', icon: 'clipboard' });
   }
 
   const organize = [];
@@ -43,13 +51,21 @@ export function contextMenuGroups({
   }
   // Copy needs only read access here: the picker's dry run checks write on
   // the destination.
+  if (isFile || isFolder) organize.push({ label: 'Copy', action: 'copy', icon: 'copy' });
+  if ((isFolder || isRoot) && hasWrite) {
+    organize.push({
+      label: 'Paste here', action: 'paste-here', icon: 'paste',
+      disabled: !canPasteItem(copiedItem, selectedNs, target?.path),
+      hint: copiedItem ? copiedItem.ns + '/' + copiedItem.path : 'Copy a file or folder first',
+    });
+  }
   if (isFile || isFolder) organize.push({ label: 'Copy to…', action: 'copy-to', icon: 'copy' });
 
   const share = [];
   if (isFile || isFolder) {
     share.push({ label: isFolder ? 'Download as zip' : 'Download', action: 'download', icon: 'download' });
     if (isFile && (path.endsWith('.md') || path.endsWith('.txt'))) {
-      share.push({ label: 'Copy file contents', action: 'copy-clipboard', icon: 'clipboard', hint: 'Copies the note as plain text. Paste it anywhere, or use Paste here in any mdnest to make a new note' });
+      share.push({ label: 'Copy file contents', action: 'copy-clipboard', icon: 'clipboard', hint: 'Copies the note as plain text. Paste it anywhere, or use Paste text as note in any mdnest to make a new note' });
     }
     // Files only: a folder has no page of its own, and its path in the hash
     // would be opened as a note.

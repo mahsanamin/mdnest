@@ -26,7 +26,7 @@ const ICONS = {
 
 // `groups` and `title` let another surface (the chat list) reuse the menu
 // with its own items; without them it is the tree's menu for `target`.
-function ContextMenu({ visible, x, y, target, onAction, onClose, canWrite, isAdmin, multi, selectedNs, excalidraw, marp, chat, taskBoard, groups: groupsProp, title: titleProp }) {
+function ContextMenu({ visible, x, y, target, copiedItem, onAction, onClose, canWrite, isAdmin, multi, selectedNs, excalidraw, marp, chat, taskBoard, groups: groupsProp, title: titleProp }) {
   const menuRef = useRef(null);
 
   useEffect(() => {
@@ -81,7 +81,7 @@ function ContextMenu({ visible, x, y, target, onAction, onClose, canWrite, isAdm
   // Check write permission for the target path
   const targetPath = target?.path || '';
   const hasWrite = !canWrite || canWrite(targetPath);
-  const groups = groupsProp || contextMenuGroups({ target, hasWrite, isAdmin, multi, excalidraw, marp, chat, taskBoard });
+  const groups = groupsProp || contextMenuGroups({ target, copiedItem, selectedNs, hasWrite, isAdmin, multi, excalidraw, marp, chat, taskBoard });
   if (groups.length === 0) return null;
 
   // The clicked item's name heads the menu, so it is clear what Rename or
@@ -104,8 +104,10 @@ function ContextMenu({ visible, x, y, target, onAction, onClose, canWrite, isAdm
               key={item.action}
               role="menuitem"
               className={`context-menu-item${item.danger ? ' danger' : ''}`}
+              aria-disabled={item.disabled || undefined}
               title={item.hint}
               onClick={() => {
+                if (item.disabled) return;
                 onAction(item.action, target);
                 onClose();
               }}

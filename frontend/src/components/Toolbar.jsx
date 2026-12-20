@@ -36,6 +36,21 @@ const PANEL_ICONS = {
   ),
 };
 
+function ThemeIcon({ theme }) {
+  return theme === 'dark' ? (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/></svg>
+  ) : (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+  );
+}
+
+export function ThemeSwitch({ theme, onToggle }) {
+  const label = theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode';
+  return <button type="button" className="nf-theme" title={label} aria-label={label} onClick={onToggle}>
+    <ThemeIcon theme={theme} />
+  </button>;
+}
+
 function Toolbar({ notesFirst, currentPath, onToggleSidebar, onRevealInTree, onChangePassword, onManageUsers, onRename, onDelete, viewMode, onViewModeChange, editorMode, onEditorModeChange, onRefresh, wsStatus, commentCount, onToggleComments, onSetBoardActive, boardActive, onSetChatsActive, chatsActive, chatsBackLabel, marpLocked, liveLockReason, basicLockReason, mobileView, onMobileViewChange, drawingDoc, drawingSource, onDrawingSourceChange, theme, onToggleTheme, presence, approvalCount = 0, onShowApprovals, pageActive = false, pagesActive = false, panelButtons, onOpenAgents, agentsNamespace }) {
   const [refreshing, setRefreshing] = useState(false);
   // Phone overflow menu. On a phone the bar keeps only what is used per note
@@ -208,7 +223,7 @@ function Toolbar({ notesFirst, currentPath, onToggleSidebar, onRevealInTree, onC
       {/* Phone only (CSS): on the board or the chats view the bar names that
           view instead of the note underneath it, which it is not showing. */}
       {(boardActive || chatsActive || pageActive || pagesActive) && (
-        <span className="toolbar-view-title">{boardActive ? 'Task board' : chatsActive ? (notesFirst ? 'Sessions' : 'Chats') : pagesActive ? 'Pages' : 'Page'}</span>
+        <span className="toolbar-view-title">{boardActive ? 'Task board' : chatsActive ? 'Chats' : pagesActive ? 'Pages' : 'Page'}</span>
       )}
       {/* Path display splits dir + basename so the filename never gets
           ellipsized away on narrow screens. .toolbar-path-dir shrinks
@@ -268,19 +283,21 @@ function Toolbar({ notesFirst, currentPath, onToggleSidebar, onRevealInTree, onC
           buttons just mutate the persisted preference; they take effect
           when the next file is opened. */}
       {notesFirst && !drawingDoc && !boardActive && !chatsActive && onEditorModeChange && (
-        <select className="nf-mode" aria-label="Note mode" data-testid="nf-mode"
-          value={mobilePreview || (!onMobileViewChange && viewMode === 'preview') ? 'preview' : editorMode}
-          onChange={e => {
-            const mode = e.target.value;
-            const view = mode === 'preview' ? 'preview' : 'editor';
-            if (onMobileViewChange) onMobileViewChange(view);
-            else onViewModeChange?.(view);
-            if (view === 'editor') onEditorModeChange(mode);
-          }}>
-          <option value="basic" disabled={!!basicLockReason} title={basicLockReason || undefined}>Basic</option>
-          <option value="live" disabled={marpLocked} title={liveLockReason || undefined}>Live</option>
-          <option value="preview">Preview</option>
-        </select>
+        <div className="editor-mode-toggle nf-modes" role="group" aria-label="Note mode" data-testid="nf-mode">
+          {['live', 'basic', 'preview'].map(mode => {
+            const preview = mobilePreview || (!onMobileViewChange && viewMode === 'preview');
+            const active = mode === (preview ? 'preview' : editorMode);
+            const reason = mode === 'basic' ? basicLockReason : mode === 'live' && marpLocked
+              ? liveLockReason || 'Live editing is unavailable for slides' : null;
+            return <button type="button" key={mode} className={active ? 'active' : ''} aria-pressed={active}
+              disabled={!!reason} title={reason || undefined} onClick={() => {
+                const view = mode === 'preview' ? 'preview' : 'editor';
+                if (onMobileViewChange) onMobileViewChange(view);
+                else if (view !== viewMode) onViewModeChange?.(view);
+                if (view === 'editor') onEditorModeChange(mode);
+              }}>{mode[0].toUpperCase() + mode.slice(1)}</button>;
+          })}
+        </div>
       )}
       {!notesFirst && onViewModeChange && (
         <div className="toolbar-view-toggle">
@@ -371,7 +388,8 @@ function Toolbar({ notesFirst, currentPath, onToggleSidebar, onRevealInTree, onC
           ))}
         </div>
       )}
-      {/* Theme, Settings and Manage users live in the ⋯ menu on every
+      {notesFirst && onToggleTheme && <ThemeSwitch theme={theme} onToggle={onToggleTheme} />}
+      {/* Settings and Manage users live in the ⋯ menu on every
           screen size: rarely used, and the menu pins one control to the
           top-right corner whatever else the bar is showing. */}
       <div className="toolbar-more" ref={moreRef}>
@@ -406,7 +424,7 @@ function Toolbar({ notesFirst, currentPath, onToggleSidebar, onRevealInTree, onC
                   <path d="M9.2 5.6A7 7 0 0 1 21.3 12.9l.9 3.6-3.6-.9a7 7 0 0 1-1.8.9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
                   <path d="M9.6 7.4a6.6 6.6 0 1 1-3.4 12.3L2.3 20.8l1.1-3.7A6.6 6.6 0 0 1 9.6 7.4z" fill="currentColor" mask="url(#chats-menu-dots)"/>
                 </svg>
-                {notesFirst ? 'Sessions' : chatsActive ? 'Close chats' : 'Chats'}
+                {chatsActive && !notesFirst ? 'Close chats' : 'Chats'}
               </button>
             )}
             {/* The same Agent Den entry, for a bar with no room for it. Focus
@@ -470,11 +488,7 @@ function Toolbar({ notesFirst, currentPath, onToggleSidebar, onRevealInTree, onC
             <div className="toolbar-more-sep more-phone" />
             {onToggleTheme && (
               <button role="menuitem" className="toolbar-more-theme" onClick={runMore(onToggleTheme)}>
-                {theme === 'dark' ? (
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/></svg>
-                ) : (
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
-                )}
+                <ThemeIcon theme={theme} />
                 {theme === 'dark' ? 'Light mode' : 'Dark mode'}
               </button>
             )}

@@ -2820,7 +2820,13 @@ pre:hover .code-copy-btn {
   white-space: nowrap;
 }
 
-.context-menu-item:hover {
+.context-menu-item[aria-disabled="true"] {
+  color: var(--text-muted);
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+.context-menu-item:not([aria-disabled="true"]):hover {
   background: var(--surface-3);
 }
 
@@ -5231,7 +5237,7 @@ pre:hover .code-copy-btn {
 }
 
 /* Move/Copy picker additions (namespace, name, dry-run result) and the
-   "Paste here" capture box (issue #114). */
+   "Paste text as note" capture box (issue #114). */
 .moveto-field {
   display: flex;
   align-items: center;
@@ -7501,7 +7507,7 @@ body.sidebar-resizing iframe {
   background: var(--surface-2);
 }
 .nf-tabs { margin: 12px; }
-.nf-tabs button, .nf-actions button, .nf-den, .nf-mode, .nf-back {
+.nf-tabs button, .nf-actions button, .nf-den, .nf-back {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -7583,7 +7589,7 @@ body.sidebar-resizing iframe {
 .nf-recent > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nf-recent span { font-size: 0.85rem; color: var(--text-secondary); }
 .nf-den { justify-content: flex-start; margin: 6px 10px; }
-.nf-mode { padding-inline: 4px; color: var(--text); background: var(--bg); }
+
 .nf-back, .nf-actions button:hover, .nf-den:hover, .nf-tabs button:hover {
   background: var(--accent-wash);
   color: var(--accent);
@@ -7613,7 +7619,6 @@ body.sidebar-resizing iframe {
   background: var(--accent-wash);
 }
 @media (max-width: 768px) {
-  .nf-mode { order: 3; min-height: 40px; }
   .nf-sidebar-back {
     display: block;
     min-width: 40px;
@@ -7668,3 +7673,52 @@ body.sidebar-resizing iframe {
 .notes-first .toolbar { min-height: 56px; box-sizing: border-box; background: var(--bg); }
 .notes-first .toolbar button:not(.active):not(:hover) { background: transparent; border-color: transparent; }
 .notes-first .nf-tabs { margin-block: 16px; }
+
+.notes-first .toolbar .nf-modes {
+  background: var(--surface-2);
+  padding: 4px;
+  gap: 3px;
+  border-radius: 11px;
+  box-sizing: border-box;
+}
+.notes-first .toolbar .nf-modes button {
+  min-height: 32px;
+  padding-inline: 12px;
+  font-weight: 550;
+  border: none;
+  border-radius: 8px;
+  color: var(--text-secondary);
+}
+.notes-first .toolbar .nf-modes .active {
+  color: var(--accent);
+  background: var(--bg);
+  box-shadow: 0 1px 4px var(--shadow-color);
+}
+@container toolbar (max-width: 640px) {
+  .toolbar .nf-modes { order: 5; flex: 1 0 100%; }
+  .toolbar .nf-modes button { flex: 1; }
+}
+@media (max-width: 768px) {
+  .notes-first .toolbar .nf-modes button { min-height: 38px; }
+}
+
+.notes-first .nf-theme {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  background: transparent;
+  border: none;
+  border-radius: 10px;
+  padding: 0;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.notes-first .nf-theme:hover { color: var(--accent); background: var(--accent-wash); }
+.nf-theme svg { width: 18px; height: 18px; }
+.nf-home { position: relative; }
+.nf-home > .nf-theme { position: absolute; top: 10px; right: 14px; }
+@media (max-width: 768px) {
+  .notes-first .nf-theme { width: 40px; height: 40px; }
+}

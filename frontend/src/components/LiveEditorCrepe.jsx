@@ -30,7 +30,8 @@
 //     what the hand-rolled plugin was trying (and visually failing) to do.
 //   - The standalone `mermaidNodeView` $view — replaced by `renderPreview`.
 
-import { useEffect, useRef, useState, useCallback } from 'react';
+import DiffMatchPatch from 'diff-match-patch';
+import { useEffect, useRef, useState, useCallback, useImperativeHandle } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Crepe } from '@milkdown/crepe';
 import { imageSchema } from '@milkdown/preset-commonmark';
@@ -265,6 +266,7 @@ export default function LiveEditorCrepe({
   // moment, because markdownUpdated reaches the app a little late: merging
   // the app's copy dropped the newest keystrokes and moved the caret.
   registerOutsideMerge,
+  liveCaretRef,
   // Registers a function the app calls before it navigates away
   // (flushPendingSave): it reports an edit the listener has not reported
   // yet, so the app can save it.
@@ -506,7 +508,7 @@ export default function LiveEditorCrepe({
       state: {
         init: () => null,
         apply: (tr) => {
-          if ((tr.docChanged || tr.storedMarksSet) && tr.getMeta('addToHistory') !== false) pendingEditRef.current = true;
+          if (!suppressSaveRef.current && (tr.docChanged || tr.storedMarksSet) && tr.getMeta('addToHistory') !== false) pendingEditRef.current = true;
           return null;
         },
       },
@@ -837,6 +839,33 @@ export default function LiveEditorCrepe({
     });
     return () => registerOutsideMerge(null);
   }, [registerOutsideMerge, innerEditor, applyExternalDoc]);
+
+  // Serialize a private copy with a marker at the caret. Never dispatch the
+  // transaction, even in a shared note. Map normalized bullets, escapes, etc.
+  // back to the actual source that Basic receives after flushing pending edits.
+  useImperativeHandle(liveCaretRef, () => () => {
+    let locate = null;
+    try {
+      crepeRef.current?.editor.action(ctx => {
+        const state = ctx.get(editorViewCtx).state;
+        const { $head } = state.selection;
+        if (!$head.parent.isTextblock) return;
+        const marker = '\uE000' + Math.random().toString(36).slice(2) + '\uE001';
+        const marked = state.tr.insertText(marker, $head.pos, $head.pos).doc;
+        const text = toFull(restoreLiterals(ctx.get(serializerCtx)(marked))).replace(/\r\n/g, '\n');
+        const offset = text.indexOf(marker);
+        if (offset < 0) return;
+        const normalized = text.replace(marker, '');
+        locate = source => {
+          if (normalized === source) return offset;
+          const diff = new DiffMatchPatch();
+          diff.Diff_Timeout = 0.1;
+          return diff.diff_xIndex(diff.diff_main(normalized, source), offset);
+        };
+      });
+    } catch { /* An unsupported node should never prevent switching modes. */ }
+    return locate;
+  });
 
   // Before the app navigates away: report the edit the listener is still
   // holding back (see pendingEditRef). Nothing pending, nothing reported, so

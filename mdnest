@@ -388,7 +388,11 @@ api() {
   # legitimately slow to transfer; only the connect phase is capped.
   local args=(-s -w "\n%{http_code}" --connect-timeout "${MDNEST_TIMEOUT:-10}" -H "Authorization: Bearer $MDNEST_TOKEN")
   [ -n "$extra_header" ] && args+=(-H "$extra_header")
-  [ -n "$header_dump" ] && args+=(-D "$header_dump")
+  if [ "$header_dump" = "-" ]; then
+    args+=(--include --suppress-connect-headers)
+  elif [ -n "$header_dump" ]; then
+    args+=(-D "$header_dump")
+  fi
   # --data-raw, not -d: `-d @foo` makes curl read a FILE called foo, so a note
   # whose content merely STARTS with '@' (`@mention ...`) could not be written
   # at all — it failed with curl's exit 26 reported as "couldn't reach the
@@ -422,6 +426,19 @@ api() {
   local resp_body="${response%$'\n'*}"
 
   if [ "$http_code" -ge 400 ] 2>/dev/null; then
+    # Keep response headers (including cookies) out of diagnostics.
+    if [ "$header_dump" = "-" ]; then
+      local sep=$'\r\n\r\n' status_line
+      while :; do
+        status_line="${resp_body%%$'\r'*}"
+        case "$resp_body" in
+          HTTP/*"$sep"*) resp_body="${resp_body#*"$sep"}" ;;
+          *) resp_body="invalid response headers"; break ;;
+        esac
+        case "$status_line" in HTTP/*' 1'[0-9][0-9]*) continue ;; esac
+        break
+      done
+    fi
     echo "Error ($http_code): $resp_body" >&2
     case "$http_code" in 502|503|504) fail_rc="${API_TEMPFAIL_RC:-1}" ;; esac
     return "$fail_rc"
@@ -2839,23 +2856,48 @@ cmd_chat() {
           *) chat_usage; exit 1 ;;
         esac
       done
+      # Consume headers in memory. Only the HTTP header block is trusted for
+      # counts and acknowledgments, never header-like lines in a message.
+      local chat_headers="" chat_body="" chat_error=""
+      chat_get() {
+        local raw rc=0 sep=$'\r\n\r\n'
+        raw=$(api GET "$1" "" "" - 2>&1) || rc=$?
+        if [ "$rc" != 0 ]; then chat_error="$raw"; return "$rc"; fi
+        # Command substitution removes the last LF on an empty response.
+        raw="$raw"$'\n'
+        while :; do
+          case "$raw" in
+            HTTP/*"$sep"*) ;;
+            *) chat_error="Error: missing chat response headers"; return 1 ;;
+          esac
+          chat_headers="${raw%%"$sep"*}"
+          raw="${raw#*"$sep"}"
+          case "${chat_headers%%$'\r'*}" in HTTP/*' 1'[0-9][0-9]*) continue ;; esac
+          break
+        done
+        chat_body="${raw%$'\n'}"
+        return 0
+      }
+      chat_header() {
+        printf '%s\n' "$chat_headers" | awk -v key="$1:" 'tolower($1)==key { sub(/^[^:]*:[[:space:]]*/, ""); sub(/\r$/, ""); print; exit }'
+      }
+
       if [ "$sub" = read ] && { [ -n "$last$type" ] || [ "$unseen" = true ] || [ "$ack" = true ] || [ "$json" = 1 ]; }; then
-        local format=text hdr payload ids qs="$CHAT_QS&as=$(urlencode "$as")&unseen_only=$unseen&type=$(urlencode "$type")"
+        local format=text ids qs="$CHAT_QS&as=$(urlencode "$as")&unseen_only=$unseen&type=$(urlencode "$type")"
         [ -z "$last" ] || qs="$qs&last=$(urlencode "$last")"
         if [ "$ack" = true ]; then qs="$qs&include_ids=true"; fi
         [ -z "$after" ] || qs="$qs&after=$(urlencode "$after")"
         if [ "$mentions" = 1 ]; then qs="$qs&mention=$(urlencode "$as")"; fi
         if [ "$json" = 1 ]; then format=json-array; fi
-        hdr=$(mktemp "${TMPDIR:-/tmp}/mdnest-read.XXXXXX") || return 1
-        payload=$(api GET "/chat?$qs&format=$format" "" "" "$hdr") || { rm -f "$hdr"; return 1; }
-        ids=$(grep -i '^x-chat-ids:' "$hdr" | cut -d: -f2- | tr -d '\r') || ids="[]"
-        if grep -qi '^x-chat-more: true' "$hdr"; then echo "More messages remain. Repeat an --unseen-only --ack read to continue." >&2; fi
-        rm -f "$hdr"
+        chat_get "/chat?$qs&format=$format" || { printf '%s\n' "$chat_error" >&2; return 1; }
+        if [ "$(chat_header x-chat-more)" = true ]; then echo "More messages remain. Repeat an --unseen-only --ack read to continue." >&2; fi
         if [ "$ack" = true ]; then
           [ -n "$as" ] || { echo "Error: --ack needs --as" >&2; return 1; }
+          ids=$(chat_header x-chat-ids) || ids=""
+          [ -n "$ids" ] || { echo "Error: missing chat message IDs, nothing acknowledged" >&2; return 1; }
           api POST "/chat/ack?$CHAT_QS&as=$(urlencode "$as")" "$ids" >/dev/null || return 1
         fi
-        printf '%s\n' "$payload"
+        printf '%s\n' "$chat_body"
         return 0
       fi
       local poll="${MDNEST_CHAT_POLL:-3}"
@@ -2883,7 +2925,6 @@ cmd_chat() {
           cursor_file="$CONFIG_DIR/chat-cursors/$key"
         fi
       fi
-      local hdr; hdr=$(mktemp "${TMPDIR:-/tmp}/mdnest-chat.XXXXXX") || { echo "Error: cannot create a temp file" >&2; exit 1; }
       local qs_extra=""
       if [ -n "$as" ]; then qs_extra="$qs_extra&exclude=$(urlencode "$as")"; fi
       if [ "$mentions" = "1" ]; then qs_extra="$qs_extra&mention=$(urlencode "$as")"; fi
@@ -2892,26 +2933,23 @@ cmd_chat() {
       # total message count into $count (from the X-Chat-Count header).
       local out="" count=0
       chat_fetch() {
-        local rc=0
-        out=$(api GET "/chat?$CHAT_QS&after=$1&format=text$2" "" "" "$hdr") || rc=$?
-        [ "$rc" = "0" ] || return "$rc"
-        count=$(grep -i '^x-chat-count:' "$hdr" | tr -dc '0-9') || count=""
-        [ -n "$count" ] || count=0
+        chat_get "/chat?$CHAT_QS&after=$1&format=text$2" || return $?
+        out="$chat_body"
+        count=$(chat_header x-chat-count) || count=""
+        case "$count" in ''|*[!0-9]*) chat_error="Error: invalid chat message count"; return 1 ;; esac
         return 0
       }
       chat_save_cursor() {
-        if [ -n "$cursor_file" ]; then printf '%s\n' "$1" > "$cursor_file" 2>/dev/null || true; fi
+        if [ -n "$cursor_file" ]; then printf '%s\n' "$1" 2>/dev/null > "$cursor_file" || echo "Warning: cannot save chat position. Use --after $1 on the next wait." >&2; fi
         return 0
       }
 
       if [ "$sub" = "read" ]; then
         # read shows everything (your own posts included) after --after, or
         # from the start. With a name, it also marks the chat as read.
-        chat_fetch "${after:-0}" "" || { rm -f "$hdr"; exit 1; }
-        # Read the working line now: the header file is removed just below.
+        chat_fetch "${after:-0}" "" || { printf '%s\n' "$chat_error" >&2; exit 1; }
         local working
-        working=$(grep -i '^x-chat-working:' "$hdr" | sed 's/^[^:]*:[[:space:]]*//' | tr -d '\r') || working=""
-        rm -f "$hdr"
+        working=$(chat_header x-chat-working) || working=""
         # One summary line first, so an agent joining the chat sees at a
         # glance who is in it before reading the messages.
         local who
@@ -2939,7 +2977,7 @@ cmd_chat() {
         after=$(tr -dc '0-9' < "$cursor_file") || after=""
       fi
       if [ -z "$after" ]; then
-        chat_fetch 0 "&exclude=$(urlencode "${as:-~}")&mention=$(urlencode "${as:-~}")" || { rm -f "$hdr"; exit 1; }
+        chat_fetch 0 "&exclude=$(urlencode "${as:-~}")&mention=$(urlencode "${as:-~}")" || { printf '%s\n' "$chat_error" >&2; exit 1; }
         after="$count"
       fi
       # Plain polling on purpose: it works through every proxy and needs no
@@ -2954,10 +2992,10 @@ cmd_chat() {
       local API_TEMPFAIL_RC=75
       while :; do
         fetch_rc=0
-        chat_fetch "$after" "$qs_extra" 2>"$hdr.err" || fetch_rc=$?
+        chat_fetch "$after" "$qs_extra" || fetch_rc=$?
         if [ "$fetch_rc" = "75" ] && [ "$waited" -lt "$timeout" ]; then
           if [ "$down" = "0" ]; then
-            sed 's/^Error: //' "$hdr.err" | sed 's/^/Warning: /' >&2
+            printf '%s\n' "$chat_error" | sed 's/^Error: //' | sed 's/^/Warning: /' >&2
             echo "Warning: retrying until the server answers (up to ${timeout}s in total)." >&2
           fi
           down=1
@@ -2972,22 +3010,19 @@ cmd_chat() {
           # agent stops instead of retrying a chat that is not there. The
           # printed leave command also tells the keepalive hook, which reads
           # the transcript, that this agent is out of the chat.
-          if grep -qE '^Error \((404|403)\)' "$hdr.err"; then
-            rm -f "$hdr" "$hdr.err"
+          if printf '%s\n' "$chat_error" | grep -qE '^Error \((404|403)\)'; then
             if [ -n "$cursor_file" ]; then rm -f "$cursor_file" 2>/dev/null || true; fi
             echo "This chat is gone: it was deleted or moved, or you no longer have access to it." >&2
             echo "Stop waiting, there is nothing to rejoin. You are out of the chat:" >&2
             echo "  mdnest chat leave ${chat_arg}${as:+ --as $as}" >&2
             exit 3
           fi
-          cat "$hdr.err" >&2
-          rm -f "$hdr" "$hdr.err"
+          printf '%s\n' "$chat_error" >&2
           exit 1
         fi
         if [ "$down" = "1" ]; then echo "Warning: server is reachable again." >&2; fi
         down=0; backoff="$poll"
         if [ -n "$out" ]; then
-          rm -f "$hdr" "$hdr.err"
           printf '%s\n' "$out"
           chat_save_cursor "$count"
           return 0
@@ -2999,7 +3034,6 @@ cmd_chat() {
           chat_save_cursor "$after"
         fi
         if [ "$waited" -ge "$timeout" ]; then
-          rm -f "$hdr" "$hdr.err"
           echo "No new messages within ${timeout}s (seen up to #${after}). Run wait again to keep listening." >&2
           exit 2
         fi

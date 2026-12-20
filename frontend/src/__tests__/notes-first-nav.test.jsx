@@ -69,11 +69,7 @@ it('starts in Files only after personal opt-in and can switch back', async () =>
 });
 it('keeps one editor and one room on denied links and flushes before leaving', async () => {
   await start({ chat: true, notesFirst: true });
-  act(() => {
-    const mode = find('.nf-mode');
-    mode.value = 'basic';
-    mode.dispatchEvent(new Event('change', { bubbles: true }));
-  });
+  await click('.nf-modes button:nth-child(2)');
   const editor = find('.editor-textarea');
   await click('[data-testid="nf-chats"]');
   await click('#choose');
@@ -94,11 +90,7 @@ it('keeps one editor and one room on denied links and flushes before leaving', a
 });
 it('offers only Discuss without agents or comments and passes the exact selection to the list', async () => {
   await start({ chat: true, notesFirst: true });
-  act(() => {
-    const mode = find('.nf-mode');
-    mode.value = 'basic';
-    mode.dispatchEvent(new Event('change', { bubbles: true }));
-  });
+  await click('.nf-modes button:nth-child(2)');
   const editor = find('.editor-textarea');
   await act(async () => {
     editor.focus();

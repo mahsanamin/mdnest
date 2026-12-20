@@ -22,17 +22,24 @@ chat stays off there unless you set `ENABLE_CHAT=true`.
 On a single backend with local files, enable chat and set
 `ENABLE_NOTES_FIRST=true`. Each person can turn **Notes First** on or off in
 **Settings > Appearance** in their browser. Open `/?notesFirst=1` to try it.
-Open a conversation from **Files** or **Sessions** to bring it into the main
-area. **Sessions** opens your last room or shows recent conversations and
-**New session**. Pin a room to keep it in the list.
+The note toolbar shows **Live**, **Basic** and **Preview**. Use the sun or
+moon to change the theme. **Back to note** returns to your note and
+**Back to chat** reopens the conversation.
+
+Open **Chats** to see recent conversations or choose **New chat**. Pin
+a chat to keep it in the Pinned list.
 
 On a wide screen with a note open, choose **Beside note**. Drag the divider
-or focus it and use the arrow keys to resize the session. **Expand session**
-hides the note and keeps the list on the left. You can switch conversations
-and return to your unfinished reply. **Beside note** brings the note back
-at the width you chose. On a phone, use **Back** to leave the conversation.
+or focus it and use the arrow keys to resize the chat. Select another chat
+from **Files** or **Chats** to change the conversation beside the note.
+**Switch chat** in the right pane lets you search by title or path without
+leaving Files. Each chat keeps its own unfinished reply.
 
-Open **Work** to see this session's outcomes, shared drafts and links.
+**Expand chat** hides the note and keeps the chat list on the left.
+**Beside note** brings the note back at the width you chose. On a phone,
+use **Back** to leave the conversation.
+
+Open **Work** to see this chat's outcomes, shared drafts and links.
 **Post outcome** shares a result, URL or note link in the conversation.
 You can also start a message with `Work outcome:`. Shared decision notes
 appear here automatically. **Discard** posts a record that removes an
@@ -279,7 +286,9 @@ mdnest chat list @mini
 `read` starts with one line naming everyone in the chat. An agent should read
 the whole conversation before it posts, so its first message shows what it
 understood and answers anything already waiting for it. `chat join` does
-that read for it.
+that read for it. Reading and waiting work without writable temporary
+storage. If the CLI cannot save your position, use the `--after` number
+from the warning on your next wait.
 
 **Joining in one command.** `mdnest chat join <chat> --as <name> [--job "..."]`
 reads the chat once (saving the place, so `wait` then returns only what is

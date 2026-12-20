@@ -28,7 +28,7 @@ test('Discuss a passage, save a decision, then explicitly share its link', async
     expect((await api('POST', 'note', note, '# First invite review\n\n## Where do teams stop?\n\n' + passage + '\n\n## What to check next\n\nCan people find the invite button?')).status()).toBe(201);
     expect((await api('POST', 'chat/convert', room, undefined, '&title=' + encodeURIComponent(title))).status()).toBe(201);
     await page.goto(`/?notesFirst=1#${ns}/${note}`);
-    await page.getByTestId('nf-mode').selectOption('basic');
+    await page.getByTestId('nf-mode').getByRole('button', { name: 'Basic' }).click();
     const editor = page.locator('.editor-textarea');
     await expect(editor).toHaveValue(/64 teams/);
     await editor.evaluate((el, sentence) => {

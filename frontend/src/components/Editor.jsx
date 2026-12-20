@@ -6,7 +6,7 @@ import { looksLikeMarkdown } from '../markdown-utils.js';
 import EditorToolbar from './EditorToolbar.jsx';
 import { NO_GRAMMAR_ASSIST } from '../noGrammarAssist.js';
 
-function Editor({ content, onChange, currentPath, ns, readOnly, onCursorChange, onSelectionChange, remoteCursors }) {
+function Editor({ basicCaretRef, content, onChange, currentPath, ns, readOnly, onCursorChange, onSelectionChange, remoteCursors }) {
   const textareaRef = useRef(null);
 
   const getSelection = () => {
@@ -186,6 +186,16 @@ function Editor({ content, onChange, currentPath, ns, readOnly, onCursorChange, 
   // outside, not from this textarea's own onChange.
   const shownRef = useRef(content);
   const caretRef = useRef(null);
+  useLayoutEffect(() => {
+    const ta = textareaRef.current;
+    const locate = basicCaretRef?.current;
+    if (!locate || !ta) return;
+    basicCaretRef.current = null;
+    const offset = locate(ta.value);
+    ta.setSelectionRange(offset, offset);
+    ta.focus();
+    caretRef.current = { start: offset, end: offset };
+  }, [basicCaretRef]);
   useLayoutEffect(() => {
     const ta = textareaRef.current;
     const before = shownRef.current;

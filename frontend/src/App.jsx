@@ -7,7 +7,7 @@ import LoginSSO from './components/LoginSSO.jsx';
 import LoginDev from './components/LoginDev.jsx';
 import NoteActions, { readPassage } from './components/NoteActions.jsx';
 import Sidebar from './components/Sidebar.jsx';
-import Toolbar from './components/Toolbar.jsx';
+import Toolbar, { ThemeSwitch } from './components/Toolbar.jsx';
 import { lazy, Suspense } from 'react';
 import Editor from './components/Editor.jsx';
 import EditorErrorBoundary from './components/EditorErrorBoundary.jsx';
@@ -53,6 +53,7 @@ const EXPAND_ICON = (
   </svg>
 );
 import Preview from './components/Preview.jsx';
+import { canPasteItem } from './contextMenuItems.js';
 import ContextMenu from './components/ContextMenu.jsx';
 import Settings from './components/Settings.jsx';
 import AdminPanel from './components/AdminPanel.jsx';
@@ -287,6 +288,8 @@ function App() {
   // An editor that debounces internally (the drawing canvas) registers a
   // callback here so its unsaved scene can be drained before we navigate.
   const editorFlushRef = useRef(null);
+  const liveCaretRef = useRef(null);
+  const basicCaretRef = useRef(null);
   // Called by every note loader with the text it just loaded. Assigned after
   // enterChats exists (further down) so the loaders, defined earlier, can
   // reach it without depending on it.
@@ -733,7 +736,10 @@ function App() {
   const [moveModal, setMoveModal] = useState(null);
   // "+ Slides" dialog: {ns, dir} while open.
   const [newDeck, setNewDeck] = useState(null);
-  // "Paste here" target: {ns, folder}.
+  // A reference within this tab. The server checks the source again on paste.
+  const [copiedItem, setCopiedItem] = useState(null);
+  useEffect(() => { setCopiedItem(null); }, [userInfo?.id, userInfo?.username]);
+  // "Paste text as note" target: {ns, folder}.
   const [pasteModal, setPasteModal] = useState(null);
   // One status line at the bottom for downloads and clipboard copies:
   // {kind: 'running'|'ok'|'error'|'info', text, cancel?, action?: {label, run}}.
@@ -2161,7 +2167,7 @@ function App() {
       },
     },
     notesFirst && selectedNs ? {
-      id: 'chats', label: 'Sessions', title: 'Open work sessions',
+      id: 'chats', label: 'Chats', title: 'Open chats',
       active: chatList || roomShown,
       onClick: () => selectWorkspace(true),
     } : chatEnabled && {
@@ -2221,7 +2227,9 @@ function App() {
   const showDiscussion = useCallback((chat, split = false) => {
     if (chat && chat.ns !== selectedNsRef.current) return;
     setBesideNote(split);
-    setChatList(true);
+    // Changing a docked chat should leave Files in the sidebar when it
+    // was chosen there or in the right pane's switcher.
+    if (!split || !chat) setChatList(true);
     if (!split) setQuote(null);
     if (!chat) {
       setSidePanel('closed');
@@ -2277,7 +2285,7 @@ function App() {
     if (!chatEnabled || !isChatDoc(text)) return;
     const back = from && !(from.ns === ns && from.path === path) ? from : 'none';
     if (notesFirst) {
-      showDiscussion({ ns, path });
+      showDiscussion({ ns, path }, splitRoom && keepNote);
       if (!keepNote) {
         setCurrentPath(null);
         setContent(null);
@@ -2733,7 +2741,7 @@ function App() {
   }, []);
 
   // "Copy file contents": the note's text on the clipboard, without its
-  // note-ID marker, so it pastes anywhere and "Paste here" in any mdnest makes
+  // note-ID marker, so it pastes anywhere and "Paste text as note" in any mdnest makes
   // a new note from it. Plain-HTTP installs
   // have no async Clipboard API, so the hidden-textarea route is the fallback;
   // if the browser refuses both (the fetch above used up the click's
@@ -2758,7 +2766,7 @@ function App() {
       return;
     }
     const links = localLinks(text);
-    const done = `Copied the contents of "${name}". To make a note of it in another mdnest, right-click a folder there and choose Paste here.`
+    const done = `Copied the contents of "${name}". To make a note of it in another mdnest, right-click a folder there and choose Paste text as note.`
       + (links.length ? ` ${links.length} linked file${links.length === 1 ? '' : 's'} on this server will not be copied.` : '');
     let ok = false;
     if (navigator.clipboard && window.isSecureContext) {
@@ -2869,7 +2877,20 @@ function App() {
         copyFileContents(selectedNs, target);
         break;
       }
+      case 'copy': {
+        if (!selectedNs || !target?.path) return;
+        setCopiedItem({ ns: selectedNs, path: target.path });
+        setNotice({ kind: 'ok', text: 'Copied ' + baseName(target.path) + '. Choose Paste here in a folder.' });
+        break;
+      }
       case 'paste-here': {
+        const folder = target?.path || '';
+        if (!canWrite(folder) || !canPasteItem(copiedItem, selectedNs, folder)) return;
+        await flushPendingSave();
+        setMoveModal({ mode: 'copy', ns: copiedItem.ns, target: copiedItem, destination: { ns: selectedNs, folder } });
+        break;
+      }
+      case 'paste-text': {
         if (!selectedNs) return;
         setPasteModal({ ns: selectedNs, folder: target?.path || '' });
         break;
@@ -2960,7 +2981,7 @@ function App() {
         break;
       }
     }
-  }, [selectedNs, currentPath, refreshTree, doCreateNote, doCreateDrawing, doCreateSlides, doCreateFolder, getLastPath, setLastPath, enterChats, flushPendingSave, runDownload, copyFileContents, setBoardActive]);
+  }, [selectedNs, currentPath, refreshTree, doCreateNote, doCreateDrawing, doCreateSlides, doCreateFolder, getLastPath, setLastPath, enterChats, flushPendingSave, runDownload, copyFileContents, setBoardActive, copiedItem, canWrite]);
 
   const handleTreeDrop = useCallback(async (fromPath, toFolderPath) => {
     if (!selectedNs) return;
@@ -3196,6 +3217,7 @@ function App() {
     setChatList(chats);
     if (chats) {
       if (isMobile) setSidebarVisible(true);
+      else if (splitRoom) return;
       else if (room && !quote) showDiscussion({ ns: room.ns, path: room.path });
       else if (!quote) openSidePanel('closed');
     } else {
@@ -3230,19 +3252,28 @@ function App() {
           serverAlias={appConfig.serverAlias} agentsEnabled={!!appConfig.agents?.enabled}
           onOpenAgents={appConfig.agents?.enabled ? openAgents : null}
           isMobile={isMobile} openChat={roomShown ? room : null}
-          onSelectChat={chat => showDiscussion(chat, !!quote && !!chat)}
+          canSwitchChat={!list && splitRoom}
+          onSelectChat={chat => showDiscussion(chat, !!chat && (splitRoom || !!quote))}
           chatHome={list && homeShown ? chatHome : null}
-          roomControls={!list && canSplit && (
-            <button className="chat-btn nf-layout" data-testid={splitRoom ? 'chat-expand' : 'nf-split'}
-              title={splitRoom ? 'Hide the note and keep the session list' : 'Show session beside ' + currentPath}
-              onClick={() => {
-                if (splitRoom) setChatList(true);
-                setBesideNote(!splitRoom);
-              }}>
-              {splitRoom ? EXPAND_ICON : PIN_SIDE_ICON}
-              {splitRoom ? 'Expand session' : 'Beside note'}
-            </button>
-          )}
+          roomControls={!list && <>
+            {currentPath && !splitRoom && !showTaskBoard && !pagesViewShown &&
+              <button className="chat-btn nf-layout nf-return-note" title={currentPath}
+                onClick={() => { setSidePanel('closed'); setSidebarVisible(false); setChatList(false); setQuote(null); setReturnRoom(true); }}>
+                <span aria-hidden="true">←</span> Back to note
+              </button>}
+            {canSplit && (
+              <button className="chat-btn nf-layout" data-testid={splitRoom ? 'chat-expand' : 'nf-split'}
+                title={splitRoom ? 'Hide the note and keep the chat list' : 'Show chat beside ' + currentPath}
+                onClick={() => {
+                  if (splitRoom) setChatList(true);
+                  setBesideNote(!splitRoom);
+                }}>
+                {splitRoom ? EXPAND_ICON : PIN_SIDE_ICON}
+                {splitRoom ? 'Expand chat' : 'Beside note'}
+              </button>
+            )}
+            {!splitRoom && <ThemeSwitch theme={resolvedTheme} onToggle={toggleTheme} />}
+          </>}
           quote={quote?.ns === selectedNs && quote.path === currentPath ? quote : null}
           onClearQuote={() => { setQuote(null); if (!roomShown) setChatList(false); }} onOpenNote={openLinkedNote} onDeleteChat={deleteChat}
           onClose={list ? () => { setSidebarVisible(false); setChatList(false); setQuote(null); } : closeRoom} />
@@ -3327,7 +3358,7 @@ function App() {
         pageHandles={pagesEnabled}
         onDropFiles={pagesEnabled ? handleDropFiles : null}
       />
-      {homeShown && <main className="nf-home" ref={setChatHome} />}
+      {homeShown && <main className="nf-home" ref={setChatHome}><ThemeSwitch theme={resolvedTheme} onToggle={toggleTheme} /></main>}
       {splitRoom && <div id="nf-draft-preview" />}
       <div
         className="main"
@@ -3339,7 +3370,7 @@ function App() {
             : undefined
         }
       >
-        {notesFirst && returnRoom && room && !roomShown && <button className="nf-back" data-testid="nf-back" onClick={() => showDiscussion(room)}>← Back to session</button>}
+        {notesFirst && returnRoom && room && !roomShown && <button className="nf-back" data-testid="nf-back" onClick={() => showDiscussion(room)}>← Back to chat</button>}
         <Toolbar
           notesFirst={notesFirst}
           // A page has its own bar (title, author, date): the toolbar stops
@@ -3392,12 +3423,16 @@ function App() {
             if ((marpActive || chatNoteActive) && mode === 'live') return;
             setShowTaskBoard(false);
             setChatsOpen(false);
+            if (mode === 'basic' && liveCaretRef.current) {
+              editorFlushRef.current?.();
+              basicCaretRef.current = liveCaretRef.current();
+            }
             setEditorMode(mode);
             localStorage.setItem('mdnest_editor_mode', mode);
             // User explicitly opted back into Live for this file — clear
             // the post-crash banner so we don't leave a stale notice up.
             if (mode === 'live') setLiveCrashedFor(null);
-            if (selectedNs && currentPath) {
+            if (!basicCaretRef.current && selectedNs && currentPath) {
               restoreScrollPosition(selectedNs, currentPath);
             }
           }}
@@ -3631,6 +3666,7 @@ function App() {
                             sharedBound={sharedBound}
                             onChange={sharedBound ? handleSharedChange : (canWriteCurrent ? handleContentChange : null)}
                             registerOutsideMerge={registerOutsideMerge}
+                            liveCaretRef={liveCaretRef}
                             registerFlush={registerEditorFlush}
                             // Editable at once: before the room is bound the
                             // note saves the normal way. Read-only only
@@ -3657,6 +3693,7 @@ function App() {
                     </EditorErrorBoundary>
                   ) : (
                     <Editor
+                      basicCaretRef={basicCaretRef}
                       key={`${selectedNs}/${currentPath}`}
                       content={content}
                       onChange={canWriteCurrent ? handleContentChange : null}
@@ -3812,6 +3849,7 @@ function App() {
           mode={moveModal.mode}
           namespace={moveModal.ns}
           source={moveModal.target}
+          destination={moveModal.destination}
           onClose={() => setMoveModal(null)}
           onDone={async ({ mode, fromNs, fromPath, ns, path }) => {
             setMoveModal(null);
@@ -3872,6 +3910,7 @@ function App() {
         x={ctxMenu.x}
         y={ctxMenu.y}
         target={ctxMenu.target}
+        copiedItem={copiedItem}
         title={ctxMenu.target?.type === 'note-selection' ? 'Selected text' : undefined}
         groups={ctxMenu.target?.type === 'note-selection' ? [[{ action: 'copy-selection', label: 'Copy selection', icon: 'copy' }, ...passageActions]] : undefined}
         onAction={handleContextAction}

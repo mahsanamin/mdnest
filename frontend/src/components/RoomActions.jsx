@@ -151,7 +151,7 @@ function GuideSources({ chat, paths, setPaths, selected }) {
   return <>
     <strong>@{selected.name} · Read only</strong>
     <SourcePicker limit={6} {...{ chat, paths, setPaths, tree }} />
-    <div className="nf-info">Asking sends recent messages and approved sources to the configured model. Everyone in this session can see the question and answer.</div>
+    <div className="nf-info">Asking sends recent messages and approved sources to the configured model. Everyone in this chat can see the question and answer.</div>
   </>;
 }
 
@@ -233,11 +233,11 @@ export function SessionWork({ chat, messages, canPost, onPosted, onOpenNote, onJ
     onPosted();
   });
   function discard(item) {
-    if (window.confirm('Post a discard in this session? The original message will stay visible.')) {
+    if (window.confirm('Post a discard in this chat? The original message will stay visible.')) {
       record('Work discarded: ' + (item.href || (item.path ? '[[' + item.path + ']]' : item.title)));
     }
   }
-  return <aside className={'nf-work' + (overlay ? ' overlay' : '')} aria-label="Session work"
+  return <aside className={'nf-work' + (overlay ? ' overlay' : '')} aria-label="Chat work"
     onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }}>
     <header><h3>Work</h3><button autoFocus className="chat-btn" aria-label="Close work pane" onClick={onClose}>×</button></header>
     <nav aria-label="Work views">

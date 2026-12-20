@@ -185,7 +185,7 @@ function NewChatForm({ notesFirst, inviteOnly, ns, account, canPrivate, onCreate
       <input
         autoFocus
         className="chat-input"
-        placeholder={notesFirst ? 'Session name' : 'Channel name, e.g. Release coordination'}
+        placeholder={notesFirst ? 'Chat name' : 'Channel name, e.g. Release coordination'}
         value={title}
         onChange={(e) => setTitle(e.target.value)}
         maxLength={60}
@@ -241,7 +241,7 @@ function NewChatForm({ notesFirst, inviteOnly, ns, account, canPrivate, onCreate
       <div className="chat-new-row">
         <button type="button" className="chat-btn" onClick={onCancel}>Cancel</button>
         <button type="submit" className="chat-btn chat-btn-primary" disabled={busy || !title.trim() || !ns}>
-          {busy ? 'Creating…' : notesFirst ? 'Create session' : 'Create chat'}
+          {busy ? 'Creating…' : 'Create chat'}
         </button>
       </div>
     </form>
@@ -266,7 +266,7 @@ function ChatTabs({ tab, onTab, pinnedCount, allCount }) {
   );
 }
 
-function ChatList({ scope, chats, loading, error, openChat, onSelect, filter, onFilter, onMenu, pins, onTogglePin, tab }) {
+function ChatList({ picker, scope, chats, loading, error, openChat, onSelect, filter, onFilter, onMenu, pins, onTogglePin, tab }) {
   const f = filter.trim().toLowerCase();
   const inTab = chatsForTab(chats, pins || [], tab);
   const shown = f
@@ -276,7 +276,7 @@ function ChatList({ scope, chats, loading, error, openChat, onSelect, filter, on
   return (
     <>
       {(scope !== undefined || inTab.length > 6) && (
-        <input className="chat-input chat-filter" aria-label={scope === undefined ? 'Filter chats' : 'Filter sessions'} placeholder={scope === undefined ? 'Filter chats' : 'Filter sessions'} value={filter} onChange={(e) => onFilter(e.target.value)} />
+        <input className="chat-input chat-filter" aria-label="Filter chats" placeholder="Filter chats" value={filter} onChange={(e) => onFilter(e.target.value)} />
       )}
       <ul className="chat-list-items">
         {shown.map((c) => {
@@ -328,13 +328,62 @@ function ChatList({ scope, chats, loading, error, openChat, onSelect, filter, on
           Nothing pinned yet. Hover a chat in <b>All</b> and click the pin to keep it here.
         </div>
       )}
-      {!loading && chats.length === 0 && (
+      {picker && !loading && shown.length === 0 && <div className="chat-empty">No matching chats</div>}
+      {!picker && !loading && chats.length === 0 && (
         <div className="chat-empty">
-          {scope !== undefined ? <>Start a session with <b>+ New</b>.</> : <>No chats in this workspace yet. Create one with <b>+ New</b>, or right-click a folder and choose <b>New chat</b>.</>}
+          {scope !== undefined ? <>Start a chat with <b>+ New</b>.</> : <>No chats in this workspace yet. Create one with <b>+ New</b>, or right-click a folder and choose <b>New chat</b>.</>}
         </div>
       )}
     </>
   );
+}
+
+// Only load the picker when opened. A docked room does not poll a second
+// copy of the sidebar, and the message editor stays mounted while choosing.
+function ChatSwitcher({ chat, scope, onSelect }) {
+  const root = useRef(null);
+  const trigger = useRef(null);
+  const [open, setOpen] = useState(false);
+  const [filter, setFilter] = useState('');
+  const [items, setItems] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (!open) return;
+    let closed = false;
+    root.current.querySelector('input')?.focus();
+    listChats(chat.ns).then(list => {
+      if (!closed) setItems(list);
+    }).catch(() => { if (!closed) setError('Could not load chats. Close and try again.'); });
+    const outside = event => { if (!root.current?.contains(event.target)) setOpen(false); };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('focusin', outside);
+    return () => {
+      closed = true;
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('focusin', outside);
+    };
+  }, [open, chat.ns]);
+
+  return <div className="nf-switch" ref={root} onKeyDown={event => {
+    if (open && event.key === 'Escape') {
+      event.stopPropagation();
+      setOpen(false);
+      trigger.current.focus();
+    }
+  }}>
+    <button type="button" ref={trigger} className="chat-btn" aria-expanded={open} onClick={() => {
+      setFilter(''); setError(''); setItems(null); setOpen(!open);
+    }}>Switch chat <span aria-hidden="true">▾</span></button>
+    {open && <section className="nf-chat-picker" aria-label="Choose a chat">
+      {!items && !error && <div role="status">Loading chats…</div>}
+      <ChatList picker chats={items || []} loading={!items} error={error} openChat={chat} scope={scope}
+        tab="all" filter={filter} onFilter={setFilter} onSelect={next => {
+          setOpen(false);
+          if (next.path !== chat.path) onSelect(next);
+          else trigger.current.focus();
+        }} />
+    </section>}
+  </div>;
 }
 
 const LockIcon = () => (
@@ -764,7 +813,7 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
   );
 }
 
-function ChatRoom({ notesFirst, roomControls, isMobile, quote, onClearQuote, chat, account, serverAlias, agentsEnabled, onOpenNote, onOpenChat, onBack, onActivity, onDialog, onGone, onUnavailable, action }) {
+function ChatRoom({ canSwitchChat, notesFirst, roomControls, isMobile, quote, onClearQuote, chat, account, serverAlias, agentsEnabled, onOpenNote, onOpenChat, onBack, onActivity, onDialog, onGone, onUnavailable, action }) {
   const [agentUI, setAgentUI] = useState(null);
   const [globalAgents, setGlobalAgents] = useState([]);
   const [agentCalls, setAgentCalls] = useState([]);
@@ -1245,12 +1294,12 @@ function ChatRoom({ notesFirst, roomControls, isMobile, quote, onClearQuote, cha
           hasSelection: !!roomMenu?.selection,
           canDelete: !!onDialog && !!doc?.canDelete,
           canMembers: !!account && !!onDialog,
-        }), ...(notesFirst ? [[{ label: 'Refresh session', action: 'refresh-chat', icon: 'refresh' }]] : [])]}
+        }), ...(notesFirst ? [[{ label: 'Refresh chat', action: 'refresh-chat', icon: 'refresh' }]] : [])]}
         onClose={() => setRoomMenu(null)}
         onAction={(action) => onRoomMenuAction(action)}
       />
       <header className="chat-room-header">
-        {onBack && <button className="chat-btn chat-back" onClick={onBack} aria-label={notesFirst ? (isMobile ? 'Back' : 'Close session') : 'Back to chats'}>{notesFirst && !isMobile ? '×' : '‹'}</button>}
+        {onBack && <button className="chat-btn chat-back" onClick={onBack} aria-label={notesFirst ? (isMobile ? 'Back' : 'Close chat') : 'Back to chats'}>{notesFirst && !isMobile ? '×' : '‹'}</button>}
         <div className="chat-room-title">
           <h2 tabIndex={notesFirst ? -1 : undefined} ref={focusTitle}>{doc?.title || chat.path}</h2>
           {askAgent && <p className="chat-ask-banner" data-testid="chat-ask-banner">{askDirect ? 'Private chat' : 'Chat'} with {askAgent}. Other agents do not answer here.</p>}
@@ -1258,6 +1307,7 @@ function ChatRoom({ notesFirst, roomControls, isMobile, quote, onClearQuote, cha
             {chat.ns}/{chat.path}
           </button>
         </div>
+        {canSwitchChat && !gone && <ChatSwitcher chat={chat} scope={account || null} onSelect={onOpenChat} />}
         {account && onDialog && !gone && (
           <button className="chat-btn" onClick={() => onDialog('members')}
             title="Who can open this chat" data-testid="chat-members-toggle">
@@ -1282,8 +1332,8 @@ function ChatRoom({ notesFirst, roomControls, isMobile, quote, onClearQuote, cha
         )}
         {roomControls}
         {notesFirst && !gone && (
-          <button type="button" className="chat-btn chat-btn-icon nf-more" aria-label="More session options"
-            aria-haspopup="menu" title="More session options" onClick={event => {
+          <button type="button" className="chat-btn chat-btn-icon nf-more" aria-label="More chat options"
+            aria-haspopup="menu" title="More chat options" onClick={event => {
               const rect = event.currentTarget.getBoundingClientRect();
               setRoomMenu({ x: rect.left, y: rect.bottom, n: null });
             }}>•••</button>
@@ -1355,8 +1405,8 @@ function ChatRoom({ notesFirst, roomControls, isMobile, quote, onClearQuote, cha
           {onGone && <button className="chat-btn" onClick={onGone}>Back to chats</button>}
         </div>
       ) : notesFirst && (!doc || quote || decisionRoom) ? (
-        !doc ? null : !doc.canPost ? <div className="nf-info">This session is read only.</div>
-        : quote && askAgent ? <div className="nf-info">Choose a team session to discuss this passage. <button className="chat-btn" onClick={onClearQuote}>Cancel</button></div>
+        !doc ? null : !doc.canPost ? <div className="nf-info">This chat is read only.</div>
+        : quote && askAgent ? <div className="nf-info">Choose a team chat to discuss this passage. <button className="chat-btn" onClick={onClearQuote}>Cancel</button></div>
         : quote ? <Discussion key={JSON.stringify([quote.ns, quote.path, quote.text])}
           chat={{ ...chat, title: doc.title }} quote={quote} onCancel={onClearQuote} onPosted={posted} />
         : editing !== null ? <DecisionEditor renderPreview={renderDecisionPreview} chat={{ ...chat, title: doc.title }} initial={editing}
@@ -1492,7 +1542,7 @@ function ChatView(props) {
   return <ChatWorkspace key={key} {...props} />;
 }
 
-function ChatWorkspace({ notesFirst, chatHome, roomControls, listOnly, roomOnly, quote, onClearQuote, ns, namespaces, onSelectNs, account, serverAlias, agentsEnabled, onOpenAgents, isMobile, docked, roomAction, openChat, onSelectChat, onOpenNote, onDeleteChat, onClose }) {
+function ChatWorkspace({ canSwitchChat, notesFirst, chatHome, roomControls, listOnly, roomOnly, quote, onClearQuote, ns, namespaces, onSelectNs, account, serverAlias, agentsEnabled, onOpenAgents, isMobile, docked, roomAction, openChat, onSelectChat, onOpenNote, onDeleteChat, onClose }) {
   const [chats, setChats] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -1590,11 +1640,11 @@ function ChatWorkspace({ notesFirst, chatHome, roomControls, listOnly, roomOnly,
   return (
     <div className={`chat-panel${docked || listOnly ? ' docked' : ''}${notesFirst ? ' nf-room-view' : ''}`}>
       {chatHome && createPortal(
-        <section className="nf-welcome" aria-label="Work sessions">
-          <h1>Work sessions</h1>
+        <section className="nf-welcome" aria-label="Chats">
+          <h1>Chats</h1>
           <p>{chats.length ? 'Pick a conversation or start a new one.' : 'Start a conversation in ' + ns + '.'}</p>
-          {newChatForm || <button className="chat-btn chat-btn-primary" onClick={() => setCreating(true)}>+ New session</button>}
-          {chats.length > 0 && <h2>Recent sessions</h2>}
+          {newChatForm || <button className="chat-btn chat-btn-primary" onClick={() => setCreating(true)}>+ New chat</button>}
+          {chats.length > 0 && <h2>Recent chats</h2>}
           {chats.slice(0, 5).map(c => (
             <button className="nf-recent" key={c.path} onClick={() => onSelectChat({ ns: c.ns, path: c.path, private: c.private })}>
               <strong>{c.title || c.path}</strong>
@@ -1633,7 +1683,7 @@ function ChatWorkspace({ notesFirst, chatHome, roomControls, listOnly, roomOnly,
             {/* Phone: the app bar already says "Chats", so this row is the
                 way back plus the count, laid out like the task board's
                 header (← on the left). Desktop keeps the title and ✕. */}
-            {listOnly ? <h2>Sessions</h2> : compact ? (
+            {listOnly ? <h2>Chats</h2> : compact ? (
               <>
                 {onClose && <button className="chat-btn chat-back" onClick={onClose} title="Back to where you were" aria-label="Leave chats">&#8592;</button>}
                 <NsPicker ns={ns} namespaces={namespaces} onSelectNs={onSelectNs} />
@@ -1667,7 +1717,7 @@ function ChatWorkspace({ notesFirst, chatHome, roomControls, listOnly, roomOnly,
             <div className="nf-info">
               <strong>Discuss a passage</strong>
               <div>{quote.ns}/{quote.path}</div>
-              <p>Choose a session to check who can read the passage before you send it.</p>
+              <p>Choose a chat to check who can read the passage before you send it.</p>
               <button className="chat-btn" onClick={onClearQuote}>Cancel</button>
             </div>
           )}
@@ -1729,7 +1779,7 @@ function ChatWorkspace({ notesFirst, chatHome, roomControls, listOnly, roomOnly,
           }}
           onBack={roomOnly ? onClose : compact ? () => onSelectChat(null) : null}
           onUnavailable={docked || roomOnly ? () => onSelectChat(null) : null}
-          action={roomAction} roomControls={roomControls}
+          canSwitchChat={canSwitchChat} action={roomAction} roomControls={roomControls}
           onActivity={refresh}
           onDialog={(kind, extra) => {
             if (kind === 'delete' && !onDeleteChat) return;

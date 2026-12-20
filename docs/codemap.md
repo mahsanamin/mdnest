@@ -144,7 +144,7 @@ frontend/
     agents/Agents.css        # Token-only responsive agent forms, catalogue cards, mascots and manual-call cards.
     agents/agentsApi.js      # Agent catalogue and management calls through api.js request(), kept out of the main bundle.
     agents/agents.js         # Pure flat front-matter serialization, scoped one-reply Manual prompt text, and the Knowledge folders picker's rules (folders with note counts from the tree, Move-dialog search, the ` // ` line format, parent/limit rules in step with agents.go agentKnowledgeFolders, and the large-folder warning at KNOWLEDGE_NOTE_WARNING).
-    __tests__/notes-first-nav.test.jsx # Personal opt-in, Files and Sessions navigation, editor selection and mobile Back.
+    __tests__/notes-first-nav.test.jsx # Personal opt-in, Files and Chats navigation, editor selection and mobile Back.
     __tests__/sessionWork.test.js # Outcome rules, references, discarded items and unsafe links.
     __tests__/notes-room.test.jsx # Room state, explicit send, quote preview and decision controls.
     __tests__/chat-agents-panel.test.jsx # The chat Agents panel: titled Agents with no "Global", In this chat (status, one-line job, Manual needs a pasted prompt), Add an agent with Workspace agent / Your session explained, Mention into the composer, Job presets with the short join prompt and Show full instructions.
@@ -225,7 +225,7 @@ frontend/
     __tests__/tree-refresh.test.js # Pins that collab state is ignored and the cadence stays sub-minute
     mermaid-text.js          # v4.1.3+ — pure module: extractDiagramText (labels live in BOTH svg <text> and <foreignObject>, depending on diagram type) + copyPlainText (hidden-textarea/execCommand, since mdnest is often reached over plain HTTP where navigator.clipboard is unavailable)
     __tests__/mermaid-text.test.js # Pins extraction per diagram shape, dedupe, whitespace collapse
-    mermaid-config.js         # Shared mermaid init, theme, and fixMermaidTextColors(). v4.3.1+ the contrast pass is split into two pure, tested helpers: chooseShapeFill (which shape actually paints a node) and brightnessOver (composite a colour over the diagram ground before judging it). Both exist because the old inline logic measured the wrong thing — see the convention below.
+    mermaid-config.js         # Shared mermaid init, theme, and fixMermaidTextColors(). For sequence diagrams read participant and note fills after mounting the SVG. v4.3.1+ the contrast pass is split into two pure, tested helpers: chooseShapeFill (which shape actually paints a node) and brightnessOver (composite a colour over the diagram ground before judging it). Both exist because the old inline logic measured the wrong thing — see the convention below.
     firebase-config.js       # Firebase SDK lazy init (USER_PROVIDER=firebase only)
     components/
       Login.jsx              # Auth form (USER_PROVIDER=local)
@@ -235,7 +235,7 @@ frontend/
       TreeNode.jsx           # Recursive tree node (drag-drop, context menu, long-press)
       AgentDenIcon.jsx       # Bot icon for Agent Den, the room picker and classic chats. Uses theme colours at toolbar sizes.
       Toolbar.jsx            # Top bar: hamburger, +Note, +Folder, path display. Agent Den (only with Agents on and a workspace selected; App passes onOpenAgents + agentsNamespace) sits just before the panel group: an original inline nest SVG with two faces (AgentDenIcon, currentColor strokes, theme-wash fills), label "Agent Den", tooltip "Agents in <ns>", no pressed state because it opens the catalogue dialog. It moves into the ⋯ menu on a phone and in the narrowest desktop toolbar; the menu entry focuses ⋯ before opening so the dialog returns focus to a control that still exists. The right-hand group Chats | Pages | Stickies (panelButtons, built in App.jsx) is the one entry point for the three: each opens its side-panel tab, or its full view where the panel cannot fit (canDockChat / canDockPages, and always on a phone, where Stickies opens the full board), shows pressed (aria-pressed) while its surface shows, and closes it on a second click. The left keeps note controls only. Labels collapse at the 1120px toolbar container step; below 560px of toolbar (desktop) the editor/split/preview switch moves into the more menu (more-view items). Specs reach the full chats and Pages views through the panel's expand button (side-panel-expand); toolbar-panel.spec.js pins the group at several sizes.
-      Editor.jsx             # Basic mode: textarea with tab/paste/drop support
+      Editor.jsx             # Basic mode: textarea with tab/paste/drop support. Consumes the one-time Live caret mapping on mount.
       EditorToolbar.jsx      # Markdown formatting buttons (basic mode)
       LiveEditorCrepe.jsx    # Live mode: @milkdown/crepe-based rich editor (v3.10.0+) Front matter never goes into the editor (it would write `---` back as `***` + a setext underline): without shared editing it is shown and edited in the `.live-frontmatter` box above the body; with it, it stays hidden in fmRef.
       live-editor-plugins.jsx# Shared Milkdown plugins (comments, table-cell checkboxes, clearEmptyBlock, [TOC] widget after the marker paragraph: decoration only, so positions and comment anchors do not move) + LiveToolbar component
@@ -261,8 +261,8 @@ frontend/
       BoardColumnsEditor.jsx # Per-namespace column layout (.mdnest/board.json)
       ExcalidrawEditor.jsx   # v4.2.0+ — the drawing canvas for a .excalidraw.md note. React.lazy()'d, and Preview.jsx dynamic-imports the engine only when an embed is present, so the entry bundle grows ~1.8 KB gzipped rather than ~1.5 MB
       AttributionModal.jsx   # v4.2.0+ — created / last-edited / contributors, from the note context menu (multi mode only)
-      MoveToModal.jsx        # Destination picker for "Move to…" AND "Copy to…" (v3.8.0+; namespaces + name + dry run since issue #114). Offers the current namespace plus those writable at root (/api/namespaces?detail=1), dry-runs every choice and enables Confirm only on a 200 — it never infers permission. Stale dry-run answers are dropped by a sequence number.
-      PasteModal.jsx         # "Paste here": a new note from the clipboard text (transfer.parsePastedNote: plain text named after its first heading, or the JSON payload versions before 4.8.4 copied, which carries the file name). "Copy file contents" copies the note as plain text minus its ID marker. Driven ONLY by a real paste event (never navigator.clipboard.readText(), which plain-HTTP installs lack); creates through POST /api/note so the target server's 409 and permissions apply; a "(copy)" name is offered on collision, never applied silently.
+      MoveToModal.jsx        # Also checks and confirms a fixed destination for tree "Paste here". Destination picker for "Move to…" AND "Copy to…" (v3.8.0+; namespaces + name + dry run since issue #114). Offers the current namespace plus those writable at root (/api/namespaces?detail=1), dry-runs every choice and enables Confirm only on a 200 — it never infers permission. Stale dry-run answers are dropped by a sequence number.
+      PasteModal.jsx         # "Paste text as note": a new note from the clipboard text (transfer.parsePastedNote: plain text named after its first heading, or the JSON payload versions before 4.8.4 copied, which carries the file name). "Copy file contents" copies the note as plain text minus its ID marker. Driven ONLY by a real paste event (never navigator.clipboard.readText(), which plain-HTTP installs lack); creates through POST /api/note so the target server's 409 and permissions apply; a "(copy)" name is offered on collision, never applied silently.
       ChunkErrorBoundary.jsx # v4.2.1+ — visible fallback for a lazily-imported surface whose chunk fails to download (drawings, task board, slides). <Suspense> handles a *pending* import, never a *rejected* one, so without this the error reached React's root and unmounted the entire app: blank page, no sidebar, no way to open another note.
       EditorErrorBoundary.jsx # React error boundary around Live editor — catches Milkdown crashes and flips to Basic (v3.8.0+)
 
@@ -293,7 +293,7 @@ deploy/
   release.yml                # (v3.11.7+) on v* tags: push images + chart to ghcr.io/<owner>/
 
 tests/browser/agent-den.spec.js # Agent Den on desktop (beside the panel group, label, tooltip, keyboard open, Escape returns focus) and phone (⋯ entry, 44px row, focus back to ⋯) in dark and light; workspace switch retargets it; side panel keeps one row and Agent Den reachable.
-tests/browser/notes-first-nav.spec.js # Files and Sessions navigation, room focus, agent selection, resizing and draft preservation.
+tests/browser/notes-first-nav.spec.js # Files and Chats navigation, room focus, agent selection, resizing and draft preservation.
 tests/browser/notes-room.spec.js # Mobile review and retry of a failed link post without repeating the save.
 tests/browser/notes-decision.spec.js # Real passage, room, reviewed note, separate link and unfinished reply.
 tests/browser/agent-ask-chat.spec.js # An ask-chat shows whose it is (line, list label, placeholder, panel), offers only its agent after @, needs no mention, and moves a question for another agent to that agent's chat without sending it.

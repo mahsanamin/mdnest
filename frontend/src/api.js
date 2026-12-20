@@ -652,7 +652,7 @@ export async function downloadItem(ns, path, signal) {
 }
 
 // createNoteWithContent creates a note (POST, never overwrites: 409 when the
-// path exists). Used by "Paste here".
+// path exists). Used by "Paste text as note".
 export async function createNoteWithContent(ns, path, content) {
   return requestStatus(`/note?ns=${encodeURIComponent(ns)}&path=${encodeURIComponent(path)}`, {
     method: 'POST',
