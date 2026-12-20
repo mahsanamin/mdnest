@@ -27,7 +27,10 @@ moon to change the theme. **Back to note** returns to your note and
 **Back to chat** reopens the conversation.
 
 Open **Chats** to see recent conversations or choose **New chat**. Pin
-a chat to keep it in the Pinned list.
+a chat to keep it in the Pinned list. In **Files**, look for the speech
+bubble and the **Chat** label beside a filename. Click the row to open the
+conversation. To read the Markdown behind it, right-click or long-press the
+row and choose **Open as note**.
 
 On a wide screen with a note open, choose **Beside note**. Drag the divider
 or focus it and use the arrow keys to resize the chat. Select another chat
@@ -40,6 +43,11 @@ leaving Files. Each chat keeps its own unfinished reply.
 use **Back** to leave the conversation.
 
 Open **Work** to see this chat's outcomes, shared drafts and links.
+Choose a note from **Outcomes** or **Links** to read it beside Work.
+The open note is highlighted. In a narrow pane, switch between **Chat** and
+**Work** without losing your draft. On a phone, **Back to Work** returns to
+your place in the list.
+
 **Post outcome** shares a result, URL or note link in the conversation.
 You can also start a message with `Work outcome:`. Shared decision notes
 appear here automatically. **Discard** posts a record that removes an

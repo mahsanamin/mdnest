@@ -1,7 +1,7 @@
 import { useRef, useCallback, useState, useEffect, useMemo } from 'react';
 import AgentDenIcon from './AgentDenIcon.jsx';
 import TreeNode, { isFileDrag } from './TreeNode.jsx';
-import { searchNotes, adminSyncNamespace, adminSyncStatus } from '../api.js';
+import { listChats, searchNotes, adminSyncNamespace, adminSyncStatus } from '../api.js';
 import { onTabMessage } from '../tab-sync.js';
 
 // Filter tree nodes by filename match (case-insensitive)
@@ -332,6 +332,20 @@ function Sidebar({
     setContentResults(null);
   }, [selectedNs]);
 
+  // The file extension cannot distinguish a conversation from a plain
+  // note. Keep only paths from the caller's visible chats, never previews.
+  const [chatFiles, setChatFiles] = useState(null);
+  const fileScope = workspaceNav && selectedNs
+    ? JSON.stringify([selectedNs, userInfo?.id, userInfo?.username]) : null;
+  useEffect(() => {
+    if (!fileScope || workspaceNav?.chats || !tree?.length) return;
+    let current = true;
+    listChats(selectedNs).then(chats => {
+      if (current) setChatFiles({ scope: fileScope, paths: new Set(chats.map(c => c.path)) });
+    }).catch(() => { if (current) setChatFiles(null); });
+    return () => { current = false; };
+  }, [fileScope, selectedNs, tree, workspaceNav?.chats]);
+  const chatPaths = fileScope && chatFiles?.scope === fileScope ? chatFiles.paths : null;
   const filteredTree = searchQuery.trim()
     ? filterTree(tree, searchQuery.trim())
     : tree;
@@ -617,6 +631,7 @@ function Sidebar({
             <TreeNode
               key={node.path || node.name}
               node={node}
+              chatPaths={chatPaths}
               onSelect={onSelect}
               currentPath={currentPath}
               depth={0}

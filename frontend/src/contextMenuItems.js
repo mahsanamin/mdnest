@@ -45,6 +45,9 @@ export function contextMenuGroups({
   }
 
   const organize = [];
+  if (isFile && target.isChat) {
+    organize.push({ label: 'Open as note', action: 'open-chat-source', icon: 'note', hint: 'View the Markdown behind this chat' });
+  }
   if ((isFile || isFolder) && hasWrite) {
     organize.push({ label: 'Rename', action: 'rename', icon: 'rename' });
     organize.push({ label: 'Move to…', action: 'move', icon: 'move' });

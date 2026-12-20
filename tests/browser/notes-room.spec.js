@@ -51,3 +51,47 @@ test('Notes First keeps creation and link sharing separate on mobile', async ({ 
   await expect(page.getByTestId('nf-message')).toBeVisible();
   expect(actions).toEqual(['draft', 'review', 'save', 'share', 'share']);
 });
+
+test('Work links keep their place through a phone note visit and a failed open', async ({ page }) => {
+  const ns = process.env.MDNEST_TEST_NS || 'testing_workspace';
+  const file = process.env.MDNEST_SEED_FILE || 'e2e-seed.md';
+  const path = 'work-phone.md';
+  const messages = [file, ...Array.from({ length: 13 }, (_, i) => 'missing-' + i + '.md')].map((name, i) =>
+    ({ n: i + 1, text: '[[' + name + ']]', author: 'Writer' }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route('**/api/chat?*', async route => {
+    if (new URL(route.request().url()).searchParams.get('path') !== path) return route.continue();
+    await route.fulfill({ json: { title: 'Review notes', count: messages.length, messages, canPost: true } });
+  });
+  await page.goto('/');
+  await page.fill('input[name=username]', process.env.MDNEST_USER || 'e2e');
+  await page.fill('input[name=password]', process.env.MDNEST_PASSWORD || 'e2epass123');
+  await page.click('button:has-text("Sign in")');
+  await page.waitForFunction(() => localStorage.getItem('mdnest_token'));
+  await page.goto('/?notesFirst=1#!chats/' + ns + '/' + path);
+  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  const work = page.getByRole('complementary', { name: 'Chat work' });
+  await work.getByLabel('Share an outcome').fill('Hold this thought');
+  const links = work.getByRole('button', { name: /Links 14/ });
+  await links.click();
+  const missing = work.getByRole('button', { name: 'missing-12.md' });
+  await Promise.all([page.waitForResponse(r => r.url().includes('note?') && r.url().includes('missing-12.md')), missing.click()]);
+  await expect(work).toBeVisible({ timeout: 2000 });
+  await expect(work.getByRole('alert')).toContainText('missing-12.md');
+  const source = work.getByRole('button', { name: file, exact: true });
+  await source.scrollIntoViewIfNeeded();
+  await expect(source).toBeInViewport();
+  await source.click();
+  const back = page.getByTestId('nf-back');
+  await expect(back).toContainText('Back to Work');
+  await back.click();
+  await expect(links).toHaveAttribute('aria-pressed', 'true');
+  await expect(source).toBeInViewport();
+  await page.screenshot({ path: test.info().outputPath('phone-work.png') });
+  await page.getByRole('button', { name: 'Back to note', exact: true }).click();
+  await expect(back).toContainText('Back to Work');
+  await back.click();
+  await expect(source).toBeInViewport();
+  await work.getByRole('button', { name: /Outcomes/ }).click();
+  await expect(work.getByLabel('Share an outcome')).toHaveValue('Hold this thought');
+});

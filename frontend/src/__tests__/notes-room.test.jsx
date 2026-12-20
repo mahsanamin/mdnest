@@ -142,3 +142,22 @@ it('reviews a revision once, retries the same save and retries only the post aft
 it('identifies local citations only, deduplicated and decoded', () => {
   expect(roomSources('[[a.md]] [[../bad.md]] [a](#space/a.md) [b](#space/a%20b.md) [c](#other/c.md)', 'space')).toEqual(['a.md', 'a b.md']);
 });
+
+it('keeps the Work view on a note request and lets Chat restore a draft', async () => {
+  const openNote = vi.fn();
+  const workSnapshot = { current: null };
+  await render({ canSwitchChat: true, onOpenNote: openNote, workSnapshot });
+  await type('Message', 'Unsent');
+  await act(async () => find('.nf-work-toggle').click());
+  await act(async () => find('.nf-work nav button:last-child').click());
+  await act(async () => find('.nf-work-note').click());
+  expect(openNote).toHaveBeenCalledWith('space', 'folder/file.md', expect.any(Function));
+  expect(workSnapshot.current().showLinks).toBe(true);
+  expect(find('.nf-work').hidden).toBe(false);
+  expect(find('.nf-work nav button:last-child').getAttribute('aria-pressed')).toBe('true');
+  await act(async () => find('.nf-view-choice button').click());
+  expect(find('.nf-work').hidden).toBe(true);
+  expect(find('textarea').value).toBe('Unsent');
+  await act(async () => find('.nf-work-toggle').click());
+  expect(find('.nf-work nav button:last-child').getAttribute('aria-pressed')).toBe('true');
+});

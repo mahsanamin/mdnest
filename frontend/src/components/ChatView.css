@@ -904,7 +904,7 @@
 .nf-room-view .chat-room-header { padding: 9px 12px; gap: 5px; flex-wrap: wrap; background: var(--bg); }
 .nf-room-view .chat-room-title { flex: 1 1 82px; }
 .nf-room-view .chat-room-path { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nf-room-view .chat-room { background: var(--surface); font-size: 0.86rem; line-height: 1.5; }
+.nf-room-view .chat-room { container-type: inline-size; background: var(--surface); font-size: 0.86rem; line-height: 1.5; }
 /* The transcript takes the remaining height. A long history must never
    squeeze the composer until its question and send button disappear. */
 .nf-room-view .chat-messages-wrap { flex-basis: 0; }
@@ -1070,6 +1070,16 @@
 .nf-room.nf-split .chat-room-header { padding: 8px 12px; }
 .nf-room.nf-split .chat-room-header .chat-btn { padding: 6px; }
 .nf-room.nf-split .nf-more { margin-left: auto; }
+.nf-room-view .chat-members-btn { display: inline-flex; align-items: center; gap: 5px; }
+@container (max-width: 480px) {
+  .nf-room-view .chat-room-header :is(.chat-agents-btn, .chat-members-btn) span { display: none; }
+  .nf-room-view .chat-room-header :is(.chat-agents-btn, .chat-members-btn) { min-width: 34px; justify-content: center; }
+  .nf-room-view .chat-room-header .nf-view-choice svg { display: none; }
+  .nf-room-view .chat-room-header .nf-view-choice .chat-btn { padding-inline: 7px; }
+}
+@container (max-width: 360px) {
+  .nf-room .chat-room-header .nf-layout:not(.nf-return-note) { font-size: 0; gap: 0; }
+}
 @media (max-width: 768px) {
   .nf-room-view .chat-room-header .chat-btn { min-height: 40px; }
 }
@@ -1105,7 +1115,38 @@
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
-.nf-work.overlay { position: absolute; inset: 0; z-index: 4; border: 0; }
+/* Keep the header, switcher and layout controls outside the compact pane. */
+.chat-panes, .chat-thread { display: contents; }
+.nf-room-view .chat-panes, .nf-room-view .chat-thread {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+.nf-room-view .chat-panes { position: relative; }
+.nf-room-view .chat-thread { flex-direction: column; }
+.nf-room-view .chat-thread[inert] { visibility: hidden; }
+.nf-work[hidden] { display: none; }
+.nf-work.overlay { position: absolute; inset: 0; z-index: 1; border: 0; padding-top: 12px; }
+.nf-view-choice {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  background: var(--surface-2);
+  border-radius: 10px;
+}
+.nf-room-view .chat-room-header .nf-view-choice .chat-btn {
+  border: none;
+  padding: 6px 10px;
+  color: var(--text-secondary);
+  font-weight: 550;
+}
+.nf-room-view .chat-room-header .nf-view-choice .chat-btn[aria-pressed=true] {
+  background: var(--bg);
+  box-shadow: 0 2px 5px var(--shadow-color);
+  color: var(--accent);
+}
+.nf-work article:has([aria-current=page]) { border-color: var(--accent); background: var(--accent-wash); }
 .nf-work header, .nf-mentions header, .nf-work footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .nf-work header { padding: 10px 18px; min-height: 36px; }
 .nf-work header h3 { font-size: 1.04rem; margin: 0; }
@@ -1123,7 +1164,17 @@
 .nf-work nav button:not(.chat-btn) { flex: 1; padding: 8px 4px; text-align: center; font-weight: 550; border-radius: 9px; }
 .nf-work nav button[aria-pressed=true]:not(.chat-btn) { background: var(--bg); color: var(--accent); box-shadow: 0 2px 5px var(--shadow-color); }
 .nf-work nav b { margin-left: 4px; }
-.nf-work-items { flex: 1 0 auto; padding: 16px; }
+.nf-link-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 10px 16px 0;
+  color: var(--danger);
+  line-height: 1.4;
+}
+.nf-link-error .chat-btn { flex: none; }
+.nf-work-items { flex: 1 1 auto; min-height: 96px; overflow-y: auto; padding: 16px; }
 .nf-work article, .nf-work-empty, .nf-work section {
   display: grid;
   gap: 6px;
@@ -1157,5 +1208,6 @@
 @media (max-width: 768px) {
   .nf-work input { font-size: 16px; }
   .nf-work button { min-height: 40px; }
-  .nf-room.nf-full .chat-room-title { flex-basis: calc(100% - 48px); }
+  .nf-room.nf-full .chat-room-title { flex-basis: calc(100% - 146px); }
+  .nf-room.nf-full .chat-room-header :is(.chat-back, .chat-room-title, .nf-theme, .nf-more) { order: -1; }
 }

@@ -1,4 +1,4 @@
-import { useMemo, useEffect, useRef, useState } from 'react';
+import { useMemo, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { getTree, request } from '../api.js';
 import { sessionWork } from '../sessionWork.js';
@@ -222,10 +222,21 @@ export function RoomComposer({ chat, agentsEnabled, draft, setDraft, onPosted, o
   </fieldset>;
 }
 
-export function SessionWork({ chat, messages, canPost, onPosted, onOpenNote, onJump, onClose, overlay }) {
+export function SessionWork({ chat, messages, canPost, onPosted, onOpenNote, onJump, onClose, overlay, open, currentNote, restore, workSnapshot }) {
   const { outcomes, links, drafts } = useMemo(() => sessionWork(messages, chat.ns), [messages, chat.ns]);
-  const [showLinks, setLinks] = useState(false);
-  const [text, setText] = useState('');
+  const [showLinks, setLinks] = useState(!!restore?.showLinks);
+  const [text, setText] = useState(restore?.text || '');
+  const [openError, setOpenError] = useState('');
+  const list = useRef(null);
+  useImperativeHandle(workSnapshot, () => open
+    ? () => ({ showLinks, text, scrollTop: list.current.scrollTop }) : null, [open, showLinks, text]);
+  function visit(path) {
+    setOpenError('');
+    onOpenNote(chat.ns, path, setOpenError);
+  }
+  useLayoutEffect(() => {
+    if (restore) list.current.scrollTop = restore.scrollTop;
+  }, [restore]);
   const { busy, error, submit } = useSubmit();
   const items = showLinks ? links : outcomes;
   const record = value => submit(() => post(chat, { action: 'message', text: value }), () => {
@@ -237,20 +248,25 @@ export function SessionWork({ chat, messages, canPost, onPosted, onOpenNote, onJ
       record('Work discarded: ' + (item.href || (item.path ? '[[' + item.path + ']]' : item.title)));
     }
   }
-  return <aside className={'nf-work' + (overlay ? ' overlay' : '')} aria-label="Chat work"
+  return <aside hidden={!open} className={'nf-work' + (overlay ? ' overlay' : '')} aria-label="Chat work"
     onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }}>
-    <header><h3>Work</h3><button autoFocus className="chat-btn" aria-label="Close work pane" onClick={onClose}>×</button></header>
+    {!overlay && <header><h3>Work</h3><button className="chat-btn" aria-label="Close work pane" onClick={onClose}>×</button></header>}
     <nav aria-label="Work views">
       <button aria-pressed={!showLinks} onClick={() => setLinks(false)}>Outcomes <b>{outcomes.length}</b></button>
       <button aria-pressed={showLinks} onClick={() => setLinks(true)}>Links <b>{links.length}</b></button>
     </nav>
-    <div className="nf-work-items">
+    {openError && <div className="nf-link-error" role="alert">
+      <span>{openError}</span>
+      <button className="chat-btn" aria-label="Dismiss error" onClick={() => setOpenError('')}>×</button>
+    </div>}
+    <div ref={list} className="nf-work-items">
       {!items.length && <div className="nf-work-empty"><strong>{showLinks ? 'No references yet' : 'No outcomes yet'}</strong>
         <p>{showLinks ? 'Notes and web links shared here will appear together.' : 'Shared decisions and messages starting with “Work outcome:” appear here.'}</p></div>}
       {items.map(item => <article key={item.key}>
         <small>{item.host || (item.path ? 'Note' : 'Outcome')}</small>
         {item.href ? <a href={item.href} target="_blank" rel="noopener noreferrer">{item.title} ↗</a>
-          : item.path ? <button className="nf-work-note" onClick={() => onOpenNote(chat.ns, item.path)}>{item.path}</button>
+          : item.path ? <button className="nf-work-note" aria-current={item.path === currentNote ? 'page' : undefined}
+            onClick={() => visit(item.path)}>{item.path}</button>
           : <strong>{item.title}</strong>}
         <footer><button onClick={() => onJump(item.n)}>View message · {item.author}</button>
           {!showLinks && canPost && <button disabled={busy} onClick={() => discard(item)}>Discard</button>}</footer>

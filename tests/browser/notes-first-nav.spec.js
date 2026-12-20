@@ -280,3 +280,37 @@ test('Live to Basic keeps the insertion point among repeated words and Markdown 
     }
   }
 });
+
+test('Files distinguishes a nested chat from a note and offers the raw source', async ({ page }) => {
+  const ns = process.env.MDNEST_TEST_NS || 'testing_workspace';
+  const folder = 'Work-' + Date.now();
+  const path = folder + '/review.md';
+  const params = new URLSearchParams({ ns, path, title: 'Review together' });
+  await page.goto('/');
+  await page.fill('input[name=username]', process.env.MDNEST_USER || 'e2e');
+  await page.fill('input[name=password]', process.env.MDNEST_PASSWORD || 'e2epass123');
+  await page.click('button:has-text("Sign in")');
+  await page.waitForFunction(() => localStorage.getItem('mdnest_token'));
+  const headers = { Authorization: 'Bearer ' + await page.evaluate(() => localStorage.getItem('mdnest_token')) };
+  const note = folder + '/Chat.md';
+  try {
+    expect((await page.request.post('/api/note?' + new URLSearchParams({ ns, path: note }), { headers, data: '# Ordinary note' })).ok()).toBe(true);
+    expect((await page.request.post('/api/chat/convert?' + params, { headers })).ok()).toBe(true);
+    await page.goto('/?notesFirst=1#' + ns + '/' + note);
+    await page.getByTestId('nf-mode').getByText('Basic').click();
+    const row = page.locator('.tree-row[data-path="' + path + '"]');
+    await expect(row).toBeVisible();
+    await expect(row.locator('.tree-chat-badge')).toHaveText('Chat', { timeout: 3000 });
+    await expect(page.locator('.tree-row[data-path="' + note + '"] .tree-chat-badge')).toHaveCount(0);
+    await expect(row).toHaveAttribute('title', /Open chat/);
+    await page.screenshot({ path: test.info().outputPath('chat-row.png') });
+    await row.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Open as note' }).click();
+    await expect(page.locator('.editor-textarea')).toHaveValue(/mdnest-chat/);
+    await expect(page.locator('.chat-room')).toHaveCount(0);
+    await row.click();
+    await expect(page.locator('.chat-room-title h2')).toHaveText('Review together');
+  } finally {
+    await page.request.delete('/api/note?' + new URLSearchParams({ ns, path: folder }), { headers });
+  }
+});
