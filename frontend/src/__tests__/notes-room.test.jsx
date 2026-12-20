@@ -92,7 +92,7 @@ it('uses only an explicit Guide choice and preserves the question for a people-o
   answer({ agents: [{ id: 'guide', name: 'Guide', scope: 'docs', runner: 'managed' }] });
   await click('ask');
   expect(host.textContent).toContain('managed');
-  await act(async () => find('input[type=radio]').click());
+  await act(async () => find('[role=option]').click());
   answer({ error: 'Offline' });
   await click('guide-send');
   expect(request.mock.calls[1][0]).toContain('/agents/guide?');

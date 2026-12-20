@@ -62,7 +62,9 @@ test('Discuss a passage, save a decision, then explicitly share its link', async
     await expect(page.locator('.nf-links').getByText(saved, { exact: true })).toBeVisible();
     const message = page.getByLabel('Message', { exact: true });
     await message.fill('Unfinished reply');
-    await page.locator('.nf-links').getByText(saved, { exact: true }).click();
+    await page.getByRole('button', { name: 'Work', exact: true }).click();
+    await expect(page.locator('.nf-work article')).toContainText(saved);
+    await page.locator('.nf-work article .nf-work-note').filter({ hasText: saved }).click();
     await expect(editor).toHaveValue(/Test the invitation prompt/);
     await expect(message).toHaveValue('Unfinished reply');
   } finally {

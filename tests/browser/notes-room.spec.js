@@ -29,6 +29,13 @@ test('Notes First keeps creation and link sharing separate on mobile', async ({ 
   await page.click('button:has-text("Sign in")');
   await page.waitForFunction(() => localStorage.getItem('mdnest_token'));
   await page.goto(`/?notesFirst=1#!chats/${ns}/${path}`);
+  const toggle = page.getByRole('button', { name: 'Work', exact: true });
+  await toggle.click();
+  await expect(page.locator('.nf-work.overlay')).toBeVisible();
+  await page.getByRole('button', { name: /Links 0/ }).click();
+  await expect(page.locator('.nf-work')).toContainText('No references yet');
+  await page.keyboard.press('Escape');
+  await expect(toggle).toBeFocused();
   await page.getByRole('button', { name: 'New draft' }).click();
   await page.getByLabel('Markdown draft').fill('# Decision');
   await page.getByTestId('nf-draft').click();

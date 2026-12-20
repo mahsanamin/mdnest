@@ -6235,7 +6235,6 @@ pre:hover .code-copy-btn {
   outline-offset: 1px;
 }
 .agent-den-icon { flex-shrink: 0; }
-.agent-den-icon .agent-den-nest { fill: var(--orange-wash-3); }
 .agent-den-icon .agent-den-face { fill: var(--accent-wash-3); }
 /* The ⋯ entry is only for bars without room for the button (below). */
 .toolbar-more-menu .more-agents { display: none; }
@@ -7541,12 +7540,12 @@ body.sidebar-resizing iframe {
   background: var(--bg);
 }
 .notes-first:has(.nf-room.nf-full) > .sidebar { display: none; }
-.nf-room .stickies-resize-handle { left: 0; width: 7px; }
+.nf-room .stickies-resize-handle { left: 0; width: 13px; }
 .nf-room .stickies-resize-handle::after {
   content: "";
   position: absolute;
   top: calc(50% - 22px);
-  left: 1px;
+  left: 3px;
   height: 44px;
   width: 4px;
   border-radius: 4px;

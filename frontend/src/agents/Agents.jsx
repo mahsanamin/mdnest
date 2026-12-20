@@ -6,6 +6,7 @@ import { agentNote, manualPrompt, agentCallView, agentTargets, agentStatusLine, 
 import { mascots, mascotStates } from './mascots/index.js';
 import { JOB_PRESETS, applyJob, jobById } from '../chatRoles.js';
 import { sanitizeSvg } from '../sanitize.js';
+import AgentDenIcon from '../components/AgentDenIcon.jsx';
 import './Agents.css';
 
 export { listAgents, askAgent };
@@ -351,6 +352,12 @@ export default function Agents({ ns, serverAlias, onClose, onSaved }) {
     dialog.current?.focus();
     return () => previous?.focus?.();
   }, []);
+  // Switching views replaces the triggering button. Keep Escape and Tab inside the dialog.
+  const editing = !!form;
+  useEffect(() => {
+    dialog.current?.focus();
+    if (dialog.current) dialog.current.scrollTop = 0;
+  }, [editing]);
   const dirty = !!form && agentNote(form) !== original;
   const open = (next) => { setForm(next); setOriginal(next ? agentNote(next) : ''); };
   const close = () => { if (!dirty || window.confirm('Discard the unsaved agent form?')) onClose(); };
@@ -384,8 +391,8 @@ export default function Agents({ ns, serverAlias, onClose, onSaved }) {
   const current = form?.path ? data?.agents.find((a) => a.path === form.path) : null;
   const codex = form?.cli === 'codex';
   const needsRunner = form?.mode === 'login' && data && (!data.runner?.connected || (codex && !data.runner.trusted));
-  return <div className="agents-backdrop"><section className="agents-dialog" role="dialog" aria-modal="true" aria-labelledby="agents-title" tabIndex={-1} ref={dialog} onKeyDown={keyDown}>
-    <header><div><h2 id="agents-title">Agent Den</h2><span className="agents-ns" data-testid="agents-namespace">Agents in {ns}</span></div><button className="agents-btn" onClick={close}>Close</button></header>
+  return <div className="agents-backdrop"><section className="agents-dialog den-dialog" role="dialog" aria-modal="true" aria-labelledby="agents-title" tabIndex={-1} ref={dialog} onKeyDown={keyDown}>
+    <header><div className="den-mark"><AgentDenIcon size={29} /></div><div className="den-heading"><h2 id="agents-title">Agent Den</h2><span className="agents-ns" data-testid="agents-namespace">Agents in {ns}</span></div><button className="agents-btn den-close" aria-label="Close" onClick={close}>×</button></header>
     {error && <p className="agents-error" role="alert">{error}</p>}
     {saved && !form && <p role="status">{saved}</p>}
     {!data && !error && <p role="status">Loading agents...</p>}
@@ -400,7 +407,7 @@ export default function Agents({ ns, serverAlias, onClose, onSaved }) {
         {(form.mode === 'openrouter' || searchesNotes(form)) && <ModelField key={`${form.path}|${form.mode}`} form={form} models={data?.models || []} onChange={(v) => field('model', v)} />}
         <div className="agents-field"><span>Knowledge folders</span><KnowledgePicker ns={ns} value={form.knowledge} searches={searchesNotes(form)} onChange={(v) => field('knowledge', v)} /><small id="agents-knowledge-help">The folders in this workspace the agent reads notes from, up to 5. It only uses notes the person asking can read.</small></div>
       </div>
-      <fieldset><legend>Mascot</legend><div className="agents-mascots">{mascotChoices.map((id) => <button type="button" key={id} aria-label={id} aria-pressed={form.mascot === id} title={id} onClick={() => field('mascot', id)}><Mascot id={id} size={32} /></button>)}</div><Mascot id={form.mascot} size={96} /></fieldset>
+      <fieldset className="den-mascots"><legend>Mascot</legend><div className="agents-mascots">{mascotChoices.map((id) => <button type="button" key={id} aria-label={id} aria-pressed={form.mascot === id} title={id} onClick={() => field('mascot', id)}><Mascot id={id} size={32} /></button>)}</div><Mascot id={form.mascot} size={96} /></fieldset>
       <JobPresets form={form} setForm={setForm} />
       <label>Job<textarea rows={8} value={form.prompt} onChange={(e) => field('prompt', e.target.value)} /></label>
       <label>Memory<textarea rows={4} value={form.memory} onChange={(e) => field('memory', e.target.value)} maxLength={8192} /></label>
@@ -413,11 +420,24 @@ export default function Agents({ ns, serverAlias, onClose, onSaved }) {
         {current && canTest(current) && <AgentTest key={current.etag} ns={ns} agent={current} disabled={dirty} onDone={load} />}
       </section>}
     </form> : <>
-      <p>Call an agent by mentioning its handle in a chat. It uses the caller's access.</p>
+      <p className="den-intro">Use <b>@</b> in a conversation to ask an available agent. It can only read notes you can access.</p>
       <ForwardedCredentials runner={data?.runner} /><TrustedRunner runner={data?.runner} />
-      <div className="agents-actions"><button className="agents-btn" onClick={load} disabled={busy}>Refresh</button>{data?.canManage && <button className="agents-btn agents-primary" disabled={busy} onClick={() => { open({ ...emptyAgent }); setSaved(''); }}>Create agent</button>}</div>
-      {data?.agents.length === 0 && <p>No agents in this workspace.{data.canManage ? ' Create one to get started.' : ' Ask a workspace admin to create one.'}</p>}
-      <div className="agents-list">{data?.agents.map((a) => <article key={a.path}><Mascot id={a.mascot} size={48} /><div><h3>{a.title}</h3><span>@{a.handle} · {a.mode || 'off'}</span><AgentState agent={a} />{data.canManage && canTest(a) && <AgentTest key={a.etag} ns={ns} agent={a} onDone={load} />}</div>{data.canManage && <button className="agents-btn" disabled={busy} onClick={() => edit(a)} aria-label={`Edit ${a.handle}`}>Edit</button>}</article>)}</div>
+      <div className="agents-actions">
+        <strong>Workspace agents{data && <span> {data.agents.length}</span>}</strong>
+        <button className="agents-btn" onClick={load} disabled={busy}>Refresh</button>{data?.canManage && <button className="agents-btn agents-primary" disabled={busy} onClick={() => { open({ ...emptyAgent }); setSaved(''); }}>Create agent</button>}</div>
+      {data?.agents.length === 0 && <div className="den-empty"><Mascot id="owl" size={64} /><p>No agents in this workspace.{data.canManage ? ' Create one to get started.' : ' Ask a workspace admin to create one.'}</p></div>}
+      <div className="agents-list">
+        {data?.agents.map(a => <article key={a.path}>
+          <Mascot id={a.mascot} size={52} />
+          <div>
+            <h3>{a.title || a.handle}</h3>
+            <span className="den-handle">@{a.handle}</span> <small>{a.mode || 'off'}</small>
+            <AgentState agent={a} />
+            {data.canManage && canTest(a) && <AgentTest key={a.etag} ns={ns} agent={a} onDone={load} />}
+          </div>
+          {data.canManage && <button className="agents-btn" disabled={busy} onClick={() => edit(a)} aria-label={`Edit ${a.handle}`}>Edit</button>}
+        </article>)}
+      </div>
     </>}
   </section></div>;
 }

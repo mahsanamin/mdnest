@@ -208,7 +208,7 @@ function Toolbar({ notesFirst, currentPath, onToggleSidebar, onRevealInTree, onC
       {/* Phone only (CSS): on the board or the chats view the bar names that
           view instead of the note underneath it, which it is not showing. */}
       {(boardActive || chatsActive || pageActive || pagesActive) && (
-        <span className="toolbar-view-title">{boardActive ? 'Task board' : chatsActive ? 'Chats' : pagesActive ? 'Pages' : 'Page'}</span>
+        <span className="toolbar-view-title">{boardActive ? 'Task board' : chatsActive ? (notesFirst ? 'Sessions' : 'Chats') : pagesActive ? 'Pages' : 'Page'}</span>
       )}
       {/* Path display splits dir + basename so the filename never gets
           ellipsized away on narrow screens. .toolbar-path-dir shrinks
@@ -406,7 +406,7 @@ function Toolbar({ notesFirst, currentPath, onToggleSidebar, onRevealInTree, onC
                   <path d="M9.2 5.6A7 7 0 0 1 21.3 12.9l.9 3.6-3.6-.9a7 7 0 0 1-1.8.9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
                   <path d="M9.6 7.4a6.6 6.6 0 1 1-3.4 12.3L2.3 20.8l1.1-3.7A6.6 6.6 0 0 1 9.6 7.4z" fill="currentColor" mask="url(#chats-menu-dots)"/>
                 </svg>
-                {chatsActive ? 'Close chats' : 'Chats'}
+                {notesFirst ? 'Sessions' : chatsActive ? 'Close chats' : 'Chats'}
               </button>
             )}
             {/* The same Agent Den entry, for a bar with no room for it. Focus

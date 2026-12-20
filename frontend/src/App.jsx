@@ -571,7 +571,8 @@ function App() {
   // beside it. Expanding keeps the room and the chat list mounted.
   const [besideNote, setBesideNote] = useState(false);
   const [chatHome, setChatHome] = useState(null);
-  const onePane = isMobile || viewportWidth - sidebarWidth < 760;
+  const sessionSpace = viewportWidth - sidebarWidth;
+  const onePane = isMobile || sessionSpace < 720;
   useEffect(() => {
     setDiscussion(null);
     setChatList(false);
@@ -2160,7 +2161,7 @@ function App() {
       },
     },
     notesFirst && selectedNs ? {
-      id: 'chats', label: 'Chats', title: 'Open workspace chats',
+      id: 'chats', label: 'Sessions', title: 'Open work sessions',
       active: chatList || roomShown,
       onClick: () => selectWorkspace(true),
     } : chatEnabled && {
@@ -2206,7 +2207,9 @@ function App() {
   const panelView = chatDocked ? 'chat' : sidePanel === 'pages' ? 'pages' : 'stickies';
   const panelBounds = sidePanelBounds(viewportWidth, sidebarWidth, panelView);
   const panelWidth = sidePanelWidth(chatPanelWidth, viewportWidth, sidebarWidth, panelView);
-  const roomWidth = Math.max(360, panelWidth);
+  // Leave room to drag on smaller laptops, even with the session list open.
+  const maxRoomWidth = sessionSpace - 320;
+  const roomWidth = Math.min(maxRoomWidth, Math.max(320, chatPanelWidth ?? Math.round(sessionSpace * 0.48)));
   const openSidePanel = useCallback((tab) => {
     setShowComments(false); // comments own the same edge
     setSidePanel(tab);
@@ -3231,13 +3234,13 @@ function App() {
           chatHome={list && homeShown ? chatHome : null}
           roomControls={!list && canSplit && (
             <button className="chat-btn nf-layout" data-testid={splitRoom ? 'chat-expand' : 'nf-split'}
-              title={splitRoom ? 'Hide the note and keep the chat list' : 'Show chat beside ' + currentPath}
+              title={splitRoom ? 'Hide the note and keep the session list' : 'Show session beside ' + currentPath}
               onClick={() => {
                 if (splitRoom) setChatList(true);
                 setBesideNote(!splitRoom);
               }}>
               {splitRoom ? EXPAND_ICON : PIN_SIDE_ICON}
-              {splitRoom ? 'Expand chat' : 'Beside note'}
+              {splitRoom ? 'Expand session' : 'Beside note'}
             </button>
           )}
           quote={quote?.ns === selectedNs && quote.path === currentPath ? quote : null}
@@ -3336,7 +3339,7 @@ function App() {
             : undefined
         }
       >
-        {notesFirst && returnRoom && room && !roomShown && <button className="nf-back" data-testid="nf-back" onClick={() => showDiscussion(room)}>← Back to chat</button>}
+        {notesFirst && returnRoom && room && !roomShown && <button className="nf-back" data-testid="nf-back" onClick={() => showDiscussion(room)}>← Back to session</button>}
         <Toolbar
           notesFirst={notesFirst}
           // A page has its own bar (title, author, date): the toolbar stops
@@ -3909,8 +3912,8 @@ function App() {
       {roomShown && (
         <aside className={`nf-room ${splitRoom ? 'nf-split' : isMobile ? 'nf-full' : 'nf-focus'}`}
           style={splitRoom ? { width: roomWidth } : undefined} aria-label="Discussion">
-          {splitRoom && <PanelResizeHandle width={roomWidth} minWidth={360}
-            maxWidth={panelBounds.max} onWidthChange={resizePanel} />}
+          {splitRoom && <PanelResizeHandle width={roomWidth} minWidth={320}
+            maxWidth={maxRoomWidth} onWidthChange={resizePanel} />}
           {workspaceChat(false)}
         </aside>
       )}

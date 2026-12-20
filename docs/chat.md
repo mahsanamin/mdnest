@@ -22,20 +22,25 @@ chat stays off there unless you set `ENABLE_CHAT=true`.
 On a single backend with local files, enable chat and set
 `ENABLE_NOTES_FIRST=true`. Each person can turn **Notes First** on or off in
 **Settings > Appearance** in their browser. Open `/?notesFirst=1` to try it.
-Open a conversation from **Files** or **Chats** to bring it into the main
-area. **Chats** opens your last room or shows recent conversations and
-**New chat**. Pin a room to keep it in the list.
+Open a conversation from **Files** or **Sessions** to bring it into the main
+area. **Sessions** opens your last room or shows recent conversations and
+**New session**. Pin a room to keep it in the list.
 
 On a wide screen with a note open, choose **Beside note**. Drag the divider
-or focus it and use the arrow keys to resize the chat. **Expand chat** hides
-the note and keeps the chat list on the left. You can switch conversations
+or focus it and use the arrow keys to resize the session. **Expand session**
+hides the note and keeps the list on the left. You can switch conversations
 and return to your unfinished reply. **Beside note** brings the note back
 at the width you chose. On a phone, use **Back** to leave the conversation.
 
-Open **Agents** in the room header to see who has joined. Choose **Your
-session** to get the instructions for connecting a running session. For a
-workspace agent, choose **Ask** next to its name, review the question and
-sources, then send. Choosing a name alone sends nothing.
+Open **Work** to see this session's outcomes, shared drafts and links.
+**Post outcome** shares a result, URL or note link in the conversation.
+You can also start a message with `Work outcome:`. Shared decision notes
+appear here automatically. **Discard** posts a record that removes an
+outcome from the pane. The original message stays in the conversation.
+Use **View message** to jump back to the discussion.
+
+Choose **Connect** and then **Your session** to connect a running CLI
+session. Manage workspace agents in **Agent Den**.
 
 Select a passage and choose **Discuss**. Pick a room or start a new one.
 With team accounts, a new room for a quotation is invite only. Check the
@@ -44,9 +49,10 @@ read the original note. If the saved text has changed, select it again.
 **Comment** appears when comments are available. **Ask privately** uses your
 private chat with the selected agent and shows any runner accounts with access.
 
-In a regular room, **Reply to team** sends a message without calling a model,
-even if it mentions an agent. For an answer, choose **Ask an agent**, pick one
-read-only OpenRouter agent and add up to six notes from its knowledge folders.
+In a regular room, **Send** delivers a message to people. To ask a workspace
+agent, type `@` or choose **@ Agent**. Pick a read-only OpenRouter agent
+and add up to six notes from its knowledge folders. Review your question
+and choose **Ask** beside the agent's name. Selecting a name sends nothing.
 This needs an administrator to configure agents and a model. The provider
 receives recent room messages, the agent prompt and memory, the question and
 the selected notes. The room must have access to those files. The question
