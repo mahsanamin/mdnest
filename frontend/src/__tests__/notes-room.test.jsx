@@ -2,13 +2,14 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { getChat, listChats, request } from '../api.js';
+import { getChat, getChatMembers, listChats, request } from '../api.js';
 import { loadDraft, roomSources, saveDraft } from '../chat.js';
 import ChatView from '../components/ChatView.jsx';
 import { RoomComposer } from '../components/RoomActions.jsx';
 
+vi.mock('../agents/agentsApi.js', () => ({ listAgents: async () => ({ agents: [] }) }));
 vi.mock('../api.js', async original => ({
-  ...await original(), request: vi.fn(), getChat: vi.fn(), listChats: vi.fn(),
+  ...await original(), getChatMembers: vi.fn(async () => null), request: vi.fn(), getChat: vi.fn(), listChats: vi.fn(),
   listChatGifs: async () => [], fetchPreferencesStrict: async () => ({}),
   getNamespaceUsers: async () => [],
   getTree: async () => ({ children: [{ type: 'folder', path: 'folder', children: [{ path: 'folder/file.md' }] }] }),
@@ -81,6 +82,55 @@ it('requires preview, preserves a blocked question and sends the exact passage a
   await click('discuss');
   expect(body(-1)).toEqual({ action: 'discuss', token: 'preview', text: 'Why?', source: quote });
   expect(onClearQuote).toHaveBeenCalledOnce();
+});
+
+async function key(input, value) {
+  await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true })));
+}
+
+it('completes saved sessions and participants inline without workspace agents enabled', async () => {
+  getChat.mockResolvedValue({ title: 'Room', agents: { Helper: 'Review' }, count: 1,
+    messages: [{ author: 'Rae', text: 'Hi', n: 1 }] });
+  await render();
+  const input = find('[aria-label="Message"]');
+  await type('Message', 'Please @he');
+  await key(input, 'Tab');
+  expect(input.value).toBe('Please @Helper ');
+  await type('Message', 'Please @Helper and @Ra');
+  await act(async () => find('[role=option]').click());
+  expect(input.value).toBe('Please @Helper and @Rae ');
+  expect(request).not.toHaveBeenCalled();
+});
+
+it('keeps member controls and the file path accessible from More', async () => {
+  getChatMembers.mockResolvedValue({ private: true, members: [] });
+  await render();
+  await act(async () => find('.nf-more').click());
+  expect(find('.context-menu-title').textContent).toBe('space/room.md');
+  const members = [...host.querySelectorAll('[role=menuitem]')].find(el => el.textContent.startsWith('Members'));
+  await act(async () => members.click());
+  expect(find('[data-testid=chat-members]')).toBeTruthy();
+  expect(getChatMembers).toHaveBeenCalledWith(chat.ns, chat.path);
+});
+
+it('shows the private chat warning when a direct link has no membership metadata', async () => {
+  getChatMembers.mockResolvedValue({ private: true });
+  await render();
+  await act(async () => find('[data-testid=chat-agents-toggle]').click());
+  expect(find('[data-testid=chat-agent-private]')).toBeTruthy();
+});
+
+it('opens a join prompt directly, while single-agent rooms stay restricted', async () => {
+  await render();
+  await act(async () => find('[data-testid=chat-agents-toggle]').click());
+  expect(find('[aria-label="Agent name"]')).toBe(document.activeElement);
+  expect(find('[data-testid=chat-agent-prompt]')).toBeTruthy();
+  await act(async () => find('.chat-agent-close').click());
+  getChat.mockResolvedValue({ title: 'Solo', askAgent: 'Solo', count: 0, messages: [] });
+  await render({ agentsEnabled: true, openChat: { ...chat, path: 'solo.md' } });
+  await act(async () => find('[data-testid=chat-agents-toggle]').click());
+  expect(find('[data-testid=chat-agent-only]')).toBeTruthy();
+  expect(find('[aria-label="Agent name"]')).toBeNull();
 });
 
 it('uses only an explicit Guide choice and preserves the question for a people-only fallback', async () => {

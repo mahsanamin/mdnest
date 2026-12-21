@@ -181,12 +181,12 @@ function cleanName(raw) {
 }
 
 // mentionsName: does this text address name (directly, or via @all)?
-export function mentionsName(text, name) {
+export function mentionsName(text, name, includeBroadcast = true) {
   const want = String(name || '').trim().toLowerCase();
   if (!want) return false;
   for (const m of String(text || '').matchAll(MENTION_RE)) {
     const got = cleanName(m[2]).toLowerCase();
-    if (got === want || BROADCAST.has(got)) return true;
+    if (got === want || (includeBroadcast && BROADCAST.has(got))) return true;
   }
   return false;
 }

@@ -2,7 +2,7 @@ import { useMemo, useEffect, useImperativeHandle, useLayoutEffect, useRef, useSt
 import { createPortal } from 'react-dom';
 import { getTree, request } from '../api.js';
 import { sessionWork } from '../sessionWork.js';
-import { mentionQuery, roomSources } from '../chat.js';
+import { completeMention, mentionQuery, mentionsName, roomSources } from '../chat.js';
 import { NO_GRAMMAR_ASSIST } from '../noGrammarAssist.js';
 import AgentDenIcon from './AgentDenIcon.jsx';
 
@@ -109,13 +109,12 @@ function SourcePicker({ chat, paths, setPaths, tree, limit = 16 }) {
 }
 
 // Only the room-authorized catalogue can turn a mention into a model call.
-function GuideMenu({ chat, query, onPick, onClose, input }) {
+function GuideMenu({ chat, onPick, onClose, input }) {
   const result = useLoad(() => post(chat, {}), [chat.ns, chat.path]);
   const [index, setIndex] = useState(0);
-  const options = (result.data?.agents || []).filter(a => a.name.toLowerCase().includes(query.toLowerCase()));
+  const options = result.data?.agents || [];
   const active = options[index] || options[0];
   const menu = useRef(null);
-  useEffect(() => setIndex(0), [query]);
   useEffect(() => {
     menu.current?.querySelector('[aria-selected=true]')?.scrollIntoView?.({ block: 'nearest' });
   }, [active]);
@@ -137,7 +136,7 @@ function GuideMenu({ chat, query, onPick, onClose, input }) {
   return <div className="nf-mentions">
     <header><strong>Workspace agents</strong><button type="button" className="chat-btn" onClick={onClose}>Cancel</button></header>
     <LoadStatus result={result} />
-    {result.data && !options.length && <span>No available agents match. Cancel to message the team.</span>}
+    {result.data && !options.length && <span>No workspace agents are available in this chat.</span>}
     <div role="listbox" id="nf-guides" aria-label="Workspace agents" ref={menu}>
       {options.map(a => <button type="button" role="option" aria-selected={active === a} key={a.id} onClick={() => onPick(a)}>
         <AgentDenIcon /><span><b>@{a.name}</b><small>{a.scope} · {a.runner} · Read only</small></span>
@@ -155,26 +154,54 @@ function GuideSources({ chat, paths, setPaths, selected }) {
   </>;
 }
 
-export function RoomComposer({ chat, agentsEnabled, draft, setDraft, onPosted, onEdit }) {
-  const [mention, setMention] = useState(null);
+export function RoomComposer({ chat, agentsEnabled, mentionNames = [], sessions = {}, workspaceAgents = [], draft, setDraft, onPosted, onEdit }) {
+  const [guideOpen, setGuideOpen] = useState(false);
   const [selected, select] = useState(null);
   const [paths, setPaths] = useState([]);
   const { busy, error, submit, clear } = useSubmit();
   const input = useRef(null);
+  // A typed @ is plain chat text. Only the Ask button loads the model catalogue.
+  const [caret, setCaret] = useState(null);
+  const [index, setIndex] = useState(0);
+  const query = caret === null || selected || guideOpen ? null : mentionQuery(draft, caret);
+  const names = query === null ? [] : mentionNames.filter(n => n.toLowerCase().startsWith(query.toLowerCase())).slice(0, 6);
+  const active = names[index] || names[0];
+  const mentionedAgent = useMemo(() => draft.includes('@')
+    && workspaceAgents.find(a => mentionsName(draft, a.handle, false)), [workspaceAgents, draft]);
+  const completedCaret = useRef(null);
+  const list = useRef(null);
+  // Restore the insertion point before the next keystroke, even mid-sentence.
+  useLayoutEffect(() => {
+    if (completedCaret.current === null) return;
+    input.current.setSelectionRange(completedCaret.current, completedCaret.current);
+    completedCaret.current = null;
+  }, [draft]);
+  useLayoutEffect(() => {
+    list.current?.querySelector('[aria-selected=true]')?.scrollIntoView?.({ block: 'nearest' });
+  }, [active]);
+  function track(el) {
+    setCaret(el.selectionStart === el.selectionEnd ? el.selectionStart : null);
+    setIndex(0);
+  }
+  function complete(name) {
+    const result = completeMention(draft, caret, name);
+    completedCaret.current = result.caret;
+    setDraft(result.text);
+    setCaret(null);
+    input.current.focus();
+  }
   function cancel() {
     clear();
     select(null);
-    setMention(null);
+    setGuideOpen(false);
+    setCaret(null);
     setPaths([]);
     input.current?.focus();
   }
   function pick(agent) {
-    const { start, end } = mention;
-    if (start !== end) setDraft(draft.slice(0, start) + draft.slice(end));
-    setMention(null);
+    setGuideOpen(false);
     select(agent);
     input.current.focus();
-    requestAnimationFrame(() => input.current?.setSelectionRange(start, start));
   }
   const send = () => submit(() => post(chat, selected
     ? { id: selected.id, text: draft, sources: paths.map(path => ({ ns: chat.ns, path })) }
@@ -184,22 +211,49 @@ export function RoomComposer({ chat, agentsEnabled, draft, setDraft, onPosted, o
       onPosted();
     });
   return <fieldset className="nf-card nf-composer" disabled={busy}>
-    {mention && <GuideMenu chat={chat} query={mention.query} input={input} onPick={pick} onClose={cancel} />}
+    {guideOpen && <GuideMenu chat={chat} input={input} onPick={pick} onClose={cancel} />}
     {selected && <GuideSources {...{ chat, paths, setPaths, selected }} />}
+    {active && <div className="chat-suggest" ref={list} role="listbox" id="nf-names" aria-label="Mention someone">
+      {names.map((name, i) => {
+        const kind = Object.hasOwn(sessions, name) ? 'Session'
+          : workspaceAgents.some(a => a.handle === name) ? 'Workspace' : name === 'all' ? 'Everyone' : 'In chat';
+        return <button type="button" tabIndex={-1} key={name} id={'nf-name-' + i} role="option"
+          className="chat-suggest-item" aria-selected={name === active}
+          onMouseDown={e => e.preventDefault()} onClick={() => complete(name)}>
+          @{name} <small>{kind}</small>
+        </button>;
+      })}
+      <span className="chat-suggest-hint">Tab to complete</span>
+    </div>}
     <textarea {...NO_GRAMMAR_ASSIST} ref={input} aria-label="Message" value={draft}
-      aria-controls={mention ? 'nf-guides' : undefined} aria-autocomplete={agentsEnabled ? 'list' : undefined}
-      placeholder={selected ? 'Ask a question or request a revision' : agentsEnabled ? 'Message the team or type @ to ask an agent' : 'Message the team'}
-      onChange={e => {
-        const { value, selectionStart: end } = e.target;
-        setDraft(value);
-        const query = agentsEnabled && !selected ? mentionQuery(value, end) : null;
-        setMention(query === null ? null : { query, start: end - query.length - 1, end });
-      }} onKeyDown={e => {
-        if (!selected && !mention && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      aria-controls={guideOpen ? 'nf-guides' : active ? 'nf-names' : undefined} aria-autocomplete="list"
+      aria-activedescendant={active ? 'nf-name-' + names.indexOf(active) : undefined}
+      placeholder={selected ? 'Ask a question or request a revision' : 'Message the team or type @ to mention someone'}
+      onChange={e => { setDraft(e.target.value); track(e.target); }}
+      onSelect={e => {
+        // A delayed selection event after Escape must not reopen the list.
+        if (caret !== null && (e.target.selectionStart !== caret || e.target.selectionEnd !== caret)) track(e.target);
+      }} onBlur={() => setCaret(null)}
+      onKeyDown={e => {
+        if (e.nativeEvent.isComposing || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || selected || guideOpen) return;
+        if (active && (e.key === 'Tab' || e.key === 'Enter')) {
+          e.preventDefault();
+          complete(active);
+        } else if (active && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+          e.preventDefault();
+          setIndex((names.indexOf(active) + (e.key === 'ArrowDown' ? 1 : -1) + names.length) % names.length);
+        } else if (active && e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          setCaret(null);
+        } else if (e.key === 'Enter') {
           e.preventDefault();
           if (draft.trim()) send();
         }
       }} />
+    {mentionedAgent && !guideOpen && !selected && !active && <small className="nf-info">
+      Send posts to the chat. Use Ask agent for a reply from {mentionedAgent.handle}.
+    </small>}
     {busy && <span role="status">{selected ? 'Waiting for the agent…' : 'Sending…'}</span>}
     {error && <div className="chat-error" role="alert">{error}</div>}
     <div className="nf-buttons">
@@ -207,15 +261,14 @@ export function RoomComposer({ chat, agentsEnabled, draft, setDraft, onPosted, o
         <button className="chat-btn" onClick={cancel}>Cancel</button>
         <button className="chat-btn chat-btn-primary" data-testid="nf-guide-send" disabled={!draft.trim()} onClick={send}>Ask {selected.name}</button>
       </> : <>
-        <button className="chat-btn chat-btn-primary" data-testid="nf-message" disabled={!draft.trim() || !!mention} onClick={send}>Send</button>
-        {agentsEnabled && <button className="chat-btn" data-testid="nf-ask" aria-label="Ask an agent" aria-expanded={!!mention}
+        <button className="chat-btn chat-btn-primary" data-testid="nf-message" disabled={!draft.trim() || guideOpen} onClick={send}>Send</button>
+        {agentsEnabled && <button className="chat-btn" data-testid="nf-ask" aria-label="Ask an agent" aria-expanded={guideOpen}
           onClick={() => {
-            if (mention) return cancel();
+            if (guideOpen) return cancel();
             clear();
-            const end = input.current.selectionStart;
-            setMention({ query: '', start: end, end });
+            setGuideOpen(true);
             input.current.focus();
-          }}><b>@</b> Agent</button>}
+          }}>Ask agent</button>}
         <button className="chat-btn" onClick={() => onEdit(draft)}>New draft</button>
       </>}
     </div>

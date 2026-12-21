@@ -4,6 +4,9 @@ import { contextMenuGroups } from '../contextMenuItems.js';
 // One small stroke icon per action, so the eye can find an item without
 // reading every label. Same drawing style as the toolbar's ⋯ menu.
 const ICONS = {
+  refresh: <path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5" />,
+  theme: <><circle cx="12" cy="12" r="9" /><path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor" /></>,
+  close: <path d="M6 6l12 12M18 6L6 18" />,
   note: <><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M12 12v6M9 15h6"/></>,
   folder: <><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M12 10v6M9 13h6"/></>,
   drawing: <><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></>,
@@ -26,14 +29,39 @@ const ICONS = {
 
 // `groups` and `title` let another surface (the chat list) reuse the menu
 // with its own items; without them it is the tree's menu for `target`.
-function ContextMenu({ visible, x, y, target, copiedItem, onAction, onClose, canWrite, isAdmin, multi, selectedNs, excalidraw, marp, chat, taskBoard, groups: groupsProp, title: titleProp }) {
+function ContextMenu({ visible, trigger, x, y, target, copiedItem, onAction, onClose, canWrite, isAdmin, multi, selectedNs, excalidraw, marp, chat, taskBoard, groups: groupsProp, title: titleProp }) {
   const menuRef = useRef(null);
+
+  // A button-opened menu must also work without a mouse.
+  useEffect(() => {
+    if (visible && trigger) menuRef.current?.querySelector('[role=menuitem]:not([aria-disabled])')?.focus({ preventScroll: true });
+  }, [visible, trigger]);
+  function navigate(event) {
+    if (!trigger) return;
+    const items = Array.from(menuRef.current.querySelectorAll('[role=menuitem]:not([aria-disabled])'));
+    const index = items.indexOf(event.target);
+    if (event.key === 'Escape' || event.key === 'Tab') {
+      event.stopPropagation();
+      if (event.key === 'Escape') event.preventDefault();
+      onClose();
+      trigger.focus();
+      return;
+    }
+    if (index === -1) return;
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      items[index].click();
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      items[(index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus({ preventScroll: true });
+    }
+  }
 
   useEffect(() => {
     if (!visible) return;
 
     const handleClick = (e) => {
-      if (menuRef.current && !menuRef.current.contains(e.target)) {
+      if (menuRef.current && !menuRef.current.contains(e.target) && !trigger?.contains(e.target)) {
         onClose();
       }
     };
@@ -54,7 +82,7 @@ function ContextMenu({ visible, x, y, target, copiedItem, onAction, onClose, can
       document.removeEventListener('scroll', handleScroll, true);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [visible, onClose]);
+  }, [visible, onClose, trigger]);
 
   // Adjust position to keep menu within viewport
   useEffect(() => {
@@ -94,6 +122,7 @@ function ContextMenu({ visible, x, y, target, copiedItem, onAction, onClose, can
       ref={menuRef}
       style={{ left: x, top: y }}
       role="menu"
+      onKeyDown={trigger ? navigate : undefined}
     >
       {title && <div className="context-menu-title" title={targetPath || selectedNs}>{title}</div>}
       {groups.map((group, gi) => (
@@ -103,11 +132,13 @@ function ContextMenu({ visible, x, y, target, copiedItem, onAction, onClose, can
             <div
               key={item.action}
               role="menuitem"
+              tabIndex={trigger ? -1 : undefined}
               className={`context-menu-item${item.danger ? ' danger' : ''}`}
               aria-disabled={item.disabled || undefined}
               title={item.hint}
               onClick={() => {
                 if (item.disabled) return;
+                trigger?.focus({ preventScroll: true });
                 onAction(item.action, target);
                 onClose();
               }}

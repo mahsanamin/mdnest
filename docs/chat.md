@@ -35,8 +35,10 @@ row and choose **Open as note**.
 On a wide screen with a note open, choose **Beside note**. Drag the divider
 or focus it and use the arrow keys to resize the chat. Select another chat
 from **Files** or **Chats** to change the conversation beside the note.
-**Switch chat** in the right pane lets you search by title or path without
-leaving Files. Each chat keeps its own unfinished reply.
+Click the chat title to switch conversations or search by title or path.
+Each chat keeps its own unfinished reply. The **Chat** and **Work** tabs
+stay in place when you change the layout. Open **More chat options** to
+change the theme, manage members in team mode, or open the chat as a note.
 
 **Expand chat** hides the note and keeps the chat list on the left.
 **Beside note** brings the note back at the width you chose. On a phone,
@@ -54,8 +56,15 @@ appear here automatically. **Discard** posts a record that removes an
 outcome from the pane. The original message stays in the conversation.
 Use **View message** to jump back to the discussion.
 
-Choose **Connect** and then **Your session** to connect a running CLI
-session. Manage workspace agents in **Agent Den**.
+To bring a running Claude or Codex session into an ordinary chat, choose
+**Add agent** in the chat header. Enter a name and optionally choose or write
+a job. Choose **Copy prompt** and paste it into that session. Copying the
+prompt also saves any job you entered. In a private chat, the session must
+be signed in as a member. Manage workspace agents in **Agent Den**.
+
+Type `@` and part of a name to mention someone in your message. Use the
+arrow keys to choose a match and Tab or Enter to complete it. You can also
+tap a name. Escape dismisses suggestions. If nothing matches, keep typing.
 
 Select a passage and choose **Discuss**. Pick a room or start a new one.
 With team accounts, a new room for a quotation is invite only. Check the
@@ -64,8 +73,8 @@ read the original note. If the saved text has changed, select it again.
 **Comment** appears when comments are available. **Ask privately** uses your
 private chat with the selected agent and shows any runner accounts with access.
 
-In a regular room, **Send** delivers a message to people. To ask a workspace
-agent, type `@` or choose **@ Agent**. Pick a read-only OpenRouter agent
+**Send** posts to the chat, including any mentions. To request a model
+reply, choose **Ask agent**. Pick a read-only OpenRouter agent
 and add up to six notes from its knowledge folders. Review your question
 and choose **Ask** beside the agent's name. Selecting a name sends nothing.
 This needs an administrator to configure agents and a model. The provider

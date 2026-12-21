@@ -89,7 +89,27 @@ test('Opening a chat from Files focuses the room and keeps drafts across layouts
     await expect(page.locator('.chat-list-item.active')).toContainText(title);
     const message = page.getByLabel('Message', { exact: true });
     await message.fill('Can we try the new layout?');
-    await expect(page.locator('.chat-room-header .nf-theme')).toBeVisible();
+    const header = page.locator('.chat-room-header');
+    const more = header.getByRole('button', { name: 'More chat options' });
+    const titleSwitch = header.getByRole('button', { name: 'Switch chat' });
+    await expect(titleSwitch).toHaveText(title, { timeout: 2500 });
+    await expect(header.getByRole('button', { name: 'Close chat' })).toHaveCount(0);
+    await expect(header.getByRole('button', { name: 'Chat', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    const html = page.locator('html');
+    const before = await html.getAttribute('data-theme');
+    const target = before === 'dark' ? 'light' : 'dark';
+    await more.press('Enter');
+    const themeItem = page.getByRole('menuitem', { name: 'Switch to ' + target + ' mode' });
+    await expect(themeItem).toBeFocused({ timeout: 2000 });
+    await page.keyboard.press('ArrowDown');
+    await expect(themeItem).not.toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(more).toBeFocused();
+    for (const mode of [target, before]) {
+      await more.click();
+      await page.getByRole('menuitem', { name: 'Switch to ' + mode + ' mode' }).click();
+      await expect(html).toHaveAttribute('data-theme', mode);
+    }
     await page.screenshot({ path: test.info().outputPath('focused.png') });
     const questions = [];
     await page.route('**/api/agents/guide?*', route => {
@@ -97,17 +117,37 @@ test('Opening a chat from Files focuses the room and keeps drafts across layouts
       if (body.id) questions.push(body);
       return route.fulfill({ json: { agents: [{ id: 'Guide', name: 'Guide', runner: 'managed', scope: 'Workspace' }] } });
     });
-    await page.getByTestId('chat-agents-toggle').click();
-    await expect(page.getByTestId('chat-add-workspace')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Your session', exact: true }).click();
-    await expect(page.getByTestId('chat-job-presets')).toBeVisible();
+    const addAgent = page.getByRole('button', { name: 'Add agent', exact: true });
+    await addAgent.click({ timeout: 3000 });
+    const dialog = page.getByRole('dialog', { name: 'Add agent' });
+    await expect(dialog.getByRole('button', { name: 'Your session' })).toHaveCount(0);
+    await expect(dialog.getByTestId('chat-add-workspace')).toHaveCount(0);
+    const agentName = dialog.getByLabel('Agent name');
+    await expect(agentName).toBeFocused();
+    await agentName.fill('Reviewer');
+    await expect(dialog.getByTestId('chat-agent-prompt')).toContainText(room + ' --as Reviewer');
+    const copy = dialog.getByRole('button', { name: 'Copy prompt' });
+    await expect(copy).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: test.info().outputPath('add-agent.png') });
+    await copy.click();
+    await expect(dialog.getByText('Copied!')).toBeVisible();
+    await expect(dialog.getByRole('status')).toContainText('Waiting for Reviewer');
+    await dialog.locator('.chat-agent-close').click();
     if (config.agents?.enabled) {
-      await page.locator('.chat-agent-close').click();
       await message.press('End');
       await message.pressSequentially('@Gu');
       await expect(page.getByRole('option', { name: /@Guide/ })).toBeVisible();
       await page.screenshot({ path: test.info().outputPath('agents.png') });
-      await message.press('Enter');
+      await message.press('Tab');
+      await expect(message).toHaveValue('Can we try the new layout?@Guide ');
+      await expect(message).toBeFocused();
+      await expect(page.getByTestId('nf-guide-send')).toHaveCount(0);
+      await expect(page.getByText('Send posts to the chat.', { exact: false })).toBeVisible();
+      await message.fill('@all hello');
+      await expect(page.getByText('Send posts to the chat.', { exact: false })).toHaveCount(0);
+      await message.fill('Can we try the new layout?');
+      await page.getByTestId('nf-ask').click();
+      await page.getByRole('option', { name: /@Guide/ }).click();
       await expect(page.getByTestId('nf-guide-send')).toHaveText('Ask Guide');
       await expect(page.getByTestId('nf-guide-send')).toBeInViewport({ ratio: 1 });
       await expect(message).toHaveValue('Can we try the new layout?');
@@ -115,7 +155,7 @@ test('Opening a chat from Files focuses the room and keeps drafts across layouts
       expect(questions).toEqual([]);
       await expect(page.locator('.chat-bubble').first()).toContainText('@Guide');
       await expect(page.locator('.agent-call-list')).toHaveCount(0);
-    } else await page.locator('.chat-agent-close').click();
+    }
     const work = page.getByRole('complementary', { name: 'Chat work' });
     const toggleWork = page.getByRole('button', { name: 'Work', exact: true });
     await toggleWork.click();
@@ -190,6 +230,11 @@ test('Opening a chat from Files focuses the room and keeps drafts across layouts
     await expect(divider).toHaveAttribute('aria-valuenow', String(start + 56));
     await page.setViewportSize({ width: 1024, height: 768 });
     await divider.press('Home');
+    await expect(addAgent.locator('span')).toBeInViewport({ ratio: 1 });
+    await expect(header.getByRole('button', { name: 'Close chat' })).toBeInViewport({ ratio: 1 });
+    await expect(header.getByTestId('chat-expand')).toHaveAccessibleName('Expand chat');
+    await expect(header.getByRole('button', { name: 'Chat', exact: true })).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath('narrow-header.png') });
     await switcher.click();
     await expect(picker).toBeInViewport({ ratio: 1 });
     await expect(picker.locator('.chat-list-item').first()).toBeVisible();
@@ -214,7 +259,22 @@ test('Opening a chat from Files focuses the room and keeps drafts across layouts
     await expect(editor).toBeVisible();
     await page.getByTestId('nf-back').click();
     await expect(message).toHaveValue('Can we try the new layout?');
+    await list.locator('.chat-list-item', { hasText: title }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: /Agents/ }).click();
+    await expect(agentName).toBeFocused();
+    await dialog.locator('.chat-agent-close').click();
     await page.setViewportSize({ width: 390, height: 844 });
+    await expect(addAgent.locator('span')).toBeInViewport({ ratio: 1 });
+    await expect(header.getByRole('button', { name: 'Back to note' })).toBeInViewport({ ratio: 1 });
+    await expect(header.getByRole('button', { name: 'Work', exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(header.getByRole('button', { name: 'Back', exact: true })).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: test.info().outputPath('phone-header.png') });
+    await addAgent.click();
+    await expect(agentName).toBeFocused();
+    await agentName.fill('OnPhone');
+    await expect(copy).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: test.info().outputPath('phone-agent.png') });
+    await dialog.locator('.chat-agent-close').click();
     await page.locator('.chat-room-header').getByRole('button', { name: 'Back to note' }).click();
     await expect(editor).toBeVisible();
     await expect(page.getByTestId('nf-mode').getByText('Live')).toBeInViewport();
@@ -222,8 +282,10 @@ test('Opening a chat from Files focuses the room and keeps drafts across layouts
     await page.screenshot({ path: test.info().outputPath('phone-note.png') });
     await page.getByTestId('nf-back').click();
     await expect(message).toHaveValue('Can we try the new layout?');
+    await expect(dialog).toHaveCount(0);
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.getByRole('button', { name: 'Close chat' }).click();
+    await more.click();
+    await page.getByRole('menuitem', { name: 'Close chat' }).click();
     await expect(editor).toBeVisible();
     await page.locator('.toolbar-panel-chats').click();
     await expect(editor).toBeHidden();
@@ -312,5 +374,60 @@ test('Files distinguishes a nested chat from a note and offers the raw source', 
     await expect(page.locator('.chat-room-title h2')).toHaveText('Review together');
   } finally {
     await page.request.delete('/api/note?' + new URLSearchParams({ ns, path: folder }), { headers });
+  }
+});
+
+
+test('Local @ completion keeps the message and never opens an agent question', async ({ page }) => {
+  const ns = process.env.MDNEST_TEST_NS || 'testing_workspace';
+  const path = 'Mentions-' + Date.now() + '.md';
+  const params = new URLSearchParams({ ns, path, title: 'Mentions' });
+  await page.goto('/');
+  await page.fill('input[name=username]', process.env.MDNEST_USER || 'e2e');
+  await page.fill('input[name=password]', process.env.MDNEST_PASSWORD || 'e2epass123');
+  await page.click('button:has-text("Sign in")');
+  await page.waitForFunction(() => localStorage.getItem('mdnest_token'));
+  const headers = { Authorization: 'Bearer ' + await page.evaluate(() => localStorage.getItem('mdnest_token')) };
+  expect((await page.request.post('/api/chat/convert?' + params, { headers })).ok()).toBe(true);
+  try {
+    for (const name of ['Alfa', 'Alpine']) {
+      expect((await page.request.post('/api/chat/agents?' + params + '&name=' + name, { headers, data: 'Review' })).ok()).toBe(true);
+    }
+    const requests = [];
+    page.on('request', r => { if (/\/agents\/guide|\/chat\/decision/.test(r.url())) requests.push(r.url()); });
+    await page.goto('/?notesFirst=1#!chats/' + ns + '/' + path);
+    const message = page.getByLabel('Message', { exact: true });
+    await message.fill('Check @noSuchName');
+    await expect(page.locator('.nf-mentions, .chat-suggest')).toHaveCount(0);
+    await expect(page.getByTestId('nf-message')).toBeEnabled();
+    await message.press('Tab');
+    await expect(message).not.toBeFocused();
+    await message.fill('Check  here');
+    await message.press('Home');
+    for (let i = 0; i < 6; i++) await message.press('ArrowRight');
+    await message.pressSequentially('@al');
+    await expect(page.getByRole('option', { name: /@Al/ })).toHaveCount(2);
+    await message.press('ArrowDown');
+    await message.press('Tab');
+    await expect(message).toBeFocused();
+    await message.pressSequentially('please');
+    await expect(message).toHaveValue('Check @Alpine please here');
+    await message.fill('@Al');
+    await message.press('Escape');
+    await expect(page.getByRole('listbox')).toHaveCount(0);
+    await expect(message).toHaveValue('@Al');
+    await message.pressSequentially('f');
+    await page.getByRole('option', { name: /@Alfa/ }).click();
+    await message.pressSequentially('hello');
+    await expect(message).toHaveValue('@Alfa hello');
+    expect(requests).toEqual([]);
+    await message.press('Enter');
+    await expect(page.locator('.chat-bubble').last()).toContainText('@Alfa hello');
+    await page.getByRole('button', { name: 'Add agent', exact: true }).click();
+    await page.getByRole('button', { name: "Edit Alfa's job" }).click();
+    await expect(page.getByLabel('Agent name')).toHaveValue('Alfa');
+    await expect(page.getByLabel('Job', { exact: true })).toHaveValue('Review');
+  } finally {
+    await page.request.delete('/api/note?' + params, { headers });
   }
 });

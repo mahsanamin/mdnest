@@ -3273,25 +3273,23 @@ function App() {
           currentNote={splitRoom ? currentPath : null} restoreWork={discussion?.restoreWork} workSnapshot={workSnapshot}
           onSelectChat={chat => showDiscussion(chat, !!chat && (splitRoom || !!quote))}
           chatHome={list && homeShown ? chatHome : null}
-          roomControls={!list && <>
-            {currentPath && !splitRoom && !showTaskBoard && !pagesViewShown &&
-              <button className="chat-btn nf-layout nf-return-note" title={currentPath}
-                onClick={returnToNote}>
-                <span aria-hidden="true">←</span> Back to note
-              </button>}
-            {canSplit && (
+          roomControls={!list && {
+            returnToNote: currentPath && !splitRoom && !showTaskBoard && !pagesViewShown && returnToNote,
+            notePath: currentPath,
+            theme: resolvedTheme, toggleTheme,
+            layout: canSplit && (
               <button className="chat-btn nf-layout" data-testid={splitRoom ? 'chat-expand' : 'nf-split'}
+                aria-label={splitRoom ? 'Expand chat' : 'Beside note'}
                 title={splitRoom ? 'Hide the note and keep the chat list' : 'Show chat beside ' + currentPath}
                 onClick={() => {
                   if (splitRoom) setChatList(true);
                   setBesideNote(!splitRoom);
                 }}>
                 {splitRoom ? EXPAND_ICON : PIN_SIDE_ICON}
-                {splitRoom ? 'Expand chat' : 'Beside note'}
+                <span>{splitRoom ? 'Expand chat' : 'Beside note'}</span>
               </button>
-            )}
-            {!splitRoom && <ThemeSwitch theme={resolvedTheme} onToggle={toggleTheme} />}
-          </>}
+            ),
+          }}
           quote={quote?.ns === selectedNs && quote.path === currentPath ? quote : null}
           onClearQuote={() => { setQuote(null); if (!roomShown) setChatList(false); }} onOpenNote={openLinkedNote} onDeleteChat={deleteChat}
           onClose={list ? () => { setSidebarVisible(false); setChatList(false); setQuote(null); } : closeRoom} />
@@ -3388,7 +3386,7 @@ function App() {
             : undefined
         }
       >
-        {notesFirst && returnRoom && room && !roomShown && <button className="nf-back" data-testid="nf-back" onClick={() => showDiscussion(room, false, returnRoom.work)}>← Back to {returnRoom.work ? 'Work' : 'chat'}</button>}
+        {notesFirst && returnRoom && room && !roomShown && <button className="nf-back" data-testid="nf-back" onClick={() => showDiscussion({ ...room, openAgents: false }, false, returnRoom.work)}>← Back to {returnRoom.work ? 'Work' : 'chat'}</button>}
         <Toolbar
           notesFirst={notesFirst}
           // A page has its own bar (title, author, date): the toolbar stops
