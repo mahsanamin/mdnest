@@ -66,7 +66,11 @@ function ContextMenu({ visible, trigger, x, y, target, copiedItem, onAction, onC
       }
     };
 
-    const handleScroll = () => onClose();
+    // A new message can scroll the thread while the header menu is open.
+    // Only dismiss a button menu when its anchor moves.
+    const handleScroll = event => {
+      if (!trigger || event.target.contains(trigger)) onClose();
+    };
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') onClose();
     };

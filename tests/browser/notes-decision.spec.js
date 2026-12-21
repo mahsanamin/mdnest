@@ -19,7 +19,7 @@ test('Discuss a passage, save a decision, then explicitly share its link', async
   await page.fill('input[name=username]', process.env.MDNEST_USER || 'e2e');
   await page.fill('input[name=password]', process.env.MDNEST_PASSWORD || 'e2epass123');
   await page.click('button:has-text("Sign in")');
-  await page.waitForFunction(() => localStorage.getItem('mdnest_token'));
+  await expect(page.locator('.ns-label, .ns-select').first()).toBeVisible();
   const token = await page.evaluate(() => localStorage.getItem('mdnest_token'));
   const api = (method, endpoint, path, data, extra = '') => page.request.fetch(
     `/api/${endpoint}?ns=${encodeURIComponent(ns)}&path=${encodeURIComponent(path)}${extra}`,

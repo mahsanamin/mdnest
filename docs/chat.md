@@ -23,7 +23,7 @@ On a single backend with local files, enable chat and set
 `ENABLE_NOTES_FIRST=true`. Each person can turn **Notes First** on or off in
 **Settings > Appearance** in their browser. Open `/?notesFirst=1` to try it.
 The note toolbar shows **Live**, **Basic** and **Preview**. Use the sun or
-moon to change the theme. **Back to note** returns to your note and
+moon to change the theme. In chat, the file name (or **Note** on a phone) returns to the note and
 **Back to chat** reopens the conversation.
 
 Open **Chats** to see recent conversations or choose **New chat**. Pin
@@ -41,8 +41,14 @@ stay in place when you change the layout. Open **More chat options** to
 change the theme, manage members in team mode, or open the chat as a note.
 
 **Expand chat** hides the note and keeps the chat list on the left.
-**Beside note** brings the note back at the width you chose. On a phone,
+**Beside note** brings back the note and the **Files** tree at the chat
+width you chose. Reloading the tab restores your chat layout and the
+open Work view. On a phone,
 use **Back** to leave the conversation.
+
+Select a name in the conversation to change its color. People and agents
+get separate colors. Your choices apply across chats in this workspace
+and stay in this browser for your account.
 
 Open **Work** to see this chat's outcomes, shared drafts and links.
 Choose a note from **Outcomes** or **Links** to read it beside Work.

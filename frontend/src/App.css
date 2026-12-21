@@ -2836,7 +2836,7 @@ pre:hover .code-copy-btn {
   opacity: 0.7;
 }
 
-.context-menu-item:not([aria-disabled="true"]):hover {
+.context-menu-item:not([aria-disabled="true"]):is(:hover, :focus-visible) {
   background: var(--surface-3);
 }
 
@@ -7600,6 +7600,11 @@ body.sidebar-resizing iframe {
 .nf-recent span { font-size: 0.85rem; color: var(--text-secondary); }
 .nf-den { justify-content: flex-start; margin: 6px 10px; }
 
+.toolbar .nf-back { white-space: nowrap; }
+@container toolbar (max-width: 430px) {
+  .toolbar .nf-back { padding-inline: 4px; gap: 3px; }
+  .toolbar .nf-back + .toolbar-panel-group .toolbar-panel-chats { display: none; }
+}
 .nf-back, .nf-actions button:hover, .nf-den:hover, .nf-tabs button:hover {
   background: var(--accent-wash);
   color: var(--accent);

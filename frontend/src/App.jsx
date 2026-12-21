@@ -569,6 +569,8 @@ function App() {
   const [quote, setQuote] = useState(null);
   const [returnRoom, setReturnRoom] = useState(null);
   const workSnapshot = useRef(null);
+  const chatListRefresh = useRef(null);
+  const refreshChatList = useCallback(() => chatListRefresh.current?.(), []);
   const room = notesFirst && discussion?.ns === selectedNs && discussion?.key === preferenceKey ? discussion.chat : null;
   const roomShown = !!room && sidePanel === 'discussion';
   // A room opened directly owns the workspace. Discuss keeps the source
@@ -2244,6 +2246,40 @@ function App() {
     openSidePanel('discussion');
   }, [openSidePanel, preferenceKey]);
 
+  // The address still identifies the note. Restore only the layout from
+  // this tab's reload, never from a shared link or another account.
+  const [priorRoom] = useState(() => {
+    try {
+      if (performance.getEntriesByType('navigation')[0]?.type === 'reload')
+        return JSON.parse(sessionStorage.getItem('mdnest_room_reload'));
+    } catch { /* Storage may be unavailable. */ }
+    return null;
+  });
+  const restoredRoom = useRef(false);
+  useEffect(() => {
+    if (!initialized || !notesFirst || !selectedNs || restoredRoom.current) return;
+    restoredRoom.current = true;
+    try { sessionStorage.removeItem('mdnest_room_reload'); } catch { /* private window */ }
+    if (priorRoom?.key !== preferenceKey || priorRoom.ns !== selectedNs ||
+        priorRoom.hash !== location.hash || chatsOpen || pagesViewShown || showTaskBoard) return;
+    showDiscussion({ ns: selectedNs, path: priorRoom.path }, priorRoom.split && canSplit, priorRoom.work);
+  }, [initialized, notesFirst, selectedNs, preferenceKey, priorRoom, chatsOpen, pagesViewShown, showTaskBoard, canSplit, showDiscussion]);
+
+  useEffect(() => {
+    if (!roomShown || quote) return;
+    function rememberRoom() {
+      if (hashIsPending()) return;
+      const snapshot = workSnapshot.current?.();
+      const discussion = {
+        key: preferenceKey, ns: room.ns, path: room.path, hash: location.hash, split: splitRoom,
+        work: snapshot ? { showLinks: snapshot.showLinks, scrollTop: snapshot.scrollTop } : null,
+      };
+      try { sessionStorage.setItem('mdnest_room_reload', JSON.stringify(discussion)); } catch { /* private window */ }
+    }
+    window.addEventListener('pagehide', rememberRoom);
+    return () => window.removeEventListener('pagehide', rememberRoom);
+  }, [roomShown, room, preferenceKey, splitRoom, quote]);
+
   // A pasted chat route and the tree's New chat action also use the one room.
   useEffect(() => {
     if (!notesFirst || !chatsOpen || !selectedNs || (openChat && openChat.ns !== selectedNs)) return;
@@ -3258,6 +3294,7 @@ function App() {
     setSidebarVisible(false);
     if (!roomShown) setChatList(false);
     else if (!onePane) {
+      setChatList(false);
       setBesideNote(true);
     } else returnToNote();
   };
@@ -3273,7 +3310,9 @@ function App() {
           currentNote={splitRoom ? currentPath : null} restoreWork={discussion?.restoreWork} workSnapshot={workSnapshot}
           onSelectChat={chat => showDiscussion(chat, !!chat && (splitRoom || !!quote))}
           chatHome={list && homeShown ? chatHome : null}
+          listRefresh={list ? chatListRefresh : null}
           roomControls={!list && {
+            refreshChatList,
             returnToNote: currentPath && !splitRoom && !showTaskBoard && !pagesViewShown && returnToNote,
             notePath: currentPath,
             theme: resolvedTheme, toggleTheme,
@@ -3282,7 +3321,7 @@ function App() {
                 aria-label={splitRoom ? 'Expand chat' : 'Beside note'}
                 title={splitRoom ? 'Hide the note and keep the chat list' : 'Show chat beside ' + currentPath}
                 onClick={() => {
-                  if (splitRoom) setChatList(true);
+                  setChatList(splitRoom);
                   setBesideNote(!splitRoom);
                 }}>
                 {splitRoom ? EXPAND_ICON : PIN_SIDE_ICON}
@@ -3386,8 +3425,8 @@ function App() {
             : undefined
         }
       >
-        {notesFirst && returnRoom && room && !roomShown && <button className="nf-back" data-testid="nf-back" onClick={() => showDiscussion({ ...room, openAgents: false }, false, returnRoom.work)}>← Back to {returnRoom.work ? 'Work' : 'chat'}</button>}
         <Toolbar
+          backToRoom={notesFirst && returnRoom && room && !roomShown && <button className="nf-back" data-testid="nf-back" onClick={() => showDiscussion({ ...room, openAgents: false }, false, returnRoom.work)}><span aria-hidden="true">←</span><span>Back to {returnRoom.work ? 'Work' : 'chat'}</span></button>}
           notesFirst={notesFirst}
           // A page has its own bar (title, author, date): the toolbar stops
           // naming the note underneath it and offers nothing that acts on it.

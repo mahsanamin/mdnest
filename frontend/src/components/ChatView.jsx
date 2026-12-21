@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom';
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Marked } from 'marked';
 import { listChats, getChat, postChatMessage, convertToChat, listChatGifs, getToken, fetchPreferencesStrict, savePreferences, getChatMembers, addChatMember, removeChatMember, getNamespaceUsers, saveChatAgentRole } from '../api.js';
 import { resolveImgSrc } from '../img-src.js';
@@ -21,7 +21,7 @@ import ContextMenu from './ContextMenu.jsx';
 import ApprovalCard from './ApprovalCard.jsx';
 import AgentDenIcon from './AgentDenIcon.jsx';
 import { approvalIdIn, withoutApprovalMarker } from '../approvals.js';
-import { DecisionEditor, Discussion, RoomComposer, SessionWork } from './RoomActions.jsx';
+import { DecisionEditor, Discussion, NoteIcon, RoomComposer, SessionWork } from './RoomActions.jsx';
 import './ChatView.css';
 import { NO_GRAMMAR_ASSIST } from '../noGrammarAssist.js';
 
@@ -372,7 +372,7 @@ function ChatSwitcher({ chat, scope, onSelect, title, focusTitle }) {
     }
   }}>
     <h2 tabIndex={-1} ref={focusTitle}>
-      <button type="button" ref={trigger} aria-label="Switch chat" title={`Switch chat · ${chat.ns}/${chat.path}`}
+      <button type="button" ref={trigger} aria-label={`${title}, Switch chat`} title={`Switch chat · ${chat.ns}/${chat.path}`}
         aria-expanded={open} onClick={() => {
           setFilter(''); setError(''); setItems(null); setOpen(!open);
         }}>
@@ -508,6 +508,8 @@ function ChatMembers({ chat, account, onClose, onChanged }) {
 // A popup over the chat view. Members and Agents open in one, from
 // the chat's header or from a right-click on the chat in the list, so neither
 // pushes the conversation down. Esc or a click outside closes it.
+const closeIcon = <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>;
+
 function ChatDialog({ label, wide, onClose, children }) {
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape' && !e.defaultPrevented) onClose(); };
@@ -601,6 +603,7 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
   const [adding, setAdding] = useState(decisionRoom ? 'session' : '');
   const [infoOpen, setInfoOpen] = useState(''); // '' | 'workspace' | 'session'
   const [agentName, setAgentName] = useState('');
+  const hue = agentName && chat.colors ? chat.colors.get(agentName) ?? unusedHue(agentName, new Set(chat.colors.values())) : null;
   const [agentJob, setAgentJob] = useState('');
   const [jobId, setJobId] = useState(''); // a preset id, or '' for none
   const [fullPrompt, setFullPrompt] = useState(false);
@@ -688,7 +691,6 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
   const prompt = fullPrompt
     ? agentInstructions(serverAlias, chat.ns, chat.path, agentName || 'AGENT_NAME', agentJob)
     : shortAgentPrompt(serverAlias, chat.ns, chat.path, agentName || 'AGENT_NAME', agentJob);
-  const closeIcon = <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>;
   const [waitingAfter, setWaitingAfter] = useState(null);
   const responded = waitingAfter !== null && messages.some(m => m.n > waitingAfter && m.author === agentName);
   useEffect(() => { setCopied(false); setWaitingAfter(null); }, [prompt]);
@@ -718,8 +720,8 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
       {here.length === 0 && <p className="chat-agent-hint">{!askAgent ? 'No agents here yet. Add one below.' : den === null ? 'Loading the agent...' : `${askAgent} is not in this workspace any more.`}</p>}
       {here.map((p) => (
         <div key={p.name} className="chat-agent-saved-row chat-agent-here-row" data-testid="chat-agent-row" data-name={p.name}>
-          {p.kind === 'workspace' && MascotForAgent && <MascotForAgent id={p.agent.mascot} size={20} />}
-          <strong style={{ color: `var(${colorForAuthor(p.name)})` }}>{p.name}</strong>
+          {p.kind === 'workspace' && MascotForAgent && <MascotForAgent id={p.agent.mascot} size={decisionRoom ? 28 : 20} />}
+          <strong style={{ color: chat.colors?.has(p.name) ? nameColor(chat.colors.get(p.name)) : `var(${colorForAuthor(p.name)})` }}>{p.name}</strong>
           <span className="chat-agent-saved-role">{jobLine(p.kind === 'workspace' ? p.agent.prompt : p.job)}</span>
           <span className="chat-agent-kind">{p.kind === 'workspace' ? 'Workspace agent' : 'Your session'}</span>
           {p.kind === 'workspace' && <span className="chat-agent-state">{agentStatusLabel(p.agent, p.mentioned)}</span>}
@@ -787,16 +789,19 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
         <section className="chat-agent-session" aria-label="Your session">
           {!decisionRoom && presets}
           {decisionRoom && <span className="chat-agent-step">Agent name</span>}
-          <input
-            className="chat-input chat-agent-name"
-            ref={nameRef}
-            autoFocus={decisionRoom}
-            placeholder={decisionRoom ? 'e.g. Reviewer' : 'Name, e.g. codxu'}
-            value={agentName}
-            onChange={(e) => setAgentName(e.target.value.replace(/[^\w.-]/g, ''))}
-            maxLength={40}
-            aria-label="Agent name"
-          />
+          <div className="chat-agent-name-wrap">
+            {hue !== null && <i aria-hidden="true" style={{ background: nameColor(hue) }} />}
+            <input
+              className="chat-input chat-agent-name"
+              ref={nameRef}
+              autoFocus={decisionRoom}
+              placeholder={decisionRoom ? 'e.g. Reviewer' : 'Name, e.g. codxu'}
+              value={agentName}
+              onChange={(e) => setAgentName(e.target.value.replace(/[^\w.-]/g, ''))}
+              maxLength={40}
+              aria-label="Agent name"
+            />
+          </div>
           {jobId && <p className="chat-agent-hint chat-agent-job-line">{jobLine(agentJob)}</p>}
           <details className="chat-agent-job" open={jobOpen} onToggle={(e) => setJobOpen(e.currentTarget.open)}>
             <summary>{decisionRoom ? 'Job and presets (optional)' : 'Edit job'}</summary>
@@ -831,6 +836,7 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
               onClick={() => {
                 if (copyPlainText(prompt)) {
                   setError('');
+                  if (hue !== null) chat.chooseColor(agentName, hue);
                   if (decisionRoom) setWaitingAfter(messages.at(-1)?.n ?? 0);
                   setCopied(true);
                   setTimeout(() => setCopied(false), 1500);
@@ -847,6 +853,110 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
       {error && <div className="chat-error">{error}</div>}
     </div>
   );
+}
+
+// Name colors are a personal display preference. A workspace keeps its
+// assignments even if the first person in a conversation changes.
+function readHues(key) {
+  try {
+    const entries = JSON.parse(localStorage.getItem(key) || '[]');
+    return new Map(entries.filter(([name, hue]) =>
+      typeof name === 'string' && Number.isFinite(hue) && hue >= 0 && hue < 360));
+  } catch { return new Map(); }
+}
+
+// The name determines the preferred hue. When it clashes, the result
+// depends on which names this browser has already seen.
+function unusedHue(name, taken) {
+  let start = 0;
+  for (const ch of name) start = (Math.imul(start, 31) + ch.codePointAt(0)) >>> 0;
+  const preferred = (start * 137.508) % 360;
+  if (!taken.size) return preferred;
+  const ordered = [...taken].sort((a, b) => a - b);
+  if (ordered.every(other => {
+    const distance = Math.abs(preferred - other);
+    return Math.min(distance, 360 - distance) >= 24;
+  })) return preferred;
+  // Split the widest available arc, including the gap across zero.
+  let best = 0;
+  let hue = preferred;
+  for (const [i, angle] of ordered.entries()) {
+    const gap = (ordered[i + 1] ?? ordered[0] + 360) - angle;
+    if (gap > best) {
+      best = gap;
+      hue = (angle + gap / 2) % 360;
+    }
+  }
+  return hue;
+}
+
+function colorOptions(colors) {
+  const taken = new Set(colors.values());
+  return Array.from({ length: 12 }, (_, index) => {
+    const hue = unusedHue(String(index), taken);
+    taken.add(hue);
+    return hue;
+  }).sort((a, b) => a - b);
+}
+
+function useNameColors(enabled, account, ns, messages, agents) {
+  const key = 'mdnest_name_colors:' + JSON.stringify([account, ns]);
+  const [saved, setSaved] = useState(() => enabled ? readHues(key) : new Map());
+  function persist(next) {
+    setSaved(next);
+    try { localStorage.setItem(key, JSON.stringify([...next])); } catch { /* memory only */ }
+  }
+  const colors = useMemo(() => {
+    if (!enabled) return saved;
+    const missing = participants(messages, agents).filter(name => name && !saved.has(name)).sort();
+    if (!missing.length) return saved;
+    const next = new Map(saved);
+    const taken = new Set(saved.values());
+    for (const name of missing) {
+      const hue = unusedHue(name, taken);
+      taken.add(hue);
+      next.set(name, hue);
+    }
+    return next;
+  }, [enabled, saved, messages, agents]);
+  useEffect(() => {
+    if (!enabled) return;
+    const sync = e => { if (e.key === key) setSaved(readHues(key)); };
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
+  }, [enabled, key]);
+  useEffect(() => {
+    if (colors !== saved) persist(colors);
+  }, [colors, saved, key]);
+  function choose(name, hue) {
+    const latest = readHues(key);
+    const base = latest.size ? latest : colors;
+    if ([...base.values()].includes(hue)) return;
+    persist(new Map(base).set(name, hue));
+  }
+  return [colors, choose];
+}
+
+const nameColor = hue => `oklch(var(--chat-name-lightness) 0.115 ${hue})`;
+
+function ColorPicker({ name, colors, onChoose, onClose }) {
+  const dialog = useRef(null);
+  useEffect(() => {
+    const el = dialog.current;
+    el.showModal?.();
+    return () => el.close?.();
+  }, []);
+  return <dialog ref={dialog} className="nf-color-picker" aria-label={`Color for ${name}`} onCancel={onClose}>
+    <div className="chat-agent-head"><strong style={{ color: nameColor(colors.get(name)) }}>Color for {name}</strong>
+      <button className="chat-btn" onClick={onClose} aria-label="Close color picker">{closeIcon}</button>
+    </div>
+    <p>Choose an unused color for this workspace. Saved in this browser.</p>
+    <div className="nf-color-options">
+      {colorOptions(colors).map(hue =>
+        <button key={hue} type="button" style={{ color: nameColor(hue) }}
+          aria-label={`Use hue ${Math.round(hue)} degrees`} onClick={() => onChoose(name, hue)} />)}
+    </div>
+  </dialog>;
 }
 
 function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notesFirst, roomControls, isMobile, quote, onClearQuote, chat, account, serverAlias, agentsEnabled, onOpenNote, onOpenChat, onBack, onActivity, onDialog, onGone, onUnavailable, action }) {
@@ -884,6 +994,8 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
   // Kept per chat, so opening another chat and coming back keeps what was typed.
   const scope = notesFirst ? account || null : undefined;
   const [editing, edit] = useState(null);
+  const [colors, chooseColor] = useNameColors(notesFirst, account, chat.ns, messages, agents);
+  const [colorTarget, setColorTarget] = useState(null);
   // Mount Work on first use, then keep its filter, scroll and draft in this
   // keyed room. A document can resize the room without changing the view.
   const [workOpen, setWorkOpen] = useState(restoreWork ? true : null);
@@ -1178,15 +1290,21 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
         {doc && messages.length === 0 && (decisionRoom && doc.canPost
           ? <div className="nf-empty">
               <strong>Start the conversation</strong>
-              <span>Write the first message{agentsEnabled ? ' or type @ to ask an agent' : ''}.</span>
+              <span>Write the first message{agentsEnabled ? ' or type @ to mention someone' : ''}.</span>
             </div>
           : <div className="chat-empty">No messages yet — say hello.</div>)}
         {grouped.map((m) => {
           const own = isOwnMessage(m, account, effectiveAs);
+          const color = colors.has(m.author) ? nameColor(colors.get(m.author)) : `var(${colorForAuthor(m.author)})`;
+          const fill = colors.has(m.author) ? `oklch(var(--chat-avatar-lightness) 0.09 ${colors.get(m.author)})` : color;
+          const Author = notesFirst ? 'button' : 'span';
           const forMe = !own && mentionsName(m.text, effectiveAs);
           const draftAction = decisionRoom && !quote && doc?.canPost && !approvalIdIn(m.text) && (
-            <button className="nf-edit" data-testid="nf-edit" onClick={() => edit(m)}>
-              {m.meta?.decisionDraft ? 'Revise draft' : 'Edit as draft'}
+            <button className="nf-edit" aria-label={m.meta?.decisionDraft ? 'Revise draft' : 'Edit as draft'} data-testid="nf-edit" onClick={() => edit(m)}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                <path d="m15 5 4 4M4 20l4-1L21 6l-4-4L4 15z" strokeLinejoin="round" />
+              </svg>
+              <span>{m.meta?.decisionDraft ? 'Revise draft' : 'Edit as draft'}</span>
             </button>
           );
           return (
@@ -1201,10 +1319,12 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
                     return av
                       ? <img className="chat-avatar" src={gifUrl(chat.ns, av)} alt="" loading="lazy" />
                       : agentUI && (m.meta?.agentMode || m.meta?.globalAgentError) && globalAgent(name) ? <agentUI.Mascot id={globalAgent(name).mascot} state={m.type === 'error' ? 'could-not-answer' : 'answering'} size={32} />
-                      : <span className="chat-avatar chat-avatar-initial" style={{ background: `var(${colorForAuthor(m.author)})` }} aria-hidden="true">{initialOf(m.author)}</span>;
+                      : <span className="chat-avatar chat-avatar-initial" style={{ background: fill }} aria-hidden="true">{initialOf(m.author)}</span>;
                   })()}
-                  <span className="chat-msg-author" style={{ color: `var(${colorForAuthor(m.author)})` }}
-                    title={roleFor(agents, m.author) ? `Role: ${roleFor(agents, m.author)}` : undefined}>{m.author}{notesFirst && own && ' (you)'}</span>
+                  <Author className="chat-msg-author" style={{ color }}
+                    onClick={notesFirst ? () => setColorTarget(m.author) : undefined}
+                    aria-label={notesFirst ? `${m.author}${own ? ' (you)' : ''}, change name color` : undefined}
+                    title={roleFor(agents, m.author) ? `Role: ${roleFor(agents, m.author)}` : notesFirst ? 'Change name color' : undefined}>{m.author}{notesFirst && own && ' (you)'}</Author>
                   {m.via && <span className="chat-msg-via">via {m.via}</span>}
                   {latestGroupOf[m.author] === m.n && contextLabel(contexts[m.author]) && (
                     <span className={`chat-context${contexts[m.author].pct >= CONTEXT_HIGH ? ' high' : ''}`}
@@ -1244,7 +1364,7 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
           );
         })}
     </>
-  ), [doc, error, messages.length, grouped, gifs, chat.ns, chat.path, account, effectiveAs, contexts, latestGroupOf, agents, agentUI, globalAgents, agentCalls, serverAlias, notesFirst, decisionRoom, quote, onOpenNote]);
+  ), [colors, doc, error, messages.length, grouped, gifs, chat.ns, chat.path, account, effectiveAs, contexts, latestGroupOf, agents, agentUI, globalAgents, agentCalls, serverAlias, notesFirst, decisionRoom, quote, onOpenNote]);
   // @-completion: while the word at the caret starts with @, offer the
   // people in this chat (plus @all), most recent first.
   const mentionNames = useMemo(() => {
@@ -1270,6 +1390,7 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
   const openAgents = () => onDialog?.('agent', {
     title: doc?.title || chat.title, checkMembership: !!account, workspaceAgents: globalAgents, onMention: mentionAgent,
     AgentMascot: agentUI?.Mascot || null, askAgent, askDirect, decisionRoom,
+    colors: decisionRoom ? colors : null, chooseColor,
   });
   const focusTitle = useRef(null);
   useEffect(() => {
@@ -1306,7 +1427,6 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
     const m = roomMenu;
     if (!m) return;
     if (action === 'toggle-theme') roomControls.toggleTheme();
-    if (action === 'close-chat') onBack();
     if (action === 'refresh-chat') { setReloadNonce(n => n + 1); onActivity?.(); }
     if (action === 'copy-selection') copyPlainText(m.selection);
     if (action === 'copy-message') {
@@ -1322,7 +1442,9 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
 
   return (
     <>
-    <section ref={roomRef} className="chat-room" onContextMenu={openRoomMenu}>
+    {colorTarget && <ColorPicker name={colorTarget} colors={colors} onClose={() => setColorTarget(null)}
+      onChoose={(name, hue) => { chooseColor(name, hue); setColorTarget(null); }} />}
+    <section ref={roomRef} className={showWork && !overlay ? 'chat-room nf-with-work' : 'chat-room'} onContextMenu={openRoomMenu}>
       <ContextMenu
         visible={!!roomMenu}
         trigger={roomMenu?.trigger}
@@ -1342,8 +1464,6 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
             canMembers: !!account && !!onDialog,
           }),
           ...(notesFirst ? [[{ label: 'Refresh chat', action: 'refresh-chat', icon: 'refresh' }]] : []),
-          ...(roomMenu?.trigger && roomControls?.returnToNote && onBack && !isMobile
-            ? [[{ label: 'Close chat', action: 'close-chat', icon: 'close' }]] : []),
         ]}
         onClose={() => setRoomMenu(null)}
         onAction={(action) => onRoomMenuAction(action)}
@@ -1365,6 +1485,14 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
           <button className="chat-btn chat-members-btn" onClick={() => onDialog('members')}
             title="Who can open this chat" aria-label="Members" data-testid="chat-members-toggle"><span>Members</span></button>
         )}
+        {roomControls?.returnToNote && (
+          <button className="chat-btn nf-return-note" title={`Back to note · ${roomControls.notePath}`} aria-label={`Back to note · ${roomControls.notePath.split('/').pop()}`}
+            onClick={roomControls.returnToNote}>
+            <NoteIcon />
+            <span className="nf-return-long">{roomControls.notePath.split('/').pop()}</span>
+            <span className="nf-return-short">Note</span>
+          </button>
+        )}
         {roomControls?.layout}
         {notesFirst && !gone && (
           <button type="button" className="chat-btn chat-btn-icon nf-more" aria-label="More chat options"
@@ -1374,7 +1502,7 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
               setRoomMenu({ x: rect.left, y: rect.bottom, n: null, trigger: event.currentTarget });
             }}>•••</button>
         )}
-        {notesFirst && onBack && !isMobile && (!roomControls?.returnToNote || gone) && (
+        {notesFirst && onBack && !isMobile && (
           <button className="chat-btn chat-back" title="Close chat" aria-label="Close chat" onClick={onBack}>×</button>
         )}
         <div className="chat-room-tools">
@@ -1387,12 +1515,6 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
                 aria-pressed={showWork}
                 onClick={() => setWorkOpen(open => overlay || !open)} title="Outcomes, drafts and links">Work</button>
             </div>
-          )}
-          {roomControls?.returnToNote && (
-            <button className="chat-btn nf-return-note" title={`Back to note · ${roomControls.notePath}`} aria-label="Back to note"
-              onClick={roomControls.returnToNote}>
-              <span aria-hidden="true">←</span> <span className="nf-return-long">Back to </span>note
-            </button>
           )}
           {onDialog && !gone && (!notesFirst || doc) && (
             <button className="chat-btn chat-agents-btn" onClick={openAgents} title={decisionRoom ? 'Add agent' : 'Agents in this chat, and how to add one'} aria-label={decisionRoom ? 'Add agent' : 'Agents'} data-testid="chat-agents-toggle">
@@ -1477,10 +1599,13 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
         : quote ? <Discussion key={JSON.stringify([quote.ns, quote.path, quote.text])}
           chat={{ ...chat, title: doc.title }} quote={quote} onCancel={onClearQuote} onPosted={posted} />
         : editing !== null ? <DecisionEditor renderPreview={renderDecisionPreview} chat={{ ...chat, title: doc.title }} initial={editing}
-          onClose={() => edit(null)} onPosted={posted} onOpenNote={onOpenNote} />
+          onClose={() => edit(null)} onPosted={() => {
+            if (editing.fromComposer && draft === editing.text) setDraft('');
+            posted();
+          }} onOpenNote={onOpenNote} />
         : <RoomComposer mentionNames={mentionNames} sessions={agents} workspaceAgents={globalAgents}
           chat={{ ...chat, title: doc.title }} agentsEnabled={agentsEnabled}
-          draft={draft} setDraft={setDraft} onPosted={posted} onEdit={text => edit({ text })} />
+          draft={draft} setDraft={setDraft} onPosted={posted} onEdit={text => edit({ text, fromComposer: true })} />
       ) : (<>
       {showGifs && (
         <div className="chat-gifs" role="listbox" aria-label="React with an image">
@@ -1613,7 +1738,7 @@ function ChatView(props) {
   return <ChatWorkspace key={key} {...props} />;
 }
 
-function ChatWorkspace({ currentNote, restoreWork, workSnapshot, canSwitchChat, notesFirst, chatHome, roomControls, listOnly, roomOnly, quote, onClearQuote, ns, namespaces, onSelectNs, account, serverAlias, agentsEnabled, onOpenAgents, isMobile, docked, roomAction, openChat, onSelectChat, onOpenNote, onDeleteChat, onClose }) {
+function ChatWorkspace({ listRefresh, currentNote, restoreWork, workSnapshot, canSwitchChat, notesFirst, chatHome, roomControls, listOnly, roomOnly, quote, onClearQuote, ns, namespaces, onSelectNs, account, serverAlias, agentsEnabled, onOpenAgents, isMobile, docked, roomAction, openChat, onSelectChat, onOpenNote, onDeleteChat, onClose }) {
   const [chats, setChats] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -1684,6 +1809,7 @@ function ChatWorkspace({ currentNote, restoreWork, workSnapshot, canSwitchChat, 
     }
   }, [ns, roomOnly]);
 
+  useImperativeHandle(listRefresh, () => refresh, [refresh]);
   useEffect(() => { setLoading(true); setChats([]); refresh(); }, [refresh]);
   useEffect(() => {
     if (roomOnly || !visible) return undefined;
@@ -1852,7 +1978,7 @@ function ChatWorkspace({ currentNote, restoreWork, workSnapshot, canSwitchChat, 
           onUnavailable={docked || roomOnly ? () => onSelectChat(null) : null}
           currentNote={currentNote} restoreWork={restoreWork} workSnapshot={workSnapshot}
           canSwitchChat={canSwitchChat} action={roomAction} roomControls={roomControls}
-          onActivity={refresh}
+          onActivity={roomControls?.refreshChatList || refresh}
           onDialog={(kind, extra) => {
             if (kind === 'delete' && !onDeleteChat) return;
             const entry = chats.find((c) => c.ns === openChat.ns && c.path === openChat.path);

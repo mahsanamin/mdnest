@@ -154,6 +154,12 @@ function GuideSources({ chat, paths, setPaths, selected }) {
   </>;
 }
 
+export function NoteIcon() {
+  return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
+    <path d="M5 3h9l5 5v13H5zM14 3v6h5M8 13h8M8 17h6" />
+  </svg>;
+}
+
 export function RoomComposer({ chat, agentsEnabled, mentionNames = [], sessions = {}, workspaceAgents = [], draft, setDraft, onPosted, onEdit }) {
   const [guideOpen, setGuideOpen] = useState(false);
   const [selected, select] = useState(null);
@@ -225,10 +231,10 @@ export function RoomComposer({ chat, agentsEnabled, mentionNames = [], sessions 
       })}
       <span className="chat-suggest-hint">Tab to complete</span>
     </div>}
-    <textarea {...NO_GRAMMAR_ASSIST} ref={input} aria-label="Message" value={draft}
+    <textarea {...NO_GRAMMAR_ASSIST} ref={input} rows={1} aria-label="Message" value={draft}
       aria-controls={guideOpen ? 'nf-guides' : active ? 'nf-names' : undefined} aria-autocomplete="list"
       aria-activedescendant={active ? 'nf-name-' + names.indexOf(active) : undefined}
-      placeholder={selected ? 'Ask a question or request a revision' : 'Message the team or type @ to mention someone'}
+      placeholder={selected ? 'Ask a question or request a revision' : 'Message or @mention someone'}
       onChange={e => { setDraft(e.target.value); track(e.target); }}
       onSelect={e => {
         // A delayed selection event after Escape must not reopen the list.
@@ -268,8 +274,8 @@ export function RoomComposer({ chat, agentsEnabled, mentionNames = [], sessions 
             clear();
             setGuideOpen(true);
             input.current.focus();
-          }}>Ask agent</button>}
-        <button className="chat-btn" onClick={() => onEdit(draft)}>New draft</button>
+          }}><AgentDenIcon size={16} />Ask agent</button>}
+        <button className="chat-btn" onClick={() => onEdit(draft)}><NoteIcon />New draft</button>
       </>}
     </div>
   </fieldset>;
@@ -312,11 +318,11 @@ export function SessionWork({ chat, messages, canPost, onPosted, onOpenNote, onJ
       <span>{openError}</span>
       <button className="chat-btn" aria-label="Dismiss error" onClick={() => setOpenError('')}>×</button>
     </div>}
-    <div ref={list} className="nf-work-items">
+    <div ref={list} className={showLinks ? "nf-work-items nf-references" : "nf-work-items"}>
       {!items.length && <div className="nf-work-empty"><strong>{showLinks ? 'No references yet' : 'No outcomes yet'}</strong>
         <p>{showLinks ? 'Notes and web links shared here will appear together.' : 'Shared decisions and messages starting with “Work outcome:” appear here.'}</p></div>}
       {items.map(item => <article key={item.key}>
-        <small>{item.host || (item.path ? 'Note' : 'Outcome')}</small>
+        {showLinks && item.path ? <NoteIcon /> : <small>{item.host || (item.path ? 'Note' : 'Outcome')}</small>}
         {item.href ? <a href={item.href} target="_blank" rel="noopener noreferrer">{item.title} ↗</a>
           : item.path ? <button className="nf-work-note" aria-current={item.path === currentNote ? 'page' : undefined}
             onClick={() => visit(item.path)}>{item.path}</button>

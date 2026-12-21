@@ -107,6 +107,8 @@ it('keeps member controls and the file path accessible from More', async () => {
   await render();
   await act(async () => find('.nf-more').click());
   expect(find('.context-menu-title').textContent).toBe('space/room.md');
+  await act(async () => find('.chat-messages').dispatchEvent(new Event('scroll')));
+  expect(find('.context-menu-title')).toBeTruthy();
   const members = [...host.querySelectorAll('[role=menuitem]')].find(el => el.textContent.startsWith('Members'));
   await act(async () => members.click());
   expect(find('[data-testid=chat-members]')).toBeTruthy();
@@ -210,4 +212,38 @@ it('keeps the Work view on a note request and lets Chat restore a draft', async 
   expect(find('textarea').value).toBe('Unsent');
   await act(async () => find('.nf-work-toggle').click());
   expect(find('.nf-work nav button:last-child').getAttribute('aria-pressed')).toBe('true');
+});
+
+it('keeps distinct participant colors across rooms and allows a personal change', async () => {
+  const account = 'color-viewer';
+  const names = Array.from({ length: 20 }, (_, i) => 'Agent' + i);
+  getChat.mockResolvedValue({ title: 'Room', count: names.length,
+    messages: names.map((author, i) => ({ author, n: i + 1, text: 'Hi' })) });
+  await render({ account });
+  const colors = () => [...host.querySelectorAll('.chat-msg-author')].map(el => el.style.color);
+  const first = colors();
+  expect(new Set(first).size).toBe(names.length);
+  await act(async () => find('button.chat-msg-author').click());
+  await act(async () => find('.nf-color-options button:not(:disabled)').click());
+  const changed = colors();
+  expect(changed[0]).not.toBe(first[0]);
+  expect(changed.slice(1)).toEqual(first.slice(1));
+  expect(new Set(changed).size).toBe(names.length);
+  await render({ account, openChat: { ...chat, path: 'second.md' } });
+  expect(colors()).toEqual(changed);
+  await render({ account: 'another-viewer' });
+  expect(colors()).toEqual(first);
+});
+
+it('assigns colliding names consistently regardless of the message order', async () => {
+  // Aa and BB have the same base-31 name hash.
+  async function load(account, names) {
+    getChat.mockResolvedValue({ title: 'Room', count: 2,
+      messages: names.map((author, i) => ({ author, n: i + 1, text: 'Hello' })) });
+    await render({ account });
+    return Object.fromEntries([...host.querySelectorAll('.chat-msg-author')].map(el => [el.textContent, el.style.color]));
+  }
+  const forward = await load('first-viewer', ['Aa', 'BB']);
+  expect(forward.Aa).not.toBe(forward.BB);
+  expect(await load('second-viewer', ['BB', 'Aa'])).toEqual(forward);
 });
