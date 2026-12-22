@@ -27,6 +27,21 @@ type decisionService struct {
 	tickets map[string]decisionTicket
 }
 
+// NotesFirstEnabled decides ENABLE_NOTES_FIRST. Off unless asked for, and it
+// needs three things the operator may not have: chat, one backend process
+// (confirmations and note locks live in this process, so the app replicas of
+// an HA install cannot serve it) and notes on local files (a reviewed note is
+// published with a hard link, and the audience checks walk the folder). When
+// one is missing the feature stays off, so the browser never offers a layout
+// whose every action would be refused.
+func NotesFirstEnabled(setting string, chatOn bool, role, storageKind string) bool {
+	switch strings.ToLower(strings.TrimSpace(setting)) {
+	case "true", "1", "yes", "on":
+		return chatOn && role != "app" && storageKind == "local"
+	}
+	return false
+}
+
 func (h *ChatHandler) SetNotesFirst(root string, grants store.GrantStore, admins store.NamespaceAdminStore, groups store.GroupStore) {
 	h.notesFirst = &decisionService{root: root, grants: grants, admins: admins, groups: groups, tickets: make(map[string]decisionTicket)}
 }

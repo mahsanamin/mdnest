@@ -49,12 +49,19 @@ func TestChatColorsStayOnceAssignedAndReload(t *testing.T) {
 
 func TestChatColorSetRefusesATakenColor(t *testing.T) {
 	s := NewFileChatColorStore(t.TempDir())
-	colors, _ := s.Ensure("work", []string{"mina", "omar"})
-	if err := s.Set("work", "mina", colors["omar"]); !errors.Is(err, ErrChatColorTaken) {
+	chat := []string{"mina", "omar"}
+	colors, _ := s.Ensure("work", chat)
+	if err := s.Set("work", "mina", colors["omar"], chat); !errors.Is(err, ErrChatColorTaken) {
 		t.Fatalf("taking omar's color: got %v", err)
 	}
-	if err := s.Set("work", "mina", colors["mina"]); err != nil {
+	if err := s.Set("work", "mina", colors["mina"], chat); err != nil {
 		t.Fatalf("keeping your own color must work: %v", err)
+	}
+	// A name from another chat does not block a color: the caller may not be
+	// able to read that chat, and a refusal would confirm a color is in use.
+	elsewhere, _ := s.Ensure("work", []string{"zed"})
+	if err := s.Set("work", "mina", elsewhere["zed"], chat); err != nil {
+		t.Fatalf("a color used only in another chat must be allowed: %v", err)
 	}
 	// Two people asking for the same free color at once: exactly one wins.
 	free := (colors["mina"] + 90) % 360
@@ -65,7 +72,7 @@ func TestChatColorSetRefusesATakenColor(t *testing.T) {
 	errs := make([]error, 2)
 	for i, name := range []string{"mina", "omar"} {
 		wg.Add(1)
-		go func() { defer wg.Done(); errs[i] = s.Set("work", name, free) }()
+		go func() { defer wg.Done(); errs[i] = s.Set("work", name, free, chat) }()
 	}
 	wg.Wait()
 	if (errs[0] == nil) == (errs[1] == nil) {
@@ -96,7 +103,7 @@ func TestChatColorFailedSaveChangesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	free := (before["mina"] + 100) % 360
-	if err := s.Set("work", "mina", free); err == nil {
+	if err := s.Set("work", "mina", free, nil); err == nil {
 		t.Fatal("the save should have failed")
 	}
 	if _, err := s.Ensure("work", []string{"mina", "omar"}); err == nil {
@@ -109,10 +116,11 @@ func TestChatColorFailedSaveChangesNothing(t *testing.T) {
 	}
 }
 
-// A note stuffed with made-up author names cannot grow the store without end.
+// A note stuffed with made-up author names cannot grow the store without end,
+// and cannot keep a real name out once the workspace is full.
 func TestChatColorsAreCappedPerReadAndPerWorkspace(t *testing.T) {
 	s := NewFileChatColorStore(t.TempDir())
-	total := 0
+	stored := func() int { s.mu.Lock(); defer s.mu.Unlock(); return len(s.ns["work"]) }
 	for round := 0; round < 15; round++ {
 		names := []string{strings.Repeat("x", maxChatColorNameLen+1)}
 		for i := 0; i < 500; i++ {
@@ -122,19 +130,54 @@ func TestChatColorsAreCappedPerReadAndPerWorkspace(t *testing.T) {
 		if err != nil || len(got) > maxChatColorsPerAsk {
 			t.Fatalf("round %d: %d colors from one read (%v)", round, len(got), err)
 		}
-		total += len(got)
+		if n := stored(); n > maxChatColorNames {
+			t.Fatalf("round %d: stored %d names, over the cap of %d", round, n, maxChatColorNames)
+		}
 	}
-	if total != maxChatColorNames {
-		t.Fatalf("stored %d names, want the cap of %d", total, maxChatColorNames)
+	if n := stored(); n != maxChatColorNames {
+		t.Fatalf("stored %d names, want the cap of %d", n, maxChatColorNames)
 	}
-	if err := s.Set("work", "late-arrival", 0); !errors.Is(err, ErrChatColorsFull) {
-		t.Fatalf("a new name past the cap was stored: %v", err)
+	// The reported problem: after the flood a real name got no color and its
+	// owner could not pick one, for good.
+	team := []string{"mina", "omar"}
+	got, err := s.Ensure("work", team)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("real names in a full workspace got %v (%v)", got, err)
 	}
-	if err := s.Set("work", "fake-00-000", 0); err != nil && !errors.Is(err, ErrChatColorTaken) {
+	free := (got["omar"] + 90) % 360
+	if err := s.Set("work", "mina", free, team); err != nil {
 		t.Fatalf("a stored name must stay changeable at the cap: %v", err)
 	}
-	if got, _ := s.Ensure("work", []string{"late-arrival"}); len(got) != 0 {
-		t.Fatalf("a name past the cap still got a color: %v", got)
+	if err := s.Set("work", "late-arrival", (free+45)%360, []string{"late-arrival", "mina", "omar"}); err != nil {
+		t.Fatalf("a new name must be able to pick a color at the cap: %v", err)
+	}
+	// Making room never takes a color from the chat that asked.
+	again, _ := s.Ensure("work", []string{"late-arrival", "mina", "omar"})
+	if len(again) != 3 || again["mina"] != free || again["omar"] != got["omar"] {
+		t.Fatalf("the chat lost a color while room was made: %v", again)
+	}
+	if n := stored(); n != maxChatColorNames {
+		t.Fatalf("stored %d names after making room, want %d", n, maxChatColorNames)
+	}
+}
+
+// Author names are note text. One the database would refuse must not cost the
+// names beside it their colors, and must not make every read write again.
+func TestChatColorsSkipNamesThatCannotBeStored(t *testing.T) {
+	s := NewFileChatColorStore(t.TempDir())
+	bad := []string{"", "nul\x00byte", "bad\xffutf8", strings.Repeat("x", maxChatColorNameLen+1)}
+	got, err := s.Ensure("work", append([]string{"mina"}, bad...))
+	if err != nil || len(got) != 1 {
+		t.Fatalf("want a color for mina only, got %v (%v)", got, err)
+	}
+	if _, complete := knownChatHues(got, append([]string{"mina"}, bad...)); !complete {
+		t.Fatal("names that can never be stored must not count as missing")
+	}
+	if _, complete := knownChatHues(got, []string{"mina", "omar"}); complete {
+		t.Fatal("a storable name without a color must count as missing")
+	}
+	if err := s.Set("work", bad[1], 10, nil); err == nil {
+		t.Fatal("a name that cannot be stored was given a color")
 	}
 }
 

@@ -118,8 +118,9 @@ func (h *ChatHandler) HandleColors(w http.ResponseWriter, r *http.Request) {
 	}
 	// Only a name that posted in this chat: the caller can read those, and a
 	// name from a chat they cannot open is never confirmed or changed here.
+	authors := chatAuthors(doc)
 	inChat := false
-	for _, name := range chatAuthors(doc) {
+	for _, name := range authors {
 		if name == body.Name {
 			inChat = true
 			break
@@ -133,11 +134,12 @@ func (h *ChatHandler) HandleColors(w http.ResponseWriter, r *http.Request) {
 		chatJSONError(w, http.StatusForbidden, "only "+body.Name+" or a workspace admin can change this color")
 		return
 	}
-	if err := h.colors.Set(ns, body.Name, *body.Hue); errors.Is(err, store.ErrChatColorTaken) {
-		chatJSONError(w, http.StatusConflict, "that color is already used in this workspace, pick another")
+	// Compared with the names of this chat only (store.ChatColorStore.Set).
+	if err := h.colors.Set(ns, body.Name, *body.Hue, authors); errors.Is(err, store.ErrChatColorTaken) {
+		chatJSONError(w, http.StatusConflict, "that color is already used in this chat, pick another")
 		return
 	} else if errors.Is(err, store.ErrChatColorsFull) {
-		chatJSONError(w, http.StatusConflict, "this workspace has no room for another name color")
+		chatJSONError(w, http.StatusConflict, "this chat has too many names for another color")
 		return
 	} else if err != nil {
 		chatJSONError(w, http.StatusInternalServerError, "failed to save the color")

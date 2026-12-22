@@ -58,7 +58,7 @@ for _ in $(seq 1 30); do docker exec "$PG" pg_isready -U mdnest >/dev/null 2>&1 
 docker run -d --name "$BE" --network "$NET" \
   -e AUTH_MODE=multi -e POSTGRES_HOST="$PG" -e POSTGRES_PASSWORD=pw \
   -e MDNEST_USER=admin -e MDNEST_PASSWORD=adminpass123 -e MDNEST_JWT_SECRET=e2e-multi-secret \
-  -e NOTES_DIR=/notes -e ENABLE_AGENTS=true -e FRONTEND_ORIGIN=http://localhost -e OIDC_GROUPS_CLAIM=groups -e API_TOKEN_GROUPS_MAX_AGE=1080h \
+  -e NOTES_DIR=/notes -e ENABLE_AGENTS=true -e ENABLE_NOTES_FIRST=true -e FRONTEND_ORIGIN=http://localhost -e OIDC_GROUPS_CLAIM=groups -e API_TOKEN_GROUPS_MAX_AGE=1080h \
   -v "$NOTES_DIR:/notes" -p 127.0.0.1:0:8080 "$IMAGE" >/dev/null
 PORT="$(docker port "$BE" 8080/tcp | head -1 | sed 's/.*://')"
 BASE="http://127.0.0.1:$PORT"

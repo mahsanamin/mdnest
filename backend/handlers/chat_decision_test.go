@@ -279,3 +279,26 @@ func TestDecisionMessageAndActor(t *testing.T) {
 		t.Fatal("created note despite changed destination audience")
 	}
 }
+
+func TestNotesFirstEnabled(t *testing.T) {
+	for _, tc := range []struct {
+		setting       string
+		chat          bool
+		role, storage string
+		want          bool
+	}{
+		{"true", true, "single", "local", true},
+		{"TRUE", true, "writer", "local", true}, // the writer is one process
+		{"yes", true, "single", "local", true},  // the same words ENABLE_CHAT accepts
+		{"", true, "single", "local", false},    // off unless asked for
+		{"false", true, "single", "local", false},
+		{"nonsense", true, "single", "local", false},
+		{"true", false, "single", "local", false}, // needs chat
+		{"true", true, "app", "local", false},     // replicas share no locks or confirmations
+		{"true", true, "single", "git", false},    // every action would be refused
+	} {
+		if got := NotesFirstEnabled(tc.setting, tc.chat, tc.role, tc.storage); got != tc.want {
+			t.Errorf("NotesFirstEnabled(%q, %v, %q, %q) = %v, want %v", tc.setting, tc.chat, tc.role, tc.storage, got, tc.want)
+		}
+	}
+}

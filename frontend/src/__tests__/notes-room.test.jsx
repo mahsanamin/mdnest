@@ -252,7 +252,7 @@ it('uses the colors the server hands out and saves a change there', async () => 
   expect(setChatColor).toHaveBeenCalledWith(chat.ns, chat.path, 'Mina', expect.any(Number));
   expect(hues()).toEqual(['77', '200']);
   // A refusal (taken color, someone else's name) changes nothing.
-  setChatColor.mockRejectedValue(new Error('that color is already used in this workspace, pick another'));
+  setChatColor.mockRejectedValue(new Error('that color is already used in this chat, pick another'));
   await act(async () => find('button.chat-msg-author').click());
   await act(async () => find('.nf-color-options button:not(:disabled)').click());
   expect(hues()).toEqual(['77', '200']);

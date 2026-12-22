@@ -682,14 +682,6 @@ func main() {
 	}
 	chatHandler := handlers.NewChatHandler(stg, taskNsFilter, chatCanRead, env("MDNEST_USER", "admin"), multiMode)
 	chatHandler.SetCoordinationRole(env("MDNEST_ROLE", "single"))
-	// Shared name colors, so every device shows the same color for a name.
-	// Same store split as preferences: Postgres in multi mode, a file in the
-	// secrets dir (a declared volume) in single mode.
-	if multiMode {
-		chatHandler.SetColors(store.NewPostgresChatColorStore(db))
-	} else {
-		chatHandler.SetColors(store.NewFileChatColorStore(secretsDir))
-	}
 	if collabHub != nil {
 		chatHandler.SetCollabHub(collabHub)
 	}
@@ -837,11 +829,23 @@ func main() {
 	configHandler.SetMarpThemes(enableMarpThemes)
 	configHandler.SetExcalidraw(enableExcalidraw)
 	configHandler.SetChat(enableChat)
-	// Decisions rely on the same in-process note locks as chat posts.
-	notesFirst := enableChat && env("ENABLE_NOTES_FIRST", "false") == "true" && env("MDNEST_ROLE", "single") != "app"
+	notesFirst := handlers.NotesFirstEnabled(env("ENABLE_NOTES_FIRST", ""), enableChat, env("MDNEST_ROLE", "single"), stg.Kind())
+	if !notesFirst && handlers.NotesFirstEnabled(env("ENABLE_NOTES_FIRST", ""), true, "single", "local") {
+		log.Printf("ENABLE_NOTES_FIRST is set but Notes First stays off: it needs chat, one backend (not MDNEST_ROLE=app) and local file storage")
+	}
 	configHandler.SetNotesFirst(notesFirst)
 	if notesFirst {
 		chatHandler.SetNotesFirst(absNotesDir, grantStore, nsAdminStore, groupStore)
+		// Shared name colors, so every device shows the same color for a
+		// name. Only the Notes First layout shows them, so an install without
+		// it stores and reads nothing. Same store split as preferences:
+		// Postgres in multi mode, a file in the secrets dir (a declared
+		// volume) in single mode.
+		if multiMode {
+			chatHandler.SetColors(store.NewPostgresChatColorStore(db))
+		} else {
+			chatHandler.SetColors(store.NewFileChatColorStore(secretsDir))
+		}
 	}
 	configHandler.SetAgents(agentsHandler)
 	configHandler.SetAgentApprovals(enableApprovals)
