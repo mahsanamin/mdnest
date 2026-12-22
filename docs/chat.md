@@ -32,7 +32,8 @@ bubble and the **Chat** label beside a filename. Click the row to open the
 conversation. To read the Markdown behind it, right-click or long-press the
 row and choose **Open as note**.
 
-On a wide screen with a note open, choose **Beside note**. Drag the divider
+On a wide screen, choose **Beside note**. If no note is open, pick one
+from **Files** to place it beside the chat. Drag the divider
 or focus it and use the arrow keys to resize the chat. Select another chat
 from **Files** or **Chats** to change the conversation beside the note.
 Click the chat title to switch conversations or search by title or path.
@@ -46,8 +47,8 @@ width you chose. Reloading the tab restores your chat layout and the
 open Work view. On a phone,
 use **Back** to leave the conversation.
 
-Select a name in the conversation to change its color. People and agents
-get separate colors. Your choices apply across chats in this workspace
+Each message has a soft background in its author’s color. Select the
+author’s name to change the color of their initials and messages. Your choices apply across chats in this workspace
 and stay in this browser for your account.
 
 Open **Work** to see this chat's outcomes, shared drafts and links.

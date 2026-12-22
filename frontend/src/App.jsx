@@ -596,7 +596,8 @@ function App() {
   // editor; with pages off it is an ordinary small note.
   const pageHandleActive = pagesEnabled && !!currentPath && currentPath.endsWith('.page.md') && !chatsOpen && !showTaskBoard && !pagesViewOpen;
   const pagesViewShown = pagesEnabled && pagesViewOpen && !!selectedNs;
-  const canSplit = !onePane && !!currentPath && !showTaskBoard && !pagesViewShown;
+  const canChooseLayout = !onePane && !showTaskBoard && !pagesViewShown;
+  const canSplit = canChooseLayout && !!currentPath;
   const splitRoom = roomShown && besideNote && canSplit;
   const homeShown = notesFirst && chatList && !isMobile && !roomShown && !quote && sidePanel === 'closed';
   const chatInFront = homeShown || (roomShown && !splitRoom);
@@ -3270,7 +3271,7 @@ function App() {
       else if (!quote) openSidePanel('closed');
     } else {
       setQuote(null);
-      if (roomShown && canSplit) setBesideNote(true);
+      if (roomShown && canChooseLayout) setBesideNote(true);
       else if (roomShown) setSidePanel('closed');
     }
   }
@@ -3316,13 +3317,17 @@ function App() {
             returnToNote: currentPath && !splitRoom && !showTaskBoard && !pagesViewShown && returnToNote,
             notePath: currentPath,
             theme: resolvedTheme, toggleTheme,
-            layout: canSplit && (
+            layout: canChooseLayout && (
               <button className="chat-btn nf-layout" data-testid={splitRoom ? 'chat-expand' : 'nf-split'}
                 aria-label={splitRoom ? 'Expand chat' : 'Beside note'}
-                title={splitRoom ? 'Hide the note and keep the chat list' : 'Show chat beside ' + currentPath}
+                title={splitRoom ? 'Hide the note and keep the chat list' : currentPath ? 'Show chat beside ' + currentPath : 'Pick a note to place the chat beside it'}
                 onClick={() => {
                   setChatList(splitRoom);
                   setBesideNote(!splitRoom);
+                  if (!currentPath) {
+                    setSidebarVisible(true);
+                    setNotice({ kind: 'ok', text: 'Pick a note from Files to open it beside this chat.' });
+                  }
                 }}>
                 {splitRoom ? EXPAND_ICON : PIN_SIDE_ICON}
                 <span>{splitRoom ? 'Expand chat' : 'Beside note'}</span>
@@ -3338,8 +3343,8 @@ function App() {
 
   return (
     <div className={`app${notesFirst ? ' notes-first' : ''}${!notesFirst && chatsOpen && chatEnabled ? ' app--chats' : ''}`}>
-      {agentsOpen && appConfig?.agents?.enabled && selectedNs && <ChunkErrorBoundary label="agents" resetKey={selectedNs} onDismiss={closeAgents}><Suspense fallback={<div className="editor-loading">Loading agents...</div>}><Agents key={selectedNs} ns={selectedNs} serverAlias={appConfig?.serverAlias} onClose={closeAgents} onSaved={refreshTree} /></Suspense></ChunkErrorBoundary>}
-      {askSelection && appConfig?.agents?.enabled && chatEnabled && <ChunkErrorBoundary label="ask an agent" resetKey={`${askSelection.ns}/${askSelection.path}`} onDismiss={() => setAskSelection(null)}><Suspense fallback={<div className="editor-loading">Loading agents...</div>}><AskSelection notesFirst={notesFirst} {...askSelection} onClose={() => setAskSelection(null)} onBeforeAsk={flushPendingSave} onAsked={(chat) => { setAskSelection(null); refreshTree(); if (notesFirst) showDiscussion(chat); else if (chatCanDock) pinChat(chat); else expandChat(chat); }} /></Suspense></ChunkErrorBoundary>}
+      {agentsOpen && appConfig?.agents?.enabled && selectedNs && <ChunkErrorBoundary label="agents" resetKey={selectedNs} onDismiss={closeAgents}><Suspense fallback={<div className="agent-dialog-loading" role="status">Loading agents...</div>}><Agents key={selectedNs} ns={selectedNs} serverAlias={appConfig?.serverAlias} onClose={closeAgents} onSaved={refreshTree} /></Suspense></ChunkErrorBoundary>}
+      {askSelection && appConfig?.agents?.enabled && chatEnabled && <ChunkErrorBoundary label="ask an agent" resetKey={`${askSelection.ns}/${askSelection.path}`} onDismiss={() => setAskSelection(null)}><Suspense fallback={<div className="agent-dialog-loading" role="status">Loading agents...</div>}><AskSelection notesFirst={notesFirst} {...askSelection} onClose={() => setAskSelection(null)} onBeforeAsk={flushPendingSave} onAsked={(chat) => { setAskSelection(null); refreshTree(); if (notesFirst) showDiscussion(chat); else if (chatCanDock) pinChat(chat); else expandChat(chat); }} /></Suspense></ChunkErrorBoundary>}
       {appConfig?.devLoginEnabled && (
         // Small fixed-position warning pill — visible on every
         // authenticated screen but unobtrusive. Hover for the full

@@ -3236,6 +3236,16 @@ pre:hover .code-copy-btn {
   cursor: default;
 }
 
+.agent-dialog-loading {
+  position: fixed;
+  inset: 0;
+  z-index: 15000;
+  display: grid;
+  place-items: center;
+  background: var(--scrim);
+  color: white;
+}
+
 .editor-loading {
   flex: 1;
   display: flex;

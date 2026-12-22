@@ -857,6 +857,14 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
 
 // Name colors are a personal display preference. A workspace keeps its
 // assignments even if the first person in a conversation changes.
+function chatInitials(name) {
+  const parts = (name || '').trim().split(/[\s._-]+/).filter(Boolean);
+  if (!parts.length) return initialOf(name);
+  const first = Array.from(parts[0])[0];
+  const last = parts.length > 1 ? Array.from(parts.at(-1))[0] : '';
+  return (first + last).toUpperCase();
+}
+
 function readHues(key) {
   try {
     const entries = JSON.parse(localStorage.getItem(key) || '[]');
@@ -1296,7 +1304,7 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
         {grouped.map((m) => {
           const own = isOwnMessage(m, account, effectiveAs);
           const color = colors.has(m.author) ? nameColor(colors.get(m.author)) : `var(${colorForAuthor(m.author)})`;
-          const fill = colors.has(m.author) ? `oklch(var(--chat-avatar-lightness) 0.09 ${colors.get(m.author)})` : color;
+          const agent = notesFirst && (m.via || m.meta?.agentMode || m.meta?.globalAgentError || roleFor(agents, m.author));
           const Author = notesFirst ? 'button' : 'span';
           const forMe = !own && mentionsName(m.text, effectiveAs);
           const draftAction = decisionRoom && !quote && doc?.canPost && !approvalIdIn(m.text) && (
@@ -1308,7 +1316,8 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
             </button>
           );
           return (
-            <div key={m.n} data-n={m.n} className={`chat-msg${own ? ' own' : ''}${forMe ? ' mentions-me' : ''}${m.startsGroup ? ' first' : ''}`}>
+            <div key={m.n} data-n={m.n} style={notesFirst ? { '--author-hue': colors.get(m.author) } : undefined}
+              className={`chat-msg${agent ? ' nf-agent-message' : ''}${own ? ' own' : ''}${forMe ? ' mentions-me' : ''}${m.startsGroup ? ' first' : ''}`}>
               {m.startsGroup && (
                 <div className="chat-msg-meta">
                   {(() => {
@@ -1319,7 +1328,7 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
                     return av
                       ? <img className="chat-avatar" src={gifUrl(chat.ns, av)} alt="" loading="lazy" />
                       : agentUI && (m.meta?.agentMode || m.meta?.globalAgentError) && globalAgent(name) ? <agentUI.Mascot id={globalAgent(name).mascot} state={m.type === 'error' ? 'could-not-answer' : 'answering'} size={32} />
-                      : <span className="chat-avatar chat-avatar-initial" style={{ background: fill }} aria-hidden="true">{initialOf(m.author)}</span>;
+                      : <span className="chat-avatar chat-avatar-initial" style={notesFirst ? undefined : { background: color }} aria-hidden="true">{notesFirst ? chatInitials(m.author) : initialOf(m.author)}</span>;
                   })()}
                   <Author className="chat-msg-author" style={{ color }}
                     onClick={notesFirst ? () => setColorTarget(m.author) : undefined}

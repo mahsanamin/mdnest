@@ -106,11 +106,15 @@ test('Opening a chat from Files focuses the room and keeps drafts across layouts
     await message.fill('Can we try the new layout?');
     await expect.poll(async () => (await message.boundingBox()).height).toBe(short.height);
     const author = page.locator('button.chat-msg-author').first();
+    const bubble = page.locator('.chat-bubble').first();
+    const initialTint = await bubble.evaluate(el => getComputedStyle(el).backgroundColor);
+    expect(initialTint).not.toBe('rgba(0, 0, 0, 0)');
     await author.click();
     const palette = page.getByRole('dialog', { name: /Color for/ });
     const bounds = await palette.boundingBox();
     expect(Math.abs(bounds.x + bounds.width / 2 - 720)).toBeLessThan(2);
     await palette.locator('.nf-color-options button').first().click();
+    await expect(bubble).not.toHaveCSS('background-color', initialTint);
     const color = await author.evaluate(el => getComputedStyle(el).color);
     await message.focus();
     const html = page.locator('html');
@@ -463,6 +467,72 @@ test('Local @ completion keeps the message and never opens an agent question', a
     await page.getByRole('button', { name: "Edit Alfa's job" }).click();
     await expect(page.getByLabel('Agent name')).toHaveValue('Alfa');
     await expect(page.getByLabel('Job', { exact: true })).toHaveValue('Review');
+  } finally {
+    await page.request.delete('/api/note?' + params, { headers });
+  }
+});
+
+test('Opening Agent Den leaves the workspace in place while loading', async ({ page }) => {
+  await page.goto('/');
+  const config = await page.evaluate(async () => (await fetch('/api/config')).json());
+  test.skip(!config.notesFirst || !config.agents?.enabled, 'Requires Notes First and Agent Den');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.fill('input[name=username]', process.env.MDNEST_USER || 'e2e');
+  await page.fill('input[name=password]', process.env.MDNEST_PASSWORD || 'e2epass123');
+  await page.click('button:has-text("Sign in")');
+  await expect(page.locator('.ns-label, .ns-select').first()).toBeVisible();
+  let resume;
+  const blocked = new Promise(resolve => { resume = resolve; });
+  await page.route('**/Agents-*.js*', async route => {
+    await blocked;
+    await route.continue();
+  });
+  const ns = process.env.MDNEST_TEST_NS || 'testing_workspace';
+  await page.goto('/?notesFirst=1#' + ns + '/' + (process.env.MDNEST_SEED_FILE || 'e2e-seed.md'));
+  const den = page.locator('.sidebar .nf-den');
+  await expect(den).toBeVisible();
+  const sidebar = page.locator('.sidebar');
+  const before = await sidebar.boundingBox();
+  try {
+    await den.click();
+    await expect(page.getByText('Loading agents...', { exact: true })).toBeVisible();
+    expect(await sidebar.boundingBox()).toEqual(before);
+  } finally {
+    resume();
+  }
+  await expect(page.getByRole('dialog', { name: 'Agent Den' })).toBeVisible();
+  expect(await sidebar.boundingBox()).toEqual(before);
+});
+
+test('A full chat without a note lets me pick one without losing my draft', async ({ page }) => {
+  const ns = process.env.MDNEST_TEST_NS || 'testing_workspace';
+  const file = process.env.MDNEST_SEED_FILE || 'e2e-seed.md';
+  const path = 'Pick-note-' + Date.now() + '.md';
+  const params = new URLSearchParams({ ns, path, title: 'Pick a note' });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  const config = await page.evaluate(async () => (await fetch('/api/config')).json());
+  test.skip(!config.notesFirst || !config.chat, 'Requires Notes First and chat');
+  await page.fill('input[name=username]', process.env.MDNEST_USER || 'e2e');
+  await page.fill('input[name=password]', process.env.MDNEST_PASSWORD || 'e2epass123');
+  await page.click('button:has-text("Sign in")');
+  await expect(page.locator('.ns-label, .ns-select').first()).toBeVisible();
+  const headers = { Authorization: 'Bearer ' + await page.evaluate(() => localStorage.getItem('mdnest_token')) };
+  expect((await page.request.post('/api/chat/convert?' + params, { headers })).ok()).toBe(true);
+  try {
+    await page.goto('/?notesFirst=1#!chats/' + ns + '/' + path);
+    const message = page.getByLabel('Message', { exact: true });
+    await message.fill('Keep this draft');
+    const split = page.getByRole('button', { name: 'Beside note', exact: true });
+    await expect(split).toHaveAttribute('title', /Pick a note/);
+    await split.click();
+    await expect(page.getByTestId('nf-files')).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('.sidebar .tree-row', { hasText: file }).click();
+    await expect(page.getByTestId('chat-expand')).toBeVisible();
+    await expect(page.getByTestId('nf-mode')).toBeVisible();
+    await expect(message).toHaveValue('Keep this draft');
+    await page.getByTestId('chat-expand').click();
+    await expect(page.getByTestId('nf-chats')).toHaveAttribute('aria-pressed', 'true');
   } finally {
     await page.request.delete('/api/note?' + params, { headers });
   }

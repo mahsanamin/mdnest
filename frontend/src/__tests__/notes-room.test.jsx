@@ -247,3 +247,20 @@ it('assigns colliding names consistently regardless of the message order', async
   expect(forward.Aa).not.toBe(forward.BB);
   expect(await load('second-viewer', ['BB', 'Aa'])).toEqual(forward);
 });
+
+it('keeps the same tint for each author and marks agent messages separately', async () => {
+  getChat.mockResolvedValue({ title: 'Team', count: 3, messages: [
+    { author: 'Mina Lee', n: 1, text: 'Hello' },
+    { author: 'Guide', via: 'mina', n: 2, text: 'Hi' },
+    { author: 'Mina Lee', n: 3, text: 'Thanks' },
+  ] });
+  await render({ account: 'tints' });
+  const [human, agent, again] = host.querySelectorAll('.chat-msg');
+  const hue = row => row.style.getPropertyValue('--author-hue');
+  expect(hue(human)).not.toBe('');
+  expect(hue(human)).toBe(hue(again));
+  expect(hue(agent)).not.toBe(hue(human));
+  expect(human.querySelector('.chat-avatar').textContent).toBe('ML');
+  expect(human.classList.contains('nf-agent-message')).toBe(false);
+  expect(agent.classList.contains('nf-agent-message')).toBe(true);
+});
