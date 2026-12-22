@@ -20,7 +20,10 @@ chat stays off there unless you set `ENABLE_CHAT=true`.
 ## Notes First (optional preview)
 
 On a single backend with local files, enable chat and set
-`ENABLE_NOTES_FIRST=true`. Each person can turn **Notes First** on or off in
+`ENABLE_NOTES_FIRST=true`. Run one backend replica. With chat off, with
+`STORAGE_BACKEND=git` or with the multi-replica app role the setting is
+ignored, and the backend log says so at startup. Each person can turn
+**Notes First** on or off in
 **Settings > Appearance** in their browser. Open `/?notesFirst=1` to try it.
 The note toolbar shows **Live**, **Basic** and **Preview**. Use the sun or
 moon to change the theme. In chat, the file name (or **Note** on a phone) returns to the note and
@@ -47,11 +50,15 @@ width you chose. Reloading the tab restores your chat layout and the
 open Work view. On a phone,
 use **Back** to leave the conversation.
 
-Each message has a soft background in its author’s color. The server gives
+Each message has a soft background in its author's color. The server gives
 each name one color per workspace, so everyone sees the same colors on every
-device. Select your own name to change its color for everyone. A color another name
-already uses is refused. A workspace admin can change any name's color,
-including an agent's.
+device. Select your own name to change its color for everyone. A color another
+name in the same chat already uses is refused. A workspace admin can change
+any name's color, including an agent's. The colors are kept in the database
+in team mode and in `chat-colors.json` in the secrets volume otherwise. A
+workspace keeps colors for 1,000 names. After that, a new name takes the
+place of a stored name that is not in the chat being read, and that older
+name gets a new color the next time it is shown.
 If you prefer one plain background for every message, open the chat's **...** menu
 and choose **Plain message backgrounds**. The same menu switches back.
 
@@ -104,7 +111,9 @@ room members to have access to the new note.
 Keep the review open to retry a save or link post. Confirmations expire after
 30 minutes and do not survive a server restart. If a confirmation expires,
 check Files for the note before starting another review. The filesystem must
-support hard links. This preview does not support the multi-replica app role.
+support hard links. Confirmations are kept in the memory of the one backend
+that issued them, so this preview needs a single backend replica and does not
+support the multi-replica app role.
 
 ## Optional local coordination
 

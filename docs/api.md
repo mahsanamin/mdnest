@@ -118,8 +118,12 @@ chat or returned to other readers.
 
 ### POST /api/agents/selection?ns=&path=&handle=
 
-`path` is the readable source note. JSON body: `{selection, heading, question}`.
-Selection and question are required, each at most 8 KB. Heading is optional
+`path` is the readable source note. JSON body: `{selection, heading, question,
+accounts}`.
+Selection and question are required, each at most 8 KB. `accounts` is
+optional: the list from `/api/agents/selection-audience`. When it is sent and
+no longer matches who can read the chat, the request is a `409` and nothing is
+posted. Heading is optional
 context for rendered selections; a matching literal excerpt lets the server
 find the preceding Markdown heading. The excerpt is caller-supplied text, not
 proof that those exact bytes exist in the source.
@@ -2388,11 +2392,12 @@ must be someone the people picker lists (a user with access to the
 workspace); one that is not is a `404` and nothing is created. Without
 `private=1` it is a `400`.
 
-### PUT /api/chat/colors?ns=&path=
+### PUT /api/chat/colors?ns=&path= *(optional, Notes First)*
 
 Changes the shared color of a name that posted in this chat. `GET /api/chat`
 returns the current colors as `colors`, a map from name to hue (0 to 359), for
-the names in that chat only.
+the names in that chat only. Without `ENABLE_NOTES_FIRST` no colors are stored:
+the read has no `colors` field and this request is a `404`.
 
 ```bash
 curl -X PUT "$URL/api/chat/colors?ns=work&path=Chats/release.md" \
@@ -2403,8 +2408,71 @@ curl -X PUT "$URL/api/chat/colors?ns=work&path=Chats/release.md" \
 You can change your own account name. A workspace admin can change any name in
 the chat, including an agent's. `GET /api/chat` lists the names you may change
 as `colorNames`. `409` when another
-name in the workspace already has that hue, `403` when the name is not yours,
-`404` when the name has not posted in this chat.
+name in this chat already has that hue, `403` when the name is not yours,
+`404` when the name has not posted in this chat, `400` for a hue outside 0
+to 359.
+
+### POST /api/chat/decision?ns=&path= *(optional, Notes First)*
+
+The actions behind the Notes First room: quote a passage into the chat, share
+a draft, and save a draft as a new note. `path` is the chat. The route needs
+write access to it and exists only with `ENABLE_NOTES_FIRST`. JSON body:
+`{action, text, source, sources, destination, token}`. A source is
+`{ns, path, text}` and must be a note in the same workspace that is not a chat
+or an agent definition.
+
+| `action` | Body | What it does |
+|---|---|---|
+| `message` | `text` | Posts a plain message. |
+| `preview` | `source` with the selected `text` | Checks the passage and returns `{audience, token}`. Posts nothing. |
+| `discuss` | the same `source`, the `token` from `preview`, optional `text` | Posts the quote, a link to its note and the text. |
+| `draft` | `text`, optional `sources` (paths only, at most 16) | Posts the draft with its sources and returns `{token}`. |
+| `review` | the draft `text` and `sources`, its `token`, `destination` | Checks a new `.md` path and returns `{audience, token}`. Writes nothing. |
+| `save` | the same fields with the `token` from `review` | Creates the note and returns `{path, token}`. Never replaces a file. |
+| `share` | `destination` and the `token` from `save` | Posts a link to the saved note in the chat. |
+
+Every step checks the caller again: read access to each source, write access
+to the chat and to the destination. In team mode it also compares audiences.
+A source must be readable by everyone who can read the chat, a saved note
+must not be readable by anyone who cannot read the chat, and `share` needs
+every reader of the chat to have access to the note. A failed access check is
+a `403` and nothing is posted.
+
+A token is good for 30 minutes, for the same account, chat and destination,
+and is kept in the memory of the backend that issued it. `409` when a source,
+the draft or an audience changed since the earlier step, when the token
+expired, or when the filename is taken. Start again from `preview` or `draft`.
+
+### POST /api/agents/guide?ns=&path= *(optional, Notes First with agents)*
+
+Asks one agent a question in a chat, about notes the caller picked. `path` is
+the chat and needs write access. The route exists only with both
+`ENABLE_NOTES_FIRST` and `ENABLE_AGENTS`. An empty JSON body `{}` returns
+`{agents: [{id, name, scope, runner}]}`, the agents that can be asked here:
+OpenRouter mode, runnable, and not allowed to write.
+
+To ask, send `{id, text, sources}`: the agent handle, the question (at most
+16 KB) and up to six `{ns, path}` notes from the same workspace. The caller
+must be able to read each note and the agent definition, and in team mode so
+must every reader of the chat. The server sends the question, excerpts of
+those notes, recent messages of the chat and the agent's prompt and memory to
+the OpenRouter endpoint the install owner configured. It then posts the
+question and the answer in the chat. The answer cannot edit notes or memory.
+
+`403` when the chat cannot be used (a note that is not a chat, a chat in the
+`Agents` folder, a private ask chat, or a chat with a turn limit). `409` when
+the same agent is already answering in this workspace, or when the chat, a
+source or the definition changed while the provider was answering. `429` at
+the workspace's daily provider limit. `502` when the provider gave no usable
+answer. In each case nothing is posted.
+
+### POST /api/agents/selection-audience?ns=&path=&handle= *(optional, Notes First with agents)*
+
+Returns `{accounts: [{id, username}]}`: the accounts, other than the caller,
+that will be able to read the private ask chat for this agent, such as the
+accounts of connected runners. Same parameters and read check as
+`/api/agents/selection`. It posts and creates nothing. The browser shows the
+list before sending, then passes it back as `accounts`.
 
 ### GET/POST/DELETE /api/chat/members?ns=&path= *(v4.8.4+, multi mode)*
 
