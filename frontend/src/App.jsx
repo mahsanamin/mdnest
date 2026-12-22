@@ -571,9 +571,13 @@ function App() {
   const preferenceKey = chatEnabled && appConfig?.notesFirst && (!isMulti || userInfo?.username)
     ? 'mdnest_notes_first:' + JSON.stringify(isMulti ? userInfo.username : null) : null;
   const [preference, setPreference] = useState(null);
+  // On for everyone once the server turns it on. A person can switch back to
+  // the classic layout in Settings (kept per browser), and ?notesFirst=1 or
+  // ?notesFirst=0 picks one for a single visit.
+  const visitChoice = new URLSearchParams(location.search).get('notesFirst');
   const notesFirst = authenticated && !!preferenceKey && (preference?.key === preferenceKey
     ? preference.enabled
-    : new URLSearchParams(location.search).get('notesFirst') === '1' || localStorage.getItem(preferenceKey) === '1');
+    : visitChoice === '1' || (visitChoice !== '0' && localStorage.getItem(preferenceKey) !== '0'));
   const [chatList, setChatList] = useState(false);
   const [discussion, setDiscussion] = useState(null);
   const [quote, setQuote] = useState(null);
@@ -606,8 +610,13 @@ function App() {
   // editor; with pages off it is an ordinary small note.
   const pageHandleActive = pagesEnabled && !!currentPath && currentPath.endsWith('.page.md') && !chatsOpen && !showTaskBoard && !pagesViewOpen;
   const pagesViewShown = pagesEnabled && pagesViewOpen && !!selectedNs;
-  const canChooseLayout = !onePane && !showTaskBoard && !pagesViewShown;
-  const canSplit = canChooseLayout && !!currentPath;
+  // The layout is the person's choice and holds whatever fills the main
+  // area: a note, the task board or Pages. Hiding the choice over the board
+  // made a chat beside a note jump to full size when the board opened, with
+  // no button to put it back.
+  const canChooseLayout = !onePane;
+  const besideWhat = showTaskBoard ? 'board' : pagesViewShown ? 'pages' : 'note';
+  const canSplit = canChooseLayout && (!!currentPath || showTaskBoard || pagesViewShown);
   const splitRoom = roomShown && besideNote && canSplit;
   const homeShown = notesFirst && chatList && !isMobile && !roomShown && !quote && sidePanel === 'closed';
   const chatInFront = homeShown || (roomShown && !splitRoom);
@@ -3337,7 +3346,7 @@ function App() {
           onOpenAgents={appConfig.agents?.enabled ? openAgents : null}
           isMobile={isMobile} openChat={roomShown ? room : null}
           canSwitchChat={!list && splitRoom}
-          currentNote={splitRoom ? currentPath : null} restoreWork={discussion?.restoreWork} workSnapshot={workSnapshot}
+          currentNote={splitRoom && besideWhat === 'note' ? currentPath : null} restoreWork={discussion?.restoreWork} workSnapshot={workSnapshot}
           onSelectChat={chat => showDiscussion(chat, !!chat && (splitRoom || !!quote))}
           chatHome={list && homeShown ? chatHome : null}
           listRefresh={list ? chatListRefresh : null}
@@ -3348,18 +3357,21 @@ function App() {
             theme: resolvedTheme, toggleTheme,
             layout: canChooseLayout && (
               <button className="chat-btn nf-layout" data-testid={splitRoom ? 'chat-expand' : 'nf-split'}
-                aria-label={splitRoom ? 'Expand chat' : 'Beside note'}
-                title={splitRoom ? 'Hide the note and keep the chat list' : currentPath ? 'Show chat beside ' + currentPath : 'Pick a note to place the chat beside it'}
+                aria-label={splitRoom ? 'Expand chat' : 'Beside ' + besideWhat}
+                title={splitRoom ? 'Show only the chat, with the chat list on the left'
+                  : besideWhat === 'board' ? 'Show chat beside the task board'
+                  : besideWhat === 'pages' ? 'Show chat beside Pages'
+                  : currentPath ? 'Show chat beside ' + currentPath : 'Pick a note to place the chat beside it'}
                 onClick={() => {
                   setChatList(splitRoom);
                   setBesideNote(!splitRoom);
-                  if (!currentPath) {
+                  if (!canSplit) {
                     setSidebarVisible(true);
                     setNotice({ kind: 'ok', text: PICK_NOTE_NOTICE });
                   }
                 }}>
                 {splitRoom ? EXPAND_ICON : PIN_SIDE_ICON}
-                <span>{splitRoom ? 'Expand chat' : 'Beside note'}</span>
+                <span>{splitRoom ? 'Expand chat' : 'Beside ' + besideWhat}</span>
               </button>
             ),
           }}

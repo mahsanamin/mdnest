@@ -56,16 +56,30 @@ it.each([{ chat: false, notesFirst: true }, { chat: true, notesFirst: false }])(
   expect(find('.editor-mode-toggle')).toBeTruthy();
   expect(find('.nf-tabs')).toBeNull();
 });
-it('starts in Files only after personal opt-in and can switch back', async () => {
+it('is on by default once the server enables it, and a person can switch back for their browser', async () => {
   history.replaceState(null, '', '/#notes/start.md');
   await start({ chat: true, notesFirst: true });
-  expect(find('.nf-tabs')).toBeNull();
+  expect(find('[data-testid="nf-files"]').getAttribute('aria-pressed')).toBe('true');
   await click('.toolbar-more-btn');
   await click('.toolbar-more-settings');
   await click('.settings-tabs button');
+  expect(find('[data-testid="nf-setting"]').checked).toBe(true);
+  await click('[data-testid="nf-setting"]');
+  expect(find('.nf-tabs')).toBeNull();
+  expect(localStorage.getItem('mdnest_notes_first:null')).toBe('0');
   await click('[data-testid="nf-setting"]');
   expect(find('[data-testid="nf-files"]').getAttribute('aria-pressed')).toBe('true');
-  await click('[data-testid="nf-setting"]');
+});
+it('keeps the classic layout for a browser that chose it, and for one visit with ?notesFirst=0', async () => {
+  localStorage.setItem('mdnest_notes_first:null', '0');
+  history.replaceState(null, '', '/#notes/start.md');
+  await start({ chat: true, notesFirst: true });
+  expect(find('.nf-tabs')).toBeNull();
+  act(() => root.unmount());
+  root = createRoot(host);
+  localStorage.removeItem('mdnest_notes_first:null');
+  history.replaceState(null, '', '/?notesFirst=0#notes/start.md');
+  await start({ chat: true, notesFirst: true });
   expect(find('.nf-tabs')).toBeNull();
 });
 it('keeps one editor and one room on denied links and flushes before leaving', async () => {
