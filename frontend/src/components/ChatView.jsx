@@ -662,8 +662,8 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
   }, [agentsEnabled, chat.ns]);
   const saveJob = async (name, job) => {
     setSaving(true); setError('');
-    try { await saveChatAgentRole(chat.ns, chat.path, name, job); await loadChat(); }
-    catch (e) { setError(e.message); }
+    try { await saveChatAgentRole(chat.ns, chat.path, name, job); await loadChat(); return true; }
+    catch (e) { setError(e.message); return false; }
     finally { setSaving(false); }
   };
   const editSession = (name) => { setAdding('session'); setAgentName(name); setAgentJob(prompts[name] ?? roles[name] ?? ''); setJobId(''); setJobOpen(true); setTimeout(() => nameRef.current?.focus(), 0); };
@@ -838,16 +838,20 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
               className="chat-btn chat-btn-primary"
               disabled={decisionRoom && !agentName}
               onClick={() => {
-                if (copyPlainText(prompt)) {
+                const done = copyPlainText(prompt);
+                const copyByHand = () => { if (!done) setError('Select the prompt above and copy it manually.'); };
+                if (done) {
                   setError('');
                   if (hue !== null) chat.chooseColor(agentName, hue);
                   if (decisionRoom) setWaitingAfter(messages.at(-1)?.n ?? 0);
                   setCopied(true);
                   setTimeout(() => setCopied(false), 1500);
-                } else { setError('Select the prompt above and copy it manually.'); return; }
+                }
                 // The job is also saved, so the server can keep reminding the
-                // session after its context fills up.
-                if (agentName && agentJob.trim()) saveJob(agentName, agentJob);
+                // session after its context fills up. That holds when the
+                // browser refused to copy and the prompt is copied by hand.
+                if (agentName && agentJob.trim()) saveJob(agentName, agentJob).then((saved) => { if (saved) copyByHand(); });
+                else copyByHand();
               }}
             >{copied ? 'Copied!' : 'Copy prompt'}</button>
           </div>
