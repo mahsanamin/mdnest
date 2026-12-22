@@ -394,3 +394,29 @@ func TestDecisionChecksEveryNoteAgainstTheCaller(t *testing.T) {
 		t.Errorf("a refused request still wrote to the room: %s", raw)
 	}
 }
+
+// Confirmations live in one map. One account asking for thousands of previews
+// must not push out a confirmation another account is about to use.
+func TestDecisionTicketsOfOneAccountDoNotEvictAnother(t *testing.T) {
+	s := &decisionService{tickets: make(map[string]decisionTicket)}
+	now := time.Now()
+	mine := s.put("", decisionTicket{Actor: 2, Stage: "review"}, now)
+	var last string
+	for i := 0; i < 5000; i++ {
+		last = s.put("", decisionTicket{Actor: 1, Stage: "preview"}, now.Add(time.Duration(i)*time.Millisecond))
+	}
+	if got := s.ticket(mine, now.Add(time.Minute)); got.Stage != "review" {
+		t.Fatal("another account's requests evicted a pending confirmation")
+	}
+	if got := s.ticket(last, now.Add(time.Minute)); got.Stage != "preview" {
+		t.Fatal("the busy account lost its newest confirmation")
+	}
+	if n := len(s.tickets); n > maxDecisionTicketsPerActor+1 {
+		t.Fatalf("%d confirmations kept", n)
+	}
+	// A step that updates its own ticket is not a new one.
+	s.put(mine, decisionTicket{Actor: 2, Stage: "save"}, now)
+	if got := s.ticket(mine, now.Add(time.Minute)); got.Stage != "save" {
+		t.Fatal("an updated confirmation was lost")
+	}
+}

@@ -18,6 +18,9 @@ import (
 	"github.com/mdnest/mdnest/backend/store"
 )
 
+// A person has a handful of reviews open at most.
+const maxDecisionTicketsPerActor = 64
+
 type decisionService struct {
 	root    string
 	grants  store.GrantStore
@@ -81,6 +84,25 @@ func (s *decisionService) put(key string, t decisionTicket, now time.Time) strin
 		key = rand.Text()
 	}
 	t.Expires = now.Add(30 * time.Minute)
+	// One account's confirmations make room among themselves first, so a
+	// script asking for previews cannot push out what someone else is about
+	// to confirm.
+	if _, update := s.tickets[key]; !update {
+		var oldest string
+		held := 0
+		for k, v := range s.tickets {
+			if v.Actor != t.Actor || !now.Before(v.Expires) {
+				continue
+			}
+			held++
+			if oldest == "" || v.Expires.Before(s.tickets[oldest].Expires) {
+				oldest = k
+			}
+		}
+		if held >= maxDecisionTicketsPerActor {
+			delete(s.tickets, oldest)
+		}
+	}
 	if len(s.tickets) >= 2048 {
 		var oldest string
 		for k, v := range s.tickets {
