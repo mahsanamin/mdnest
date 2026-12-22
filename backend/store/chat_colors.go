@@ -89,6 +89,16 @@ func PickChatHue(name string, taken []int) int {
 	return hue
 }
 
+// A chat's authors come from note text, which anyone with write access can
+// fill with made-up names. These limits keep one such note from growing the
+// store without end or holding the workspace lock for long. A name past a
+// limit simply gets no shared color, and the browser picks one for it.
+const (
+	maxChatColorNames   = 1000 // stored names per workspace
+	maxChatColorsPerAsk = 100  // new names one read may add
+	maxChatColorNameLen = 64
+)
+
 // assignChatHues fills in a hue for each missing name, in sorted order so the
 // result does not depend on the order the names were asked for.
 func assignChatHues(have map[string]int, names []string) (out map[string]int, added map[string]int) {
@@ -113,6 +123,12 @@ func assignChatHues(have map[string]int, names []string) (out map[string]int, ad
 	}
 	sort.Strings(missing)
 	for _, name := range missing {
+		if len(added) >= maxChatColorsPerAsk || len(have)+len(added) >= maxChatColorNames {
+			break
+		}
+		if len(name) > maxChatColorNameLen {
+			continue
+		}
 		hue := PickChatHue(name, taken)
 		taken = append(taken, hue)
 		out[name] = hue

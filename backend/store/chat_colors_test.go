@@ -2,9 +2,11 @@ package store
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -104,5 +106,28 @@ func TestChatColorFailedSaveChangesNothing(t *testing.T) {
 	after, err := s.Ensure("work", []string{"mina"})
 	if err != nil || after["mina"] != before["mina"] {
 		t.Fatalf("a failed save still changed the color: %v then %v (%v)", before, after, err)
+	}
+}
+
+// A note stuffed with made-up author names cannot grow the store without end.
+func TestChatColorsAreCappedPerReadAndPerWorkspace(t *testing.T) {
+	s := NewFileChatColorStore(t.TempDir())
+	total := 0
+	for round := 0; round < 15; round++ {
+		names := []string{strings.Repeat("x", maxChatColorNameLen+1)}
+		for i := 0; i < 500; i++ {
+			names = append(names, fmt.Sprintf("fake-%02d-%03d", round, i))
+		}
+		got, err := s.Ensure("work", names)
+		if err != nil || len(got) > maxChatColorsPerAsk {
+			t.Fatalf("round %d: %d colors from one read (%v)", round, len(got), err)
+		}
+		total += len(got)
+	}
+	if total != maxChatColorNames {
+		t.Fatalf("stored %d names, want the cap of %d", total, maxChatColorNames)
+	}
+	if got, _ := s.Ensure("work", []string{"late-arrival"}); len(got) != 0 {
+		t.Fatalf("a name past the cap still got a color: %v", got)
 	}
 }
