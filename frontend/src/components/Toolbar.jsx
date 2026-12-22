@@ -103,7 +103,7 @@ function Toolbar({ notesFirst, backToRoom, currentPath, onToggleSidebar, onRevea
   const mobilePreview = !!onMobileViewChange && mobileView === 'preview';
 
   return (
-    <div className={`toolbar${boardActive || chatsActive || pageActive || pagesActive ? ' toolbar--view' : ''}${chatsActive ? ' toolbar--chats' : ''}`}>
+    <div className={`toolbar${notesFirst ? ' toolbar--nf' : ''}${boardActive || chatsActive || pageActive || pagesActive ? ' toolbar--view' : ''}${chatsActive ? ' toolbar--chats' : ''}`}>
       {/* Groups, not a flat row. Every control used to sit the same 0.5rem
           from its neighbour, so "Rename / Delete" read as no more related to
           each other than to the file path beside them, and the trailing icons
@@ -152,6 +152,7 @@ function Toolbar({ notesFirst, backToRoom, currentPath, onToggleSidebar, onRevea
           className="toolbar-view-btn toolbar-view-board"
           onClick={() => onSetBoardActive(true)}
           title="Task board for this workspace"
+          aria-label="Board"
         >
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
           <span>Board</span>

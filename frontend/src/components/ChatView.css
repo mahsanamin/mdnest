@@ -1141,6 +1141,20 @@
 }
 .nf-chat-picker .chat-filter { flex: none; margin: 10px; }
 .nf-chat-picker [role=status] { padding: 10px; color: var(--text-muted); }
+/* The picker is a short list to scan: a soft focus ring on the filter, a
+   light unread count, a thin scrollbar. */
+.nf-chat-picker .chat-filter:focus {
+  border-color: var(--border-strong);
+  box-shadow: 0 0 0 2px var(--accent-wash-3);
+}
+.nf-chat-picker .chat-unread {
+  background: var(--accent-wash-2);
+  color: var(--accent);
+}
+.nf-chat-picker .chat-list-items {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
 @container (max-width: 480px) {
   .nf-room-view .chat-room-header { padding: 6px 10px 0; row-gap: 2px; }
   .nf-split .chat-room-header { padding-top: 14px; row-gap: 11px; }

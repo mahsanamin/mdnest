@@ -7077,6 +7077,46 @@ pre:hover .code-copy-btn {
   }
 }
 
+/* Notes First: a quiet bar. The open note's own actions (show in tree,
+   reload, rename, delete) live in the ⋯ menu at every width, so the bar is
+   the note's name, its mode, and the panels. Board, Pages and Stickies keep
+   their icons; the name is in the tooltip and the aria-label. */
+.toolbar--nf .toolbar-path .toolbar-inline-reveal,
+.toolbar--nf .toolbar-path .toolbar-inline-refresh,
+.toolbar--nf .toolbar-path-actions { display: none; }
+.toolbar--nf .toolbar-more-menu .more-file { display: flex; }
+@media (min-width: 769px) {
+  /* Nothing sits above the file actions in the desktop menu. */
+  .toolbar--nf .toolbar-more-menu .toolbar-more-sep.more-file { display: none; }
+}
+.toolbar--nf .toolbar-more-menu .more-file ~ .toolbar-more-sep.more-phone { display: block; }
+.toolbar--nf .toolbar-view-board > span,
+.toolbar--nf .toolbar-panel-pages > .toolbar-panel-label,
+.toolbar--nf .toolbar-panel-stickies > .toolbar-panel-label { display: none; }
+.toolbar--nf .toolbar-view-board { padding: 4px 8px; }
+
+/* Notes First: the formatting row reads as part of the note, not a grey
+   strip above it. Same buttons, no boxes on hover. */
+.notes-first .live-toolbar,
+.notes-first .editor-toolbar {
+  background: var(--bg);
+  padding: 3px 10px;
+}
+.notes-first .live-toolbar button {
+  min-width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  font-size: 0.8rem;
+}
+.notes-first .live-toolbar button:hover,
+.notes-first .editor-toolbar-btn:hover { border-color: transparent; }
+.notes-first .live-toolbar button.active {
+  background: var(--accent-wash);
+  border-color: transparent;
+}
+.notes-first .live-toolbar-sep { background: var(--border); margin: 0 6px; }
+.notes-first .live-toolbar-table button { font-size: 0.74rem; padding: 3px 8px; }
+
 /* The formatting bars stay one row and scroll sideways instead of wrapping
    to two, which cost a second row of screen above every note on a phone or
    a narrow window. On a wide screen they fit and nothing scrolls. */

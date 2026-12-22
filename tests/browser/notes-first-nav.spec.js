@@ -537,3 +537,96 @@ test('A full chat without a note lets me pick one without losing my draft', asyn
     await page.request.delete('/api/note?' + params, { headers });
   }
 });
+
+test('The note bar keeps file actions in the More menu and shows table tools only in a table', async ({ page }) => {
+  const ns = process.env.MDNEST_TEST_NS || 'testing_workspace';
+  const path = 'Quiet-bar-' + Date.now() + '.md';
+  const endpoint = '/api/note?' + new URLSearchParams({ ns, path });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  test.skip(!await page.evaluate(async () => (await (await fetch('/api/config')).json()).notesFirst), 'Requires Notes First');
+  await page.fill('input[name=username]', process.env.MDNEST_USER || 'e2e');
+  await page.fill('input[name=password]', process.env.MDNEST_PASSWORD || 'e2epass123');
+  await page.click('button:has-text("Sign in")');
+  await expect(page.locator('.ns-label, .ns-select').first()).toBeVisible();
+  const headers = { Authorization: 'Bearer ' + await page.evaluate(() => localStorage.getItem('mdnest_token')) };
+  const data = 'Plain paragraph\n\n| A | B |\n| --- | --- |\n| one | two |\n';
+  expect((await page.request.post(endpoint, { headers, data })).ok()).toBe(true);
+  try {
+    await page.goto('/?notesFirst=1#' + ns + '/' + path);
+    await page.getByTestId('nf-mode').getByText('Live', { exact: true }).click();
+    const prose = page.locator('.live-editor-crepe-root .ProseMirror');
+    await expect(prose.locator('td').first()).toBeVisible();
+    // The bar is the name, the mode and the panels. File actions are one
+    // click away in the menu, reachable by keyboard.
+    const bar = page.locator('.toolbar');
+    await expect(bar.locator('.toolbar-path-base')).toHaveText(path);
+    for (const gone of ['.toolbar-path-actions', '.toolbar-inline-reveal', '.toolbar-inline-refresh']) {
+      await expect(bar.locator(gone)).toBeHidden();
+    }
+    const more = bar.getByRole('button', { name: 'More' });
+    await more.focus();
+    await page.keyboard.press('Enter');
+    const menu = bar.getByRole('menu');
+    for (const name of ['Show in tree', 'Reload note', 'Rename', 'Delete']) {
+      await expect(menu.getByRole('menuitem', { name, exact: true })).toBeVisible();
+    }
+    await page.keyboard.press('Tab');
+    await expect(menu.getByRole('menuitem', { name: 'Show in tree' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    // Row and column tools follow the caret into a table and leave with it.
+    const tools = page.getByTestId('live-toolbar-table');
+    await prose.locator('p', { hasText: 'Plain paragraph' }).click();
+    await expect(tools).toHaveCount(0);
+    await prose.locator('td', { hasText: 'one' }).click();
+    await expect(tools).toBeVisible();
+    const rows = await prose.locator('tr').count();
+    await tools.getByTitle('Add row').click();
+    await expect(prose.locator('tr')).toHaveCount(rows + 1);
+    await expect(tools).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath('bar-table.png') });
+    await prose.locator('p', { hasText: 'Plain paragraph' }).click();
+    await expect(tools).toHaveCount(0);
+    await page.screenshot({ path: test.info().outputPath('bar.png') });
+    // Let the added row save before the note goes away.
+    await page.goto('/');
+  } finally {
+    await page.request.delete(endpoint, { headers });
+  }
+});
+
+test('The chat picker shows a file path only when two chats share a title', async ({ page }) => {
+  const ns = process.env.MDNEST_TEST_NS || 'testing_workspace';
+  const stamp = Date.now().toString(36);
+  const chats = [
+    new URLSearchParams({ ns, path: 'Solo-' + stamp + '.md', title: 'Solo ' + stamp }),
+    new URLSearchParams({ ns, path: 'Twin-a-' + stamp + '.md', title: 'Twin ' + stamp }),
+    new URLSearchParams({ ns, path: 'Twin-b-' + stamp + '.md', title: 'Twin ' + stamp }),
+  ];
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  const config = await page.evaluate(async () => (await fetch('/api/config')).json());
+  test.skip(!config.notesFirst || !config.chat, 'Requires Notes First and chat');
+  await page.fill('input[name=username]', process.env.MDNEST_USER || 'e2e');
+  await page.fill('input[name=password]', process.env.MDNEST_PASSWORD || 'e2epass123');
+  await page.click('button:has-text("Sign in")');
+  await expect(page.locator('.ns-label, .ns-select').first()).toBeVisible();
+  const headers = { Authorization: 'Bearer ' + await page.evaluate(() => localStorage.getItem('mdnest_token')) };
+  try {
+    for (const c of chats) expect((await page.request.post('/api/chat/convert?' + c, { headers })).status()).toBe(201);
+    await page.goto('/?notesFirst=1#!chats/' + ns + '/' + chats[0].get('path'));
+    await page.getByRole('button', { name: 'Switch chat' }).click();
+    const picker = page.getByRole('region', { name: 'Choose a chat' });
+    const filter = picker.getByRole('textbox');
+    await filter.fill('Solo ' + stamp);
+    await expect(picker.locator('.chat-list-item')).toHaveCount(1);
+    await expect(picker.locator('.chat-list-path')).toHaveCount(0);
+    await filter.fill('Twin ' + stamp);
+    await expect(picker.locator('.chat-list-item')).toHaveCount(2);
+    await expect(picker.locator('.chat-list-path')).toHaveText([chats[1].get('path'), chats[2].get('path')], { ignoreCase: true });
+    await page.screenshot({ path: test.info().outputPath('picker.png') });
+  } finally {
+    for (const c of chats) await page.request.delete('/api/note?' + c, { headers });
+  }
+});

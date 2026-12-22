@@ -272,6 +272,10 @@ function ChatList({ picker, scope, chats, loading, error, openChat, onSelect, fi
   const shown = f
     ? inTab.filter((c) => `${c.title} ${c.path}`.toLowerCase().includes(f))
     : inTab;
+  // In the picker a row is title plus last message. The file path is added
+  // only where two chats share a title, since then it is what tells them apart.
+  const titleCount = new Map();
+  if (picker) for (const c of chats) titleCount.set(c.title, (titleCount.get(c.title) || 0) + 1);
   if (error) return <div className="chat-empty chat-error">{error}</div>;
   return (
     <>
@@ -317,7 +321,7 @@ function ChatList({ picker, scope, chats, loading, error, openChat, onSelect, fi
                   </span>
                   {unread > 0 && <span className="chat-unread" aria-label={`${unread} unread`}>{unread}</span>}
                 </span>
-                <span className="chat-list-path">{c.path}</span>
+                {(!picker || titleCount.get(c.title) > 1) && <span className="chat-list-path">{c.path}</span>}
               </button>
             </li>
           );

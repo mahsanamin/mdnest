@@ -24,6 +24,7 @@
 //   - LiveToolbar — the persistent top toolbar shown above the editor
 //     (Undo, Redo, formatting, insert, table commands).
 
+import { useEffect, useState } from 'react';
 import { callCommand, $prose } from '@milkdown/utils';
 import { editorViewCtx } from '@milkdown/core';
 import { Plugin, PluginKey } from '@milkdown/prose/state';
@@ -500,7 +501,31 @@ export const tocPlugin = $prose(() => {
 // undoRedo: { undo, redo } ProseMirror commands from the shared session; when
 // set, Undo and Redo go to the per-person Yjs undo manager instead of the
 // editor history (which is off in a shared note).
+// One stroke style and one size for the formatting row's icons.
+const FmtIcon = ({ children }) => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
+);
+
+// True while the caret sits in a table cell of the Live editor. The row and
+// column buttons only act on a table, so the bar shows them only then. Read
+// from the browser selection, so the editor's own plugins stay untouched.
+function useCaretInTable() {
+  const [inTable, setInTable] = useState(false);
+  useEffect(() => {
+    const check = () => {
+      const node = document.getSelection()?.anchorNode;
+      const el = node && (node.nodeType === 1 ? node : node.parentElement);
+      setInTable(!!el?.closest?.('.ProseMirror td, .ProseMirror th'));
+    };
+    document.addEventListener('selectionchange', check);
+    check();
+    return () => document.removeEventListener('selectionchange', check);
+  }, []);
+  return inTable;
+}
+
 export function LiveToolbar({ editor, handlesHidden, onToggleHandles, undoRedo }) {
+  const inTable = useCaretInTable();
   if (!editor) return null;
   const cmd = (command, payload) => {
     try {
@@ -558,7 +583,7 @@ export function LiveToolbar({ editor, handlesHidden, onToggleHandles, undoRedo }
         <button onPointerDown={(e) => { e.preventDefault(); cmd(toggleStrongCommand); }} title="Bold"><b>B</b></button>
         <button onPointerDown={(e) => { e.preventDefault(); cmd(toggleEmphasisCommand); }} title="Italic"><i>I</i></button>
         <button onPointerDown={(e) => { e.preventDefault(); cmd(toggleStrikethroughCommand); }} title="Strikethrough"><s>S</s></button>
-        <button onPointerDown={(e) => { e.preventDefault(); cmd(toggleInlineCodeCommand); }} title="Inline code">`</button>
+        <button onPointerDown={(e) => { e.preventDefault(); cmd(toggleInlineCodeCommand); }} title="Inline code" aria-label="Inline code"><FmtIcon><polyline points="8 7 3 12 8 17"/><polyline points="16 7 21 12 16 17"/></FmtIcon></button>
       </div>
       <span className="live-toolbar-sep" />
       <div className="live-toolbar-group">
@@ -568,26 +593,32 @@ export function LiveToolbar({ editor, handlesHidden, onToggleHandles, undoRedo }
       </div>
       <span className="live-toolbar-sep" />
       <div className="live-toolbar-group">
-        <button onPointerDown={(e) => { e.preventDefault(); cmd(wrapInBulletListCommand); }} title="Bullet list">&#8226;</button>
-        <button onPointerDown={(e) => { e.preventDefault(); cmd(wrapInOrderedListCommand); }} title="Numbered list">1.</button>
-        <button onPointerDown={(e) => { e.preventDefault(); cmd(wrapInBlockquoteCommand); }} title="Blockquote">&gt;</button>
-        <button onPointerDown={(e) => { e.preventDefault(); cmd(insertHrCommand); }} title="Horizontal rule">―</button>
+        <button onPointerDown={(e) => { e.preventDefault(); cmd(wrapInBulletListCommand); }} title="Bullet list" aria-label="Bullet list"><FmtIcon><line x1="9" y1="6" x2="20" y2="6"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="9" y1="18" x2="20" y2="18"/><circle cx="4.5" cy="6" r="1" fill="currentColor"/><circle cx="4.5" cy="12" r="1" fill="currentColor"/><circle cx="4.5" cy="18" r="1" fill="currentColor"/></FmtIcon></button>
+        <button onPointerDown={(e) => { e.preventDefault(); cmd(wrapInOrderedListCommand); }} title="Numbered list" aria-label="Numbered list"><FmtIcon><line x1="10" y1="6" x2="20" y2="6"/><line x1="10" y1="12" x2="20" y2="12"/><line x1="10" y1="18" x2="20" y2="18"/><path d="M4 4.5h1.5v4"/><path d="M4 14.5h2.5l-2.5 3.5h2.5"/></FmtIcon></button>
+        <button onPointerDown={(e) => { e.preventDefault(); cmd(wrapInBlockquoteCommand); }} title="Quote" aria-label="Quote"><FmtIcon><line x1="4" y1="5" x2="4" y2="19"/><line x1="9" y1="7" x2="20" y2="7"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="9" y1="17" x2="16" y2="17"/></FmtIcon></button>
+        <button onPointerDown={(e) => { e.preventDefault(); cmd(insertHrCommand); }} title="Divider line" aria-label="Divider line"><FmtIcon><line x1="3" y1="12" x2="21" y2="12"/></FmtIcon></button>
       </div>
       <span className="live-toolbar-sep" />
       <div className="live-toolbar-group">
-        <button onPointerDown={(e) => { e.preventDefault(); insertLink(); }} title="Link">&#128279;</button>
-        <button onPointerDown={(e) => { e.preventDefault(); cmd(createCodeBlockCommand); }} title="Code block">{ }</button>
-        <button onPointerDown={(e) => { e.preventDefault(); cmd(insertTableCommand, { row: 3, col: 3 }); }} title="Insert table">
+        <button onPointerDown={(e) => { e.preventDefault(); insertLink(); }} title="Link" aria-label="Link"><FmtIcon><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></FmtIcon></button>
+        <button onPointerDown={(e) => { e.preventDefault(); cmd(createCodeBlockCommand); }} title="Code block" aria-label="Code block"><FmtIcon><rect x="3" y="4" width="18" height="16" rx="2"/><polyline points="10 9 7.5 12 10 15"/><polyline points="14 9 16.5 12 14 15"/></FmtIcon></button>
+        <button onPointerDown={(e) => { e.preventDefault(); cmd(insertTableCommand, { row: 3, col: 3 }); }} title="Insert table" aria-label="Insert table">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
         </button>
       </div>
-      <span className="live-toolbar-sep" />
-      <div className="live-toolbar-group live-toolbar-table">
-        <button onPointerDown={(e) => { e.preventDefault(); cmd(addRowAfterCommand); }} title="Add row">+Row</button>
-        <button onPointerDown={(e) => { e.preventDefault(); cmd(addColAfterCommand); }} title="Add column">+Col</button>
-        <button className="danger" onPointerDown={(e) => { e.preventDefault(); proseCmd(deleteRow); }} title="Delete row">-Row</button>
-        <button className="danger" onPointerDown={(e) => { e.preventDefault(); proseCmd(deleteColumn); }} title="Delete column">-Col</button>
-      </div>
+      {/* Row and column buttons act on the table the caret is in, so they show
+          only there. They are the last group, so nothing else moves. */}
+      {inTable && (
+        <>
+          <span className="live-toolbar-sep" />
+          <div className="live-toolbar-group live-toolbar-table" data-testid="live-toolbar-table">
+            <button onPointerDown={(e) => { e.preventDefault(); cmd(addRowAfterCommand); }} title="Add row">+ Row</button>
+            <button onPointerDown={(e) => { e.preventDefault(); cmd(addColAfterCommand); }} title="Add column">+ Column</button>
+            <button className="danger" onPointerDown={(e) => { e.preventDefault(); proseCmd(deleteRow); }} title="Delete row">Delete row</button>
+            <button className="danger" onPointerDown={(e) => { e.preventDefault(); proseCmd(deleteColumn); }} title="Delete column">Delete column</button>
+          </div>
+        </>
+      )}
     </div>
   );
 }
