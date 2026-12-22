@@ -37,7 +37,7 @@ import { Crepe } from '@milkdown/crepe';
 import { imageSchema } from '@milkdown/preset-commonmark';
 import { imageBlockSchema } from '@milkdown/components/image-block';
 import { editorViewCtx, nodeViewCtx, parserCtx, serializerCtx, SchemaReady } from '@milkdown/core';
-import { TextSelection, Plugin, PluginKey } from '@milkdown/prose/state';
+import { Selection, TextSelection, Plugin, PluginKey } from '@milkdown/prose/state';
 import { $prose } from '@milkdown/utils';
 import { Fragment } from '@milkdown/prose/model';
 import { insert, markdownToSlice, replaceAll } from '@milkdown/utils';
@@ -850,6 +850,10 @@ export default function LiveEditorCrepe({
         const state = ctx.get(editorViewCtx).state;
         const { $head } = state.selection;
         if (!$head.parent.isTextblock) return;
+        // The editor always has a selection: at the start of the note until
+        // someone places a caret. A reader who only scrolled has no caret to
+        // carry, and Basic should open where they were reading instead.
+        if (state.selection.empty && $head.pos === Selection.atStart(state.doc).head) return;
         const marker = '\uE000' + Math.random().toString(36).slice(2) + '\uE001';
         const marked = state.tr.insertText(marker, $head.pos, $head.pos).doc;
         const text = toFull(restoreLiterals(ctx.get(serializerCtx)(marked))).replace(/\r\n/g, '\n');

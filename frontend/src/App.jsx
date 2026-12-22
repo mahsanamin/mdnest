@@ -297,6 +297,9 @@ function App() {
   // reach it without depending on it.
   const noteLoadedRef = useRef(null);
   const registerEditorFlush = useCallback((fn) => { editorFlushRef.current = fn; }, []);
+  // A caret carried from Live belongs to the note it was taken in. When Basic
+  // did not open for that note, it must not be applied to the next one.
+  useEffect(() => { basicCaretRef.current = null; }, [selectedNs, currentPath]);
   // Run a queued autosave now rather than discarding it.
   //
   // Opening another note used to just clearTimeout() the previous file's

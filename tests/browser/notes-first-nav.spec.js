@@ -387,6 +387,46 @@ test('Live to Basic keeps the insertion point among repeated words and Markdown 
   }
 });
 
+// Someone reading in Live who never placed a caret: Basic must open where they
+// were reading, as it did before the caret was carried over, and must not take
+// the keyboard (on a phone that opens the on-screen keyboard).
+test('Live to Basic keeps the reading position when no caret was placed', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await page.fill('input[name=username]', process.env.MDNEST_USER || 'e2e');
+  await page.fill('input[name=password]', process.env.MDNEST_PASSWORD || 'e2epass123');
+  await page.click('button:has-text("Sign in")');
+  await expect(page.locator('.ns-label, .ns-select').first()).toBeVisible();
+  const headers = { Authorization: 'Bearer ' + await page.evaluate(() => localStorage.getItem('mdnest_token')) };
+  const ns = process.env.MDNEST_TEST_NS || 'testing_workspace';
+  const path = 'reading-' + Date.now() + '.md';
+  const endpoint = '/api/note?' + new URLSearchParams({ ns, path });
+  const data = '# Long note\n\n' + Array.from({ length: 300 }, (_, i) => `Paragraph ${i + 1} of the long note.`).join('\n\n') + '\n';
+  expect((await page.request.post(endpoint, { headers, data })).ok()).toBe(true);
+  try {
+    await page.goto('/#' + ns + '/' + path);
+    const modes = page.locator('.editor-mode-toggle');
+    // Read some way down in Basic. The app remembers that position.
+    await modes.getByText('Basic', { exact: true }).click();
+    const editor = page.locator('.editor-textarea');
+    await expect(editor).toHaveValue(data);
+    await page.waitForTimeout(500); // the scroll listener attaches shortly after the mode change
+    await editor.evaluate(el => { el.scrollTop = (el.scrollHeight - el.clientHeight) / 2; });
+    const read = await editor.evaluate(el => el.scrollTop);
+    expect(read).toBeGreaterThan(200);
+    await page.waitForTimeout(500); // and saves after a short pause
+    // Look at it in Live without clicking into the text, then come back.
+    await modes.getByText('Live', { exact: true }).click();
+    await expect(page.locator('.live-editor-crepe-root .ProseMirror')).toContainText('Paragraph 300');
+    await modes.getByText('Basic', { exact: true }).click();
+    await expect(editor).toHaveValue(data);
+    await expect.poll(() => editor.evaluate(el => el.scrollTop), { timeout: 10_000 }).toBeGreaterThan(read - 50);
+    expect(await editor.evaluate(el => document.activeElement === el)).toBe(false);
+  } finally {
+    await page.request.delete(endpoint, { headers });
+  }
+});
+
 test('Files distinguishes a nested chat from a note and offers the raw source', async ({ page }) => {
   const ns = process.env.MDNEST_TEST_NS || 'testing_workspace';
   const folder = 'Work-' + Date.now();
