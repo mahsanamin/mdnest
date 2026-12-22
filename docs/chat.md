@@ -22,9 +22,10 @@ chat stays off there unless you set `ENABLE_CHAT=true`.
 On a single backend with local files, enable chat and set
 `ENABLE_NOTES_FIRST=true`. Run one backend replica. With chat off, with
 `STORAGE_BACKEND=git` or with the multi-replica app role the setting is
-ignored, and the backend log says so at startup. Each person can turn
-**Notes First** on or off in
-**Settings > Appearance** in their browser. Open `/?notesFirst=1` to try it.
+ignored, and the backend log says so at startup. Once it is on, it is the
+layout everyone gets. A person who prefers the classic layout can turn
+**Notes First** off in **Settings > Appearance**, which is remembered in that
+browser. `/?notesFirst=0` or `/?notesFirst=1` picks a layout for one visit.
 The note toolbar shows **Live**, **Basic** and **Preview**. Use the sun or
 moon to change the theme. In chat, the file name (or **Note** on a phone) returns to the note and
 **Back to chat** reopens the conversation.
@@ -36,7 +37,9 @@ conversation. To read the Markdown behind it, right-click or long-press the
 row and choose **Open as note**.
 
 On a wide screen, choose **Beside note**. If no note is open, pick one
-from **Files** to place it beside the chat. Drag the divider
+from **Files** to place it beside the chat. The chat stays beside the main
+area when you open the task board or Pages there, and the button then reads
+**Beside board** or **Beside pages**. Drag the divider
 or focus it and use the arrow keys to resize the chat. Select another chat
 from **Files** or **Chats** to change the conversation beside the note.
 Click the chat title to switch conversations or search by title or path.

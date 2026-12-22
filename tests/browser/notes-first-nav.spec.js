@@ -792,3 +792,64 @@ test('A chat opened over the task board is still open after a reload', async ({ 
     await page.request.delete('/api/note?' + params, { headers });
   }
 });
+
+test('The chat stays beside the main area when the task board opens, and can be put beside the board', async ({ page }) => {
+  const ns = process.env.MDNEST_TEST_NS || 'testing_workspace';
+  const file = process.env.MDNEST_SEED_FILE || 'e2e-seed.md';
+  const room = 'BesideBoard-' + Date.now().toString(36) + '.md';
+  const title = 'Beside board ' + room.slice(12, -3);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  const config = await page.evaluate(async () => (await fetch('/api/config')).json());
+  test.skip(!config.notesFirst || !config.chat || !config.taskBoard, 'Requires Notes First, chat and the task board');
+  await page.fill('input[name=username]', process.env.MDNEST_USER || 'e2e');
+  await page.fill('input[name=password]', process.env.MDNEST_PASSWORD || 'e2epass123');
+  await page.click('button:has-text("Sign in")');
+  await expect(page.locator('.ns-label, .ns-select').first()).toBeVisible();
+  const token = await page.evaluate(() => localStorage.getItem('mdnest_token'));
+  const headers = { Authorization: 'Bearer ' + token };
+  const params = new URLSearchParams({ ns, path: room, title });
+  expect((await page.request.post('/api/chat/convert?' + params, { headers })).status()).toBe(201);
+  const board = page.locator('.tb-panel');
+  const chat = page.locator('.nf-room');
+  const heading = page.locator('.chat-room-title h2');
+  try {
+    await page.goto(`/?notesFirst=1#${ns}/${file}`);
+    await expect(page.locator('.toolbar-path')).toContainText(file, { timeout: 20_000 });
+    await page.getByTestId('nf-chats').click();
+    await page.locator('.chat-list-item', { hasText: title }).click();
+    await page.getByRole('button', { name: 'Beside note', exact: true }).click();
+    await expect(chat).toHaveClass(/nf-split/);
+
+    // Opening the board swaps the note for the board. The chat stays where it was put.
+    await page.locator('.toolbar-view-board').click();
+    await expect(board).toBeVisible({ timeout: 30_000 });
+    await expect(chat).toHaveClass(/nf-split/);
+    await expect(heading).toHaveText(title);
+
+    // Full size and back, with the board underneath: the button is always there.
+    await page.getByTestId('chat-expand').click();
+    await expect(chat).toHaveClass(/nf-focus/);
+    await expect(board).toBeHidden();
+    await page.getByRole('button', { name: 'Beside board', exact: true }).click();
+    await expect(chat).toHaveClass(/nf-split/);
+    await expect(board).toBeVisible();
+
+    // Picking another chat from the list keeps the layout.
+    await page.getByTestId('nf-chats').click();
+    await page.locator('.chat-list-item', { hasText: title }).click();
+    await expect(chat).toHaveClass(/nf-split/);
+    await expect(board).toBeVisible();
+
+    await page.reload();
+    await expect(heading).toHaveText(title, { timeout: 20_000 });
+    await expect(chat).toHaveClass(/nf-split/);
+    await expect(board).toBeVisible({ timeout: 30_000 });
+
+    await page.locator('.chat-room-header').getByRole('button', { name: 'Close chat' }).click();
+    await expect(chat).toHaveCount(0);
+    await expect(board).toBeVisible();
+  } finally {
+    await page.request.delete('/api/note?' + params, { headers });
+  }
+});
