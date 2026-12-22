@@ -11,7 +11,8 @@ async function post({ ns, path }, body) {
   const response = await request(`/${endpoint}?${new URLSearchParams({ ns, path })}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
-  const result = await response.json();
+  // A proxy error or a route that is gone answers without JSON.
+  const result = await response.json().catch(() => ({}));
   if (!response.ok || result.error) throw new Error(result.error || 'Request failed. Try again.');
   return result;
 }

@@ -142,7 +142,12 @@ import './App.css';
 // Top-level logout. In Firebase mode we also clear the local Google session
 // so the Google account chooser shows up on next sign-in. Does NOT revoke
 // the user's Google account globally.
+// Set on sign-out: the chat that was open must not stay in this tab's storage
+// for whoever signs in next (the pagehide handler would write it back).
+let signingOut = false;
 function logout() {
+  signingOut = true;
+  try { sessionStorage.removeItem('mdnest_room_reload'); } catch { /* private window */ }
   signOutFirebase().finally(apiLogout);
 }
 
@@ -2281,7 +2286,7 @@ function App() {
   useEffect(() => {
     if (!roomShown || quote) return;
     function rememberRoom() {
-      if (hashIsPending()) return;
+      if (hashIsPending() || signingOut) return;
       const snapshot = workSnapshot.current?.();
       const discussion = {
         key: preferenceKey, ns: room.ns, path: room.path, hash: location.hash, split: splitRoom,
@@ -3317,6 +3322,12 @@ function App() {
       setBesideNote(true);
     } else returnToNote();
   };
+  // The room gets one function for its whole life. Its message list is
+  // memoized on it, so a new one per render re-rendered every message (parsed
+  // and sanitized again) on each keystroke in the note beside it.
+  const openLinkedNoteRef = useRef(openLinkedNote);
+  openLinkedNoteRef.current = openLinkedNote;
+  const openLinkedNoteStable = useCallback((...args) => openLinkedNoteRef.current(...args), []);
   const workspaceChat = (list) => (
     <ChunkErrorBoundary label="chats" resetKey={selectedNs} onDismiss={list ? () => setChatList(false) : closeRoom}>
       <Suspense fallback={<div className="editor-loading">Loading chats...</div>}>
@@ -3353,7 +3364,7 @@ function App() {
             ),
           }}
           quote={quote?.ns === selectedNs && quote.path === currentPath ? quote : null}
-          onClearQuote={() => { setQuote(null); if (!roomShown) setChatList(false); }} onOpenNote={openLinkedNote} onDeleteChat={deleteChat}
+          onClearQuote={() => { setQuote(null); if (!roomShown) setChatList(false); }} onOpenNote={openLinkedNoteStable} onDeleteChat={deleteChat}
           onClose={list ? () => { setSidebarVisible(false); setChatList(false); setQuote(null); } : closeRoom} />
       </Suspense>
     </ChunkErrorBoundary>

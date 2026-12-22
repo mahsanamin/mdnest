@@ -15,7 +15,7 @@ export async function askAgent(ns, path, handle, question) {
 export async function selectionAudience(ns, path, handle) {
   const query = new URLSearchParams({ ns, path, handle });
   const res = await request(`/agents/selection-audience?${query}`, { method: 'POST' });
-  const body = await res.json();
+  const body = await res.json().catch(() => ({}));
   if (!res.ok || !Array.isArray(body.accounts)) throw new Error(body.error || 'Could not check who can read this question.');
   return body.accounts;
 }

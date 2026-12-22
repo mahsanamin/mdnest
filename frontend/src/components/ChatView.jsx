@@ -926,7 +926,7 @@ function useNameColors(enabled, account, ns, messages, agents, shared) {
   // hue written into storage would travel to other tabs and fight a newer one.
   const local = useMemo(() => {
     if (!enabled) return saved;
-    const missing = participants(messages, agents).filter(name => name && !saved.has(name) && !(shared && name in shared)).sort();
+    const missing = participants(messages, agents).filter(name => name && !saved.has(name) && !(shared && Object.hasOwn(shared, name))).sort();
     if (!missing.length) return saved;
     const next = new Map(saved);
     const taken = new Set([...saved.values(), ...Object.values(shared || {})]);
@@ -940,7 +940,8 @@ function useNameColors(enabled, account, ns, messages, agents, shared) {
   const colors = useMemo(() => {
     if (!enabled || !shared) return local;
     const all = new Map(local);
-    for (const [name, hue] of Object.entries(shared)) all.set(name, hue);
+    // Same range check as the hues read from local storage.
+    for (const [name, hue] of Object.entries(shared)) if (Number.isFinite(hue) && hue >= 0 && hue < 360) all.set(name, hue);
     return all;
   }, [enabled, local, shared]);
   useEffect(() => {
@@ -1020,12 +1021,12 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
   const [editing, edit] = useState(null);
   const [sharedColors, setSharedColors] = useState(null);
   const [colorNames, setColorNames] = useState([]); // shared names you may recolor
-  const canRecolor = (name) => !sharedColors || !(name in sharedColors) || colorNames.includes(name);
+  const canRecolor = (name) => !sharedColors || !Object.hasOwn(sharedColors, name) || colorNames.includes(name);
   const [colors, chooseLocalColor] = useNameColors(notesFirst, account, chat.ns, messages, agents, sharedColors);
   // A name the server colors is changed on the server, so everyone sees it.
   // The server says no to a taken color and to someone else's name.
   const chooseColor = async (name, hue) => {
-    if (!sharedColors || !(name in sharedColors)) return chooseLocalColor(name, hue);
+    if (!sharedColors || !Object.hasOwn(sharedColors, name)) return chooseLocalColor(name, hue);
     try {
       const r = await setChatColor(chat.ns, chat.path, name, hue);
       setSharedColors(r.colors || null);
@@ -1493,7 +1494,7 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
 
   return (
     <>
-    {colorTarget && <ColorPicker name={colorTarget} colors={colors} shared={!!sharedColors && colorTarget in sharedColors} onClose={() => setColorTarget(null)}
+    {colorTarget && <ColorPicker name={colorTarget} colors={colors} shared={!!sharedColors && Object.hasOwn(sharedColors, colorTarget)} onClose={() => setColorTarget(null)}
       onChoose={(name, hue) => { chooseColor(name, hue); setColorTarget(null); }} />}
     <section ref={roomRef} className={`chat-room${showWork && !overlay ? ' nf-with-work' : ''}${plainMessages ? ' nf-plain-messages' : ''}`} onContextMenu={openRoomMenu}>
       <ContextMenu

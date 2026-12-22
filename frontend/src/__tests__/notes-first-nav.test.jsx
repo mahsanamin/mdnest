@@ -6,10 +6,11 @@ import App from '../App.jsx';
 import { readPassage } from '../components/NoteActions.jsx';
 
 vi.mock('../components/LiveEditorCrepe.jsx', () => ({ default: () => null }));
+const openers = [];
 vi.mock('../components/ChatView.jsx', () => ({
   default: ({ listOnly, roomOnly, onSelectChat, onOpenNote, quote }) => listOnly
     ? <button id="choose" onClick={() => onSelectChat({ ns: 'notes', path: 'team.md' })}>{quote?.text}</button>
-    : roomOnly ? <div id="room">
+    : roomOnly ? <div id="room" ref={() => { openers.push(onOpenNote); }}>
       <button id="denied" onClick={() => onOpenNote('notes', 'locked.md')}>Locked</button>
       <button id="link" onClick={() => onOpenNote('notes', 'next.md')}>Next</button>
     </div> : null,
@@ -87,6 +88,28 @@ it('keeps one editor and one room on denied links and flushes before leaving', a
   expect(calls.slice(-2)).toEqual([['PUT', 'start.md'], ['GET', 'next.md']]);
   expect(find('.editor-textarea').value).toBe('next.md');
   expect(find('#room')).toBe(room);
+});
+// The chat's message list is memoized on onOpenNote. A new function on every
+// App render made each keystroke in the note re-render every chat message.
+it('hands the room the same note opener while the note is edited', async () => {
+  await start({ chat: true, notesFirst: true });
+  await click('.nf-modes button:nth-child(2)');
+  const editor = find('.editor-textarea');
+  await click('[data-testid="nf-chats"]');
+  await click('#choose');
+  await click('[data-testid="nf-files"]');
+  openers.length = 0;
+  for (const text of ['a', 'ab', 'abc']) {
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(editor, text);
+      editor.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+  expect(openers.length).toBeGreaterThan(1);
+  expect(new Set(openers).size).toBe(1);
+  // Still the current behavior behind the stable function.
+  await click('#link');
+  expect(find('.editor-textarea').value).toBe('next.md');
 });
 it('offers only Discuss without agents or comments and passes the exact selection to the list', async () => {
   await start({ chat: true, notesFirst: true });
