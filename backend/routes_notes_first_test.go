@@ -29,6 +29,43 @@ func TestNotesFirstRequiresOptInAndRoomWrite(t *testing.T) {
 	}
 }
 
+// A reader of the room is not enough: both actions can add to the room, so the
+// route itself asks for write. Gus can read alpha:/Shared and nothing more.
+func TestNotesFirstActionsNeedWriteOnTheRoom(t *testing.T) {
+	ts := newTestServer(t, true, withAgents, func(c *contentRoutes, _ storage.Storage, _ *middleware.PermissionChecker) {
+		c.notesFirst = true
+	})
+	reader := jwtFor(t, uidGus, "collaborator", nil)
+	for _, route := range []string{"/api/chat/decision", "/api/agents/guide"} {
+		code, body := ts.do(reader, http.MethodPost, route+"?ns=alpha&path=Shared/a.md", strings.NewReader("{}"), "application/json")
+		if code != http.StatusForbidden {
+			t.Errorf("%s as a reader of the room: %d %s, want 403 from the route", route, code, body)
+		}
+	}
+}
+
+// With the flag off none of the three routes exists, for a writer too.
+func TestNotesFirstRoutesAreNotRegisteredWhenOff(t *testing.T) {
+	routes := []string{
+		"/api/chat/decision?ns=alpha&path=Shared/a.md",
+		"/api/agents/guide?ns=alpha&path=Shared/a.md",
+		"/api/agents/selection-audience?ns=alpha&path=Shared/a.md&handle=Expert",
+	}
+	for _, enabled := range []bool{false, true} {
+		ts := newTestServer(t, true, withAgents, func(c *contentRoutes, _ storage.Storage, _ *middleware.PermissionChecker) {
+			c.notesFirst = enabled
+		})
+		writer := jwtFor(t, uidPat, "collaborator", nil)
+		for _, route := range routes {
+			code, body := ts.do(writer, http.MethodPost, route, strings.NewReader("{}"), "application/json")
+			unregistered := code == http.StatusNotFound && strings.Contains(body, "404 page not found")
+			if unregistered == enabled {
+				t.Errorf("enabled=%v POST %s: %d %s", enabled, route, code, strings.TrimSpace(body))
+			}
+		}
+	}
+}
+
 func TestSelectionChecksRunnerAudienceBeforePosting(t *testing.T) {
 	ts, grants, reader := selectionFixture(t)
 	seedAgent(t, ts, "alpha", "Agents/Expert.md", strings.Replace(agentDefinition, "mode: manual", "mode: login\ncli: claude", 1))

@@ -302,3 +302,95 @@ func TestNotesFirstEnabled(t *testing.T) {
 		}
 	}
 }
+
+// Team mode, one request per rule: what the caller cannot read may not be
+// quoted or cited, what they cannot write may not be posted to or saved in,
+// and a confirmation counts only for the room and audience it was given for.
+func TestDecisionChecksEveryNoteAgainstTheCaller(t *testing.T) {
+	h, dir := decisionFixture(t)
+	write := func(p, body string) {
+		os.MkdirAll(filepath.Dir(filepath.Join(dir, p)), 0o755)
+		if err := os.WriteFile(filepath.Join(dir, p), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("secret.md", "hidden words")
+	write("room2.md", ConvertToChat("", "Room 2"))
+	write("readonly-room.md", ConvertToChat("", "RO"))
+	write("otherchat.md", AppendChatMessage(ConvertToChat("", "Other"), RenderChatMessage("x", "", fixedChatTime, "chat words")))
+	write("Agents/Bot.md", "---\nmdnest-agent: true\nhandle: Bot\n---\n\n## Prompt\nagent words\n")
+	write("locked/keep.md", "x")
+	write("out/keep.md", "x")
+	grants := &decisionGrants{grants: []store.Grant{
+		{UserID: 1, Namespace: "team", Path: "/room.md", Permission: "write"},
+		{UserID: 1, Namespace: "team", Path: "/room2.md", Permission: "write"},
+		{UserID: 1, Namespace: "team", Path: "/readonly-room.md", Permission: "read"},
+		{UserID: 1, Namespace: "team", Path: "/evidence.md", Permission: "read"},
+		{UserID: 1, Namespace: "team", Path: "/otherchat.md", Permission: "read"},
+		{UserID: 1, Namespace: "team", Path: "/Agents", Permission: "read"},
+		{UserID: 1, Namespace: "team", Path: "/locked", Permission: "read"},
+		{UserID: 1, Namespace: "team", Path: "/out", Permission: "write"},
+	}}
+	members := &decisionMembers{}
+	pc := middleware.NewPermissionChecker(grants, nil, nil)
+	pc.SetStorage(h.store)
+	pc.SetChatMembers(members)
+	h.multiMode = true
+	h.canRead = pc.CheckRead
+	h.members = members
+	h.SetNotesFirst(filepath.Dir(dir), grants, decisionAdmins{}, decisionGroups{})
+	user := &middleware.UserContext{ID: 1, Username: "author"}
+	handler := pc.Attach(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.HandleDecision(w, middleware.WithUser(r, user)) }))
+	call := func(room string, q decisionRequest) (int, string) {
+		data, _ := json.Marshal(q)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest("POST", "/api/chat/decision?ns=team&path="+room, bytes.NewReader(data)))
+		var res map[string]string
+		json.Unmarshal(w.Body.Bytes(), &res)
+		return w.Code, res["token"]
+	}
+	say := func(name string, code, want int) {
+		t.Helper()
+		if code != want {
+			t.Errorf("%s: got %d want %d", name, code, want)
+		}
+	}
+	src := func(p, text string) *decisionSource { return &decisionSource{NS: "team", Path: p, Text: text} }
+	code, tok := call("room.md", decisionRequest{Action: "preview", Source: src("evidence.md", "passage")})
+	say("baseline: preview of a readable source", code, 200)
+	code, _ = call("room.md", decisionRequest{Action: "preview", Source: src("secret.md", "hidden")})
+	say("quote from a note the caller cannot read", code, 403)
+	code, _ = call("room.md", decisionRequest{Action: "preview", Source: src("otherchat.md", "chat words")})
+	say("quote from another chat", code, 403)
+	code, _ = call("room.md", decisionRequest{Action: "preview", Source: src("Agents/Bot.md", "agent words")})
+	say("quote from an agent definition", code, 403)
+	code, _ = call("room.md", decisionRequest{Action: "preview", Source: &decisionSource{NS: "elsewhere", Path: "evidence.md", Text: "passage"}})
+	say("source in another workspace", code, 403)
+	code, _ = call("room.md", decisionRequest{Action: "preview", Source: src("evidence.md", "words that are not in the note")})
+	say("quote text that is not in the source", code, 409)
+	code, _ = call("readonly-room.md", decisionRequest{Action: "message", Text: "hi"})
+	say("message into a room the caller can only read (handler alone)", code, 403)
+	code, _ = call("room2.md", decisionRequest{Action: "discuss", Token: tok, Text: "why", Source: src("evidence.md", "passage")})
+	say("discuss with a ticket previewed for another room", code, 409)
+	code, _ = call("room.md", decisionRequest{Action: "draft", Text: "x", Sources: []decisionSource{{NS: "team", Path: "secret.md"}}})
+	say("draft citing a note the caller cannot read", code, 403)
+	code, tok = call("room.md", decisionRequest{Action: "draft", Text: "Choice"})
+	say("baseline: draft", code, 200)
+	code, _ = call("room.md", decisionRequest{Action: "review", Token: tok, Text: "Choice", Destination: "locked/answer.md"})
+	say("save into a folder the caller can only read", code, 403)
+	code, _ = call("room.md", decisionRequest{Action: "review", Token: tok, Text: "Choice", Destination: "Agents/answer.md"})
+	say("save into the Agents folder", code, 400)
+	code, _ = call("room.md", decisionRequest{Action: "save", Token: tok, Text: "Choice", Destination: "out/answer.md"})
+	say("save without the review step", code, 409)
+	code, tok2 := call("room.md", decisionRequest{Action: "review", Token: tok, Text: "Choice", Destination: "out/answer.md"})
+	say("review into a writable folder (out has the same one reader)", code, 200)
+	grants.grants = append(grants.grants, store.Grant{UserID: 7, Namespace: "team", Path: "/out", Permission: "read"})
+	code, _ = call("room.md", decisionRequest{Action: "save", Token: tok2, Text: "Choice", Destination: "out/answer.md"})
+	say("save after someone else gained read on the destination", code, 403)
+	if _, err := os.Stat(filepath.Join(dir, "out/answer.md")); err == nil {
+		t.Error("file was created")
+	}
+	if raw, _ := os.ReadFile(filepath.Join(dir, "room.md")); strings.Contains(string(raw), "secret") || strings.Contains(string(raw), "hidden") {
+		t.Errorf("a refused request still wrote to the room: %s", raw)
+	}
+}

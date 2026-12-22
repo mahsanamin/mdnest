@@ -2,9 +2,12 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/mdnest/mdnest/backend/middleware"
@@ -134,5 +137,60 @@ func TestChatColorsOffLeavesTheReadAlone(t *testing.T) {
 	}
 	if w := chatDo(t, h.HandleColors, "PUT", "/api/chat/colors?ns=work&path=team.md", `{"name":"mina","hue":1}`, nil); w.Code != 404 {
 		t.Fatalf("PUT with the store off: got %d", w.Code)
+	}
+}
+
+type colorAdmins struct{ store.NamespaceAdminStore }
+
+func (colorAdmins) IsAdminOf(id int, ns string) (bool, error) { return id == 5 && ns == "work", nil }
+
+// "A workspace admin can change any name": the workspace admin branch, an
+// admin of another workspace, and a token that maps to no user.
+func TestChatColorChangeByWorkspaceAdmin(t *testing.T) {
+	h, _ := colorChat(t)
+	pc := middleware.NewPermissionChecker(nil, colorAdmins{}, nil)
+	put := func(uc *middleware.UserContext, hue string) int {
+		w := httptest.NewRecorder()
+		pc.Attach(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if uc != nil {
+				r = middleware.WithUser(r, uc)
+			}
+			h.HandleColors(w, r)
+		})).ServeHTTP(w, httptest.NewRequest("PUT", "/api/chat/colors?ns=work&path=team.md", strings.NewReader(`{"name":"mina","hue":`+hue+`}`)))
+		return w.Code
+	}
+	for _, tc := range []struct {
+		who  string
+		uc   *middleware.UserContext
+		hue  string
+		want int
+	}{
+		{"admin of this workspace", &middleware.UserContext{ID: 5, Username: "boss", Role: "admin"}, "10", 200},
+		{"admin of another workspace", &middleware.UserContext{ID: 6, Username: "other", Role: "admin"}, "11", 403},
+		{"another member", &middleware.UserContext{ID: 7, Username: "omar"}, "12", 403},
+		{"a token that maps to no user", nil, "13", 403},
+		{"a hue below the range", &middleware.UserContext{ID: 1, Username: "mina"}, "-1", 400},
+		{"a hue above the range", &middleware.UserContext{ID: 1, Username: "mina"}, "360", 400},
+	} {
+		if got := put(tc.uc, tc.hue); got != tc.want {
+			t.Errorf("%s: %d, want %d", tc.who, got, tc.want)
+		}
+	}
+}
+
+type brokenColors struct{}
+
+func (brokenColors) Ensure(string, []string) (map[string]int, error) {
+	return nil, errors.New("store is down")
+}
+func (brokenColors) Set(string, string, int, []string) error { return errors.New("store is down") }
+
+// Colors are a convenience: a store that fails must not fail the chat read.
+func TestChatReadSurvivesAColorStoreFailure(t *testing.T) {
+	h, _ := colorChat(t)
+	h.SetColors(brokenColors{})
+	w := chatDo(t, h.Handle, "GET", "/api/chat?ns=work&path=team.md", "", &middleware.UserContext{ID: 1, Username: "mina"})
+	if w.Code != 200 || strings.Contains(w.Body.String(), `"colors"`) {
+		t.Fatalf("read with a failing color store: %d %s", w.Code, w.Body.String())
 	}
 }
