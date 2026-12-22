@@ -178,6 +178,8 @@ describe('@mentions', () => {
     expect(mentionsName('@codxu take the frontend', 'codxu')).toBe(true);
     expect(mentionsName('thanks @CodXu.', 'codxu')).toBe(true);
     expect(mentionsName('@all standup', 'codxu')).toBe(true);
+    expect(mentionsName('@all standup', 'codxu', false)).toBe(false);
+    expect(mentionsName('@all and @CodXu.', 'codxu', false)).toBe(true);
     expect(mentionsName('@codu only', 'codxu')).toBe(false);
     expect(mentionsName('mail x@codxu.com', 'codxu')).toBe(false);
     expect(mentionsName('@codxu-bot', 'codxu')).toBe(false);

@@ -983,6 +983,16 @@
   background-position: center;
 }
 
+.tree-chat-icon, .tree-chat-badge { color: var(--accent); }
+.tree-chat-badge {
+  flex-shrink: 0;
+  font-weight: 600;
+  font-size: .7rem;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--accent-wash);
+}
+
 .tree-icon-svg.folder-empty {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23585b70' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' stroke-dasharray='4 3'%3E%3Cpath d='M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z'/%3E%3C/svg%3E");
   opacity: 0.7;
@@ -2820,7 +2830,13 @@ pre:hover .code-copy-btn {
   white-space: nowrap;
 }
 
-.context-menu-item:hover {
+.context-menu-item[aria-disabled="true"] {
+  color: var(--text-muted);
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+.context-menu-item:not([aria-disabled="true"]):is(:hover, :focus-visible) {
   background: var(--surface-3);
 }
 
@@ -3218,6 +3234,16 @@ pre:hover .code-copy-btn {
 .editor-textarea[readonly] {
   opacity: 0.7;
   cursor: default;
+}
+
+.agent-dialog-loading {
+  position: fixed;
+  inset: 0;
+  z-index: 15000;
+  display: grid;
+  place-items: center;
+  background: var(--scrim);
+  color: white;
 }
 
 .editor-loading {
@@ -5231,7 +5257,7 @@ pre:hover .code-copy-btn {
 }
 
 /* Move/Copy picker additions (namespace, name, dry-run result) and the
-   "Paste here" capture box (issue #114). */
+   "Paste text as note" capture box (issue #114). */
 .moveto-field {
   display: flex;
   align-items: center;
@@ -6235,7 +6261,6 @@ pre:hover .code-copy-btn {
   outline-offset: 1px;
 }
 .agent-den-icon { flex-shrink: 0; }
-.agent-den-icon .agent-den-nest { fill: var(--orange-wash-3); }
 .agent-den-icon .agent-den-face { fill: var(--accent-wash-3); }
 /* The ⋯ entry is only for bars without room for the button (below). */
 .toolbar-more-menu .more-agents { display: none; }
@@ -7052,6 +7077,51 @@ pre:hover .code-copy-btn {
   }
 }
 
+/* Notes First: a quiet bar. The open note's own actions (show in tree,
+   reload, rename, delete) live in the ⋯ menu at every width, so the bar is
+   the note's name, its mode, and the panels. Board, Pages and Stickies keep
+   their icons; the name is in the tooltip and the aria-label. */
+.toolbar--nf .toolbar-path .toolbar-inline-reveal,
+.toolbar--nf .toolbar-path .toolbar-inline-refresh,
+.toolbar--nf .toolbar-path-actions { display: none; }
+.toolbar--nf .toolbar-more-menu .more-file { display: flex; }
+@media (min-width: 769px) {
+  /* Nothing sits above the file actions in the desktop menu. */
+  .toolbar--nf .toolbar-more-menu .toolbar-more-sep.more-file { display: none; }
+}
+.toolbar--nf .toolbar-more-menu .more-file ~ .toolbar-more-sep.more-phone { display: block; }
+.toolbar--nf .toolbar-view-board > span,
+.toolbar--nf .toolbar-panel-pages > .toolbar-panel-label,
+.toolbar--nf .toolbar-panel-stickies > .toolbar-panel-label { display: none; }
+.toolbar--nf .toolbar-view-board { padding: 4px 8px; }
+
+/* Notes First: the chat beside a note appears at once, so the note must give
+   way at once too. Animating the margin squeezed the note into a thin column
+   for a moment when the chat replaced Stickies. */
+.notes-first .main { transition: none; }
+
+/* Notes First: the formatting row reads as part of the note, not a grey
+   strip above it. Same buttons, no boxes on hover. */
+.notes-first .live-toolbar,
+.notes-first .editor-toolbar {
+  background: var(--bg);
+  padding: 3px 10px;
+}
+.notes-first .live-toolbar button {
+  min-width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  font-size: 0.8rem;
+}
+.notes-first .live-toolbar button:hover,
+.notes-first .editor-toolbar-btn:hover { border-color: transparent; }
+.notes-first .live-toolbar button.active {
+  background: var(--accent-wash);
+  border-color: transparent;
+}
+.notes-first .live-toolbar-sep { background: var(--border); margin: 0 6px; }
+.notes-first .live-toolbar-table button { font-size: 0.74rem; padding: 3px 8px; }
+
 /* The formatting bars stay one row and scroll sideways instead of wrapping
    to two, which cost a second row of screen above every note on a phone or
    a narrow window. On a wide screen they fit and nothing scrolls. */
@@ -7490,4 +7560,235 @@ body.sidebar-resizing iframe {
   .main {
     transition: none;
   }
+}
+
+/* Notes First keeps the tree mounted across tab changes, including its
+   scroll container, search input and expanded folders. */
+.nf-tabs, .nf-actions {
+  display: flex;
+  gap: 3px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.nf-tabs { margin: 12px; }
+.nf-tabs button, .nf-actions button, .nf-den, .nf-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.nf-tabs button { flex: 1; }
+.nf-tabs button[aria-pressed=true] {
+  color: var(--accent);
+  background: var(--bg);
+  box-shadow: 0 1px 4px var(--border);
+}
+.notes-first .sidebar-tree-controls[hidden],
+.nf-list ~ :is(.sidebar-search, .sidebar-actions, .sidebar-tree, .sync-status-bar, .search-status, .search-results) { display: none; }
+.nf-list, .nf-room {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.nf-list { flex: 1; }
+.nf-room {
+  position: relative;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  border-left: 1px solid var(--border);
+  background: var(--bg);
+}
+.notes-first:has(.nf-room.nf-full) > .sidebar { display: none; }
+.nf-room .stickies-resize-handle { left: 0; width: 13px; }
+.nf-room .stickies-resize-handle::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 22px);
+  left: 3px;
+  height: 44px;
+  width: 4px;
+  border-radius: 4px;
+  background: var(--border);
+}
+.nf-room .stickies-resize-handle:is(:hover, :focus-visible)::after { background: var(--accent); }
+.nf-home {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  place-items: center;
+  overflow: auto;
+  background: var(--surface);
+}
+.nf-welcome { width: min(84%, 560px); padding-block: 40px; color: var(--text); }
+.nf-welcome h1 { margin: 0; font-size: 1.75rem; }
+.nf-welcome p { margin: 8px 0 20px; color: var(--text-secondary); }
+.nf-welcome .chat-btn { padding: 10px 18px; border-radius: 8px; }
+.nf-welcome h2 { margin: 34px 0 10px; font-size: 0.9rem; }
+.nf-recent {
+  display: grid;
+  gap: 5px;
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  margin-top: 8px;
+  padding: 14px 16px;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+.nf-recent:hover { border-color: var(--accent); }
+.nf-recent > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nf-recent span { font-size: 0.85rem; color: var(--text-secondary); }
+.nf-den { justify-content: flex-start; margin: 6px 10px; }
+
+.toolbar .nf-back { white-space: nowrap; }
+@container toolbar (max-width: 430px) {
+  .toolbar .nf-back { padding-inline: 4px; gap: 3px; }
+  .toolbar .nf-back + .toolbar-panel-group .toolbar-panel-chats { display: none; }
+}
+.nf-back, .nf-actions button:hover, .nf-den:hover, .nf-tabs button:hover {
+  background: var(--accent-wash);
+  color: var(--accent);
+}
+.nf-actions {
+  position: fixed;
+  z-index: 1000;
+  background: var(--bg);
+  box-shadow: 0 4px 16px var(--border);
+  border: 1px solid var(--border);
+  max-width: calc(100vw - 8px);
+}
+.nf-actions button:first-child { background: var(--accent); color: var(--text-inverse); }
+.nf-setting { display: flex; gap: 8px; margin: 18px 0; }
+.notes-first .toolbar-more-menu button.more-view { display: flex; }
+@media (max-width: 768px) {
+  .nf-actions button { padding: 10px 7px; }
+  .nf-tabs button { min-height: 40px; }
+}
+.notes-first .main[hidden] { display: none; }
+.notes-first .main[hidden] ~ .nf-room { flex: 1; }
+.notes-first .download-bar { z-index: 8500; }
+.nf-sidebar-back { display: none; }
+.notes-first .toolbar-den-btn { display: none; }
+.notes-first .toolbar .toolbar-panel-chats {
+  color: var(--accent);
+  background: var(--accent-wash);
+}
+@media (max-width: 768px) {
+  .nf-sidebar-back {
+    display: block;
+    min-width: 40px;
+    min-height: 40px;
+    background: transparent;
+    color: var(--text);
+    border: 0;
+    font-size: 20px;
+  }
+}
+
+/* The review takes the note's place without unmounting the editor. */
+#nf-draft-preview:empty,
+#nf-draft-preview:not(:empty) + .main { display: none; }
+#nf-draft-preview {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  background: var(--bg);
+  color: var(--text);
+}
+#nf-draft-preview header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 56px;
+  padding-inline: 20px;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+#nf-draft-preview header span { color: var(--text-secondary); font-size: 13px; }
+#nf-draft-preview article {
+  max-width: 720px;
+  margin-inline: auto;
+  padding: 36px clamp(22px, 3vw, 54px);
+  font-size: 15px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+#nf-draft-preview :is(h1, h2, h3) { line-height: 1.25; margin: 0.9em 0 0.5em; }
+#nf-draft-preview :is(td, th) { padding: 8px; border-bottom: 1px solid var(--border); }
+#nf-draft-preview table { border-collapse: collapse; width: 100%; }
+#nf-draft-preview pre { white-space: pre-wrap; }
+:root[data-theme="light"] .notes-first {
+  --bg: var(--text-inverse);
+  --surface: color-mix(in srgb, var(--surface-tint) 48%, var(--bg));
+  --surface-2: var(--surface-tint);
+  --border: color-mix(in srgb, var(--border-strong) 42%, var(--bg));
+  --accent-wash: color-mix(in srgb, var(--accent) 8%, var(--bg));
+}
+.notes-first .toolbar { min-height: 56px; box-sizing: border-box; background: var(--bg); }
+.notes-first .toolbar button:not(.active):not(:hover) { background: transparent; border-color: transparent; }
+.notes-first .nf-tabs { margin-block: 16px; }
+
+.notes-first .toolbar .nf-modes {
+  background: var(--surface-2);
+  padding: 4px;
+  gap: 3px;
+  border-radius: 11px;
+  box-sizing: border-box;
+}
+.notes-first .toolbar .nf-modes button {
+  min-height: 32px;
+  padding-inline: 12px;
+  font-weight: 550;
+  border: none;
+  border-radius: 8px;
+  color: var(--text-secondary);
+}
+.notes-first .toolbar .nf-modes .active {
+  color: var(--accent);
+  background: var(--bg);
+  box-shadow: 0 1px 4px var(--shadow-color);
+}
+@container toolbar (max-width: 640px) {
+  .toolbar .nf-modes { order: 5; flex: 1 0 100%; }
+  .toolbar .nf-modes button { flex: 1; }
+}
+@media (max-width: 768px) {
+  .notes-first .toolbar .nf-modes button { min-height: 38px; }
+}
+
+.notes-first .nf-theme {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  background: transparent;
+  border: none;
+  border-radius: 10px;
+  padding: 0;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.notes-first .nf-theme:hover { color: var(--accent); background: var(--accent-wash); }
+.nf-theme svg { width: 18px; height: 18px; }
+.nf-home { position: relative; }
+.nf-home > .nf-theme { position: absolute; top: 10px; right: 14px; }
+@media (max-width: 768px) {
+  .notes-first .nf-theme { width: 40px; height: 40px; }
 }

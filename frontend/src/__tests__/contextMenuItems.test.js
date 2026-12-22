@@ -8,7 +8,7 @@ const folder = { type: 'folder', path: 'Notes' };
 describe('right-click menu groups', () => {
   it('a writable note: organize, share, info, then Delete alone and last', () => {
     expect(labels(contextMenuGroups({ target: file, hasWrite: true, multi: true, chat: true }))).toEqual([
-      ['Rename', 'Move to…', 'Copy to…'],
+      ['Rename', 'Move to…', 'Copy', 'Copy to…'],
       ['Download', 'Copy file contents', 'Copy browser link', 'Copy path for CLI'],
       ['History', 'Authors'],
       ['Delete'],
@@ -17,12 +17,25 @@ describe('right-click menu groups', () => {
 
   it('a writable folder: create first, Delete folder last', () => {
     expect(labels(contextMenuGroups({ target: folder, hasWrite: true, isAdmin: true, excalidraw: true, marp: true, chat: true }))).toEqual([
-      ['New note', 'New folder', 'New drawing', 'New slides', 'New chat', 'Paste here'],
-      ['Rename', 'Move to…', 'Copy to…'],
+      ['New note', 'New folder', 'New drawing', 'New slides', 'New chat', 'Paste text as note…'],
+      ['Rename', 'Move to…', 'Copy', 'Paste here', 'Copy to…'],
       ['Download as zip', 'Copy path for CLI'],
       ['Manage access'],
       ['Delete folder'],
     ]);
+  });
+
+  it('only offers a usable tree paste after copying and outside the source subtree', () => {
+    const paste = (target, copiedItem, hasWrite = true) =>
+      contextMenuGroups({ target, selectedNs: 'work', copiedItem, hasWrite }).flat().find(i => i.action === 'paste-here');
+    const source = { ns: 'work', path: 'Notes' };
+    expect(paste(folder).disabled).toBe(true);
+    expect(paste(folder, source).disabled).toBe(true);
+    expect(paste({ ...folder, path: 'Notes/sub' }, source).disabled).toBe(true);
+    expect(paste(folder, { ...source, ns: 'other' }).disabled).toBe(false);
+    expect(paste(null, source).disabled).toBe(false);
+    expect(paste(folder, { ns: 'work', path: 'a.md' }, false)).toBeUndefined();
+    expect(paste(file, source)).toBeUndefined();
   });
 
   it('Delete is the last item whenever it is offered', () => {
@@ -35,12 +48,12 @@ describe('right-click menu groups', () => {
 
   it('read-only: only what reading allows, and no Delete', () => {
     expect(labels(contextMenuGroups({ target: file, hasWrite: false }))).toEqual([
-      ['Copy to…'],
+      ['Copy', 'Copy to…'],
       ['Download', 'Copy file contents', 'Copy browser link', 'Copy path for CLI'],
       ['History'],
     ]);
     expect(labels(contextMenuGroups({ target: folder, hasWrite: false }))).toEqual([
-      ['Copy to…'],
+      ['Copy', 'Copy to…'],
       ['Download as zip', 'Copy path for CLI'],
     ]);
   });
@@ -71,9 +84,10 @@ describe('right-click menu groups', () => {
     expect(items({ target: file, hasWrite: true, marp: true })).not.toContain('new-slides');
   });
 
-  it('the namespace root: create and admin only', () => {
+  it('the namespace root: create, paste and admin', () => {
     expect(labels(contextMenuGroups({ target: null, hasWrite: true, isAdmin: true }))).toEqual([
-      ['New note', 'New folder', 'Paste here'],
+      ['New note', 'New folder', 'Paste text as note…'],
+      ['Paste here'],
       ['Manage access'],
     ]);
   });

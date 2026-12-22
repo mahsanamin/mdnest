@@ -57,7 +57,7 @@ export function parseClipboardPayload(text) {
   return { ok: true, name: safeFileName(data.name), content: data.content };
 }
 
-// parsePastedNote reads what was pasted into "Paste here": the plain text of
+// parsePastedNote reads what was pasted into "Paste text as note": the plain text of
 // a note (what "Copy file contents" puts on the clipboard, or anything copied
 // from elsewhere), or the JSON payload older versions copied, which still
 // carries the note's file name. Plain text is named after its first heading.

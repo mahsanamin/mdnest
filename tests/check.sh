@@ -137,27 +137,36 @@ suite() { # pattern, script, why
 # A change to the shared e2e library or a harness reruns the suites using it.
 LIB='^tests/lib/'
 
-# Go with a real Redis. PKGS (default ./...) limits which packages run.
+# Go with a real Redis and a real Postgres (the store tests that need SQL, a
+# lock or two connections skip without one). PKGS (default ./...) limits
+# which packages run.
 go_suite() {
   local pkgs="${PKGS:-./...}"
+  local pg=(-e POSTGRES_USER=mdnest -e POSTGRES_PASSWORD=gate -e POSTGRES_DB=mdnest)
   if have go; then
-    local rname="mdnest-gate-redis-$$"
+    local rname="mdnest-gate-redis-$$" pname="mdnest-gate-pg-$$"
     docker run -d --rm --name "$rname" -p 127.0.0.1:0:6379 redis:7-alpine >/dev/null || return 1
+    docker run -d --rm --name "$pname" -p 127.0.0.1:0:5432 "${pg[@]}" postgres:16-alpine >/dev/null || { docker rm -f -v "$rname" >/dev/null 2>&1; return 1; }
     local port; port="$(docker port "$rname" 6379/tcp | head -1 | sed 's/.*://')"
+    local pport; pport="$(docker port "$pname" 5432/tcp | head -1 | sed 's/.*://')"
     sleep 1
     # shellcheck disable=SC2086
-    (cd backend && go vet $pkgs && MDNEST_TEST_REDIS_URL="redis://127.0.0.1:$port/15" go test -race -count=1 $pkgs)
-    local rc=$?; docker rm -f -v "$rname" >/dev/null 2>&1; return $rc
+    (cd backend && go vet $pkgs && MDNEST_TEST_REDIS_URL="redis://127.0.0.1:$port/15" \
+      MDNEST_TEST_POSTGRES=1 POSTGRES_HOST=127.0.0.1 POSTGRES_PORT="$pport" POSTGRES_USER=mdnest POSTGRES_PASSWORD=gate POSTGRES_DB=mdnest \
+      go test -race -count=1 $pkgs)
+    local rc=$?; docker rm -f -v "$rname" "$pname" >/dev/null 2>&1; return $rc
   fi
-  local net="mdnest-gate-$$" rname="mdnest-gate-redis-$$"
+  local net="mdnest-gate-$$" rname="mdnest-gate-redis-$$" pname="mdnest-gate-pg-$$"
   docker network create "$net" >/dev/null || return 1
   docker run -d --rm --name "$rname" --network "$net" redis:7-alpine >/dev/null
+  docker run -d --rm --name "$pname" --network "$net" "${pg[@]}" postgres:16-alpine >/dev/null
   docker volume create mdnest-gomod >/dev/null; docker volume create mdnest-gobuild >/dev/null
   docker run --rm --network "$net" -e MDNEST_TEST_REDIS_URL="redis://$rname:6379/15" \
+    -e MDNEST_TEST_POSTGRES=1 -e POSTGRES_HOST="$pname" "${pg[@]}" \
     -v "$REPO_ROOT/backend:/src" -v "$REPO_ROOT/mdnest:/mdnest:ro" -v mdnest-gomod:/go/pkg/mod -v mdnest-gobuild:/root/.cache/go-build \
     -w /src "golang:$GO_VER" sh -c "go vet $pkgs && go test -race -count=1 $pkgs"
   local rc=$?
-  docker rm -f -v "$rname" >/dev/null 2>&1; docker network rm "$net" >/dev/null 2>&1
+  docker rm -f -v "$rname" "$pname" >/dev/null 2>&1; docker network rm "$net" >/dev/null 2>&1
   return $rc
 }
 
@@ -293,7 +302,7 @@ other_lane() {
   suite "^deploy/helm/|^backend/handlers/pages|^tests/helm-pages\.sh$|$LIB" helm-pages.sh "HTML pages chart storage"
   suite "^deploy/helm/|^tests/helm-restricted\.sh$" helm-restricted.sh "chart under Pod Security restricted"
   suite "^backend/storage/|^deploy/helm/|^backend/main\.go$|^tests/e2e-ha-durability\.sh$|$LIB" e2e-ha-durability.sh "HA writer, queue, leader"
-  suite "chat_members|^backend/middleware/permission|^backend/store/chat|^tests/e2e-private-chats-multi\.sh$|$LIB" e2e-private-chats-multi.sh "private chats"
+  suite "chat_members|^backend/middleware/permission|^backend/store/chat|^backend/handlers/chat_colors|^tests/e2e-private-chats-multi\.sh$|$LIB" e2e-private-chats-multi.sh "private chats"
   suite "^backend/handlers/(transfer|download|treecopy)|^tests/e2e-transfer-multi\.sh$|$LIB" e2e-transfer-multi.sh "move, copy, download"
 }
 t0=$SECONDS

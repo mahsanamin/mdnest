@@ -118,6 +118,15 @@ contains "it says it is retrying" "$ERR" "retrying until the server answers"
 contains "it says the server is back" "$ERR" "reachable again"
 stop_server
 
+echo "── no temporary files or cursor directory ──"
+start_server "msg"
+touch "$HOME/.config/mdnest/chat-cursors"
+OUT="$(TMPDIR=/dev/null "$CLI" chat wait @t/ns/Chats/c.md --as sandbox --after 1 --timeout 0 2>"$WORK/err")"; RC=$?
+eq "a blocked cursor still delivers the poll" "0" "$RC"
+contains "the message survives a blocked cursor" "$OUT" "hello after the outage"
+contains "a manual cursor is available" "$(cat "$WORK/err")" "--after 2"
+stop_server
+
 echo "── a real error is not retried ──"
 start_server "401"
 START=$SECONDS

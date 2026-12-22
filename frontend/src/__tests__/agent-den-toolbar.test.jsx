@@ -61,7 +61,6 @@ it('the icon is original inline SVG with theme-class fills and no raw colours', 
   const svg = den().querySelector('svg');
   expect(svg.getAttribute('viewBox')).toBe('0 0 24 24');
   expect(svg.getAttribute('aria-hidden')).toBe('true');
-  expect(svg.querySelectorAll('.agent-den-face')).toHaveLength(2);
-  expect(svg.querySelector('.agent-den-nest')).not.toBeNull();
+  expect(svg.querySelectorAll('rect.agent-den-face')).toHaveLength(1);
   expect(svg.outerHTML).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(|<image|href=/i);
 });

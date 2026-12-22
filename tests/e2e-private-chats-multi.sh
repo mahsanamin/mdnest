@@ -58,7 +58,7 @@ for _ in $(seq 1 30); do docker exec "$PG" pg_isready -U mdnest >/dev/null 2>&1 
 docker run -d --name "$BE" --network "$NET" \
   -e AUTH_MODE=multi -e POSTGRES_HOST="$PG" -e POSTGRES_PASSWORD=pw \
   -e MDNEST_USER=admin -e MDNEST_PASSWORD=adminpass123 -e MDNEST_JWT_SECRET=e2e-multi-secret \
-  -e NOTES_DIR=/notes -e ENABLE_AGENTS=true -e FRONTEND_ORIGIN=http://localhost -e OIDC_GROUPS_CLAIM=groups -e API_TOKEN_GROUPS_MAX_AGE=1080h \
+  -e NOTES_DIR=/notes -e ENABLE_AGENTS=true -e ENABLE_NOTES_FIRST=true -e FRONTEND_ORIGIN=http://localhost -e OIDC_GROUPS_CLAIM=groups -e API_TOKEN_GROUPS_MAX_AGE=1080h \
   -v "$NOTES_DIR:/notes" -p 127.0.0.1:0:8080 "$IMAGE" >/dev/null
 PORT="$(docker port "$BE" 8080/tcp | head -1 | sed 's/.*://')"
 BASE="http://127.0.0.1:$PORT"
@@ -374,6 +374,55 @@ code, r = call("POST", selection_url, asker, selection_body)
 check("asking again does not restore revoked access", code == 403 and not can_read(asker, "alpha", ask_path), f"{code} {r}")
 code, r = call("POST", "/api/agents/selection?ns=alpha&path=Rooms/room.md&handle=Expert", asker, selection_body)
 check("unreadable source cannot create an ask-chat grant", code == 403, f"{code} {r}")
+
+print("── shared name colors (chat_colors table)")
+def colors(tok, path):
+    code, r = call("GET", f"/api/chat?ns=beta&path={path}", tok)
+    return r.get("colors") if code == 200 and isinstance(r, dict) else None
+def say(tok, path, text, as_=""):
+    return call("POST", f"/api/chat?ns=beta&path={path}&as={as_}", tok, text=text)[0]
+def recolor(tok, path, name, hue):
+    return call("PUT", f"/api/chat/colors?ns=beta&path={path}", tok, {"name": name, "hue": hue})[0]
+for path in ("Colors/a.md", "Colors/b.md", "Colors/both.md"):
+    assert call("POST", f"/api/chat/convert?ns=beta&path={path}", nate)[0] == 201
+# Aa and BB prefer the same hue. Nate posts them as agents he runs.
+say(nate, "Colors/a.md", "from Aa", "Aa"); say(nate, "Colors/b.md", "from BB", "BB")
+say(nate, "Colors/both.md", "BB first", "BB"); say(nate, "Colors/both.md", "then Aa", "Aa")
+say(nate, "Colors/both.md", "nate here"); say(mia, "Colors/both.md", "mia here")
+# Two people open the rooms in opposite orders.
+mia_b, mia_a = colors(mia, "Colors/b.md"), colors(mia, "Colors/a.md")
+nate_a, nate_b = colors(nate, "Colors/a.md"), colors(nate, "Colors/b.md")
+check("both readers get the same colors whatever the order", mia_a == nate_a and mia_b == nate_b and mia_a and mia_b, f"{mia_a} {mia_b} {nate_a} {nate_b}")
+both = colors(mia, "Colors/both.md") or {}
+check("clashing names end up distinct", len(set(both.values())) == 4 and both.get("Aa") == mia_a["Aa"] and both.get("BB") == mia_b["BB"], str(both))
+check("a second read changes nothing", colors(nate, "Colors/both.md") == both)
+free = next(h for h in range(360) if h not in both.values())
+check("mia cannot recolor nate", recolor(mia, "Colors/both.md", "nate", free) == 403)
+check("mia cannot recolor an agent nate runs", recolor(mia, "Colors/both.md", "Aa", free) == 403)
+check("a taken color is refused", recolor(mia, "Colors/both.md", "mia", both["nate"]) == 409)
+results = {}
+def race(who, tok):
+    results[who] = recolor(tok, "Colors/both.md", who, free)
+threads = [threading.Thread(target=race, args=a) for a in (("mia", mia), ("nate", nate))]
+[t.start() for t in threads]; [t.join() for t in threads]
+check("two simultaneous requests for one color: one wins, one is refused", sorted(results.values()) == [200, 409], str(results))
+winner = "mia" if results.get("mia") == 200 else "nate"
+check("everyone sees the winner's new color", (colors(nate, "Colors/both.md") or {}).get(winner) == free and (colors(mia, "Colors/both.md") or {}).get(winner) == free)
+other_free = next(h for h in range(360) if h not in (colors(nate, "Colors/both.md") or {}).values())
+check("a via label does not let nate recolor an agent", recolor(nate, "Colors/both.md", "Aa", other_free) == 403)
+# A superadmin reads content only with a grant of their own.
+code, r = call("POST", "/api/admin/grants", admin, {"user_id": ids["admin"], "namespace": "beta", "path": "/", "permission": "read"})
+assert code in (200, 201), f"grant admin: {code} {r}"
+check("an admin can recolor an agent", recolor(admin, "Colors/both.md", "Aa", other_free) == 200)
+code, r = call("GET", "/api/chat?ns=beta&path=Colors/both.md", nate)
+check("nate is offered only his own name", r.get("colorNames") == ["nate"], str(r.get("colorNames")))
+code, r = call("POST", "/api/chat/convert?ns=beta&path=Colors/closed.md&private=1", nate)
+say(nate, "Colors/closed.md", "quiet", "Hidden")
+check("nate's private chat has a color for its name", "Hidden" in (colors(nate, "Colors/closed.md") or {}))
+check("mia cannot read it", colors(mia, "Colors/closed.md") is None)
+check("its name is not in the chats mia reads", all("Hidden" not in (colors(mia, p) or {}) for p in ("Colors/a.md", "Colors/b.md", "Colors/both.md")))
+check("mia cannot probe or recolor a name from it", recolor(mia, "Colors/both.md", "Hidden", 5) == 404)
+check("mia cannot recolor through the private chat itself", recolor(mia, "Colors/closed.md", "Hidden", 5) == 403)
 
 print("── a deleted account does not open the chat")
 code, r = call("POST", "/api/chat/convert?ns=alpha&path=Solo.md&private=1", mia)

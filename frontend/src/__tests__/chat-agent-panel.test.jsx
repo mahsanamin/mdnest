@@ -38,3 +38,15 @@ it('loads an existing job for editing and saves it without copying', async () =>
   await act(async () => save.click());
   expect(saveChatAgentRole).toHaveBeenCalledWith('notes', 'team.md', 'builder', 'Review "quotes"\nand a second line');
 });
+// jsdom cannot copy, like a browser that refuses the clipboard. The job is
+// still saved: the person copies the prompt by hand, and the server needs the
+// job to remind that session later.
+it('still saves the job when the browser refuses to copy the prompt', async () => {
+  roles.builder = 'Review the implementation';
+  await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
+  await act(async () => host.querySelector('[aria-label="Edit builder\'s job"]').click());
+  const copy = [...host.querySelectorAll('button')].find((b) => /^Copy/.test(b.textContent));
+  await act(async () => copy.click());
+  expect(host.querySelector('.chat-error')?.textContent).toContain('copy it manually');
+  expect(saveChatAgentRole).toHaveBeenCalledWith('notes', 'team.md', 'builder', 'Review the implementation');
+});
