@@ -99,7 +99,11 @@ test('Opening a chat from Files focuses the room and keeps drafts across layouts
     await expect(noteShortcut).toContainText(file);
     const tabs = header.getByRole('group', { name: 'Chat view' });
     const shortcutBox = await noteShortcut.boundingBox();
-    expect(shortcutBox.y + shortcutBox.height).toBeLessThanOrEqual((await tabs.boundingBox()).y);
+    // A wide header is one row, so the note shortcut sits right of the tabs
+    // and never over them.
+    const tabsBox = await tabs.boundingBox();
+    expect(shortcutBox.x).toBeGreaterThanOrEqual(tabsBox.x + tabsBox.width);
+    expect(Math.abs(shortcutBox.y + shortcutBox.height / 2 - (tabsBox.y + tabsBox.height / 2))).toBeLessThan(16);
     const short = await message.boundingBox();
     await message.fill('One\nTwo\nThree\nFour');
     await expect.poll(async () => (await message.boundingBox()).height).toBeGreaterThan(short.height);
@@ -615,7 +619,19 @@ test('The chat picker shows a file path only when two chats share a title', asyn
   const headers = { Authorization: 'Bearer ' + await page.evaluate(() => localStorage.getItem('mdnest_token')) };
   try {
     for (const c of chats) expect((await page.request.post('/api/chat/convert?' + c, { headers })).status()).toBe(201);
+    expect((await page.request.post('/api/chat/decision?' + chats[0], { headers, data: { action: 'message', text: 'A message with a background' } })).ok()).toBe(true);
     await page.goto('/?notesFirst=1#!chats/' + ns + '/' + chats[0].get('path'));
+    // With room to spare the header is one row: title, tabs, buttons.
+    const header = page.locator('.chat-room-header');
+    const tops = [];
+    for (const part of [header.getByRole('button', { name: 'Switch chat' }), header.getByRole('group', { name: 'Chat view' }), header.getByTestId('chat-agents-toggle'), header.getByRole('button', { name: 'Close chat' })]) {
+      const box = await part.boundingBox();
+      tops.push(box.y + box.height / 2);
+    }
+    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(16);
+    expect((await header.boundingBox()).height).toBeLessThan(64);
+    await header.getByRole('button', { name: 'Chat', exact: true }).focus();
+    await page.screenshot({ path: test.info().outputPath('header.png') });
     await page.getByRole('button', { name: 'Switch chat' }).click();
     const picker = page.getByRole('region', { name: 'Choose a chat' });
     const filter = picker.getByRole('textbox');
@@ -626,7 +642,62 @@ test('The chat picker shows a file path only when two chats share a title', asyn
     await expect(picker.locator('.chat-list-item')).toHaveCount(2);
     await expect(picker.locator('.chat-list-path')).toHaveText([chats[1].get('path'), chats[2].get('path')], { ignoreCase: true });
     await page.screenshot({ path: test.info().outputPath('picker.png') });
+    await page.keyboard.press('Escape');
+    // Colorful or plain message backgrounds is a choice, kept in this browser.
+    const bubble = page.locator('.chat-msg .chat-bubble').first();
+    const background = () => bubble.evaluate(el => getComputedStyle(el).backgroundColor);
+    const colorful = await background();
+    const more = page.getByRole('button', { name: 'More chat options' });
+    await more.click();
+    await page.getByRole('menuitem', { name: 'Plain message backgrounds' }).click();
+    await expect.poll(background).not.toBe(colorful);
+    const plain = await background();
+    await page.reload();
+    await expect(bubble).toBeVisible();
+    expect(await background()).toBe(plain);
+    await page.screenshot({ path: test.info().outputPath('plain.png') });
+    await more.click();
+    await page.getByRole('menuitem', { name: 'Colorful message backgrounds' }).click();
+    await expect.poll(background).toBe(colorful);
   } finally {
     for (const c of chats) await page.request.delete('/api/note?' + c, { headers });
+  }
+});
+
+test('A chat beside a note comes back beside it after Stickies took the panel', async ({ page }) => {
+  const ns = process.env.MDNEST_TEST_NS || 'testing_workspace';
+  const file = process.env.MDNEST_SEED_FILE || 'e2e-seed.md';
+  const path = 'Beside-again-' + Date.now() + '.md';
+  const params = new URLSearchParams({ ns, path, title: 'Beside again' });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  const config = await page.evaluate(async () => (await fetch('/api/config')).json());
+  test.skip(!config.notesFirst || !config.chat, 'Requires Notes First and chat');
+  await page.fill('input[name=username]', process.env.MDNEST_USER || 'e2e');
+  await page.fill('input[name=password]', process.env.MDNEST_PASSWORD || 'e2epass123');
+  await page.click('button:has-text("Sign in")');
+  await expect(page.locator('.ns-label, .ns-select').first()).toBeVisible();
+  const headers = { Authorization: 'Bearer ' + await page.evaluate(() => localStorage.getItem('mdnest_token')) };
+  expect((await page.request.post('/api/chat/convert?' + params, { headers })).ok()).toBe(true);
+  try {
+    await page.goto('/?notesFirst=1#!chats/' + ns + '/' + path);
+    const message = page.getByLabel('Message', { exact: true });
+    await message.fill('Still here');
+    await page.getByRole('button', { name: 'Beside note', exact: true }).click();
+    await page.locator('.sidebar .tree-row', { hasText: file }).click();
+    await expect(page.getByTestId('chat-expand')).toBeVisible();
+    await page.getByTestId('toolbar-stickies').click();
+    await expect(page.getByTestId('chat-expand')).toHaveCount(0);
+    await page.getByTestId('toolbar-chats').click();
+    // Same layout as before: the note, Files on the left, the chat beside it.
+    await expect(page.getByTestId('chat-expand')).toBeVisible();
+    await expect(page.getByTestId('nf-mode')).toBeVisible();
+    await expect(page.getByTestId('nf-files')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.sidebar .tree-row', { hasText: file })).toBeVisible();
+    // The note keeps its room the moment the chat is back, with no squeeze.
+    expect((await page.locator('.main').boundingBox()).width).toBeGreaterThan(400);
+    await page.screenshot({ path: test.info().outputPath('beside-again.png') });
+  } finally {
+    await page.request.delete('/api/note?' + params, { headers });
   }
 });

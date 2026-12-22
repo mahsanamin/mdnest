@@ -1008,6 +1008,15 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
   const [editing, edit] = useState(null);
   const [colors, chooseColor] = useNameColors(notesFirst, account, chat.ns, messages, agents);
   const [colorTarget, setColorTarget] = useState(null);
+  // Colorful message backgrounds (one tint per author) or plain ones. A
+  // matter of taste, kept in this browser like the name colors.
+  const [plainMessages, setPlainMessages] = useState(() => {
+    try { return localStorage.getItem('mdnest_chat_plain') === '1'; } catch { return false; }
+  });
+  const togglePlainMessages = () => setPlainMessages(plain => {
+    try { localStorage.setItem('mdnest_chat_plain', plain ? '0' : '1'); } catch { /* private window */ }
+    return !plain;
+  });
   // Mount Work on first use, then keep its filter, scroll and draft in this
   // keyed room. A document can resize the room without changing the view.
   const [workOpen, setWorkOpen] = useState(restoreWork ? true : null);
@@ -1441,6 +1450,7 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
     if (!m) return;
     if (action === 'toggle-theme') roomControls.toggleTheme();
     if (action === 'refresh-chat') { setReloadNonce(n => n + 1); onActivity?.(); }
+    if (action === 'toggle-message-colors') togglePlainMessages();
     if (action === 'copy-selection') copyPlainText(m.selection);
     if (action === 'copy-message') {
       const msg = messages.find((x) => x.n === m.n);
@@ -1457,7 +1467,7 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
     <>
     {colorTarget && <ColorPicker name={colorTarget} colors={colors} onClose={() => setColorTarget(null)}
       onChoose={(name, hue) => { chooseColor(name, hue); setColorTarget(null); }} />}
-    <section ref={roomRef} className={showWork && !overlay ? 'chat-room nf-with-work' : 'chat-room'} onContextMenu={openRoomMenu}>
+    <section ref={roomRef} className={`chat-room${showWork && !overlay ? ' nf-with-work' : ''}${plainMessages ? ' nf-plain-messages' : ''}`} onContextMenu={openRoomMenu}>
       <ContextMenu
         visible={!!roomMenu}
         trigger={roomMenu?.trigger}
@@ -1476,7 +1486,10 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
             canDelete: !!onDialog && !!doc?.canDelete,
             canMembers: !!account && !!onDialog,
           }),
-          ...(notesFirst ? [[{ label: 'Refresh chat', action: 'refresh-chat', icon: 'refresh' }]] : []),
+          ...(notesFirst ? [[
+            { label: plainMessages ? 'Colorful message backgrounds' : 'Plain message backgrounds', action: 'toggle-message-colors', icon: 'theme' },
+            { label: 'Refresh chat', action: 'refresh-chat', icon: 'refresh' },
+          ]] : []),
         ]}
         onClose={() => setRoomMenu(null)}
         onAction={(action) => onRoomMenuAction(action)}

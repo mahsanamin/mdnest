@@ -3263,6 +3263,12 @@ function App() {
     setSidebarVisible(backToList);
   };
   function selectWorkspace(chats) {
+    // The chat sat beside the note until Stickies, Outline or Pages took the
+    // panel. Chats brings it back beside the note, with Files still on the left.
+    if (chats && !isMobile && room && !roomShown && !quote && besideNote && canSplit) {
+      showDiscussion({ ns: room.ns, path: room.path }, true, discussion?.restoreWork ?? null);
+      return;
+    }
     setChatList(chats);
     if (chats) {
       if (isMobile) setSidebarVisible(true);

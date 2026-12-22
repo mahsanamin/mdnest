@@ -7095,6 +7095,11 @@ pre:hover .code-copy-btn {
 .toolbar--nf .toolbar-panel-stickies > .toolbar-panel-label { display: none; }
 .toolbar--nf .toolbar-view-board { padding: 4px 8px; }
 
+/* Notes First: the chat beside a note appears at once, so the note must give
+   way at once too. Animating the margin squeezed the note into a thin column
+   for a moment when the chat replaced Stickies. */
+.notes-first .main { transition: none; }
+
 /* Notes First: the formatting row reads as part of the note, not a grey
    strip above it. Same buttons, no boxes on hover. */
 .notes-first .live-toolbar,

@@ -50,6 +50,8 @@ use **Back** to leave the conversation.
 Each message has a soft background in its author’s color. Select the
 author’s name to change the color of their initials and messages. Your choices apply across chats in this workspace
 and stay in this browser for your account.
+If you prefer one plain background for every message, open the chat's **...** menu
+and choose **Plain message backgrounds**. The same menu switches back.
 
 Open **Work** to see this chat's outcomes, shared drafts and links.
 Choose a note from **Outcomes** or **Links** to read it beside Work.

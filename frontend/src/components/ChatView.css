@@ -939,6 +939,9 @@
   font-size: inherit;
   overflow-x: auto;
 }
+/* Plain message backgrounds, chosen in the chat's menu: one quiet color for
+   every author. Avatars and names keep their colors. */
+.nf-room-view .nf-plain-messages .chat-msg .chat-bubble { background: var(--surface-2); }
 .nf-room-view .chat-msg .chat-approval { background: var(--surface-2); }
 .nf-room-view .chat-bubble :is(pre, table, .mermaid) { background: var(--bg); }
 .nf-room-view .chat-bubble table { border-collapse: collapse; }
@@ -1428,3 +1431,23 @@
 }
 .nf-color-options button::before { content: ''; background: currentColor; width: 28px; height: 28px; border-radius: 50%; }
 .nf-color-options button:hover::before { outline: 2px solid currentColor; outline-offset: 2px; }
+
+/* A chat header with room is one row: the title, Chat | Work, then the
+   buttons. Two rows cost about 50px above the first message and left Add
+   agent alone on the second one. A narrow header (beside a note, a phone)
+   keeps the tabs on their own row. */
+@container (min-width: 700px) {
+  .nf-room-view .chat-room-header { row-gap: 0; min-height: 52px; }
+  .nf-room-view .chat-room-header .chat-room-tools { display: contents; }
+  .nf-room-view .chat-room-header .chat-room-title { flex: 0 1 auto; margin-right: 14px; }
+  .nf-room-view .chat-room-header:not(:has(.nf-view-choice)) .chat-room-title { flex: 1 1 0; }
+  .nf-room-view .chat-room-header .nf-view-choice { order: 1; align-self: flex-end; margin-right: auto; }
+  .nf-room-view .chat-room-header .chat-agents-btn { order: 2; margin: 0 4px 0 0; }
+  .nf-room-view .chat-room-header :is(.nf-return-note, .nf-layout, .nf-more, .chat-back, .chat-room-action) { order: 3; }
+}
+/* Keyboard focus on a tab stays inside the tab, so it never runs into the
+   first message under the header. */
+.nf-room-view .chat-room-header .nf-view-choice .chat-btn:focus-visible {
+  outline: none;
+  background: var(--accent-wash-2);
+}
