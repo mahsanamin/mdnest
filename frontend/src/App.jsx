@@ -2268,10 +2268,12 @@ function App() {
     if (!initialized || !notesFirst || !selectedNs || restoredRoom.current) return;
     restoredRoom.current = true;
     try { sessionStorage.removeItem('mdnest_room_reload'); } catch { /* private window */ }
+    // The task board may be open underneath: a chat opened from the board
+    // sits in front of it, and the address still names the board.
     if (priorRoom?.key !== preferenceKey || priorRoom.ns !== selectedNs ||
-        priorRoom.hash !== location.hash || chatsOpen || pagesViewShown || showTaskBoard) return;
+        priorRoom.hash !== location.hash || chatsOpen || pagesViewShown) return;
     showDiscussion({ ns: selectedNs, path: priorRoom.path }, priorRoom.split && canSplit, priorRoom.work);
-  }, [initialized, notesFirst, selectedNs, preferenceKey, priorRoom, chatsOpen, pagesViewShown, showTaskBoard, canSplit, showDiscussion]);
+  }, [initialized, notesFirst, selectedNs, preferenceKey, priorRoom, chatsOpen, pagesViewShown, canSplit, showDiscussion]);
 
   useEffect(() => {
     if (!roomShown || quote) return;

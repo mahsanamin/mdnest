@@ -712,3 +712,43 @@ test('A chat beside a note comes back beside it after Stickies took the panel', 
     await page.request.delete('/api/note?' + params, { headers });
   }
 });
+
+// The reported bug: with the task board open, pick Chats and open a chat. A
+// reload showed the board again instead of the chat.
+test('A chat opened over the task board is still open after a reload', async ({ page }) => {
+  const ns = process.env.MDNEST_TEST_NS || 'testing_workspace';
+  const file = process.env.MDNEST_SEED_FILE || 'e2e-seed.md';
+  const room = 'BoardRoom-' + Date.now().toString(36) + '.md';
+  const title = 'Board room ' + room.slice(10, -3);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  const config = await page.evaluate(async () => (await fetch('/api/config')).json());
+  test.skip(!config.notesFirst || !config.chat || !config.taskBoard, 'Requires Notes First, chat and the task board');
+  await page.fill('input[name=username]', process.env.MDNEST_USER || 'e2e');
+  await page.fill('input[name=password]', process.env.MDNEST_PASSWORD || 'e2epass123');
+  await page.click('button:has-text("Sign in")');
+  await expect(page.locator('.ns-label, .ns-select').first()).toBeVisible();
+  const token = await page.evaluate(() => localStorage.getItem('mdnest_token'));
+  const headers = { Authorization: 'Bearer ' + token };
+  const params = new URLSearchParams({ ns, path: room, title });
+  expect((await page.request.post('/api/chat/convert?' + params, { headers })).status()).toBe(201);
+  try {
+    await page.goto(`/?notesFirst=1#${ns}/${file}`);
+    await expect(page.locator('.toolbar-path')).toContainText(file, { timeout: 20_000 });
+    await page.locator('.toolbar-view-board').click();
+    await expect(page.locator('.tb-panel')).toBeVisible({ timeout: 30_000 });
+    await page.getByTestId('nf-chats').click();
+    await page.locator('.chat-list-item', { hasText: title }).click();
+    const heading = page.locator('.chat-room-title h2');
+    await expect(heading).toHaveText(title);
+    await expect(page.locator('.tb-panel')).toBeHidden();
+    await page.reload();
+    await expect(heading).toHaveText(title, { timeout: 20_000 });
+    await expect(page.locator('.tb-panel')).toBeHidden();
+    // Closing the chat still lands on the board it was opened over.
+    await page.locator('.chat-room-header').getByRole('button', { name: 'Close chat' }).click();
+    await expect(page.locator('.tb-panel')).toBeVisible({ timeout: 30_000 });
+  } finally {
+    await page.request.delete('/api/note?' + params, { headers });
+  }
+});
