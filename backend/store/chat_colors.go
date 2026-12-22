@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"sync"
+	"unicode/utf8"
 )
 
 // Chat colors: one hue (0..359) per name in a workspace, handed out by the
@@ -96,7 +97,7 @@ func PickChatHue(name string, taken []int) int {
 const (
 	maxChatColorNames   = 1000 // stored names per workspace
 	maxChatColorsPerAsk = 100  // new names one read may add
-	maxChatColorNameLen = 64
+	maxChatColorNameLen = 60   // characters, the same limit as a chat label
 )
 
 // assignChatHues fills in a hue for each missing name, in sorted order so the
@@ -126,7 +127,7 @@ func assignChatHues(have map[string]int, names []string) (out map[string]int, ad
 		if len(added) >= maxChatColorsPerAsk || len(have)+len(added) >= maxChatColorNames {
 			break
 		}
-		if len(name) > maxChatColorNameLen {
+		if utf8.RuneCountInString(name) > maxChatColorNameLen {
 			continue
 		}
 		hue := PickChatHue(name, taken)
@@ -135,6 +136,16 @@ func assignChatHues(have map[string]int, names []string) (out map[string]int, ad
 		added[name] = hue
 	}
 	return out, added
+}
+
+// ErrChatColorsFull means the workspace already stores as many names as it may.
+var ErrChatColorsFull = errors.New("this workspace has no room for another name color")
+
+// chatColorRoom reports whether name may be stored: it already is, or the
+// workspace is under its limit.
+func chatColorRoom(have map[string]int, name string) bool {
+	_, stored := have[name]
+	return stored || len(have) < maxChatColorNames
 }
 
 func chatHueTaken(have map[string]int, name string, hue int) bool {
@@ -217,6 +228,9 @@ func (s *PostgresChatColorStore) Ensure(ns string, names []string) (map[string]i
 
 func (s *PostgresChatColorStore) Set(ns, name string, hue int) error {
 	return s.locked(ns, func(have map[string]int, put func(string, int) error) error {
+		if !chatColorRoom(have, name) {
+			return ErrChatColorsFull
+		}
 		if chatHueTaken(have, name, hue) {
 			return ErrChatColorTaken
 		}
@@ -302,6 +316,9 @@ func (s *FileChatColorStore) Ensure(ns string, names []string) (map[string]int, 
 func (s *FileChatColorStore) Set(ns, name string, hue int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !chatColorRoom(s.ns[ns], name) {
+		return ErrChatColorsFull
+	}
 	if chatHueTaken(s.ns[ns], name, hue) {
 		return ErrChatColorTaken
 	}

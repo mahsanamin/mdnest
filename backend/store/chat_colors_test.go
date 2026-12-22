@@ -127,7 +127,23 @@ func TestChatColorsAreCappedPerReadAndPerWorkspace(t *testing.T) {
 	if total != maxChatColorNames {
 		t.Fatalf("stored %d names, want the cap of %d", total, maxChatColorNames)
 	}
+	if err := s.Set("work", "late-arrival", 0); !errors.Is(err, ErrChatColorsFull) {
+		t.Fatalf("a new name past the cap was stored: %v", err)
+	}
+	if err := s.Set("work", "fake-00-000", 0); err != nil && !errors.Is(err, ErrChatColorTaken) {
+		t.Fatalf("a stored name must stay changeable at the cap: %v", err)
+	}
 	if got, _ := s.Ensure("work", []string{"late-arrival"}); len(got) != 0 {
 		t.Fatalf("a name past the cap still got a color: %v", got)
+	}
+}
+
+// The length limit counts characters, like a chat label, not bytes.
+func TestChatColorsAcceptALongNonLatinName(t *testing.T) {
+	s := NewFileChatColorStore(t.TempDir())
+	name := strings.Repeat("\u0627", maxChatColorNameLen) // 60 letters, 120 bytes
+	got, _ := s.Ensure("work", []string{name, name + "\u0627"})
+	if _, ok := got[name]; !ok || len(got) != 1 {
+		t.Fatalf("want a color for the 60 letter name only, got %d", len(got))
 	}
 }

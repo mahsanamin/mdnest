@@ -136,6 +136,9 @@ func (h *ChatHandler) HandleColors(w http.ResponseWriter, r *http.Request) {
 	if err := h.colors.Set(ns, body.Name, *body.Hue); errors.Is(err, store.ErrChatColorTaken) {
 		chatJSONError(w, http.StatusConflict, "that color is already used in this workspace, pick another")
 		return
+	} else if errors.Is(err, store.ErrChatColorsFull) {
+		chatJSONError(w, http.StatusConflict, "this workspace has no room for another name color")
+		return
 	} else if err != nil {
 		chatJSONError(w, http.StatusInternalServerError, "failed to save the color")
 		return
