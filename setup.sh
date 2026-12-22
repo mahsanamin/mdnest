@@ -470,9 +470,15 @@ GIT_COMMIT=${GIT_COMMIT}
 BUILD_TIME=${BUILD_TIME}
 EOF
 
-if [ "$ENABLE_NOTES_FIRST" = "true" ] && [ "${ENABLE_CHAT:-true}" = "true" ]; then
-  printf '%s\n' 'ENABLE_NOTES_FIRST=true' >> .env
-fi
+# Same spellings as the backend (handlers.NotesFirstEnabled, ChatEnabled):
+# on needs an explicit yes, and chat is on unless it is explicitly off.
+case "$(printf '%s' "$ENABLE_NOTES_FIRST" | tr '[:upper:]' '[:lower:]')" in
+  true|1|yes|on)
+    case "$(printf '%s' "${ENABLE_CHAT:-true}" | tr '[:upper:]' '[:lower:]')" in
+      false|0|no|off) ;;
+      *) printf '%s\n' 'ENABLE_NOTES_FIRST=true' >> .env ;;
+    esac ;;
+esac
 if [ "$ENABLE_AGENTS" = "true" ]; then
   printf '%s\n' 'ENABLE_AGENTS=true' >> .env
   printf '%s\n' "AGENTS_OPENROUTER_BASE_URL=${AGENTS_OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}" "AGENTS_OPENROUTER_MODELS=${AGENTS_OPENROUTER_MODELS:-}" "AGENTS_OPENROUTER_TIMEOUT_SECONDS=${AGENTS_OPENROUTER_TIMEOUT_SECONDS:-60}" "AGENTS_OPENROUTER_MAX_TOKENS=${AGENTS_OPENROUTER_MAX_TOKENS:-2000}" "AGENTS_OPENROUTER_DAILY_LIMIT=${AGENTS_OPENROUTER_DAILY_LIMIT:-200}" >> .env

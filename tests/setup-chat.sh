@@ -72,6 +72,23 @@ else
 fi
 rm -rf "$sb"
 
+# The backend reads yes/1/on as on and no/0/off as off, for both settings.
+sb="$(generate 'ENABLE_CHAT=yes' 'ENABLE_NOTES_FIRST=on')"
+if grep -qx 'ENABLE_NOTES_FIRST=true' "$sb/.env"; then
+  ok "Notes First opt-in accepts the spellings the backend accepts"
+else
+  bad "Notes First opt-in accepts the spellings the backend accepts" "setting missing"
+fi
+rm -rf "$sb"
+
+sb="$(generate 'ENABLE_CHAT=off' 'ENABLE_NOTES_FIRST=true')"
+if grep -q '^ENABLE_NOTES_FIRST=' "$sb/.env"; then
+  bad "Notes First needs chat (ENABLE_CHAT=off)" "unexpected setting"
+else
+  ok "Notes First needs chat (ENABLE_CHAT=off)"
+fi
+rm -rf "$sb"
+
 sb="$(generate 'ENABLE_CHAT=false' 'ENABLE_NOTES_FIRST=true')"
 if grep -q '^ENABLE_NOTES_FIRST=' "$sb/.env"; then
   bad "Notes First needs chat" "unexpected setting"
