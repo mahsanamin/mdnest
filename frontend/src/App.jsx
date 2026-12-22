@@ -239,6 +239,8 @@ function decodeJwtSub(token) {
   }
 }
 
+const PICK_NOTE_NOTICE = 'Pick a note from Files to open it beside this chat.';
+
 function App() {
   const [ssoError, setSsoError] = useState(() => consumeSSOHashOnLoad());
   const [authenticated, setAuthenticated] = useState(!!getToken());
@@ -748,6 +750,11 @@ function App() {
   // One status line at the bottom for downloads and clipboard copies:
   // {kind: 'running'|'ok'|'error'|'info', text, cancel?, action?: {label, run}}.
   const [notice, setNotice] = useState(null);
+  // "Pick a note" has done its job once a note is open; left up, it covered
+  // the chat composer's buttons.
+  useEffect(() => {
+    if (currentPath) setNotice((n) => (n?.text === PICK_NOTE_NOTICE ? null : n));
+  }, [currentPath]);
   // A save that found its note gone (moved or deleted elsewhere): {ns, path}.
   const [missingNote, setMissingNote] = useState(null);
   const [updateAvailable, setUpdateAvailable] = useState(null); // {current, latest}
@@ -3332,7 +3339,7 @@ function App() {
                   setBesideNote(!splitRoom);
                   if (!currentPath) {
                     setSidebarVisible(true);
-                    setNotice({ kind: 'ok', text: 'Pick a note from Files to open it beside this chat.' });
+                    setNotice({ kind: 'ok', text: PICK_NOTE_NOTICE });
                   }
                 }}>
                 {splitRoom ? EXPAND_ICON : PIN_SIDE_ICON}

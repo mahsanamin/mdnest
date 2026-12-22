@@ -9,7 +9,7 @@ import { RoomComposer } from '../components/RoomActions.jsx';
 
 vi.mock('../agents/agentsApi.js', () => ({ listAgents: async () => ({ agents: [] }) }));
 vi.mock('../api.js', async original => ({
-  ...await original(), getChatMembers: vi.fn(async () => null), request: vi.fn(), getChat: vi.fn(), listChats: vi.fn(),
+  ...await original(), getChatMembers: vi.fn(async () => null), request: vi.fn(), getChat: vi.fn(), listChats: vi.fn(), setChatColor: vi.fn(),
   listChatGifs: async () => [], fetchPreferencesStrict: async () => ({}),
   getNamespaceUsers: async () => [],
   getTree: async () => ({ children: [{ type: 'folder', path: 'folder', children: [{ path: 'folder/file.md' }] }] }),
@@ -233,6 +233,29 @@ it('keeps distinct participant colors across rooms and allows a personal change'
   expect(colors()).toEqual(changed);
   await render({ account: 'another-viewer' });
   expect(colors()).toEqual(first);
+});
+
+it('uses the colors the server hands out and saves a change there', async () => {
+  const { setChatColor } = await import('../api.js');
+  getChat.mockResolvedValue({ title: 'Room', count: 2, colors: { Mina: 10, Omar: 200 }, colorNames: ['Mina'],
+    messages: [{ author: 'Mina', n: 1, text: 'Hi' }, { author: 'Omar', n: 2, text: 'Hello' }] });
+  setChatColor.mockResolvedValue({ colors: { Mina: 77, Omar: 200 } });
+  await render({ account: 'shared-colors' });
+  const hues = () => [...host.querySelectorAll('.chat-msg')].map(row => row.style.getPropertyValue('--author-hue'));
+  expect(hues()).toEqual(['10', '200']);
+  // Only your own name is offered, and the server's colors stay out of storage.
+  expect(host.querySelectorAll('button.chat-msg-author').length).toBe(1);
+  expect(localStorage.getItem('mdnest_name_colors:' + JSON.stringify(['shared-colors', chat.ns])) || '').not.toContain('Mina');
+  await act(async () => find('button.chat-msg-author').click());
+  expect(find('.nf-color-picker').textContent).toContain('Everyone in this workspace sees it');
+  await act(async () => find('.nf-color-options button:not(:disabled)').click());
+  expect(setChatColor).toHaveBeenCalledWith(chat.ns, chat.path, 'Mina', expect.any(Number));
+  expect(hues()).toEqual(['77', '200']);
+  // A refusal (taken color, someone else's name) changes nothing.
+  setChatColor.mockRejectedValue(new Error('that color is already used in this workspace, pick another'));
+  await act(async () => find('button.chat-msg-author').click());
+  await act(async () => find('.nf-color-options button:not(:disabled)').click());
+  expect(hues()).toEqual(['77', '200']);
 });
 
 it('assigns colliding names consistently regardless of the message order', async () => {

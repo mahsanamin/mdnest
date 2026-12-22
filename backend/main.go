@@ -682,6 +682,14 @@ func main() {
 	}
 	chatHandler := handlers.NewChatHandler(stg, taskNsFilter, chatCanRead, env("MDNEST_USER", "admin"), multiMode)
 	chatHandler.SetCoordinationRole(env("MDNEST_ROLE", "single"))
+	// Shared name colors, so every device shows the same color for a name.
+	// Same store split as preferences: Postgres in multi mode, a file in the
+	// secrets dir (a declared volume) in single mode.
+	if multiMode {
+		chatHandler.SetColors(store.NewPostgresChatColorStore(db))
+	} else {
+		chatHandler.SetColors(store.NewFileChatColorStore(secretsDir))
+	}
 	if collabHub != nil {
 		chatHandler.SetCollabHub(collabHub)
 	}

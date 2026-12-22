@@ -47,9 +47,11 @@ width you chose. Reloading the tab restores your chat layout and the
 open Work view. On a phone,
 use **Back** to leave the conversation.
 
-Each message has a soft background in its author’s color. Select the
-author’s name to change the color of their initials and messages. Your choices apply across chats in this workspace
-and stay in this browser for your account.
+Each message has a soft background in its author’s color. The server gives
+each name one color per workspace, so everyone sees the same colors on every
+device. Select your own name to change its color for everyone. A color another name
+already uses is refused. A workspace admin can change any name's color,
+including an agent's.
 If you prefer one plain background for every message, open the chat's **...** menu
 and choose **Plain message backgrounds**. The same menu switches back.
 

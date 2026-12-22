@@ -1432,22 +1432,47 @@
 .nf-color-options button::before { content: ''; background: currentColor; width: 28px; height: 28px; border-radius: 50%; }
 .nf-color-options button:hover::before { outline: 2px solid currentColor; outline-offset: 2px; }
 
-/* A chat header with room is one row: the title, Chat | Work, then the
-   buttons. Two rows cost about 50px above the first message and left Add
-   agent alone on the second one. A narrow header (beside a note, a phone)
-   keeps the tabs on their own row. */
-@container (min-width: 700px) {
-  .nf-room-view .chat-room-header { row-gap: 0; min-height: 52px; }
+/* The chat header is one row: the title at the left edge, Chat | Work beside
+   it, the buttons at the right edge. Two rows cost about 50px above the first
+   message and left Add agent alone on the second one, and a header centered
+   over the message column read as a placeholder. Only a pane too narrow to
+   hold one row (a phone, a side chat dragged to its smallest) keeps two. */
+.nf-focus .chat-room-header { padding-inline: 20px; }
+@container (min-width: 440px) {
+  .nf-room-view .chat-room-header { flex-wrap: nowrap; row-gap: 0; min-height: 52px; padding: 6px 16px 0; }
+  .nf-focus .chat-room-header { padding-inline: 20px; }
+  .nf-split .chat-room-header { padding-top: 6px; row-gap: 0; }
   .nf-room-view .chat-room-header .chat-room-tools { display: contents; }
-  .nf-room-view .chat-room-header .chat-room-title { flex: 0 1 auto; margin-right: 14px; }
+  .nf-room-view .chat-room-header .chat-room-title { flex: 0 1 auto; min-width: 64px; margin-right: 10px; }
   .nf-room-view .chat-room-header:not(:has(.nf-view-choice)) .chat-room-title { flex: 1 1 0; }
-  .nf-room-view .chat-room-header .nf-view-choice { order: 1; align-self: flex-end; margin-right: auto; }
-  .nf-room-view .chat-room-header .chat-agents-btn { order: 2; margin: 0 4px 0 0; }
-  .nf-room-view .chat-room-header :is(.nf-return-note, .nf-layout, .nf-more, .chat-back, .chat-room-action) { order: 3; }
+  .nf-room-view .chat-room-header .nf-view-choice { order: 1; flex: none; align-self: flex-end; margin-right: auto; }
+  .nf-room-view .chat-room-header .chat-agents-btn { order: 2; flex: none; margin: 0 4px 0 0; }
+  .nf-room-view .chat-room-header :is(.nf-return-note, .nf-layout, .nf-more, .chat-back, .chat-room-action) { order: 3; flex: none; }
+  .nf-room-view .chat-room-header > .chat-back:first-child { order: 0; }
 }
-/* Keyboard focus on a tab stays inside the tab, so it never runs into the
-   first message under the header. */
-.nf-room-view .chat-room-header .nf-view-choice .chat-btn:focus-visible {
+/* Beside a note the layout and note buttons keep only their icons; the names
+   stay in the tooltips and labels. Add agent keeps its name. */
+@container (min-width: 440px) and (max-width: 700px) {
+  .nf-room-view .chat-room-header { padding-inline: 12px; gap: 4px; }
+  .nf-room-view .chat-room-header .nf-layout span,
+  .nf-room-view .chat-room-header .nf-return-long { display: none; }
+}
+/* The Work column takes up to 372px of the room, so the names go sooner. */
+@container (max-width: 1110px) {
+  .nf-with-work .chat-room-header .nf-layout span,
+  .nf-with-work .chat-room-header .nf-return-long { display: none; }
+}
+@container (min-width: 440px) and (max-width: 500px) {
+  .nf-room-view .chat-room-header .nf-return-short { display: none; }
+  .nf-room-view .chat-room-header .chat-room-title { margin-right: 2px; min-width: 0; }
+}
+.nf-room-view .chat-room-header .nf-return-note { max-width: min(30%, 150px); }
+/* Focus in the header is a soft fill, never a box: the title takes focus
+   when a chat opens, and a box there ran into the first message. */
+/* The title itself (not a button) is what takes focus on open. */
+.nf-room-view .chat-room-title h2[tabindex="-1"]:focus { outline: none; }
+.nf-room-view .chat-room-header button:focus-visible {
   outline: none;
   background: var(--accent-wash-2);
+  border-radius: 6px;
 }

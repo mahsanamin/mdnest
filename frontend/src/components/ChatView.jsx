@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom';
 import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Marked } from 'marked';
-import { listChats, getChat, postChatMessage, convertToChat, listChatGifs, getToken, fetchPreferencesStrict, savePreferences, getChatMembers, addChatMember, removeChatMember, getNamespaceUsers, saveChatAgentRole } from '../api.js';
+import { listChats, getChat, postChatMessage, convertToChat, listChatGifs, getToken, fetchPreferencesStrict, savePreferences, getChatMembers, addChatMember, removeChatMember, getNamespaceUsers, saveChatAgentRole, setChatColor } from '../api.js';
 import { resolveImgSrc } from '../img-src.js';
 import { sanitizeHtml } from '../sanitize.js';
 import { loadWithRetry } from '../lazyWithRetry.js';
@@ -911,26 +911,38 @@ function colorOptions(colors) {
   }).sort((a, b) => a - b);
 }
 
-function useNameColors(enabled, account, ns, messages, agents) {
+// shared: the colors the server handed out for the names in this chat, the
+// same for everyone. They win over what this browser picked; the browser only
+// picks for names the server has not colored (an agent that has not posted, or
+// an older server).
+function useNameColors(enabled, account, ns, messages, agents, shared) {
   const key = 'mdnest_name_colors:' + JSON.stringify([account, ns]);
   const [saved, setSaved] = useState(() => enabled ? readHues(key) : new Map());
   function persist(next) {
     setSaved(next);
     try { localStorage.setItem(key, JSON.stringify([...next])); } catch { /* memory only */ }
   }
-  const colors = useMemo(() => {
+  // What this browser picks is kept apart from the server's colors: a shared
+  // hue written into storage would travel to other tabs and fight a newer one.
+  const local = useMemo(() => {
     if (!enabled) return saved;
-    const missing = participants(messages, agents).filter(name => name && !saved.has(name)).sort();
+    const missing = participants(messages, agents).filter(name => name && !saved.has(name) && !(shared && name in shared)).sort();
     if (!missing.length) return saved;
     const next = new Map(saved);
-    const taken = new Set(saved.values());
+    const taken = new Set([...saved.values(), ...Object.values(shared || {})]);
     for (const name of missing) {
       const hue = unusedHue(name, taken);
       taken.add(hue);
       next.set(name, hue);
     }
     return next;
-  }, [enabled, saved, messages, agents]);
+  }, [enabled, saved, messages, agents, shared]);
+  const colors = useMemo(() => {
+    if (!enabled || !shared) return local;
+    const all = new Map(local);
+    for (const [name, hue] of Object.entries(shared)) all.set(name, hue);
+    return all;
+  }, [enabled, local, shared]);
   useEffect(() => {
     if (!enabled) return;
     const sync = e => { if (e.key === key) setSaved(readHues(key)); };
@@ -938,11 +950,11 @@ function useNameColors(enabled, account, ns, messages, agents) {
     return () => window.removeEventListener('storage', sync);
   }, [enabled, key]);
   useEffect(() => {
-    if (colors !== saved) persist(colors);
-  }, [colors, saved, key]);
+    if (local !== saved) persist(local);
+  }, [local, saved, key]);
   function choose(name, hue) {
     const latest = readHues(key);
-    const base = latest.size ? latest : colors;
+    const base = latest.size ? latest : local;
     if ([...base.values()].includes(hue)) return;
     persist(new Map(base).set(name, hue));
   }
@@ -951,7 +963,7 @@ function useNameColors(enabled, account, ns, messages, agents) {
 
 const nameColor = hue => `oklch(var(--chat-name-lightness) 0.115 ${hue})`;
 
-function ColorPicker({ name, colors, onChoose, onClose }) {
+function ColorPicker({ name, colors, shared, onChoose, onClose }) {
   const dialog = useRef(null);
   useEffect(() => {
     const el = dialog.current;
@@ -962,7 +974,7 @@ function ColorPicker({ name, colors, onChoose, onClose }) {
     <div className="chat-agent-head"><strong style={{ color: nameColor(colors.get(name)) }}>Color for {name}</strong>
       <button className="chat-btn" onClick={onClose} aria-label="Close color picker">{closeIcon}</button>
     </div>
-    <p>Choose an unused color for this workspace. Saved in this browser.</p>
+    <p>{shared ? 'Choose an unused color. Everyone in this workspace sees it.' : 'Choose an unused color for this workspace. Saved in this browser.'}</p>
     <div className="nf-color-options">
       {colorOptions(colors).map(hue =>
         <button key={hue} type="button" style={{ color: nameColor(hue) }}
@@ -1006,7 +1018,19 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
   // Kept per chat, so opening another chat and coming back keeps what was typed.
   const scope = notesFirst ? account || null : undefined;
   const [editing, edit] = useState(null);
-  const [colors, chooseColor] = useNameColors(notesFirst, account, chat.ns, messages, agents);
+  const [sharedColors, setSharedColors] = useState(null);
+  const [colorNames, setColorNames] = useState([]); // shared names you may recolor
+  const canRecolor = (name) => !sharedColors || !(name in sharedColors) || colorNames.includes(name);
+  const [colors, chooseLocalColor] = useNameColors(notesFirst, account, chat.ns, messages, agents, sharedColors);
+  // A name the server colors is changed on the server, so everyone sees it.
+  // The server says no to a taken color and to someone else's name.
+  const chooseColor = async (name, hue) => {
+    if (!sharedColors || !(name in sharedColors)) return chooseLocalColor(name, hue);
+    try {
+      const r = await setChatColor(chat.ns, chat.path, name, hue);
+      setSharedColors(r.colors || null);
+    } catch (e) { setError(e.message); }
+  };
   const [colorTarget, setColorTarget] = useState(null);
   // Colorful message backgrounds (one tint per author) or plain ones. A
   // matter of taste, kept in this browser like the name colors.
@@ -1103,6 +1127,8 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
         if (cancelled) return;
         setDoc({ title: r.title, description: r.description, you: r.you, owner: r.owner, canDelete: !!r.canDelete, canPost: r.canPost !== false, askPrivate: !!r.askPrivate, crew: (r.room?.max_agent_turns || 0) > 0 && r.room?.crew_status !== 'completed', askAgent: typeof r.askAgent === 'string' ? r.askAgent : '' });
         setMessages(r.messages || []);
+        setSharedColors(r.colors || null);
+        setColorNames(r.colorNames || []);
         setWorking(r.working || []);
         setContexts(r.contexts || {});
         setAgents(r.agents || {});
@@ -1150,6 +1176,8 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
       setWorking(sameOr(r.working || []));
       setContexts(sameOr(r.contexts || {}));
       setAgents(sameOr(r.agents || {}));
+      setSharedColors(sameOr(r.colors || null));
+      setColorNames(sameOr(r.colorNames || []));
       setAgentCalls(sameOr(r.agentCalls || []));
       const crew = (r.room?.max_agent_turns || 0) > 0 && r.room?.crew_status !== 'completed';
       const canPost = r.canPost !== false;
@@ -1318,7 +1346,7 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
           const own = isOwnMessage(m, account, effectiveAs);
           const color = colors.has(m.author) ? nameColor(colors.get(m.author)) : `var(${colorForAuthor(m.author)})`;
           const agent = notesFirst && (m.via || m.meta?.agentMode || m.meta?.globalAgentError || roleFor(agents, m.author));
-          const Author = notesFirst ? 'button' : 'span';
+          const Author = notesFirst && canRecolor(m.author) ? 'button' : 'span';
           const forMe = !own && mentionsName(m.text, effectiveAs);
           const draftAction = decisionRoom && !quote && doc?.canPost && !approvalIdIn(m.text) && (
             <button className="nf-edit" aria-label={m.meta?.decisionDraft ? 'Revise draft' : 'Edit as draft'} data-testid="nf-edit" onClick={() => edit(m)}>
@@ -1344,9 +1372,9 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
                       : <span className="chat-avatar chat-avatar-initial" style={notesFirst ? undefined : { background: color }} aria-hidden="true">{notesFirst ? chatInitials(m.author) : initialOf(m.author)}</span>;
                   })()}
                   <Author className="chat-msg-author" style={{ color }}
-                    onClick={notesFirst ? () => setColorTarget(m.author) : undefined}
-                    aria-label={notesFirst ? `${m.author}${own ? ' (you)' : ''}, change name color` : undefined}
-                    title={roleFor(agents, m.author) ? `Role: ${roleFor(agents, m.author)}` : notesFirst ? 'Change name color' : undefined}>{m.author}{notesFirst && own && ' (you)'}</Author>
+                    onClick={notesFirst && canRecolor(m.author) ? () => setColorTarget(m.author) : undefined}
+                    aria-label={notesFirst && canRecolor(m.author) ? `${m.author}${own ? ' (you)' : ''}, change name color` : undefined}
+                    title={roleFor(agents, m.author) ? `Role: ${roleFor(agents, m.author)}` : notesFirst && canRecolor(m.author) ? 'Change name color' : undefined}>{m.author}{notesFirst && own && ' (you)'}</Author>
                   {m.via && <span className="chat-msg-via">via {m.via}</span>}
                   {latestGroupOf[m.author] === m.n && contextLabel(contexts[m.author]) && (
                     <span className={`chat-context${contexts[m.author].pct >= CONTEXT_HIGH ? ' high' : ''}`}
@@ -1465,7 +1493,7 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
 
   return (
     <>
-    {colorTarget && <ColorPicker name={colorTarget} colors={colors} onClose={() => setColorTarget(null)}
+    {colorTarget && <ColorPicker name={colorTarget} colors={colors} shared={!!sharedColors && colorTarget in sharedColors} onClose={() => setColorTarget(null)}
       onChoose={(name, hue) => { chooseColor(name, hue); setColorTarget(null); }} />}
     <section ref={roomRef} className={`chat-room${showWork && !overlay ? ' nf-with-work' : ''}${plainMessages ? ' nf-plain-messages' : ''}`} onContextMenu={openRoomMenu}>
       <ContextMenu

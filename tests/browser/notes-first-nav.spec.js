@@ -630,6 +630,11 @@ test('The chat picker shows a file path only when two chats share a title', asyn
     }
     expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(16);
     expect((await header.boundingBox()).height).toBeLessThan(64);
+    // Whatever has focus in the header right after the chat opens shows no box.
+    expect(await page.evaluate(() => {
+      const el = document.activeElement;
+      return el && el.closest('.chat-room-header') ? getComputedStyle(el).outlineStyle : 'not in the header';
+    })).toBe('none');
     await header.getByRole('button', { name: 'Chat', exact: true }).focus();
     await page.screenshot({ path: test.info().outputPath('header.png') });
     await page.getByRole('button', { name: 'Switch chat' }).click();
@@ -694,6 +699,12 @@ test('A chat beside a note comes back beside it after Stickies took the panel', 
     await expect(page.getByTestId('nf-mode')).toBeVisible();
     await expect(page.getByTestId('nf-files')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.sidebar .tree-row', { hasText: file })).toBeVisible();
+    // Beside a note the chat header is still one row, with nothing cut off.
+    const sideHeader = page.locator('.chat-room-header');
+    expect((await sideHeader.boundingBox()).height).toBeLessThan(64);
+    expect(await sideHeader.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await expect(sideHeader.getByRole('button', { name: 'Close chat' })).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('.chat-room-header').getByTestId('chat-agents-toggle')).toBeVisible();
     // The note keeps its room the moment the chat is back, with no squeeze.
     expect((await page.locator('.main').boundingBox()).width).toBeGreaterThan(400);
     await page.screenshot({ path: test.info().outputPath('beside-again.png') });

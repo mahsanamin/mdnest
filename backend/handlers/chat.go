@@ -52,6 +52,7 @@ type ChatHandler struct {
 	coordinationDisabled bool
 	events               chatEvents
 	globalAgents         *AgentsHandler
+	colors               store.ChatColorStore // shared name colors (chat_colors.go); nil = off
 }
 
 // NewChatHandler: nsFilter and canRead are REQUIRED. /api/chats spans
@@ -141,6 +142,11 @@ type chatResponse struct {
 	// AskPrivate is true in the caller's own private ask-chat, the only place
 	// where a message that names nobody goes to AskAgent (ownAskChat).
 	AskPrivate bool `json:"askPrivate,omitempty"`
+	// Colors is the shared hue of each name that posted in this chat
+	// (chat_colors.go). Absent when shared colors are off.
+	Colors map[string]int `json:"colors,omitempty"`
+	// ColorNames lists the names whose color this caller may change.
+	ColorNames []string `json:"colorNames,omitempty"`
 }
 
 func chatTitle(doc ChatDoc, relPath string) string {
@@ -320,7 +326,7 @@ func (h *ChatHandler) read(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(chatResponse{Namespace: ns, Path: relPath, Title: chatTitle(doc, relPath),
 		Description: doc.Description, Count: len(doc.Messages), Messages: msgs, You: you,
 		Working: h.status.list(ns, relPath, h.now()), Contexts: h.status.contexts(ns, relPath, h.now()),
-		Agents: agentsOrEmpty(doc.Agents), Prompts: ChatPrompts(string(data)), Owner: ChatOwner(string(data)), CanDelete: mayRemoveChat(r, ns, string(data)), Room: coordination, AgentCalls: agentCalls, CanPost: canPost, AskAgent: askAgent, AskPrivate: askPrivate})
+		Agents: agentsOrEmpty(doc.Agents), Prompts: ChatPrompts(string(data)), Owner: ChatOwner(string(data)), CanDelete: mayRemoveChat(r, ns, string(data)), Room: coordination, AgentCalls: agentCalls, CanPost: canPost, AskAgent: askAgent, AskPrivate: askPrivate, Colors: h.chatColors(ns, doc), ColorNames: h.editableColors(r, ns, doc)})
 }
 
 // formatChatMessageText is the terminal rendering the CLI prints verbatim, so

@@ -1160,6 +1160,18 @@ export async function getChat(ns, path, after = 0) {
   return res.json();
 }
 
+// Change the shared color of a name that posted in this chat. The server
+// refuses a color another name already has, and a name that is not yours.
+export async function setChatColor(ns, path, name, hue) {
+  const res = await request(`/chat/colors?ns=${encodeURIComponent(ns)}&path=${encodeURIComponent(path)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, hue: Math.round(hue) }),
+  });
+  if (!res.ok) throw await chatError(res, 'Failed to change the color');
+  return res.json();
+}
+
 export async function postChatMessage(ns, path, text, as) {
   const res = await request(`/chat?ns=${encodeURIComponent(ns)}&path=${encodeURIComponent(path)}&as=${encodeURIComponent(as || '')}`, {
     method: 'POST',

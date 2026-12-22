@@ -2388,6 +2388,24 @@ must be someone the people picker lists (a user with access to the
 workspace); one that is not is a `404` and nothing is created. Without
 `private=1` it is a `400`.
 
+### PUT /api/chat/colors?ns=&path=
+
+Changes the shared color of a name that posted in this chat. `GET /api/chat`
+returns the current colors as `colors`, a map from name to hue (0 to 359), for
+the names in that chat only.
+
+```bash
+curl -X PUT "$URL/api/chat/colors?ns=work&path=Chats/release.md" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"name":"mina","hue":210}'
+```
+
+You can change your own account name. A workspace admin can change any name in
+the chat, including an agent's. `GET /api/chat` lists the names you may change
+as `colorNames`. `409` when another
+name in the workspace already has that hue, `403` when the name is not yours,
+`404` when the name has not posted in this chat.
+
 ### GET/POST/DELETE /api/chat/members?ns=&path= *(v4.8.4+, multi mode)*
 
 The member list of a private chat. A chat with no list is open: anyone with
