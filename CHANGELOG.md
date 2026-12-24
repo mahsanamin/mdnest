@@ -6,6 +6,13 @@ All notable changes to mdnest are documented here.
 
 ## v4.8.21 (in progress)
 
+### Fixed
+
+- **"Manage users & access" opened a blank page** *(needs team setup; v4.8.20
+  only)*. In multi-user mode the admin panel could not be opened: the whole
+  app went blank until the page was reloaded. It was a fault in the web app
+  only, so no users, access rules or notes were changed. The panel opens again.
+
 ## v4.8.20: Notes First (optional preview), copy and paste in the file tree, and a quieter Live toolbar
 
 ### Added
