@@ -154,12 +154,36 @@ Then, only if this is a headline feature, update `../mdnest-website/index.html`:
 
 Bug fixes don't need landing-page changes.
 
+### 7a. Website: the What's New page for this release
+Every release with something a user can see gets a page at
+`https://mdnest.dev/whats-new/X.Y.Z`. The app's release notes dialog links to
+`/whats-new#from=<running version>`, so this is where a person on an older
+version reads what they are missing. A release of fixes only still gets a
+short file, so the list has no gap.
+
+In `../mdnest-website`, follow `whats-new/README.md`:
+
+1. Write `whats-new/X.Y.Z.json` from the CHANGELOG section: the features that
+   get a card (three or four at most), each with its status (`default`,
+   `optional` or `team`, the same label `WRITING.md` gives it), and for a
+   feature behind a setting the `enable.flag` and what `/api/config` shows
+   when it is on. Check both against the release, not from memory.
+2. Take a light and a dark screenshot of each feature with
+   `whats-new/shots/` against the release tag. The demo notes are made up;
+   never use a real install.
+3. `npm run build && npm run preview`, and read the page at 360 px and 1280 px
+   in both themes. Test each new prompt once with a real agent against a
+   throwaway install.
+
+It goes in the same website PR as step 7, and that PR merges after the release
+is on `main`, so the page never describes a version nobody can install.
+
 ### 8. Commit website
-Only if step 7 actually changed something in the website repo:
+Only if step 7 or 7a actually changed something in the website repo:
 
 ```bash
 cd "$WEBSITE"
-git add docs/ index.html WRITING.md
+git add docs/ index.html WRITING.md whats-new/ images/whatsnew-*
 git commit  # author the message describing what synced
 cd "$REPO"
 ```
