@@ -4751,6 +4751,24 @@ pre:hover .code-copy-btn {
   font-weight: 600;
 }
 .release-notes-link:hover { opacity: 0.9; }
+.release-notes-link.secondary {
+  background: transparent;
+  color: var(--accent);
+  border: 1px solid var(--border);
+}
+/* Three actions do not fit one row in a narrow window, so the row wraps. */
+.release-notes-footer {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+.release-notes-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
 
 /* ===== Conflict banner ===== */
 /* The conflict and restore notices float over the editor instead of taking a
