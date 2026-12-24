@@ -57,7 +57,7 @@ function CodeBlock({ code, label }) {
   );
 }
 
-function Settings({ onClose, userProvider, themePreference, resolvedTheme, onChangeTheme, serverDefaultTheme, serverVersion, canRestart, pages, agents, serverAlias, namespace, canManagePages, onPagesRestored }) {
+function Settings({ notesFirst, onNotesFirst, onClose, userProvider, themePreference, resolvedTheme, onChangeTheme, serverDefaultTheme, serverVersion, canRestart, pages, agents, serverAlias, namespace, canManagePages, onPagesRestored }) {
   const [tab, setTab] = useState('tokens');
   // Hide Credentials + 2FA in any federated mode — identity lives with the
   // external provider (Firebase Auth / corporate SSO IdP), not in mdnest's
@@ -103,7 +103,7 @@ function Settings({ onClose, userProvider, themePreference, resolvedTheme, onCha
           )}
         </div>
         {tab === 'appearance' && (
-          <AppearanceTab
+          <AppearanceTab notesFirst={notesFirst} onNotesFirst={onNotesFirst}
             preference={themePreference}
             resolved={resolvedTheme}
             serverDefault={serverDefaultTheme}
@@ -134,7 +134,7 @@ function Settings({ onClose, userProvider, themePreference, resolvedTheme, onCha
 // flips between dark and light, because one button cannot express three states
 // without turning into a menu — so "follow my system" needs a home, and this is
 // it.
-function AppearanceTab({ preference, resolved, serverDefault, onChange }) {
+function AppearanceTab({ notesFirst, onNotesFirst, preference, resolved, serverDefault, onChange }) {
   const OPTIONS = [
     { value: 'auto', label: 'Match system', hint: 'Follow your operating system setting' },
     { value: 'light', label: 'Light', hint: null },
@@ -161,6 +161,10 @@ function AppearanceTab({ preference, resolved, serverDefault, onChange }) {
           </button>
         ))}
       </div>
+      {onNotesFirst && <label className="nf-setting">
+        <input type="checkbox" data-testid="nf-setting" checked={notesFirst} onChange={e => onNotesFirst(e.target.checked)} />
+        Notes First · Open chats beside notes on this browser
+      </label>}
       {preference === 'auto' && (
         // Without this the Match-system row gives no feedback at all: the
         // screen may already be the colour the OS asked for, so clicking it

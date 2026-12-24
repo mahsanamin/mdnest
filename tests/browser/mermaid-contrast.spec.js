@@ -96,3 +96,47 @@ for (const theme of ['dark', 'light']) {
     }
   });
 }
+
+for (const theme of ['dark', 'light']) {
+  test('sequence labels use their own backgrounds in Live and Preview (' + theme + ')', async ({ page }) => {
+    await signIn(page);
+    await useTheme(page, theme);
+    const path = 'sequence-' + Date.now() + '.md';
+    const endpoint = '/api/note?' + new URLSearchParams({ ns: NS, path });
+    const headers = { Authorization: 'Bearer ' + await page.evaluate(() => localStorage.getItem('mdnest_token')) };
+    const source = ['sequenceDiagram', 'actor Reader', 'participant Service', 'Reader->>Service: Request', 'Note over Reader,Service: Result'].join('\n');
+    const custom = '%%{init: {"themeVariables":{"actorBkg":"#223355","noteBkgColor":"#fbe5c8"}}}%%';
+    const data = ['', custom].map(prefix => ['```mermaid', prefix, source, '```'].join('\n')).join('\n\n');
+    expect((await page.request.post(endpoint, { headers, data })).ok()).toBe(true);
+    try {
+      await page.goto('/?notesFirst=1#' + NS + '/' + path);
+      for (const [mode, scope] of [['Live', '.mermaid-live-preview'], ['Preview', '.mermaid-container']]) {
+        await page.getByTestId('nf-mode').getByText(mode, { exact: true }).click();
+        const diagrams = page.locator(scope + ' svg:has(text.actor)');
+        await expect(diagrams).toHaveCount(2, { timeout: 20000 });
+        const measure = () => diagrams.evaluateAll((svgs, ground) => {
+          const lum = rgb => rgb.map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
+            .reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
+          const fill = el => getComputedStyle(el).fill.match(/[\d.]+/g).slice(0, 3).map(Number);
+          return svgs.map(svg => [...svg.querySelectorAll('text')].map(t => {
+            const name = t.textContent.trim();
+            const box = name === 'Service' ? svg.querySelector('rect.actor') : name === 'Result' ? svg.querySelector('rect.note') : null;
+            const ink = lum(fill(t.querySelector('tspan') || t));
+            const bg = lum(box ? fill(box) : ground);
+            const outer = lum(fill(t));
+            const ratio = value => (Math.max(value, bg) + .05) / (Math.min(value, bg) + .05);
+            return { name, ratio: Math.min(ratio(ink), ratio(outer)) };
+          }));
+        }, GROUND[theme]);
+        await expect(diagrams.last().locator('rect.actor').first()).toHaveCSS('fill', 'rgb(34, 51, 85)');
+        await expect(diagrams.last().locator('rect.note').first()).toHaveCSS('fill', 'rgb(251, 229, 200)');
+        for (const labels of await measure()) {
+          expect(labels.map(t => t.name)).toEqual(expect.arrayContaining(['Reader', 'Service', 'Request', 'Result']));
+        }
+        await expect.poll(async () => (await measure()).flat().filter(label => label.ratio < 4.5), {timeout: 1500}).toEqual([]);
+      }
+    } finally {
+      await page.request.delete(endpoint, { headers });
+    }
+  });
+}

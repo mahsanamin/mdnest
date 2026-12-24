@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -130,7 +131,7 @@ func (h *AgentsHandler) askChatPath(w http.ResponseWriter, r *http.Request, a Ag
 
 // openAskChat makes sure the caller's ask-chat at p exists and is theirs. The
 // caller holds its "agent-selection" lock. On false the response is written.
-func (h *AgentsHandler) openAskChat(w http.ResponseWriter, r *http.Request, ns, p string, a Agent) bool {
+func (h *AgentsHandler) openAskChat(w http.ResponseWriter, r *http.Request, ns, p string, a Agent, confirmed []store.NamespaceUser) bool {
 	uc := middleware.UserFromContext(r.Context())
 	user := "single"
 	if uc != nil {
@@ -175,6 +176,13 @@ func (h *AgentsHandler) openAskChat(w http.ResponseWriter, r *http.Request, ns, 
 		}
 	}
 	runners := h.selectionRunnerIDs(ns, a)
+	if confirmed != nil {
+		current, ok := h.selectionAudience(r, ns, p, a, runners)
+		if !ok || !slices.Equal(current, confirmed) {
+			chatJSONError(w, http.StatusConflict, "The private chat audience changed. Check the accounts again.")
+			return false
+		}
+	}
 	var creationSnapshot []byte
 	setupReady := false
 	defer func() {
@@ -199,6 +207,7 @@ func (h *AgentsHandler) openAskChat(w http.ResponseWriter, r *http.Request, ns, 
 		q := u.Query()
 		q.Set("path", p)
 		q.Set("title", "Ask "+a.Handle)
+		q.Del("members")
 		if uc != nil {
 			q.Set("private", "1")
 			var values []string
@@ -295,13 +304,56 @@ func (h *AgentsHandler) HandleAskChat(w http.ResponseWriter, r *http.Request) {
 	}
 	unlock := lockNote("agent-selection:"+ns, p)
 	defer unlock()
-	if !h.openAskChat(w, r, ns, p, a) {
+	if !h.openAskChat(w, r, ns, p, a, nil) {
 		return
 	}
 	if h.changed != nil {
 		h.changed(ns)
 	}
 	agentJSON(w, map[string]any{"chat": map[string]string{"ns": ns, "path": p}})
+}
+
+// Existing ask chats keep their original members. A new chat includes just
+// the eligible runners seen at creation. Never list another owner's members.
+func (h *AgentsHandler) selectionAudience(r *http.Request, ns, p string, a Agent, runners []int) ([]store.NamespaceUser, bool) {
+	result := []store.NamespaceUser{}
+	uc := middleware.UserFromContext(r.Context())
+	if uc == nil {
+		return result, !h.chat.multiMode
+	}
+	if h.chat.users == nil || h.chat.members == nil {
+		return nil, false
+	}
+	ids := runners
+	if data, err := h.store.ReadFile(r.Context(), ns, p); err == nil {
+		if !agentCanRead(r, ns, p) || !h.ownAskChat(r, ns, p, string(data)) {
+			return nil, false
+		}
+		ids, err = h.chat.members.Members(ns, "/"+p)
+		if err != nil || !slices.Contains(ids, uc.ID) {
+			return nil, false
+		}
+	} else if !errors.Is(err, storage.ErrNotExist) {
+		return nil, false
+	}
+	users, err := h.chat.users.UsersForNamespace(ns)
+	if err != nil {
+		return nil, false
+	}
+	names := make(map[int]string)
+	for _, user := range users {
+		names[user.ID] = user.Username
+	}
+	slices.Sort(ids)
+	for _, id := range ids {
+		if id != uc.ID {
+			if names[id] == "" {
+				return nil, false
+			}
+			result = append(result, store.NamespaceUser{ID: id, Username: names[id]})
+		}
+	}
+	return result, true
 }
 
 func (h *AgentsHandler) HandleSelection(w http.ResponseWriter, r *http.Request) {
@@ -331,10 +383,24 @@ func (h *AgentsHandler) HandleSelection(w http.ResponseWriter, r *http.Request) 
 		chatJSONError(w, 409, "chat is disabled")
 		return
 	}
+	if r.URL.Path == "/api/agents/selection-audience" {
+		p, ok := h.askChatPath(w, r, a)
+		if !ok {
+			return
+		}
+		users, ok := h.selectionAudience(r, ns, p, a, h.selectionRunnerIDs(ns, a))
+		if !ok {
+			chatJSONError(w, 409, "Could not verify the members of this private chat.")
+			return
+		}
+		agentJSON(w, map[string]any{"accounts": users})
+		return
+	}
 	var input struct {
-		Selection string `json:"selection"`
-		Heading   string `json:"heading"`
-		Question  string `json:"question"`
+		Accounts  []store.NamespaceUser `json:"accounts"`
+		Selection string                `json:"selection"`
+		Heading   string                `json:"heading"`
+		Question  string                `json:"question"`
 	}
 	if !agentDecode(w, r, &input) {
 		return
@@ -357,8 +423,15 @@ func (h *AgentsHandler) HandleSelection(w http.ResponseWriter, r *http.Request) 
 	// This key serializes only this caller's one ask-chat, not other notes.
 	unlock := lockNote("agent-selection:"+ns, p)
 	defer unlock()
-	if !h.openAskChat(w, r, ns, p, a) {
+	if !h.openAskChat(w, r, ns, p, a, input.Accounts) {
 		return
+	}
+	if input.Accounts != nil {
+		current, ok := h.selectionAudience(r, ns, p, a, nil)
+		if !ok || !slices.Equal(current, input.Accounts) {
+			chatJSONError(w, 409, "The private chat audience changed. Check the accounts again.")
+			return
+		}
 	}
 	heading := strings.Join(strings.Fields(input.Heading), " ")
 	if len(heading) > 200 {

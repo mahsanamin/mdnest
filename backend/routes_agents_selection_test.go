@@ -77,6 +77,7 @@ func selectionFixture(t *testing.T) (*testServer, *selectionGrants, string) {
 	var transfer *handlers.TransferHandler
 	ts := newTestServer(t, true, withAgents, func(c *contentRoutes, _ storage.Storage, pc *middleware.PermissionChecker) {
 		agents = c.agents
+		c.notesFirst = true
 		pc.SetChatMembers(members)
 		c.chat.SetMembers(members, selectionUsers{})
 		move, transfer = c.move, c.transfer

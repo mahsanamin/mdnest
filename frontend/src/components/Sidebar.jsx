@@ -1,6 +1,7 @@
 import { useRef, useCallback, useState, useEffect, useMemo } from 'react';
+import AgentDenIcon from './AgentDenIcon.jsx';
 import TreeNode, { isFileDrag } from './TreeNode.jsx';
-import { searchNotes, adminSyncNamespace, adminSyncStatus } from '../api.js';
+import { listChats, searchNotes, adminSyncNamespace, adminSyncStatus } from '../api.js';
 import { onTabMessage } from '../tab-sync.js';
 
 // Filter tree nodes by filename match (case-insensitive)
@@ -72,6 +73,7 @@ function collectFolderPaths(tree) {
 }
 
 function Sidebar({
+  workspaceNav,
   tree,
   treeLoading,
   onSelect,
@@ -330,6 +332,20 @@ function Sidebar({
     setContentResults(null);
   }, [selectedNs]);
 
+  // The file extension cannot distinguish a conversation from a plain
+  // note. Keep only paths from the caller's visible chats, never previews.
+  const [chatFiles, setChatFiles] = useState(null);
+  const fileScope = workspaceNav && selectedNs
+    ? JSON.stringify([selectedNs, userInfo?.id, userInfo?.username]) : null;
+  useEffect(() => {
+    if (!fileScope || workspaceNav?.chats || !tree?.length) return;
+    let current = true;
+    listChats(selectedNs).then(chats => {
+      if (current) setChatFiles({ scope: fileScope, paths: new Set(chats.map(c => c.path)) });
+    }).catch(() => { if (current) setChatFiles(null); });
+    return () => { current = false; };
+  }, [fileScope, selectedNs, tree, workspaceNav?.chats]);
+  const chatPaths = fileScope && chatFiles?.scope === fileScope ? chatFiles.paths : null;
   const filteredTree = searchQuery.trim()
     ? filterTree(tree, searchQuery.trim())
     : tree;
@@ -376,6 +392,7 @@ function Sidebar({
       {visible && <div className="sidebar-backdrop" onClick={onClose} />}
       <div className={`sidebar${visible ? ' sidebar-open' : ''}`} style={width ? { width: width, minWidth: width } : undefined}>
         <div className="sidebar-header">
+          {workspaceNav && <button className="nf-sidebar-back" onClick={onClose} aria-label="Back to note">←</button>}
           {namespaces.length > 1 ? (
             <select
               className="ns-select"
@@ -389,7 +406,7 @@ function Sidebar({
           ) : (
             <span className="ns-label">{selectedNs || 'mdnest'}</span>
           )}
-          <div className="sidebar-tree-controls">
+          <div className="sidebar-tree-controls" hidden={workspaceNav?.chats}>
             {/* Manual tree refresh — always visible (desktop + mobile) so
                 the user has a touch-friendly way to pick up files created
                 outside the UI (CLI, MCP, git-sync) without doing a full
@@ -427,6 +444,19 @@ function Sidebar({
             ><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="15" y2="12"/><line x1="3" y1="18" x2="18" y2="18"/></svg></button>
           </div>
         </div>
+        {workspaceNav && (
+          <nav className="nf-tabs" aria-label="Workspace">
+            <button data-testid="nf-files" aria-pressed={!workspaceNav.chats} onClick={() => workspaceNav.select(false)}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z"/></svg>
+              Files
+            </button>
+            <button data-testid="nf-chats" aria-pressed={workspaceNav.chats} onClick={() => workspaceNav.select(true)}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M3 4h18v13H10l-5 4v-4H3ZM7 9h10M7 12h6"/></svg>
+              Chats
+            </button>
+          </nav>
+        )}
+        {workspaceNav?.chats && <div className="nf-list">{workspaceNav.list}</div>}
         {syncInfo && (
           <div className={`sync-status-bar ${syncInfo.daemonState === 'error' ? 'disconnected' : (syncInfo.isGitRepo && syncInfo.hasRemote ? 'connected' : 'disconnected')}`}>
             {syncInfo.daemonState === 'error' ? (
@@ -601,6 +631,7 @@ function Sidebar({
             <TreeNode
               key={node.path || node.name}
               node={node}
+              chatPaths={chatPaths}
               onSelect={onSelect}
               currentPath={currentPath}
               depth={0}
@@ -640,6 +671,7 @@ function Sidebar({
             <div className="sidebar-tree-refreshing" aria-hidden="true" />
           )}
         </div>
+        {workspaceNav?.agents && <button className="nf-den" onClick={workspaceNav.agents}><AgentDenIcon size={17} />Agent Den</button>}
         {(userInfo || onLogout) && (
           <UserFooter userInfo={userInfo} onLogout={onLogout} onAdminPanel={onAdminPanel} />
         )}

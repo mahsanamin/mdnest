@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback } from 'react';
+import { useState, useRef, useMemo, useCallback } from 'react';
 
 const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
 
@@ -8,9 +8,11 @@ export function isFileDrag(e) {
   return Array.from(e.dataTransfer?.types || []).includes('Files');
 }
 
-function TreeNode({ node, onSelect, currentPath, depth, onContextMenu, onDrop, expandedPaths, onToggleExpand, forceExpand, pickedFolder, onPickFolder, pageHandles, onDropFiles }) {
+function TreeNode({ node, chatPaths, onSelect, currentPath, depth, onContextMenu, onDrop, expandedPaths, onToggleExpand, forceExpand, pickedFolder, onPickFolder, pageHandles, onDropFiles }) {
   const isFolder = node.type === 'folder' || node.type === 'directory';
   const isActive = currentPath === node.path;
+  const chat = !isFolder && chatPaths?.has(node.path);
+  const menuNode = useMemo(() => chat ? { ...node, isChat: true } : node, [chat, node]);
   const longPressTimer = useRef(null);
   const touchMoved = useRef(false);
   const longPressFired = useRef(false);
@@ -39,8 +41,8 @@ function TreeNode({ node, onSelect, currentPath, depth, onContextMenu, onDrop, e
   const handleRightClick = useCallback((e) => {
     e.preventDefault();
     e.stopPropagation();
-    if (onContextMenu) onContextMenu(e.clientX, e.clientY, node);
-  }, [node, onContextMenu]);
+    if (onContextMenu) onContextMenu(e.clientX, e.clientY, menuNode);
+  }, [menuNode, onContextMenu]);
 
   const handleTouchStart = useCallback((e) => {
     // Stop the bubble so the parent .sidebar-tree's empty-area long-press
@@ -55,10 +57,10 @@ function TreeNode({ node, onSelect, currentPath, depth, onContextMenu, onDrop, e
       if (!touchMoved.current && onContextMenu) {
         longPressFired.current = true;
         const touch = e.touches[0];
-        onContextMenu(touch.clientX, touch.clientY, node);
+        onContextMenu(touch.clientX, touch.clientY, menuNode);
       }
     }, 500);
-  }, [node, onContextMenu]);
+  }, [menuNode, onContextMenu]);
 
   const handleTouchEnd = useCallback((e) => {
     if (longPressTimer.current) { clearTimeout(longPressTimer.current); longPressTimer.current = null; }
@@ -179,7 +181,7 @@ function TreeNode({ node, onSelect, currentPath, depth, onContextMenu, onDrop, e
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        title={name + (node.path ? '\n' + node.path : '')}
+        title={chat ? 'Open chat · ' + node.path + '\nRight-click or long-press to open as a note' : name + (node.path ? '\n' + node.path : '')}
       >
         {isFolder ? (
           hasChildren
@@ -188,8 +190,12 @@ function TreeNode({ node, onSelect, currentPath, depth, onContextMenu, onDrop, e
         ) : (
           <span className="tree-arrow-spacer" />
         )}
-        <span className={`tree-icon-svg ${isFolder ? (expanded ? 'folder-open' : (hasChildren ? 'folder-full' : 'folder-empty')) : (pageHandles && name.endsWith('.page.md') ? 'page' : 'file')}`} />
+        {chat ? <svg className="tree-icon-svg tree-chat-icon" viewBox="0 0 24 24" fill="none"
+          stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
+          <path d="M3 5a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H10l-5 4v-4H4a1 1 0 0 1-1-1Z M7 9h10M7 12h6" />
+        </svg> : <span className={`tree-icon-svg ${isFolder ? (expanded ? 'folder-open' : (hasChildren ? 'folder-full' : 'folder-empty')) : (pageHandles && name.endsWith('.page.md') ? 'page' : 'file')}`} />}
         <span className={`tree-label${isFolder && !hasChildren ? ' empty-folder' : ''}`}>{name}</span>
+        {chat && <span className="tree-chat-badge">Chat</span>}
       </div>
       {isFolder && expanded && node.children && (
         <div
@@ -202,6 +208,7 @@ function TreeNode({ node, onSelect, currentPath, depth, onContextMenu, onDrop, e
             <TreeNode
               key={child.path || child.name}
               node={child}
+              chatPaths={chatPaths}
               onSelect={onSelect}
               currentPath={currentPath}
               depth={depth + 1}

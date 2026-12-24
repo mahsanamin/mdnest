@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createNoteWithContent } from '../api.js';
 import { parsePastedNote, suggestCopyName, joinPath, localLinks, formatBytes, CLIPBOARD_MAX_BYTES } from '../transfer.js';
 
-// PasteModal — "Paste here": a new note from what is on the clipboard,
+// PasteModal — "Paste text as note": a new note from what is on the clipboard,
 // usually a note copied with "Copy file contents", possibly on a different
 // server. Plain text is accepted from anywhere.
 //
@@ -78,7 +78,7 @@ export default function PasteModal({ namespace, folder, onClose, onPasted }) {
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal moveto-modal" onClick={(e) => e.stopPropagation()} data-testid="paste-modal">
-        <h3>Paste here</h3>
+        <h3>Paste text as note</h3>
         <div className="moveto-source">
           Into: <code>{namespace}:{folder ? folder.replace(/^\/+/, '') : '/'}</code>
         </div>

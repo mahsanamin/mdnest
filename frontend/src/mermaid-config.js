@@ -227,8 +227,33 @@ export function fixMermaidTextColors(svgEl) {
     return null;
   }
 
+  // Sequence labels and their boxes are siblings. Climbing past the group
+  // can pick an unrelated participant or the stick figure above a name.
+  function sequenceInk(label) {
+    const selector = label.matches('.noteText') ? 'rect.note' : 'rect.actor';
+    const box = label.matches('.messageText, .actor-man') ? null : label.parentElement.querySelector(selector);
+    const fill = box && toRGBA(window.getComputedStyle(box).fill);
+    const alpha = fill?.[3] ?? 0;
+    const background = ground.map((v, i) => alpha ? fill[i] * alpha + v * (1 - alpha) : v);
+    const preferred = inkFor(brightnessOver(background, ground), activeTheme);
+    // The theme's inks can both miss AA on a mid-tone custom fill.
+    const luminance = rgb => [0.2126, 0.7152, 0.0722].reduce((total, weight, i) => {
+      const channel = rgb[i] / 255;
+      return total + weight * (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+    }, 0);
+    const bg = luminance(background) + 0.05;
+    const fg = luminance(toRGBA(preferred)) + 0.05;
+    if (Math.max(bg, fg) / Math.min(bg, fg) >= 4.5) return preferred;
+    return bg / 0.05 >= 4.5 ? 'black' : 'white';
+  }
+
   // SVG text/tspan use 'fill'
   svgEl.querySelectorAll('text, tspan').forEach((t) => {
+    const label = t.closest('text.actor, text.noteText, text.messageText');
+    if (label) {
+      t.style.setProperty('fill', sequenceInk(label), 'important');
+      return;
+    }
     const fill = getNodeFill(t);
     const b = getBrightness(fill);
     const color = inkFor(b, activeTheme);
