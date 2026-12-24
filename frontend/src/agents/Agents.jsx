@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { copyPlainText } from '../mermaid-text.js';
-import { listAgents, saveAgent, askAgent, askSelection, startAgentTest, readAgentTest, openAskChat } from './agentsApi.js';
+import { listAgents, saveAgent, askAgent, askSelection, selectionAudience, startAgentTest, readAgentTest, openAskChat } from './agentsApi.js';
 import { getTree } from '../api.js';
 import { agentNote, manualPrompt, agentCallView, agentTargets, agentStatusLine, knowledgeFolders, knowledgeOptions, splitKnowledge, joinKnowledge, addKnowledge, knowledgeWarning, searchesNotes, noteCount, plainReason, questionFor, CLAUDE_MODELS, claudeModelProblem, claudeModelWarning, serveCommand } from './agents.js';
 import { mascots, mascotStates } from './mascots/index.js';
 import { JOB_PRESETS, applyJob, jobById } from '../chatRoles.js';
 import { sanitizeSvg } from '../sanitize.js';
+import AgentDenIcon from '../components/AgentDenIcon.jsx';
 import './Agents.css';
 
 export { listAgents, askAgent };
@@ -175,13 +176,26 @@ export function AgentsSettings({ ns, serverAlias }) {
   </section>;
 }
 
-export function AskSelection({ ns, path, selection, heading, onBeforeAsk, onAsked, onClose }) {
+export function AskSelection({ ns, path, selection, heading, onBeforeAsk, onAsked, onClose, notesFirst = false }) {
   const [data, setData] = useState(null);
   const [handle, setHandle] = useState('');
   const [question, setQuestion] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const dialog = useRef(null);
+  const [audience, setAudience] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!notesFirst || !handle) return;
+    let active = true;
+    setAudience(null);
+    setError('');
+    selectionAudience(ns, path, handle).then((accounts) => {
+      if (active) setAudience({ ns, path, handle, accounts });
+    }).catch((e) => { if (active) setError(e.message); });
+    return () => { active = false; };
+  }, [ns, path, handle, notesFirst, attempt]);
+  const accounts = audience && audience.ns === ns && audience.path === path && audience.handle === handle ? audience.accounts : null;
   useEffect(() => {
     let active = true;
     listAgents(ns).then((value) => { if (active) { setData(value); setHandle(value.agents.find((a) => a.runnable)?.handle || ''); } }).catch((e) => { if (active) setError(e.message); });
@@ -200,24 +214,29 @@ export function AskSelection({ ns, path, selection, heading, onBeforeAsk, onAske
   const ask = async (e) => {
     e.preventDefault(); setBusy(true); setError('');
     try {
+      if (notesFirst && !accounts) return;
       await onBeforeAsk();
-      const result = await askSelection(ns, path, handle, selection, heading || '', question);
+      const result = await askSelection(ns, path, handle, selection, heading || '', question, notesFirst ? accounts : undefined);
       onAsked(result.chat);
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
   };
   return <div className="agents-backdrop"><section className="agents-dialog" role="dialog" aria-modal="true" aria-labelledby="ask-selection-title" tabIndex={-1} ref={dialog} onKeyDown={keyDown}>
-    <header><h2 id="ask-selection-title">Ask an agent</h2><button className="agents-btn" disabled={busy} onClick={onClose}>Close</button></header>
+    <header><h2 id="ask-selection-title">{notesFirst ? 'Ask privately' : 'Ask an agent'}</h2><button className="agents-btn" disabled={busy} onClick={onClose}>Close</button></header>
     <p className="agent-selection-source">{path}{heading ? ` (${heading})` : ''}</p>
     <pre className="agent-selection-quote">{selection}</pre>
-    <p>This opens your private ask-chat for this agent. A new Login chat also includes the connected runner accounts so they can answer. The selected text is shared in that chat.</p>
+    {notesFirst ? <>
+      <p>This sends the passage and your question to your private chat with this agent. No shared discussion is copied.</p>
+      {handle && <p role="status">{accounts ? (accounts.length ? `Runner accounts with access: ${accounts.map((u) => u.username).join(', ')}` : 'Only your account has access to this chat.') : !error && 'Checking access...'}</p>}
+      {error && handle && <button type="button" className="agents-btn" onClick={() => setAttempt((i) => i + 1)}>Check access again</button>}
+    </> : <p>This opens your private ask-chat for this agent. A new Login chat also includes the connected runner accounts so they can answer. The selected text is shared in that chat.</p>}
     {error && <p className="agents-error" role="alert">{error}</p>}
     {!data && !error && <p role="status">Loading agents...</p>}
     {data && <form onSubmit={ask}>
       <label>Agent<select value={handle} required disabled={busy} onChange={(e) => setHandle(e.target.value)}><option value="" disabled>Choose an agent</option>{data.agents.map((a) => <option key={a.handle} value={a.handle} disabled={!a.runnable}>@{a.handle} ({a.mode || 'off'}){a.runnable ? '' : `: ${plainReason(a.whyNot)}`}</option>)}</select></label>
       {!data.agents.some((a) => a.runnable) && <p>No agents are ready. Ask a workspace admin to enable one or connect its runner.</p>}
       <label>Question<textarea rows={4} required maxLength={8192} value={question} disabled={busy} onChange={(e) => setQuestion(e.target.value)} /></label>
-      <footer><button type="button" className="agents-btn" disabled={busy} onClick={onClose}>Cancel</button><button className="agents-btn agents-primary" disabled={busy || !handle || !question.trim()}>{busy ? 'Asking...' : 'Ask'}</button></footer>
+      <footer><button type="button" className="agents-btn" disabled={busy} onClick={onClose}>Cancel</button><button className="agents-btn agents-primary" disabled={busy || !handle || !question.trim() || (notesFirst && !accounts)}>{busy ? 'Asking...' : 'Ask'}</button></footer>
     </form>}
   </section></div>;
 }
@@ -333,6 +352,12 @@ export default function Agents({ ns, serverAlias, onClose, onSaved }) {
     dialog.current?.focus();
     return () => previous?.focus?.();
   }, []);
+  // Switching views replaces the triggering button. Keep Escape and Tab inside the dialog.
+  const editing = !!form;
+  useEffect(() => {
+    dialog.current?.focus();
+    if (dialog.current) dialog.current.scrollTop = 0;
+  }, [editing]);
   const dirty = !!form && agentNote(form) !== original;
   const open = (next) => { setForm(next); setOriginal(next ? agentNote(next) : ''); };
   const close = () => { if (!dirty || window.confirm('Discard the unsaved agent form?')) onClose(); };
@@ -366,8 +391,8 @@ export default function Agents({ ns, serverAlias, onClose, onSaved }) {
   const current = form?.path ? data?.agents.find((a) => a.path === form.path) : null;
   const codex = form?.cli === 'codex';
   const needsRunner = form?.mode === 'login' && data && (!data.runner?.connected || (codex && !data.runner.trusted));
-  return <div className="agents-backdrop"><section className="agents-dialog" role="dialog" aria-modal="true" aria-labelledby="agents-title" tabIndex={-1} ref={dialog} onKeyDown={keyDown}>
-    <header><div><h2 id="agents-title">Agent Den</h2><span className="agents-ns" data-testid="agents-namespace">Agents in {ns}</span></div><button className="agents-btn" onClick={close}>Close</button></header>
+  return <div className="agents-backdrop"><section className="agents-dialog den-dialog" role="dialog" aria-modal="true" aria-labelledby="agents-title" tabIndex={-1} ref={dialog} onKeyDown={keyDown}>
+    <header><div className="den-mark"><AgentDenIcon size={29} /></div><div className="den-heading"><h2 id="agents-title">Agent Den</h2><span className="agents-ns" data-testid="agents-namespace">Agents in {ns}</span></div><button className="agents-btn den-close" aria-label="Close" onClick={close}>×</button></header>
     {error && <p className="agents-error" role="alert">{error}</p>}
     {saved && !form && <p role="status">{saved}</p>}
     {!data && !error && <p role="status">Loading agents...</p>}
@@ -382,7 +407,7 @@ export default function Agents({ ns, serverAlias, onClose, onSaved }) {
         {(form.mode === 'openrouter' || searchesNotes(form)) && <ModelField key={`${form.path}|${form.mode}`} form={form} models={data?.models || []} onChange={(v) => field('model', v)} />}
         <div className="agents-field"><span>Knowledge folders</span><KnowledgePicker ns={ns} value={form.knowledge} searches={searchesNotes(form)} onChange={(v) => field('knowledge', v)} /><small id="agents-knowledge-help">The folders in this workspace the agent reads notes from, up to 5. It only uses notes the person asking can read.</small></div>
       </div>
-      <fieldset><legend>Mascot</legend><div className="agents-mascots">{mascotChoices.map((id) => <button type="button" key={id} aria-label={id} aria-pressed={form.mascot === id} title={id} onClick={() => field('mascot', id)}><Mascot id={id} size={32} /></button>)}</div><Mascot id={form.mascot} size={96} /></fieldset>
+      <fieldset className="den-mascots"><legend>Mascot</legend><div className="agents-mascots">{mascotChoices.map((id) => <button type="button" key={id} aria-label={id} aria-pressed={form.mascot === id} title={id} onClick={() => field('mascot', id)}><Mascot id={id} size={32} /></button>)}</div><Mascot id={form.mascot} size={96} /></fieldset>
       <JobPresets form={form} setForm={setForm} />
       <label>Job<textarea rows={8} value={form.prompt} onChange={(e) => field('prompt', e.target.value)} /></label>
       <label>Memory<textarea rows={4} value={form.memory} onChange={(e) => field('memory', e.target.value)} maxLength={8192} /></label>
@@ -395,11 +420,24 @@ export default function Agents({ ns, serverAlias, onClose, onSaved }) {
         {current && canTest(current) && <AgentTest key={current.etag} ns={ns} agent={current} disabled={dirty} onDone={load} />}
       </section>}
     </form> : <>
-      <p>Call an agent by mentioning its handle in a chat. It uses the caller's access.</p>
+      <p className="den-intro">Use <b>@</b> in a conversation to ask an available agent. It can only read notes you can access.</p>
       <ForwardedCredentials runner={data?.runner} /><TrustedRunner runner={data?.runner} />
-      <div className="agents-actions"><button className="agents-btn" onClick={load} disabled={busy}>Refresh</button>{data?.canManage && <button className="agents-btn agents-primary" disabled={busy} onClick={() => { open({ ...emptyAgent }); setSaved(''); }}>Create agent</button>}</div>
-      {data?.agents.length === 0 && <p>No agents in this workspace.{data.canManage ? ' Create one to get started.' : ' Ask a workspace admin to create one.'}</p>}
-      <div className="agents-list">{data?.agents.map((a) => <article key={a.path}><Mascot id={a.mascot} size={48} /><div><h3>{a.title}</h3><span>@{a.handle} · {a.mode || 'off'}</span><AgentState agent={a} />{data.canManage && canTest(a) && <AgentTest key={a.etag} ns={ns} agent={a} onDone={load} />}</div>{data.canManage && <button className="agents-btn" disabled={busy} onClick={() => edit(a)} aria-label={`Edit ${a.handle}`}>Edit</button>}</article>)}</div>
+      <div className="agents-actions">
+        <strong>Workspace agents{data && <span> {data.agents.length}</span>}</strong>
+        <button className="agents-btn" onClick={load} disabled={busy}>Refresh</button>{data?.canManage && <button className="agents-btn agents-primary" disabled={busy} onClick={() => { open({ ...emptyAgent }); setSaved(''); }}>Create agent</button>}</div>
+      {data?.agents.length === 0 && <div className="den-empty"><Mascot id="owl" size={64} /><p>No agents in this workspace.{data.canManage ? ' Create one to get started.' : ' Ask a workspace admin to create one.'}</p></div>}
+      <div className="agents-list">
+        {data?.agents.map(a => <article key={a.path}>
+          <Mascot id={a.mascot} size={52} />
+          <div>
+            <h3>{a.title || a.handle}</h3>
+            <span className="den-handle">@{a.handle}</span> <small>{a.mode || 'off'}</small>
+            <AgentState agent={a} />
+            {data.canManage && canTest(a) && <AgentTest key={a.etag} ns={ns} agent={a} onDone={load} />}
+          </div>
+          {data.canManage && <button className="agents-btn" disabled={busy} onClick={() => edit(a)} aria-label={`Edit ${a.handle}`}>Edit</button>}
+        </article>)}
+      </div>
     </>}
   </section></div>;
 }

@@ -70,6 +70,37 @@ async function openBase(page) {
   await expect(row.locator('.tree-icon-svg.folder-open')).toHaveCount(1);
 }
 
+test('tree Copy and Paste here work for files and folders and prevent overwrites', async ({ page }) => {
+  await login(page);
+  const dest = 'into-' + Date.now();
+  const src = 'from-' + Date.now();
+  const name = 'repeat-' + Date.now() + '.md';
+  await seed(page, SRC, base + '/' + name, '# one\n');
+  await seed(page, SRC, base + '/' + src + '/child.md', '# two\n');
+  await seed(page, SRC, base + '/' + dest + '/keep.md', '# keep\n');
+  await reloadTree(page);
+  await openBase(page);
+  const paste = page.getByRole('menuitem', { name: 'Paste here', exact: true });
+  await page.locator('.tree-row', { hasText: dest }).first().click({ button: 'right' });
+  await expect(paste).toBeDisabled({ timeout: 2000 });
+  await page.keyboard.press('Escape');
+  for (const [item, suffix, expected] of [[name, '', '# one'], [src, '/child.md', '# two']]) {
+    await openBase(page);
+    await menuOn(page, item, /^Copy$/);
+    await menuOn(page, dest, /^Paste here$/);
+    await expect(page.getByTestId('transfer-name')).toHaveValue(item);
+    await expect(page.getByTestId('transfer-check')).toContainText(dest + '/' + item);
+    await page.getByTestId('transfer-confirm').click();
+    await expect(page.getByTestId('transfer-modal')).toBeHidden();
+    expect((await api(page, 'GET', note(SRC, base + '/' + dest + '/' + item + suffix))).text).toContain(expected);
+    expect((await api(page, 'GET', note(SRC, base + '/' + item + suffix))).text).toContain(expected);
+  }
+  await openBase(page);
+  await menuOn(page, dest, /^Paste here$/);
+  await expect(page.getByTestId('transfer-check')).toContainText('already exists');
+  await expect(page.getByTestId('transfer-confirm')).toBeDisabled();
+});
+
 test.describe('download', () => {
   test('a file downloads as itself', async ({ page }) => {
     await login(page);
@@ -243,7 +274,7 @@ test.describe('copy file contents, paste here', () => {
     await api(page, 'POST', `/folder?ns=${SRC}&path=${dir}`);
     await reloadTree(page);
     await openBase(page);
-    await menuOn(page, sub, 'Paste here');
+    await menuOn(page, sub, 'Paste text as note…');
     await pasteInto(page, clip);
     // Plain text is named after its first heading; the name stays editable.
     await expect(page.getByTestId('paste-name')).toHaveValue('clipboard note.md');
@@ -256,7 +287,7 @@ test.describe('copy file contents, paste here', () => {
     // Again: the name is taken, so a "(copy)" name is offered, not applied.
     await reloadTree(page);
     await openBase(page);
-    await menuOn(page, sub, 'Paste here');
+    await menuOn(page, sub, 'Paste text as note…');
     await pasteInto(page, clip);
     await page.getByTestId('paste-name').fill(name);
     await page.getByTestId('paste-confirm').click();
@@ -274,7 +305,7 @@ test.describe('copy file contents, paste here', () => {
     await reloadTree(page);
     const root = page.locator('.tree-root-row').first();
     await root.click({ button: 'right' });
-    await page.locator('.context-menu-item', { hasText: 'Paste here' }).click();
+    await page.locator('.context-menu-item', { hasText: 'Paste text as note…' }).click();
     // Under a million characters, over a million UTF-8 bytes.
     const big = JSON.stringify({ mdnest: 'file/v1', name: 'big.md', content: 'ملاحظات '.repeat(80_000) });
     await pasteInto(page, big);

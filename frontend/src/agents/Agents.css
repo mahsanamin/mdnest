@@ -69,3 +69,66 @@
 .agent-runner-command { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .agent-runner-command code { min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 768px) { .agents-dialog { padding: 16px; } .agents-fields { grid-template-columns: 1fr; } .agents-dialog input, .agents-dialog select, .agents-dialog textarea { font-size: 16px; } }
+
+/* Keep the catalogue independent of the chat and selection dialogs. */
+.den-dialog {
+  box-sizing: border-box;
+  padding: clamp(16px, 3vw, 28px);
+  border-radius: 20px;
+  font-size: .9rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+.den-dialog > header {
+  padding: clamp(16px, 3vw, 28px);
+  margin: clamp(-28px, -3vw, -16px) clamp(-28px, -3vw, -16px) 20px;
+  border-bottom: 1px solid var(--border);
+  background: linear-gradient(110deg, var(--accent-wash), var(--surface));
+  flex-wrap: nowrap;
+}
+.den-mark { display: grid; place-items: center; width: 50px; height: 50px; color: var(--text-inverse); background: var(--accent); border-radius: 16px; }
+.den-heading { flex: 1; min-width: 0; }
+.den-heading h2 { font-size: 1.34rem; letter-spacing: -.03em; line-height: 1.2; }
+.den-heading span, .den-dialog .agent-status { font-size: .8rem; }
+.den-dialog .agents-btn { padding: 7px 13px; border-radius: 10px; font-weight: 550; min-height: 36px; }
+.den-dialog .den-close { font-size: 20px; padding: 0 10px; }
+.den-dialog .agents-primary:not(:disabled) { background: var(--accent); color: var(--text-inverse); border-color: transparent; }
+.den-dialog .agents-primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+.den-intro { color: var(--text-secondary); }
+.den-intro b, .den-handle, .den-dialog .agents-actions span { color: var(--accent); }
+.den-dialog .agents-actions { gap: 8px; margin-top: 24px; }
+.den-dialog .agents-actions strong { margin-right: auto; }
+.den-dialog .agents-list { margin-top: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+.den-dialog .agents-warning { margin: 12px 0 20px; border-radius: 8px; }
+.den-dialog .den-mascots { display: flex; gap: 18px; align-items: center; }
+.den-dialog .agents-mascots { margin: 0; flex: 1; }
+.den-dialog .agents-mascots button { width: 46px; height: 46px; border-radius: 12px; }
+.den-dialog .agents-list article, .den-empty {
+  background: var(--surface);
+  border-radius: 16px;
+  padding: 18px;
+  box-shadow: 0 3px 10px var(--shadow-color);
+}
+.den-dialog .agents-list article { align-items: flex-start; }
+.den-dialog .agents-list h3 { font-size: 1rem; }
+.den-empty { text-align: center; margin-top: 14px; padding-block: 32px; }
+.den-dialog .agent-mascot { background: var(--accent-wash); }
+.den-handle { font-size: .82rem; margin-right: 6px; font-weight: 550; }
+.den-dialog .agent-status { color: var(--text-secondary); }
+.den-dialog .agent-status::before { content: ""; display: inline-block; background: var(--accent); width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; }
+.den-dialog .agent-status[data-state=unavailable]::before { background: var(--warning); }
+.den-dialog fieldset { border-radius: 14px; padding: 16px; min-width: 0; }
+.den-dialog legend, .den-dialog form > label, .den-dialog .agents-fields label { font-weight: 550; }
+.den-dialog :is(input:not([type=checkbox]), select, textarea) { border-radius: 10px; font-weight: 400; }
+.den-dialog :is(input, select, textarea):focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.den-dialog footer { padding-top: 16px; border-top: 1px solid var(--border); }
+@media (max-width: 580px) {
+  .den-dialog .den-mascots > .agent-mascot { display: none; }
+  .den-dialog .agents-actions strong { width: 100%; }
+  .den-dialog .agents-actions { justify-content: flex-start; }
+  .den-dialog .agents-list article { gap: 10px; padding: 12px; flex-wrap: wrap; }
+  .den-dialog .agents-list article > div { flex-basis: 140px; }
+  .den-dialog .agents-btn { min-height: 42px; }
+  .den-dialog :is(input:not([type=checkbox]), select, textarea) { font-size: 16px; }
+}

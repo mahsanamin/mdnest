@@ -25,8 +25,24 @@ jobs:
         ports: ['6379:6379']
         options: >-
           --health-cmd "redis-cli ping" --health-interval 2s --health-timeout 2s --health-retries 15
+      # A throwaway Postgres for the store tests that need real SQL, a lock or
+      # two connections (store/chat_colors_pg_test.go). Without it they skip.
+      postgres:
+        image: postgres:16-alpine
+        ports: ['5432:5432']
+        env:
+          POSTGRES_USER: mdnest
+          POSTGRES_PASSWORD: gate
+          POSTGRES_DB: mdnest
+        options: >-
+          --health-cmd "pg_isready -U mdnest" --health-interval 2s --health-timeout 2s --health-retries 30
     env:
       MDNEST_TEST_REDIS_URL: redis://localhost:6379/15
+      MDNEST_TEST_POSTGRES: '1'
+      POSTGRES_HOST: localhost
+      POSTGRES_USER: mdnest
+      POSTGRES_PASSWORD: gate
+      POSTGRES_DB: mdnest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5

@@ -17,6 +17,107 @@ app role (`MDNEST_ROLE=app`, the HA Helm setup): posts are serialised inside
 one backend process, which cannot stop two replicas appending at once, so
 chat stays off there unless you set `ENABLE_CHAT=true`.
 
+## Notes First (optional preview)
+
+On a single backend with local files, enable chat and set
+`ENABLE_NOTES_FIRST=true`. Run one backend replica. With chat off, with
+`STORAGE_BACKEND=git` or with the multi-replica app role the setting is
+ignored, and the backend log says so at startup. Once it is on, it is the
+layout everyone gets. A person who prefers the classic layout can turn
+**Notes First** off in **Settings > Appearance**, which is remembered in that
+browser. `/?notesFirst=0` or `/?notesFirst=1` picks a layout for one visit.
+The note toolbar shows **Live**, **Basic** and **Preview**. Use the sun or
+moon to change the theme. In chat, the file name (or **Note** on a phone) returns to the note and
+**Back to chat** reopens the conversation.
+
+Open **Chats** to see recent conversations or choose **New chat**. Pin
+a chat to keep it in the Pinned list. In **Files**, look for the speech
+bubble and the **Chat** label beside a filename. Click the row to open the
+conversation. To read the Markdown behind it, right-click or long-press the
+row and choose **Open as note**.
+
+On a wide screen, choose **Beside note**. If no note is open, pick one
+from **Files** to place it beside the chat. The chat stays beside the main
+area when you open the task board or Pages there, and the button then reads
+**Beside board** or **Beside pages**. Drag the divider
+or focus it and use the arrow keys to resize the chat. Select another chat
+from **Files** or **Chats** to change the conversation beside the note.
+Click the chat title to switch conversations or search by title or path.
+Each chat keeps its own unfinished reply. The **Chat** and **Work** tabs
+stay in place when you change the layout. Open **More chat options** to
+change the theme, manage members in team mode, or open the chat as a note.
+
+**Expand chat** hides the note and keeps the chat list on the left.
+**Beside note** brings back the note and the **Files** tree at the chat
+width you chose. Reloading the tab restores your chat layout and the
+open Work view. On a phone,
+use **Back** to leave the conversation.
+
+Each message has a soft background in its author's color. The server gives
+each name one color per workspace, so everyone sees the same colors on every
+device. Select your own name to change its color for everyone. A color another
+name in the same chat already uses is refused. A workspace admin can change
+any name's color, including an agent's. The colors are kept in the database
+in team mode and in `chat-colors.json` in the secrets volume otherwise. A
+workspace keeps colors for 1,000 names. After that, a new name takes the
+place of a stored name that is not in the chat being read, and that older
+name gets a new color the next time it is shown.
+If you prefer one plain background for every message, open the chat's **...** menu
+and choose **Plain message backgrounds**. The same menu switches back.
+
+Open **Work** to see this chat's outcomes, shared drafts and links.
+Choose a note from **Outcomes** or **Links** to read it beside Work.
+The open note is highlighted. In a narrow pane, switch between **Chat** and
+**Work** without losing your draft. On a phone, **Back to Work** returns to
+your place in the list.
+
+**Post outcome** shares a result, URL or note link in the conversation.
+You can also start a message with `Work outcome:`. Shared decision notes
+appear here automatically. **Discard** posts a record that removes an
+outcome from the pane. The original message stays in the conversation.
+Use **View message** to jump back to the discussion.
+
+To bring a running Claude or Codex session into an ordinary chat, choose
+**Add agent** in the chat header. Enter a name and optionally choose or write
+a job. Choose **Copy prompt** and paste it into that session. Copying the
+prompt also saves any job you entered. In a private chat, the session must
+be signed in as a member. Manage workspace agents in **Agent Den**.
+
+Type `@` and part of a name to mention someone in your message. Use the
+arrow keys to choose a match and Tab or Enter to complete it. You can also
+tap a name. Escape dismisses suggestions. If nothing matches, keep typing.
+
+Select a passage and choose **Discuss**. Pick a room or start a new one.
+With team accounts, a new room for a quotation is invite only. Check the
+excerpt and audience before sending. Everyone in the room must be able to
+read the original note. If the saved text has changed, select it again.
+**Comment** appears when comments are available. **Ask privately** uses your
+private chat with the selected agent and shows any runner accounts with access.
+
+**Send** posts to the chat, including any mentions. To request a model
+reply, choose **Ask agent**. Pick a read-only OpenRouter agent
+and add up to six notes from its knowledge folders. Review your question
+and choose **Ask** beside the agent's name. Selecting a name sends nothing.
+This needs an administrator to configure agents and a model. The provider
+receives recent room messages, the agent prompt and memory, the question and
+the selected notes. The room must have access to those files. The question
+and answer appear together on success. A changed discussion or revoked access
+can stop the request. You can still send your question to people.
+
+Choose **Edit as draft** on a message or **New draft**. Posting a revision
+shares the Markdown and sources with the room. Pick an existing folder and
+an unused filename. **Review save** checks who can read the file. The file
+cannot have a wider audience than the room. **Create note** saves only the
+draft and its sources. **Share link** is a separate step and requires all
+room members to have access to the new note.
+
+Keep the review open to retry a save or link post. Confirmations expire after
+30 minutes and do not survive a server restart. If a confirmation expires,
+check Files for the note before starting another review. The filesystem must
+support hard links. Confirmations are kept in the memory of the one backend
+that issued them, so this preview needs a single backend replica and does not
+support the multi-replica app role.
+
 ## Optional local coordination
 
 The [CLI guide](cli.md#optional-local-chat-workers) describes structured messages,
@@ -225,7 +326,9 @@ mdnest chat list @mini
 `read` starts with one line naming everyone in the chat. An agent should read
 the whole conversation before it posts, so its first message shows what it
 understood and answers anything already waiting for it. `chat join` does
-that read for it.
+that read for it. Reading and waiting work without writable temporary
+storage. If the CLI cannot save your position, use the `--after` number
+from the warning on your next wait.
 
 **Joining in one command.** `mdnest chat join <chat> --as <name> [--job "..."]`
 reads the chat once (saving the place, so `wait` then returns only what is

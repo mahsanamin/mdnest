@@ -29,6 +29,7 @@ type contentRoutes struct {
 	search      *handlers.SearchHandler
 	tasks       *handlers.TaskHandler // nil unless the task board is on
 	team        http.Handler          // nil unless multi mode with Postgres grants
+	notesFirst  bool
 	chat        *handlers.ChatHandler // nil unless chat is on
 	sync        *handlers.SyncHandler
 	ws          *handlers.WSHandler // nil unless live collab is on
@@ -64,6 +65,24 @@ func registerContentRoutes(mux *http.ServeMux, c contentRoutes) {
 		mux.Handle("/api/agents/memory", auth(invalidateSearch(http.HandlerFunc(c.agents.HandleMemory))))
 		mux.Handle("/api/agents/ask-chat", auth(invalidateSearch(http.HandlerFunc(c.agents.HandleAskChat))))
 		mux.Handle("/api/agents/selection", auth(invalidateSearch(http.HandlerFunc(c.agents.HandleSelection))))
+	}
+
+	if c.notesFirst && c.chat != nil {
+		// Both actions can append to a room. The handlers check the source
+		// notes, destination and room audience separately.
+		register := func(pattern string, fn http.HandlerFunc) {
+			next := invalidateSearch(fn)
+			if perms != nil {
+				next = perms.RequireWrite(next)
+			}
+			mux.Handle("POST "+pattern, auth(next))
+		}
+		register("/api/chat/decision", c.chat.HandleDecision)
+		if c.agents != nil {
+			register("/api/agents/guide", c.agents.HandleGuide)
+			// Selecting a passage only needs read permission on its source.
+			mux.Handle("POST /api/agents/selection-audience", auth(http.HandlerFunc(c.agents.HandleSelection)))
+		}
 	}
 
 	// Deleting a page handle (or a folder of them) also deletes the page,
@@ -143,6 +162,9 @@ func registerContentRoutes(mux *http.ServeMux, c contentRoutes) {
 			mux.Handle("/api/chat/status", auth(perms.RequireWrite(http.HandlerFunc(c.chat.HandleStatus))))
 			mux.Handle("/api/chat/agents", auth(perms.RequireWrite(http.HandlerFunc(c.chat.HandleAgents))))
 			mux.Handle("/api/chat/stream", auth(perms.RequireRead(http.HandlerFunc(c.chat.HandleStream))))
+			// A name's color is display state, not note content: reading the
+			// chat is enough, and the handler checks who owns the name.
+			mux.Handle("/api/chat/colors", auth(perms.RequireRead(http.HandlerFunc(c.chat.HandleColors))))
 			mux.Handle("/api/chat/claim", auth(perms.RequireWrite(invalidateSearch(http.HandlerFunc(c.chat.HandleClaim)))))
 			mux.Handle("/api/chat/ack", auth(perms.RequireWrite(invalidateSearch(http.HandlerFunc(c.chat.HandleAck)))))
 			mux.Handle("/api/chat/stop", auth(perms.RequireWrite(invalidateSearch(http.HandlerFunc(c.chat.HandleStop)))))
@@ -189,6 +211,7 @@ func registerContentRoutes(mux *http.ServeMux, c contentRoutes) {
 			mux.Handle("/api/chat/status", auth(http.HandlerFunc(c.chat.HandleStatus)))
 			mux.Handle("/api/chat/agents", auth(http.HandlerFunc(c.chat.HandleAgents)))
 			mux.Handle("/api/chat/stream", auth(http.HandlerFunc(c.chat.HandleStream)))
+			mux.Handle("/api/chat/colors", auth(http.HandlerFunc(c.chat.HandleColors)))
 			mux.Handle("/api/chat/claim", auth(invalidateSearch(http.HandlerFunc(c.chat.HandleClaim))))
 			mux.Handle("/api/chat/ack", auth(invalidateSearch(http.HandlerFunc(c.chat.HandleAck))))
 			mux.Handle("/api/chat/stop", auth(invalidateSearch(http.HandlerFunc(c.chat.HandleStop))))

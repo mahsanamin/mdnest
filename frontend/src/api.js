@@ -652,7 +652,7 @@ export async function downloadItem(ns, path, signal) {
 }
 
 // createNoteWithContent creates a note (POST, never overwrites: 409 when the
-// path exists). Used by "Paste here".
+// path exists). Used by "Paste text as note".
 export async function createNoteWithContent(ns, path, content) {
   return requestStatus(`/note?ns=${encodeURIComponent(ns)}&path=${encodeURIComponent(path)}`, {
     method: 'POST',
@@ -1157,6 +1157,18 @@ export async function listChats(ns) {
 export async function getChat(ns, path, after = 0) {
   const res = await request(`/chat?ns=${encodeURIComponent(ns)}&path=${encodeURIComponent(path)}&after=${after}`);
   if (!res.ok) throw await chatError(res, 'Failed to load chat');
+  return res.json();
+}
+
+// Change the shared color of a name that posted in this chat. The server
+// refuses a color another name already has, and a name that is not yours.
+export async function setChatColor(ns, path, name, hue) {
+  const res = await request(`/chat/colors?ns=${encodeURIComponent(ns)}&path=${encodeURIComponent(path)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, hue: Math.round(hue) }),
+  });
+  if (!res.ok) throw await chatError(res, 'Failed to change the color');
   return res.json();
 }
 

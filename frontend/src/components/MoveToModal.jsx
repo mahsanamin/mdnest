@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getTree, getNamespacesDetail, transferItem } from '../api.js';
 import {
-  baseName, joinPath, isInvalidDestination, describeRefusal, newFolderError, transferSummary, isLargeTransfer,
+  baseName, suggestCopyName, joinPath, isInvalidDestination, describeRefusal, newFolderError, transferSummary, isLargeTransfer,
   filterFolders,
 } from '../transfer.js';
 
@@ -43,13 +43,17 @@ const DRY_RUN_DELAY_MS = 250;
 // dry run of POST /api/transfer before Confirm is enabled. A collision, a
 // missing right or an oversized folder therefore shows up while choosing, not
 // as a failure after confirming. The real call runs the same checks again.
-export default function MoveToModal({ mode = 'move', namespace, source, onClose, onDone }) {
+export default function MoveToModal({ mode = 'move', namespace, source, destination, onClose, onDone }) {
   const sourcePath = source?.path || '';
   const [namespaces, setNamespaces] = useState([namespace]);
-  const [destNs, setDestNs] = useState(namespace);
+  const [destNs, setDestNs] = useState(destination?.ns || namespace);
   const [tree, setTree] = useState(null);
-  const [selected, setSelected] = useState(null);
-  const [name, setName] = useState(baseName(sourcePath));
+  const [selected, setSelected] = useState(destination ? { path: '/' + destination.folder } : null);
+  const [name, setName] = useState(() => {
+    const filename = baseName(sourcePath);
+    return destination && destination.ns === namespace && joinPath(destination.folder, filename) === sourcePath
+      ? suggestCopyName(filename) : filename;
+  });
   const [check, setCheck] = useState({ state: 'idle' }); // idle | checking | ok | refused
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -64,6 +68,7 @@ export default function MoveToModal({ mode = 'move', namespace, source, onClose,
   const checkSeq = useRef(0);
 
   useEffect(() => {
+    if (destination) return;
     let cancelled = false;
     getNamespacesDetail()
       .then((list) => {
@@ -75,9 +80,10 @@ export default function MoveToModal({ mode = 'move', namespace, source, onClose,
       })
       .catch(() => { /* older server or offline: same-namespace only */ });
     return () => { cancelled = true; };
-  }, [namespace]);
+  }, [namespace, destination]);
 
   useEffect(() => {
+    if (destination) return;
     let cancelled = false;
     setTree(null);
     setSelected(null);
@@ -88,7 +94,7 @@ export default function MoveToModal({ mode = 'move', namespace, source, onClose,
       .then((t) => { if (!cancelled) setTree(t); })
       .catch((e) => { if (!cancelled) setError(e.message || 'Failed to load folders'); });
     return () => { cancelled = true; };
-  }, [destNs]);
+  }, [destNs, destination]);
 
   const destinations = useMemo(() => {
     if (!tree) return [];
@@ -133,7 +139,8 @@ export default function MoveToModal({ mode = 'move', namespace, source, onClose,
   };
 
   const trimmedName = name.trim();
-  const toPath = selected && trimmedName ? joinPath(selected.path, trimmedName) : '';
+  const invalidName = destination && /[\\/]/.test(trimmedName);
+  const toPath = selected && trimmedName && !invalidName ? joinPath(selected.path, trimmedName) : '';
 
   // Dry-run the current choice. A sequence number drops answers that arrive
   // after the user has already picked something else.
@@ -189,7 +196,7 @@ export default function MoveToModal({ mode = 'move', namespace, source, onClose,
   return (
     <div className="modal-backdrop" onClick={busy ? undefined : onClose}>
       <div className="modal moveto-modal" onClick={(e) => e.stopPropagation()} data-testid="transfer-modal">
-        <h3>{verb} to…</h3>
+        <h3>{destination ? 'Paste into ' + destNs + selected.path : verb + ' to…'}</h3>
         <div className="moveto-source">
           {mode === 'copy' ? 'Copying' : 'Moving'}: <code>{sourcePath}</code>
         </div>
@@ -210,7 +217,7 @@ export default function MoveToModal({ mode = 'move', namespace, source, onClose,
 
         {error && <div className="moveto-error">{error}</div>}
 
-        {!tree && !error && <div className="moveto-loading">Loading folders…</div>}
+        {!destination && !tree && !error && <div className="moveto-loading">Loading folders…</div>}
 
         {tree && (
           <input
@@ -308,7 +315,7 @@ export default function MoveToModal({ mode = 'move', namespace, source, onClose,
         </label>
 
         <div className={`moveto-check moveto-check-${check.state}`} role="status" data-testid="transfer-check">
-          {check.state === 'idle' && (selected ? 'Type a name.' : 'Choose a folder.')}
+          {check.state === 'idle' && (invalidName ? 'Use a name without slashes.' : selected ? 'Type a name.' : 'Choose a folder.')}
           {check.state === 'checking' && 'Checking…'}
           {check.state === 'ok' && !busy && (
             <>
@@ -337,7 +344,7 @@ export default function MoveToModal({ mode = 'move', namespace, source, onClose,
             disabled={busy || check.state !== 'ok'}
             data-testid="transfer-confirm"
           >
-            {busy ? `${verb === 'Copy' ? 'Copying' : 'Moving'}…` : `${verb} here`}
+            {busy ? verbing + '…' : destination ? 'Paste here' : verb + ' here'}
           </button>
         </div>
       </div>

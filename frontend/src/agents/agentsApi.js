@@ -12,8 +12,16 @@ export async function askAgent(ns, path, handle, question) {
   return res.json();
 }
 
-export async function askSelection(ns, path, handle, selection, heading, question) {
-  const res = await request(`/agents/selection?ns=${encodeURIComponent(ns)}&path=${encodeURIComponent(path)}&handle=${encodeURIComponent(handle)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ selection, heading, question }) });
+export async function selectionAudience(ns, path, handle) {
+  const query = new URLSearchParams({ ns, path, handle });
+  const res = await request(`/agents/selection-audience?${query}`, { method: 'POST' });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || !Array.isArray(body.accounts)) throw new Error(body.error || 'Could not check who can read this question.');
+  return body.accounts;
+}
+
+export async function askSelection(ns, path, handle, selection, heading, question, accounts) {
+  const res = await request(`/agents/selection?ns=${encodeURIComponent(ns)}&path=${encodeURIComponent(path)}&handle=${encodeURIComponent(handle)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ selection, heading, question, accounts }) });
   if (!res.ok) { const body = await res.json().catch(() => ({})); throw new Error(body.error || 'Could not ask about this selection.'); }
   return res.json();
 }

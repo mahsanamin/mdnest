@@ -132,6 +132,8 @@ test('on a fresh page, with no chat opened, the dialog buttons are styled', asyn
   expect(await look(dialog(page).getByRole('button', { name: 'Cancel', exact: true }))).toEqual(styled);
   expect(await look(dialog(page).getByRole('radio', { name: 'Coordinator' }))).toEqual(styled);
   await page.screenshot({ path: testInfo.outputPath('agent-den-buttons.png') });
+  await page.keyboard.press('Escape');
+  await expect(dialog(page)).toBeHidden();
 });
 
 test('switching workspace retargets the tooltip and the catalogue', async ({ page }) => {

@@ -406,9 +406,6 @@ function Preview({ content, currentPath, ns, onCheckboxToggle, pathIndex, onWiki
               if (svgEl) {
                 svgEl.removeAttribute('width');
                 svgEl.style.height = 'auto';
-                // Force readable text on all elements — mermaid sets inline styles
-                // based on node fill colors, often producing invisible text on dark mode
-                fixMermaidTextColors(svgEl);
               }
               // Add expand button instead of click-anywhere
               const expandBtn = document.createElement('button');
@@ -436,6 +433,8 @@ function Preview({ content, currentPath, ns, onCheckboxToggle, pathIndex, onWiki
               wrapper.appendChild(copyBtn);
               wrapper.appendChild(expandBtn);
               mEl.replaceWith(wrapper);
+              // The SVG must be attached before we can read computed box fills.
+              if (svgEl) fixMermaidTextColors(svgEl);
             }
           } catch (err) {
             if (!cancelled && mEl.parentNode) {

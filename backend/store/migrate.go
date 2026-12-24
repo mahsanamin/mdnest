@@ -393,6 +393,21 @@ var migrations = []struct {
 		name: "021_access_grant_labels",
 		sql:  `ALTER TABLE access_grants ADD COLUMN IF NOT EXISTS label TEXT NOT NULL DEFAULT '';`,
 	},
+	{
+		// One hue per name per workspace, handed out by the server so every
+		// device shows the same chat colors (store/chat_colors.go). Names are
+		// chat labels (accounts and agents), so there is no user foreign key.
+		name: "022_create_chat_colors",
+		sql: `
+			CREATE TABLE IF NOT EXISTS chat_colors (
+				namespace  TEXT NOT NULL,
+				name       TEXT NOT NULL,
+				hue        INTEGER NOT NULL CHECK (hue >= 0 AND hue < 360),
+				updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+				PRIMARY KEY (namespace, name)
+			);
+		`,
+	},
 }
 
 // Migrate runs all pending migrations. Safe to call on every startup.

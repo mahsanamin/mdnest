@@ -107,6 +107,12 @@ no prompts or provider keys. A counter-write failure refuses the call rather
 than silently bypassing the limit. Tests use fake local providers, never a real
 provider or key.
 
+With Notes First also on, a person can ask such an agent from a chat
+(`/api/agents/guide`). That request sends the question, excerpts of the notes
+the person picked, recent messages of that chat and the agent's prompt and
+memory to the same endpoint. It is sent only when the caller can read all of
+it and, in team mode, so can every reader of the chat. The same limits apply.
+
 Managed results accept one bounded JSON proposal, not tools or arbitrary file
 operations. Memory needs an explicit "Remember" request in the original question,
 can append only one fact to that agent's Memory section, and drops oldest whole
@@ -463,6 +469,9 @@ When mdnest is upgraded from a pre-v3.5.0 install, migration `007_namespace_admi
 | `/api/board` | read on `?path=` for GET; changing the namespace's columns needs write on the namespace root |
 | `/api/note/history`, `/api/note/at`, `/api/note/attribution`, `/api/comments` (all methods) | read on `?path=` |
 | `/api/folder`, `/api/upload` (plus the file actually written), `/api/chat/convert` | write on `?path=` |
+| `/api/chat/colors` | read on `?path=` (the chat); the handler then allows only the caller's own account name, or any name for an admin of that workspace |
+| `/api/chat/decision`, `/api/agents/guide` (optional, Notes First) | write on `?path=` (the chat); the handler then checks read on every source note and write on the destination, and compares who can read each of them with who can read the chat |
+| `/api/agents/selection-audience` (optional, Notes First) | read on `?path=` (the source note), in the handler, as for `/api/agents/selection` |
 | `/api/move` | write on both `from` and `to`; `from` also checks the private chats inside a folder |
 | `/api/files/<ns>/<path>` | read, in the handler |
 | `/api/search`, `/api/chat/gifs`, `/api/admin/sync-status` | namespace access, then **each result** read-checked |

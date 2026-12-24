@@ -324,6 +324,16 @@ if m chat new "$CHAT" "Smoke" >/dev/null 2>&1; then
   assert_succeeds "unseen read can acknowledge explicitly" -- m chat read "$CHAT" --as smoke-agent --unseen-only --type task --ack --json
   assert_eq "acknowledged filtered work disappears" '[]' "$(m chat read "$CHAT" --as smoke-agent --unseen-only --type task --json 2>/dev/null)"
 
+  # Header capture and poll errors must work in a read-only sandbox.
+  assert_contains "no temp: plain read" 'structured task' "$(TMPDIR=/dev/null m chat read "$CHAT" --as sandbox 2>&1)"
+  assert_contains "no temp: filtered read" 'structured task' "$(TMPDIR=/dev/null m chat read "$CHAT" --as sandbox --type task --unseen-only --json 2>&1)"
+  assert_contains "no temp: explicit ack" 'structured task' "$(TMPDIR=/dev/null m chat read "$CHAT" --as sandbox --type task --unseen-only --json --ack 2>&1)"
+  assert_eq "no temp: acknowledged messages stay seen" '[]' "$(TMPDIR=/dev/null m chat read "$CHAT" --as sandbox --type task --unseen-only --json 2>/dev/null)"
+  assert_contains "no temp: join" 'participants:' "$(TMPDIR=/dev/null m chat join "$CHAT" --as sandbox 2>&1)"
+  m chat post "$CHAT" "after sandbox join" --as human >/dev/null 2>&1
+  assert_contains "no temp: wait from saved cursor" 'after sandbox join' "$(TMPDIR=/dev/null m chat wait "$CHAT" --as sandbox --timeout 0 2>&1)"
+  assert_contains "no temp: empty wait" 'No new messages' "$(TMPDIR=/dev/null m chat wait "$CHAT" --as sandbox --timeout 0 2>&1)"
+
   # chat join: one command does the join steps and prints the chat rules, so
   # the pasted prompt can stay short and never go stale.
   echo "── chat join ──"

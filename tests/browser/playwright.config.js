@@ -29,6 +29,17 @@ export default defineConfig({
     // Grant clipboard access so the Settings copy-button test can use the
     // async Clipboard API (127.0.0.1 is a secure context) without a prompt.
     permissions: ['clipboard-read', 'clipboard-write'],
+    // Notes First is the default once the server turns it on, and this stack
+    // turns it on. Most specs cover the classic layout, which a person picks
+    // in Settings (kept in this key), so every context starts with that
+    // choice made. The Notes First specs open /?notesFirst=1, which wins.
+    storageState: {
+      cookies: [],
+      origins: [{
+        origin: new URL(process.env.MDNEST_BASE_URL || 'http://127.0.0.1:8080').origin,
+        localStorage: [{ name: 'mdnest_notes_first:null', value: '0' }],
+      }],
+    },
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',
     video: 'off',
