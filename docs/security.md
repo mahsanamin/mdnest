@@ -862,6 +862,7 @@ mdnest's backend reaches out to `api.github.com` once per hour to check whether 
 - **Failure mode.** Network errors are logged at info level and never block startup or any user-facing path.
 - **Opt-out.** Set `DISABLE_UPDATE_CHECK=true` in `mdnest.conf` for air-gapped or privacy-sensitive installs. The badge disappears and the goroutine never starts. Set `UPDATE_CHECK_REPO=<owner>/<repo>` to point at a fork instead of upstream.
 - **User IPs.** End-user browsers do not contact GitHub. The check happens server-side; the client only reads the cached result from `/api/config`.
+- **Links in the release notes dialog.** The dialog has two links, to the release on GitHub and to `https://mdnest.dev/whats-new`, which shows each release with screenshots. Neither site is contacted until a person clicks. The What's New link carries the running version after the `#` (`#from=4.8.18`), a part of the address browsers do not send, and both links open with `noreferrer`, so the site is not told the address of your install. An install that checks a fork for updates (`UPDATE_CHECK_REPO`) does not show the What's New link.
 
 ### Drawing fonts load from a public CDN *(browser side)*
 
