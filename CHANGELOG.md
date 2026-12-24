@@ -4,7 +4,67 @@ All notable changes to mdnest are documented here.
 
 ---
 
-## v4.8.20 (in progress)
+## v4.8.20: Notes First (optional preview), copy and paste in the file tree, and a quieter Live toolbar
+
+### Added
+
+- **Notes First** *(optional preview: `ENABLE_NOTES_FIRST`)*. A layout where
+  notes stay in front and a chat opens beside them or in the main area. It
+  needs chat on, local file storage and one backend. Anywhere else the setting
+  is ignored and the backend log says so at startup. Once the server turns it
+  on, it is the layout everyone gets. A person can switch back to the classic
+  layout in **Settings > Appearance**, which is remembered in that browser.
+  With the flag off, mdnest registers none of its routes and stores no name
+  colors. See [docs/chat.md](docs/chat.md).
+  - **A chat keeps its place.** It opens at full size or beside the main area,
+    and stays there when you switch notes, open Stickies, the task board or
+    Pages, pick another chat, or reload. The button that puts it beside is
+    always in the chat header on a wide screen.
+  - **Work pane.** A tab next to the chat for drafts and outcomes. A draft can
+    be saved as a new note and linked back in the chat.
+  - **Quote a passage** from a note into the chat. A quote or a saved note
+    never reaches more people than the chat does.
+  - **Name colors.** Messages have a soft background in the author's color.
+    The server hands out one color per name per workspace, so every browser
+    shows the same ones. You can change your own, and a workspace admin can
+    change any. **Plain message backgrounds** in the chat's **...** menu turns
+    the tint off. Multi-user mode keeps the colors in a new `chat_colors`
+    table, single-user mode in `chat-colors.json` in the secrets folder.
+  - **Ask an agent in a chat** *(also needs `ENABLE_AGENTS`)*. **Add agent**
+    is its own button, and `@` then Tab completes a normal mention. In
+    OpenRouter mode, excerpts of the picked notes are sent to the configured
+    provider.
+  - **One-row chat header**, and a quieter note toolbar: Rename and Delete
+    move into the **...** menu.
+- **Copy and paste in the file tree.** Right-click a file or folder and choose
+  **Copy**, then right-click a folder or the workspace root and choose
+  **Paste here**. Check the name and confirm.
+
+### Changed
+
+- **Paste here is now Paste text as note.** The menu entry that makes a new
+  note from the text on your clipboard has the new name. **Paste here** now
+  pastes a file or folder copied in the tree.
+- **Live editor toolbar.** The buttons are icons, two were renamed, and the
+  table tools show only while the caret is in a table.
+- **`mdnest chat read`, `chat wait` and `chat join` need curl 7.54.0 or
+  newer.** They now read the response headers in memory and no longer write
+  them to a temporary file.
+- **Agent Den has a new look** *(optional: `ENABLE_AGENTS`)*.
+
+### Fixed
+
+- **Switching from Live to Basic keeps your place.** The caret is carried over
+  when you placed one. Otherwise the reading position stays and the keyboard
+  is not taken.
+- **Mermaid sequence diagrams: labels are readable** in both themes.
+- **Agents: the job is saved when the browser refuses to copy the prompt**
+  *(optional: `ENABLE_AGENTS`)*. The panel then asks you to select the prompt
+  and copy it yourself.
+- **es-toolkit 1.54.0** (from 1.46.1), for the high advisory
+  GHSA-mc5p-3gj7-h877. Mermaid uses it to draw diagrams.
+- **parse5 8.1.1** (from 8.0.1), for the high advisory GHSA-wp8c-jm64-5g84.
+  Only the unit tests use it.
 
 ## v4.8.19: Workspace agents (optional preview), comments from the CLI and MCP, and a table of contents
 
