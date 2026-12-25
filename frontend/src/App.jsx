@@ -3240,6 +3240,18 @@ function App() {
     handleContextAction('delete-file', { path: currentPath, name });
   }, [currentPath, selectedNs, handleContextAction]);
 
+  // The room gets one function for its whole life. Its message list is
+  // memoized on it, so a new one per render re-rendered every message (parsed
+  // and sanitized again) on each keystroke in the note beside it. The function
+  // it calls, openLinkedNote, is set on the ref further down.
+  //
+  // NO HOOK BELOW THIS LINE. The returns that follow (sign-in, the admin
+  // panel) leave the component early, and a hook after them runs on some
+  // renders and not on others. React then throws away the whole app: v4.8.20
+  // opened a blank page for "Manage users & access" this way.
+  const openLinkedNoteRef = useRef(null);
+  const openLinkedNoteStable = useCallback((...args) => openLinkedNoteRef.current?.(...args), []);
+
   if (!authenticated) {
     // Render the Firebase flow only once the backend config has loaded so
     // we know which login component to mount. While appConfig is still
@@ -3331,12 +3343,7 @@ function App() {
       setBesideNote(true);
     } else returnToNote();
   };
-  // The room gets one function for its whole life. Its message list is
-  // memoized on it, so a new one per render re-rendered every message (parsed
-  // and sanitized again) on each keystroke in the note beside it.
-  const openLinkedNoteRef = useRef(openLinkedNote);
   openLinkedNoteRef.current = openLinkedNote;
-  const openLinkedNoteStable = useCallback((...args) => openLinkedNoteRef.current(...args), []);
   const workspaceChat = (list) => (
     <ChunkErrorBoundary label="chats" resetKey={selectedNs} onDismiss={list ? () => setChatList(false) : closeRoom}>
       <Suspense fallback={<div className="editor-loading">Loading chats...</div>}>
