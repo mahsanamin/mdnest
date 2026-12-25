@@ -241,7 +241,7 @@ done
 
 # Which end-to-end suites this run needs. ship takes all of them.
 BROWSER_PAT="^frontend/|^backend/|^mdnest$|^tests/browser/|^tests/e2e-browser\.sh$|$LIB"
-COLLAB_PAT="^frontend/src/(App\.jsx|sharedDoc|sharedText|sharedEligible|collab|echo-gate|frontMatter|caret|api\.js)|^frontend/src/components/(LiveEditor|live-editor|Editor\.jsx)|^backend/collab/|^backend/handlers/(notes|ws|config)|^backend/main\.go|^mdnest$|^tests/browser/(collab|presence|shared|cli-vs-typing|live-)|^tests/e2e-collab-multi\.sh$|$LIB"
+COLLAB_PAT="^frontend/src/(App\.jsx|sharedDoc|sharedText|sharedEligible|collab|echo-gate|frontMatter|caret|api\.js)|^frontend/src/components/(LiveEditor|live-editor|Editor\.jsx|Admin)|^backend/collab/|^backend/handlers/(notes|ws|config)|^backend/main\.go|^mdnest$|^tests/browser/(collab|presence|shared|cli-vs-typing|live-|admin-panel)|^tests/e2e-collab-multi\.sh$|$LIB"
 
 # Build the two images once. Every suite below finds them by the tree's hash
 # and skips its own build (tests/lib/e2e-images.sh).
