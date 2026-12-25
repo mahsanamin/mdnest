@@ -734,6 +734,25 @@ slide decks.
 
 ---
 
+## Features screen
+
+Open **Features** from the menu under your name at the bottom of the sidebar,
+from the **⋯** menu at the top right, or from the version details next to the
+version number. It lists what mdnest can do and shows, for each feature,
+whether it is on for this server, a short note on how to use it, and a link to
+its full guide.
+
+Features that the basic install does not turn on are labeled **Optional** or
+**Needs team setup**. For a feature that is off, the screen shows the line to
+set in `mdnest.conf` and a prompt you can copy and give to an AI session that
+can reach the server. Only the person who runs the server can turn a feature
+on. The web app cannot see whether the MCP server or git backup is set up, so
+those two show **Set up on the server** instead of on or off.
+
+The **What's new in mdnest** link at the top opens https://mdnest.dev/whats-new,
+which shows each release with screenshots. It is there on every version, not
+only when an update is available.
+
 ## Version Updates
 
 When the server is updated to a new version, active browser sessions will see a blue banner at the top:
