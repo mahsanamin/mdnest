@@ -15,6 +15,12 @@ const VERSION = /^v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)$/;
 // knows nothing about.
 export function whatsNewUrl(release, runningVersion) {
   if (!release || !UPSTREAM.test(release.url || '')) return '';
+  return whatsNewPageUrl(runningVersion);
+}
+
+// whatsNewPageUrl is the same page for the Features screen, which links to it
+// on every version, with or without a newer release on offer.
+export function whatsNewPageUrl(runningVersion) {
   const m = VERSION.exec(String(runningVersion || '').trim());
   return m ? `${WHATS_NEW}#from=${m[1]}` : WHATS_NEW;
 }

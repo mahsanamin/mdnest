@@ -38,6 +38,8 @@ const AskSelection = lazy(() => loadWithRetry(() => import('./agents/Agents.jsx'
 const PagesView = lazy(() => loadWithRetry(() => import('./components/Pages.jsx')).then((m) => ({ default: m.PagesView })));
 const PagesPanel = lazy(() => loadWithRetry(() => import('./components/Pages.jsx')).then((m) => ({ default: m.PagesPanel })));
 const PageView = lazy(() => loadWithRetry(() => import('./components/Pages.jsx')).then((m) => ({ default: m.PageView })));
+// The Features screen (account menu, ⋯ menu, version popover): loaded only when opened.
+const FeaturesScreen = lazy(() => loadWithRetry(() => import('./components/FeaturesScreen.jsx')));
 // The two buttons that move a chat between full screen and the side panel.
 // Defined here, not in ChatView, so the chat chunk stays free of App's
 // layout decisions: ChatView just renders whatever action it is handed.
@@ -785,6 +787,7 @@ function App() {
   // older than the running server, refresh the tab"). dismissedReleaseVer
   // hides the badge after the user has acknowledged a specific version.
   const [showReleaseNotes, setShowReleaseNotes] = useState(false);
+  const [showFeatures, setShowFeatures] = useState(false);
   const [showApprovals, setShowApprovals] = useState(false);
   const [dismissedReleaseVer, setDismissedReleaseVer] = useState(() => localStorage.getItem('mdnest_dismissed_release_version') || '');
   const [wsStatus, setWsStatus] = useState('disconnected'); // 'connected' | 'connecting' | 'disconnected'
@@ -3459,6 +3462,7 @@ function App() {
             : null
         }
         onShowReleaseNotes={() => setShowReleaseNotes(true)}
+        onShowFeatures={() => setShowFeatures(true)}
         revealNonce={revealNonce}
         revealPath={revealPath}
         width={sidebarWidth}
@@ -3492,6 +3496,7 @@ function App() {
           onToggleSidebar={() => setSidebarVisible((v) => !v)}
           onRevealInTree={() => { setChatList(false); revealInTree(); }}
           onChangePassword={() => setShowChangePassword(true)}
+          onShowFeatures={() => setShowFeatures(true)}
           onRename={canWriteCurrent && !pagesViewShown ? handleToolbarRename : null}
           onDelete={canWriteCurrent && !pagesViewShown ? handleToolbarDelete : null}
           viewMode={viewMode}
@@ -4042,6 +4047,13 @@ function App() {
           notifyState={notifyState}
           onEnableNotifications={enableNotifications}
         />
+      )}
+      {showFeatures && (
+        <ChunkErrorBoundary label="the Features screen" onDismiss={() => setShowFeatures(false)}>
+          <Suspense fallback={null}>
+            <FeaturesScreen config={appConfig} onClose={() => setShowFeatures(false)} />
+          </Suspense>
+        </ChunkErrorBoundary>
       )}
       {showReleaseNotes && appConfig?.latestRelease && (
         <ReleaseNotesModal
