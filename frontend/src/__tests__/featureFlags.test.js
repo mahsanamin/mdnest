@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { nextConfig, withSwitches } from '../featureFlags.js';
+import { nextConfig, withSwitches, offNotice } from '../featureFlags.js';
 
 describe('an open tab follows feature switches', () => {
   const cfg = { version: '1', authMode: 'multi', chat: true, latestRelease: { version: '2' } };
@@ -24,5 +24,14 @@ describe('an open tab follows feature switches', () => {
     const out = withSwitches(cfg, [{ key: 'chat', on: false }, { key: 'marp', on: true }]);
     expect(out).toEqual({ version: '1', authMode: 'multi', marp: true, latestRelease: { version: '2' } });
     expect(cfg.chat).toBe(true);
+  });
+
+  it('says which feature in use went off, and nothing about the others', () => {
+    const all = { chat: true, notesFirst: true, marp: true, taskBoard: true };
+    expect(offNotice(all, { ...all, marp: false }, { marp: true })).toBe('Slides was turned off for this server. Your notes are kept.');
+    expect(offNotice(all, { ...all, marp: false }, { taskBoard: true })).toBe('');
+    expect(offNotice(all, { marp: true }, { chat: true, notesFirst: true }))
+      .toBe('Chats and the Notes First layout were turned off for this server. Your notes are kept.');
+    expect(offNotice({}, all, { chat: true })).toBe('');
   });
 });

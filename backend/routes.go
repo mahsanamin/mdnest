@@ -53,8 +53,8 @@ func registerContentRoutes(mux *http.ServeMux, c contentRoutes) {
 		auth = func(next http.Handler) http.Handler { return c.auth(perms.Attach(next)) }
 	}
 
-	// when answers 404, exactly as for a route that does not exist, while none
-	// of the named features is on. It is asked on every request, and before
+	// when answers 404, naming the feature that is off (handlers.FeatureOff),
+	// while none of the named features is on. It is asked on every request, and before
 	// auth, so a feature that is off has no surface at all.
 	when := func(next http.Handler, keys ...string) http.Handler {
 		if c.features == nil {
@@ -67,7 +67,7 @@ func registerContentRoutes(mux *http.ServeMux, c contentRoutes) {
 					return
 				}
 			}
-			http.NotFound(w, r)
+			handlers.FeatureOff(w, keys[0])
 		})
 	}
 

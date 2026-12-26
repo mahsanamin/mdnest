@@ -50,7 +50,7 @@ function makeLaneCollision(livePointer) {
 // data — the notes themselves — so a change in one is reflected in the other.
 // focusFolder ({ path, n }) comes from the tree: a folder path shows that
 // folder's tasks, '' the whole workspace; `n` makes a repeated pick count.
-export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPath, currentUser, refreshSignal, focusNote = null, focusFolder = null, milestoneRoute = null, onMilestoneRoute, onOpenWorkspaceMilestone }) {
+export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPath, currentUser, refreshSignal, focusNote = null, focusFolder = null, milestoneRoute = null, onMilestoneRoute, onOpenWorkspaceMilestone, boardOff = false, onUnsaved }) {
   const [board, setBoard] = useState(null);
   // Each workspace's own board, on the all-workspaces view (milestones by workspace).
   const [boards, setBoards] = useState(null);
@@ -884,6 +884,8 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
             scopeHint={effectiveScope === 'folder' ? `Counting the tasks in 📁 ${folder}` : effectiveScope === 'note' ? `Counting the tasks in ${currentPath}` : ''}
             groups={isGlobal ? workspaceGroups(boards, tasks) : null}
             onOpenWorkspaceMilestone={openWorkspaceMilestone}
+            boardOff={boardOff}
+            onUnsaved={onUnsaved}
           />
           {detailTask && (
             <div className="tb-ms-detail">
@@ -904,6 +906,8 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
                 onSave={handleDetailSave}
                 onCancel={() => setDetailAt(null)}
                 onOpenNote={onOpenNote}
+                boardOff={boardOff}
+                onUnsaved={onUnsaved}
               />
             </div>
           )}
@@ -1034,6 +1038,8 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
       {editingColumns && (
         <BoardColumnsEditor
           board={board}
+          boardOff={boardOff}
+          onUnsaved={onUnsaved}
           onCancel={() => setEditingColumns(false)}
           onSave={async (next) => {
             try {
@@ -1060,6 +1066,8 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
           taskTitles={taskTitles}
           taskRefs={taskRefs}
           onSave={handleEditorSave}
+          boardOff={boardOff}
+          onUnsaved={onUnsaved}
           onCancel={() => setEditorOpen(false)}
         />
       )}

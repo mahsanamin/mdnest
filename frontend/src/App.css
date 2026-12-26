@@ -8210,6 +8210,20 @@ body.sidebar-resizing iframe {
   .toolbar--nf .toolbar-more-menu :is(.more-panel-pages, .more-panel-stickies) { display: flex; }
 }
 
+/* Shown in place of a view whose feature was switched off (Features screen). */
+.feature-off {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  text-align: center;
+  color: var(--text);
+}
+.feature-off span { max-width: 46ch; color: var(--text-2); line-height: 1.5; }
+
 /* Unread mentions of you on the Chats buttons (T-080). */
 .mention-badge {
   display: inline-flex;

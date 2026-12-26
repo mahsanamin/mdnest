@@ -92,7 +92,7 @@ import { titleWithCount } from './approvals.js';
 import CollabClient from './collab.js';
 import { normalizeBoard } from './stickies.js';
 import { isMarpDoc, effectiveEditorMode } from './marp.js';
-import { nextConfig, withSwitches } from './featureFlags.js';
+import { nextConfig, offNotice, withSwitches } from './featureFlags.js';
 import { isTaskListPath, isTaskOnlyDoc } from './taskList.js';
 import { focusNewNote } from './focusNewNote.js';
 import { NEW_ITEMS, newItemPath, renamedTo, nodeAt, takenMessage } from './itemNames.js';
@@ -142,6 +142,7 @@ import { movedText, noteOpenError, workspaceLinkError } from './noteErrors.js';
 import { parseDockedChats, serializeDockedChats, withDockedChat, withoutChat } from './dockedChats.js';
 import { createEchoGate } from './echo-gate.js';
 import { broadcastTabMessage, onTabMessage } from './tab-sync.js';
+import { clearMarpThemeCache } from './marpThemes.js';
 import { initFirebase, signOutFirebase } from './firebase-config.js';
 import {
   resolveTheme,
@@ -525,6 +526,9 @@ function App() {
   // close over a stale value.
   const stickiesLoadRef = useRef('loading');
   const [showTaskBoard, setShowTaskBoard] = useState(false);
+  // A form on the board holds something typed: the board then stays on screen
+  // when Task board is switched off, until that form is closed.
+  const [boardUnsaved, setBoardUnsaved] = useState(false);
   // The note the automatic task-list view was decided for, and whether the
   // board showing was opened by it (then a prose note opened next closes it).
   const autoViewFor = useRef(null);
@@ -1234,6 +1238,43 @@ function App() {
     document.title = titleWithCount(alias ? `mdnest (${alias})` : 'mdnest', approvals.length + notices.length + mentions);
   }, [appConfig?.serverAlias, approvals.length, notices.length, mentions]);
 
+  // The switchable features on this person's screen now (set further down,
+  // where the views are known), and whether to explain a new layout.
+  const featuresInUse = useRef({});
+  const layoutTurnedOn = useRef(false);
+
+  // followConfig takes a new /api/config answer into an open tab. `own`: this
+  // tab flipped the switch, so nothing needs explaining.
+  const appConfigRef = useRef(null);
+  appConfigRef.current = appConfig;
+  const followConfig = useCallback(async (cfg, own = false) => {
+    let next = nextConfig(appConfigRef.current, cfg);
+    if (next === appConfigRef.current) return;
+    if (appConfigRef.current?.excalidraw && !next.excalidraw) {
+      // The drawing canvas is about to close, and it drops what its debounce
+      // still holds. Save that first, as opening another note does, then hand
+      // over what was drawn while saving: the autosave takes it from there.
+      try { await flushPendingSave(); } catch { /* the save reports itself */ }
+      editorFlushRef.current?.();
+      next = nextConfig(appConfigRef.current, cfg);
+    }
+    // An open deck asks for the shared slide themes again.
+    if (!!appConfigRef.current?.marpThemes !== !!next.marpThemes) clearMarpThemeCache();
+    if (!own) {
+      const text = offNotice(appConfigRef.current, next, featuresInUse.current);
+      if (text) setNotice({ kind: 'info', text });
+      layoutTurnedOn.current = !appConfigRef.current?.notesFirst && !!next.notesFirst;
+    }
+    setAppConfig(next);
+  }, [flushPendingSave]);
+  useEffect(() => {
+    if (notesFirst && layoutTurnedOn.current) {
+      setNotice({ kind: 'info', text: 'The Notes First layout was turned on for this server. You can go back to the classic layout in Settings.' });
+    }
+    // Also when this person keeps the classic layout: nothing changed for them.
+    layoutTurnedOn.current = false;
+  }, [notesFirst, appConfig]);
+
   // Version check: poll /api/config every 60s, compare server version vs build version.
   // The same poll is how an open tab learns about a newer GitHub release and
   // about a feature a superadmin switched (Features screen): nextConfig keeps
@@ -1248,32 +1289,32 @@ function App() {
         if (cfg.version && cfg.version !== buildVersion) {
           setUpdateAvailable({ current: buildVersion, latest: cfg.version });
         }
-        setAppConfig((prev) => nextConfig(prev, cfg));
+        await followConfig(cfg);
       } catch {}
     };
     const interval = setInterval(check, 60000);
     // Also check once after 5s (catches updates during active sessions)
     const initial = setTimeout(check, 5000);
     return () => { clearInterval(interval); clearTimeout(initial); };
-  }, []);
+  }, [followConfig]);
 
-  // A feature turned off while its view is open: go back to the note.
+  // A feature turned off while its view is open: go back to the note. Chats
+  // stays where it is and says so (ChatsOff), since the chat is not gone.
   useEffect(() => {
     if (!appConfig) return;
-    if (!taskBoardEnabled) setShowTaskBoard(false);
-    if (!chatEnabled) setChatsOpen(false);
-  }, [appConfig, taskBoardEnabled, chatEnabled]);
+    if (!taskBoardEnabled && !boardUnsaved) setShowTaskBoard(false);
+  }, [appConfig, taskBoardEnabled, boardUnsaved]);
 
   // After the Features screen read or flipped the switches: use the answer at
   // once. After a flip, ask for the config again for what comes with a feature
   // (the drawing libraries).
   const applySwitches = useCallback((features, flipped) => {
-    setAppConfig((prev) => nextConfig(prev, withSwitches(prev, features)));
+    followConfig(withSwitches(appConfigRef.current, features), true);
     if (!flipped) return;
     fetchConfig().then((cfg) => {
-      if (cfg?.version) setAppConfig(withSwitches(cfg, features));
+      if (cfg?.version) followConfig(withSwitches(cfg, features), true);
     }).catch(() => {});
-  }, []);
+  }, [followConfig]);
 
   // Handle a file-changed broadcast. Extracted from the collab switch so the
   // echo gate can replay deferred messages through the exact same logic once
@@ -1950,8 +1991,9 @@ function App() {
       setHash(null, null, true);
       return;
     }
-    // Same rule as the board: until config loads, keep a chats deep link.
-    if (chatsOpen && (!appConfig || chatEnabled)) {
+    // Kept while Chats is off too: the screen says so, and the link still
+    // names the chat when it is on again.
+    if (chatsOpen) {
       writeRoute(formatRoute({ chats: true, chat: openChat }));
       return;
     }
@@ -1960,7 +2002,7 @@ function App() {
       // enabled; keep the board route rather than rewriting a deep link away.
       setHash(selectedNs, currentPath, false, showTaskBoard && (!appConfig || taskBoardEnabled), showTaskBoard ? boardMilestone : null);
     }
-  }, [selectedNs, currentPath, sidePanel, showTaskBoard, boardMilestone, appConfig, taskBoardEnabled, chatsOpen, openChat, chatEnabled]);
+  }, [selectedNs, currentPath, sidePanel, showTaskBoard, boardMilestone, appConfig, taskBoardEnabled, chatsOpen, openChat]);
 
   // Handle browser back/forward
   useEffect(() => {
@@ -2411,6 +2453,13 @@ function App() {
   // is not shown, so the same chat is never mounted, and polled, twice.
   const chatCanDock = chatEnabled && !isMobile && canDockChat(viewportWidth, sidebarWidth);
   const chatDocked = !notesFirst && sidePanel === 'chat' && chatCanDock && !chatsOpen;
+  featuresInUse.current = {
+    chat: chatDocked || roomShown, // full-screen chats say it themselves
+    notesFirst,
+    taskBoard: showTaskBoard && !boardUnsaved, // a form with typed text says it itself
+    marp: marpActive && !showTaskBoard && !chatsOpen,
+    excalidraw: isDrawingDoc && !showTaskBoard && !chatsOpen,
+  };
   // The Pages tab (HTML pages on): a compact list beside the note. A Pages
   // tab remembered from before pages were turned off shows Stickies.
   const pagesDocked = sidePanel === 'pages' && pagesEnabled && !!selectedNs;
@@ -4085,7 +4134,16 @@ function App() {
               />
             </Suspense>
             </ChunkErrorBoundary>
-          ) : showTaskBoard && taskBoardEnabled && selectedNs ? (
+          ) : chatsOpen && appConfig && !chatEnabled ? (
+            <div className="feature-off" role="status" data-testid="chats-off">
+              <strong>Chats is turned off on this server.</strong>
+              <span>
+                Nothing was deleted: {openChat ? 'this chat is' : 'your chats are'} kept and will be back here when Chats is on again.
+                {' '}{isMulti ? 'A superadmin' : 'You'} can turn it on from the Features screen.
+              </span>
+              <button className="modal-btn" onClick={leaveChats}>Back to notes</button>
+            </div>
+          ) : showTaskBoard && (taskBoardEnabled || boardUnsaved) && selectedNs ? (
             <ChunkErrorBoundary
               label="the task board"
               resetKey={selectedNs}
@@ -4106,6 +4164,8 @@ function App() {
                 milestoneRoute={boardMilestone}
                 onMilestoneRoute={setBoardMilestone}
                 onOpenWorkspaceMilestone={(n, id) => { handleSelectNs(n); setBoardMilestone(id); }}
+                boardOff={!taskBoardEnabled}
+                onUnsaved={setBoardUnsaved}
               />
             </Suspense>
             </ChunkErrorBoundary>

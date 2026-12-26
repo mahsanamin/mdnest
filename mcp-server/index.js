@@ -1456,6 +1456,12 @@ if (features.chat) server.tool(
     try {
       for (;;) {
         const res = await api(`/api/chat?${chatQS(namespace, path)}&after=${after}&format=text${extra}`);
+        // Chats switched off by a superadmin: the chat is kept, so keep
+        // waiting for it instead of sending the agent away.
+        if (res.status === 404 && (await res.clone().json().catch(() => null))?.featureOff) {
+          if (Date.now() < deadline) { await new Promise((r) => setTimeout(r, 3000)); continue; }
+          return { content: [{ type: "text", text: "Chats is turned off on this server for now. The chat is kept and you are still in it. Call wait_chat again to keep waiting." }] };
+        }
         // Deleted, moved, or this account was removed while waiting: say so,
         // so the agent stops instead of calling wait_chat on nothing.
         if (res.status === 404 || res.status === 403) {

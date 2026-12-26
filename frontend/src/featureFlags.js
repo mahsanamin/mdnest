@@ -27,3 +27,19 @@ export function withSwitches(cfg, features) {
   }
   return out;
 }
+
+// What people call each feature, for the line below.
+const NAMES = {
+  chat: 'Chats', notesFirst: 'The Notes First layout', taskBoard: 'Task board', marp: 'Slides', excalidraw: 'Drawings',
+};
+
+// offNotice is the line an open tab shows when somebody else turned off a
+// feature this person is using right now. `using` names those features. ''
+// when there is nothing to say.
+export function offNotice(prev, next, using) {
+  const gone = Object.keys(NAMES).filter((k) => prev?.[k] && !next?.[k] && using?.[k]).map((k) => NAMES[k]);
+  if (!gone.length) return '';
+  const names = gone.map((n, i) => (i ? n.replace(/^The /, 'the ') : n));
+  const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
+  return `${list} ${gone.length > 1 ? 'were' : 'was'} turned off for this server. Your notes are kept.`;
+}
