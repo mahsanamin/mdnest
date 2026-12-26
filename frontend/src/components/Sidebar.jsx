@@ -107,6 +107,7 @@ function Sidebar({
   serverBuildTime,
   updateAvailableVersion,
   onShowReleaseNotes,
+  onShowFeatures,
   revealNonce,
   // What a reveal shows: this path, or the open note when null (the Pages
   // view reveals a page's handle without opening it).
@@ -673,7 +674,7 @@ function Sidebar({
         </div>
         {workspaceNav?.agents && <button className="nf-den" onClick={workspaceNav.agents}><AgentDenIcon size={17} />Agent Den</button>}
         {(userInfo || onLogout) && (
-          <UserFooter userInfo={userInfo} onLogout={onLogout} onAdminPanel={onAdminPanel} />
+          <UserFooter userInfo={userInfo} onLogout={onLogout} onAdminPanel={onAdminPanel} onFeatures={onShowFeatures} />
         )}
         <div className="sidebar-server-info" ref={versionInfoRef}>
           <span className="sidebar-host" title={window.location.host}>{window.location.host}</span>
@@ -695,7 +696,23 @@ function Sidebar({
           )}
           {showVersionInfo && (
             <div className="version-info-popover" role="dialog" aria-label="Build details">
-              <div className="version-info-row"><span>Version</span><strong>v{serverVersion}</strong></div>
+              <div className="version-info-row">
+                <span>Version</span>
+                <span className="version-info-value">
+                  <strong>v{serverVersion}</strong>
+                  {onShowFeatures && (
+                    <button
+                      type="button"
+                      className="version-info-features"
+                      data-testid="version-features"
+                      title="Every feature, whether it is on here, and what's new"
+                      onClick={() => { setShowVersionInfo(false); onShowFeatures(); }}
+                    >
+                      Features
+                    </button>
+                  )}
+                </span>
+              </div>
               {serverCommit && serverCommit !== 'dev' && (
                 <div className="version-info-row">
                   <span>Commit</span>
@@ -756,7 +773,7 @@ function Sidebar({
   );
 }
 
-function UserFooter({ userInfo, onLogout, onAdminPanel }) {
+function UserFooter({ userInfo, onLogout, onAdminPanel, onFeatures }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
   const menuRef = useRef(null);
@@ -815,6 +832,12 @@ function UserFooter({ userInfo, onLogout, onAdminPanel }) {
       </div>
       {menuOpen && (
         <div className="user-menu">
+          {onFeatures && (
+            <div className="user-menu-item" data-testid="menu-features" onClick={() => { setMenuOpen(false); onFeatures(); }}>
+              <span className="user-menu-icon">&#9733;</span>
+              Features
+            </div>
+          )}
           {onAdminPanel && (
             <div className="user-menu-item" onClick={() => { setMenuOpen(false); onAdminPanel(); }}>
               <span className="user-menu-icon">&#9881;</span>

@@ -581,6 +581,23 @@
 .version-info-row a:hover {
   text-decoration: underline;
 }
+.version-info-row > .version-info-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+}
+.version-info-features {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+.version-info-features:hover {
+  text-decoration: underline;
+}
 
 .sidebar-resize-handle {
   position: absolute;
