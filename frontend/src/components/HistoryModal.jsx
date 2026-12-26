@@ -235,10 +235,11 @@ export default function HistoryModal({
           </div>
         )}
 
-        <div className="admin-form-row" style={{ justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>
-          <button type="button" onClick={onClose} disabled={restoring}>Done</button>
+        <div className="modal-actions">
+          <button type="button" className="modal-btn" onClick={onClose} disabled={restoring}>Done</button>
           <button
             type="button"
+            className="modal-btn-primary"
             onClick={handleRestore}
             disabled={!selected || !canWrite || restoring}
             title={!canWrite ? 'You have read-only access to this file' : ''}
