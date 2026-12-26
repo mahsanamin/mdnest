@@ -7478,24 +7478,6 @@ pre:hover .code-copy-btn {
   }
 }
 
-/* Notes First: a quiet bar. The open note's own actions (show in tree,
-   reload, rename, delete) live in the ⋯ menu at every width, so the bar is
-   the note's name, its mode, and the panels. Board, Pages and Stickies keep
-   their icons; the name is in the tooltip and the aria-label. */
-.toolbar--nf .toolbar-path .toolbar-inline-reveal,
-.toolbar--nf .toolbar-path .toolbar-inline-refresh,
-.toolbar--nf .toolbar-path-actions { display: none; }
-.toolbar--nf .toolbar-more-menu .more-file { display: flex; }
-@media (min-width: 769px) {
-  /* Nothing sits above the file actions in the desktop menu. */
-  .toolbar--nf .toolbar-more-menu .toolbar-more-sep.more-file { display: none; }
-}
-.toolbar--nf .toolbar-more-menu .more-file ~ .toolbar-more-sep.more-phone { display: block; }
-.toolbar--nf .toolbar-view-board > span,
-.toolbar--nf .toolbar-panel-pages > .toolbar-panel-label,
-.toolbar--nf .toolbar-panel-stickies > .toolbar-panel-label { display: none; }
-.toolbar--nf .toolbar-view-board { padding: 4px 8px; }
-
 /* Notes First: the chat beside a note appears at once, so the note must give
    way at once too. Animating the margin squeezed the note into a thin column
    for a moment when the chat replaced Stickies. */
@@ -7973,7 +7955,7 @@ body.sidebar-resizing iframe {
   background: var(--surface-2);
 }
 .nf-tabs { margin: 12px; }
-.nf-tabs button, .nf-actions button, .nf-den, .nf-back {
+.nf-tabs button, .nf-actions button, .nf-den {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -8037,12 +8019,7 @@ body.sidebar-resizing iframe {
 .nf-welcome .chat-btn { padding: 10px 18px; border-radius: 8px; }
 .nf-den { justify-content: flex-start; margin: 6px 10px; }
 
-.toolbar .nf-back { white-space: nowrap; }
-@container toolbar (max-width: 430px) {
-  .toolbar .nf-back { padding-inline: 4px; gap: 3px; }
-  .toolbar .nf-back + .toolbar-panel-group .toolbar-panel-chats { display: none; }
-}
-.nf-back, .nf-actions button:hover, .nf-den:hover, .nf-tabs button:hover {
+.nf-actions button:hover, .nf-den:hover, .nf-tabs button:hover {
   background: var(--accent-wash);
   color: var(--accent);
 }
@@ -8058,7 +8035,6 @@ body.sidebar-resizing iframe {
 .nf-setting { display: flex; align-items: flex-start; gap: 8px; margin: var(--space-2) 0; font-size: 0.85rem; color: var(--text); cursor: pointer; }
 .nf-setting input { margin-top: 3px; }
 .nf-setting-hint { display: block; margin: 2px 0 0; }
-.notes-first .toolbar-more-menu button.more-view { display: flex; }
 @media (max-width: 768px) {
   .nf-actions button { padding: 10px 7px; }
   .nf-tabs button { min-height: 40px; }
@@ -8067,11 +8043,6 @@ body.sidebar-resizing iframe {
 .notes-first .main[hidden] ~ .nf-room { flex: 1; }
 .notes-first .download-bar { z-index: 8500; }
 .nf-sidebar-back { display: none; }
-.notes-first .toolbar-den-btn { display: none; }
-.notes-first .toolbar .toolbar-panel-chats {
-  color: var(--accent);
-  background: var(--accent-wash);
-}
 @media (max-width: 768px) {
   .nf-sidebar-back {
     display: block;
@@ -8098,7 +8069,8 @@ body.sidebar-resizing iframe {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 56px;
+  box-sizing: border-box;
+  min-height: var(--bar-height);
   padding-inline: 20px;
   border-bottom: 1px solid var(--border);
   font-size: 14px;
@@ -8124,37 +8096,7 @@ body.sidebar-resizing iframe {
   --border: color-mix(in srgb, var(--border-strong) 42%, var(--bg));
   --accent-wash: color-mix(in srgb, var(--accent) 8%, var(--bg));
 }
-.notes-first .toolbar { min-height: 56px; box-sizing: border-box; background: var(--bg); }
-.notes-first .toolbar button:not(.active):not(:hover) { background: transparent; border-color: transparent; }
 .notes-first .nf-tabs { margin-block: 16px; }
-
-.notes-first .toolbar .nf-modes {
-  background: var(--surface-2);
-  padding: 4px;
-  gap: 3px;
-  border-radius: 11px;
-  box-sizing: border-box;
-}
-.notes-first .toolbar .nf-modes button {
-  min-height: 32px;
-  padding-inline: 12px;
-  font-weight: 550;
-  border: none;
-  border-radius: 8px;
-  color: var(--text-secondary);
-}
-.notes-first .toolbar .nf-modes .active {
-  color: var(--accent);
-  background: var(--bg);
-  box-shadow: 0 1px 4px var(--shadow-color);
-}
-@container toolbar (max-width: 640px) {
-  .toolbar .nf-modes { order: 5; flex: 1 0 100%; }
-  .toolbar .nf-modes button { flex: 1; }
-}
-@media (max-width: 768px) {
-  .notes-first .toolbar .nf-modes button { min-height: 38px; }
-}
 
 .notes-first .nf-theme {
   display: inline-grid;
@@ -8173,8 +8115,6 @@ body.sidebar-resizing iframe {
 .nf-theme svg { width: 18px; height: 18px; }
 .nf-home { position: relative; }
 .nf-home > .nf-theme { position: absolute; top: 10px; right: 14px; }
-/* On a phone the open note's name comes first: theme, Pages and Stickies are
-   in the ⋯ menu, which leaves the name a readable width. */
 .toolbar-more-menu .more-panel { display: none; }
 @media (max-width: 768px) {
   /* ☰ first: the container rule above gives the path order 0, which put the
@@ -8183,10 +8123,6 @@ body.sidebar-resizing iframe {
   .toolbar .toolbar-panel-outline { display: none; }
   .toolbar-more-menu .more-panel-outline { display: flex; }
   .notes-first .nf-theme { width: 40px; height: 40px; }
-  .notes-first .toolbar .nf-theme,
-  .toolbar--nf .toolbar-panel-pages,
-  .toolbar--nf .toolbar-panel-stickies { display: none; }
-  .toolbar--nf .toolbar-more-menu :is(.more-panel-pages, .more-panel-stickies) { display: flex; }
 }
 
 /* Unread mentions of you on the Chats buttons (T-080). */
@@ -8204,4 +8140,194 @@ body.sidebar-resizing iframe {
   font-size: 0.66rem;
   font-weight: 700;
   line-height: 1;
+}
+
+/* ── The top edge in Notes First ────────────────────────────────────────
+   The sidebar header, the bar above the note (NoteBar.jsx), the chat header
+   (ChatView.css) and the side panel's header are one bar: the same height at
+   every width, one line under them, one button style. See "The top bar in
+   Notes First" in docs/dev/frontend.md. */
+.notes-first :is(.sidebar-header, .stickies-header, .comment-sidebar-header) {
+  box-sizing: border-box;
+  height: var(--bar-height);
+  flex: none;
+  padding-block: 0;
+}
+.notes-first .sidebar-header { padding-inline: 12px 8px; }
+.notes-first .stickies-panel { border-top: none; }
+/* .main already makes room for this panel, so it stands beside the bar. */
+.notes-first .comment-sidebar { top: 0; border-top: none; }
+.notes-first .sidebar-header :is(.ns-select, .ns-label) {
+  flex: 0 1 auto;
+  min-width: 0;
+  height: var(--bar-control);
+  line-height: var(--bar-control);
+  padding-block: 0;
+  border-color: transparent;
+  background: transparent;
+  font-size: 0.95rem;
+}
+.notes-first .sidebar-header .ns-select:hover { background: var(--surface-2); }
+
+.notes-first .bar-btn,
+.notes-first .sidebar-header .tree-control-btn {
+  position: relative;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: none;
+  height: var(--bar-control);
+  min-width: var(--bar-control);
+  padding: 0 8px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.notes-first .bar-btn svg { flex: none; }
+.notes-first .bar-btn:hover,
+.notes-first .sidebar-header .tree-control-btn:hover { background: var(--surface-2); color: var(--text); }
+.notes-first .bar-btn.active { background: var(--accent-wash); color: var(--accent); }
+.notes-first .bar-btn .mention-badge { margin-left: 0; }
+.notes-first .bar-btn .bar-short { display: none; }
+
+/* A choice between views of the same thing: Live | Basic | Preview over the
+   note, Chat | Work over the chat. */
+.bar-switch {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  height: var(--bar-control);
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--surface-2);
+}
+.notes-first .bar-switch button {
+  height: 100%;
+  min-height: 0;
+  padding: 0 11px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.notes-first .bar-switch button:hover:not(:disabled, [aria-pressed=true]) { color: var(--text); background: transparent; }
+.notes-first .bar-switch button[aria-pressed=true] {
+  color: var(--accent);
+  background: var(--bg);
+  box-shadow: 0 1px 3px var(--shadow-color);
+}
+.notes-first .bar-switch button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.toolbar.note-bar {
+  container: none;
+  box-sizing: border-box;
+  flex: none;
+  flex-wrap: nowrap;
+  gap: 8px;
+  height: var(--bar-height);
+  min-height: 0;
+  padding: 0 8px 0 16px;
+  background: var(--bg);
+}
+.toolbar.note-bar > .toolbar-hamburger { display: none; }
+.toolbar.note-bar > .toolbar-path {
+  order: 0;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  font-size: 0.86rem;
+}
+/* The far folders give way first, then the last folder, then the name. */
+.note-bar .toolbar-path-dir { flex: 0 1000000 auto; }
+.note-bar .toolbar-path-parent { flex: 0 0 auto; }
+.note-bar .toolbar-path-base { flex: 0 0 auto; font-weight: 600; }
+.note-bar[data-fit="2"] .toolbar-path-parent { flex-shrink: 1000; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.note-bar[data-fit="2"] .toolbar-path-base { flex-shrink: 1; }
+.note-bar[data-dir="off"] .toolbar-path-dir { display: none; }
+.note-bar .toolbar-path-none { overflow: hidden; text-overflow: ellipsis; }
+.note-bar .toolbar-view-title { color: var(--text); font-weight: 600; }
+.note-bar .bar-tools { display: flex; align-items: center; flex: none; gap: 2px; }
+.note-bar .bar-tools .toolbar-more { margin-left: 0; }
+.note-bar .ws-status { padding-inline: 6px; }
+
+.note-bar .bar-mode-select {
+  display: none;
+  flex: none;
+  height: var(--bar-control);
+  /* As wide as the word it shows, where the browser can. */
+  field-sizing: content;
+  padding: 0 4px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.note-bar .bar-mode-select:hover { background: var(--surface-2); color: var(--text); }
+.note-bar .bar-mode-select option { background: var(--bg); color: var(--text); }
+
+.note-bar:not([data-fit="0"]) .bar-btn:not(.bar-approvals) .bar-label,
+.note-bar[data-fit="2"] :is(.bar-label, .nf-back-label, .bar-modes) { display: none; }
+.note-bar[data-fit="2"] .bar-mode-select { display: block; }
+.note-bar[data-fit="2"] .bar-btn .bar-short { display: inline-flex; }
+.note-bar .toolbar-more-menu > .bar-menu-group { display: flex; flex-direction: column; }
+.note-bar .toolbar-more-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.85rem;
+  text-align: left;
+  cursor: pointer;
+}
+.note-bar .toolbar-more-menu button:hover { background: var(--surface-2); }
+.note-bar .toolbar-more-menu button svg { flex: none; color: var(--text-secondary); }
+.note-bar .toolbar-more-menu .danger, .note-bar .toolbar-more-menu .danger svg { color: var(--danger); }
+.note-bar .toolbar-more-menu .mention-badge { margin-left: auto; }
+
+.notes-first :is(.bar-btn, .bar-switch button, .bar-mode-select, .tree-control-btn):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+@media (max-width: 768px) {
+  .notes-first { --bar-control: 40px; }
+  /* Nothing makes room on a phone: stay under the bar, whose ⋯ menu opened it. */
+  .notes-first .comment-sidebar { top: var(--bar-height); }
+  .toolbar.note-bar { gap: 2px; padding-inline: 4px; }
+  .toolbar.note-bar > .toolbar-hamburger { display: inline-flex; }
+  .toolbar.note-bar > .toolbar-path { font-size: 0.95rem; }
+  /* The menu behind ☰ says where the note is; the bar keeps its name. */
+  .note-bar :is(.toolbar-path-dir, .toolbar-path-parent) { display: none; }
+  .note-bar .bar-tools { gap: 0; }
+  .notes-first .bar-switch { padding: 4px; }
+  .notes-first .bar-switch button { padding-inline: 8px; }
+  /* A count sits on its icon, which leaves the name 20px more. */
+  .note-bar > .bar-tools > .bar-btn .mention-badge { position: absolute; top: 2px; right: 0; }
+  .note-bar .ws-status.connected { display: none; }
+  .note-bar .toolbar-more-menu button { min-height: 44px; }
 }

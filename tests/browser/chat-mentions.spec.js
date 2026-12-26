@@ -49,7 +49,6 @@ test('A mention shows on the Chats buttons and in the tab title', async ({ page,
     expect((await bob.request.post('/api/chat?' + q, { headers: bobHeaders, data: `@${alice} can you check the release notes?` })).ok()).toBe(true);
 
     await expect(badge).toHaveText('1', { timeout: 30_000 });
-    await expect(page.getByTestId('toolbar-chats').locator('.mention-badge')).toHaveText('1');
     await expect.poll(() => page.title()).toMatch(/^\(1\) /);
 
     // Opening the chat reads it, and the count goes away.

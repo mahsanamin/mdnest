@@ -1,5 +1,7 @@
 import { useRef, useCallback, useState, useEffect, useMemo } from 'react';
 import AgentDenIcon from './AgentDenIcon.jsx';
+import ChatsIcon from './ChatsIcon.jsx';
+import ContextMenu from './ContextMenu.jsx';
 import TreeNode, { isFileDrag } from './TreeNode.jsx';
 import { listChats, searchNotes, adminSyncNamespace, adminSyncStatus } from '../api.js';
 import { mentionsLabel } from '../chat.js';
@@ -300,6 +302,9 @@ function Sidebar({
       return next;
     });
   }, []);
+  // Notes First: expand, collapse and full names, behind one ⋯ button.
+  const [treeMenu, setTreeMenu] = useState(null);
+  const closeTreeMenu = useCallback(() => setTreeMenu(null), []);
   const handleExpandAll = () => setExpandedPaths(new Set(collectFolderPaths(tree)));
   const handleCollapseAll = () => setExpandedPaths(new Set());
 
@@ -402,10 +407,12 @@ function Sidebar({
       {visible && <div className="sidebar-backdrop" onClick={onClose} />}
       <div className={`sidebar${visible ? ' sidebar-open' : ''}`} style={width ? { width: width, minWidth: width } : undefined}>
         <div className="sidebar-header">
-          {workspaceNav && <button className="nf-sidebar-back" onClick={onClose} aria-label="Back to note">←</button>}
+          {workspaceNav && <button className="nf-sidebar-back" title="Back to note" onClick={onClose} aria-label="Back to note">←</button>}
           {namespaces.length > 1 ? (
             <select
               className="ns-select"
+              title="Workspace"
+              aria-label="Workspace"
               value={selectedNs || ''}
               onChange={(e) => onSelectNs(e.target.value)}
             >
@@ -432,6 +439,21 @@ function Sidebar({
               title="Refresh tree"
               aria-label="Refresh tree"
             ><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg></button>
+            {workspaceNav ? (
+              <button
+                className="tree-control-btn"
+                onClick={(e) => {
+                  if (treeMenu) { setTreeMenu(null); return; }
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  setTreeMenu({ x: rect.left, y: rect.bottom + 4, trigger: e.currentTarget });
+                }}
+                title="Folder options"
+                aria-label="Folder options"
+                aria-haspopup="menu"
+                aria-expanded={!!treeMenu}
+                data-testid="tree-options"
+              ><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
+            ) : <>
             <button
               className="tree-control-btn"
               onClick={handleExpandAll}
@@ -452,8 +474,23 @@ function Sidebar({
               title={fullNames ? 'Compact: ellipsize long names' : 'Show full names (wrap long names)'}
               aria-pressed={fullNames}
             ><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="15" y2="12"/><line x1="3" y1="18" x2="18" y2="18"/></svg></button>
+            </>}
           </div>
         </div>
+        <ContextMenu
+          visible={!!treeMenu}
+          trigger={treeMenu?.trigger}
+          x={treeMenu?.x || 0}
+          y={treeMenu?.y || 0}
+          title="Folders"
+          groups={[[
+            { label: 'Expand all folders', action: 'expand', icon: 'expand' },
+            { label: 'Collapse all folders', action: 'collapse', icon: 'collapse' },
+            { label: fullNames ? 'Shorten long names' : 'Show full names', action: 'names', icon: 'lines' },
+          ]]}
+          onAction={(action) => ({ expand: handleExpandAll, collapse: handleCollapseAll, names: toggleFullNames })[action]()}
+          onClose={closeTreeMenu}
+        />
         {workspaceNav && (
           <nav className="nf-tabs" aria-label="Workspace">
             <button data-testid="nf-files" aria-pressed={!workspaceNav.chats} onClick={() => workspaceNav.select(false)}>
@@ -462,7 +499,7 @@ function Sidebar({
             </button>
             <button data-testid="nf-chats" aria-pressed={workspaceNav.chats} onClick={() => workspaceNav.select(true)}
               title={workspaceNav.mentions > 0 ? mentionsLabel(workspaceNav.mentions) : undefined}>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M3 4h18v13H10l-5 4v-4H3ZM7 9h10M7 12h6"/></svg>
+              <ChatsIcon />
               Chats
               {workspaceNav.mentions > 0 && <span className="mention-badge" data-testid="nf-chats-mentions" aria-hidden="true">{workspaceNav.mentions}</span>}
             </button>
