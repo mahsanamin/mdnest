@@ -4257,9 +4257,16 @@ pre:hover .code-copy-btn {
   gap: 0;
   border-bottom: 1px solid var(--border);
   padding: 0 20px;
+  /* On a narrow screen the tabs scroll sideways instead of running off the
+     edge or wrapping their labels. */
+  overflow-x: auto;
+  scrollbar-width: none;
 }
+.admin-tabs::-webkit-scrollbar { display: none; }
 
 .admin-tabs button {
+  flex-shrink: 0;
+  white-space: nowrap;
   background: none;
   border: none;
   color: var(--text-muted);
@@ -6365,6 +6372,16 @@ pre:hover .code-copy-btn {
 .adm-fields-stack input { flex: 0 0 auto; }
 .adm-modal-lead { margin: 0 0 16px; }
 @media (max-width: 768px) {
+  .admin-tabs { padding: 0 8px; }
+  .admin-tabs button { padding: 10px 12px; }
+  /* Give access: each picker on its own line so it shows what is picked,
+     and the button under them, never cut off. */
+  .grants-add-row.adm-add-row { flex-wrap: wrap; }
+  .grants-add-row.adm-add-row > * { flex: 1 1 100%; min-width: 0; width: auto; }
+  .grants-add-row.adm-add-row select:first-child { flex: 1 1 100%; }
+  /* Remove admin / Make admin on its own line, away from the x. */
+  .adm-ns-rows { flex-basis: 100%; }
+  .adm-ns-row > .admin-action-btn { margin-top: 8px; }
   .adm-ns-row { flex-wrap: wrap; }
   .adm-ns-who { flex-basis: 100%; }
   .adm-search { width: 140px; }
