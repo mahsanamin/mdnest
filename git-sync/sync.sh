@@ -3,6 +3,9 @@
 SYNC_INTERVAL="${GIT_SYNC_INTERVAL:-600}"
 KEYS_DIR="/keys"
 SSH_OPTS="-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/root/.ssh/known_hosts -o LogLevel=QUIET"
+# A dead connection ends after about a minute instead of never: the lock below
+# is held while it lasts. A slow one that still moves is left alone.
+SSH_OPTS="$SSH_OPTS -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4"
 
 # Trust all mounted directories
 git config --global safe.directory '*'
@@ -182,6 +185,27 @@ ensure_excludes() {
   done
 }
 
+# The backend commits to the same repository when somebody presses Sync in the
+# app. Two programs using one git index at once can record every note as
+# deleted, so each takes this lock for its whole round (LockRepo in
+# backend/gitproc/lock.go: the same file, the same flock). It ends with the
+# process, so a crash leaves nothing behind.
+sync_repo_locked() {
+  (
+    lock="$(cd "$1" && git rev-parse --absolute-git-dir)/mdnest-sync.lock"
+    if touch "$lock" 2>/dev/null; then
+      exec 9>>"$lock"
+      # Without file locks on this volume the backend refuses to write, so
+      # this stays the only writer.
+      flock 9 || echo "git-sync [$(basename "$1")]: no file locks here, the Sync button is off for it"
+    fi
+    sync_repo "$1"
+    # By hand: a git process still running in the background has a copy of
+    # the descriptor, and would keep the lock.
+    flock -u 9 2>/dev/null
+  )
+}
+
 sync_repo() {
   dir="$1"
   name="$(basename "$dir")"
@@ -239,7 +263,7 @@ sync_repo() {
 
 while true; do
   for dir in /data/notes/*/; do
-    [ -d "$dir/.git" ] && sync_repo "$dir"
+    [ -d "$dir/.git" ] && sync_repo_locked "$dir"
   done
 
   sleep "${SYNC_INTERVAL}"

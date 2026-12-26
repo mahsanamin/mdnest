@@ -63,6 +63,15 @@ All notable changes to mdnest are documented here.
   you update and restart the git-sync service; text already lost this way does
   not come back.
 
+- **The Sync button and the git-sync service could get in each other's way**
+  *(optional git-sync service)*. Both commit to the same git repository. When
+  they did so at the same moment, one of them could fail, and in a stress test
+  one commit recorded every note as deleted. The files on disk were not
+  touched. Now only one of them works on a workspace at a time. If the service
+  is busy for long, the button says "Already syncing, try again soon". Update
+  and restart the git-sync service together with the backend, which
+  `./mdnest-server rebuild` does.
+
 - **A wrong current password signed you out.** When you mistyped your current
   password in the change-password form, the app ended your session and sent you
   to the sign-in page. The form now stays open and says the password is wrong.

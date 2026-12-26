@@ -197,6 +197,7 @@ function Sidebar({
       const status = await adminSyncStatus(selectedNs).catch(() => null);
       setSyncInfo((prev) => {
         let next = status || (prev ? { ...prev, lastCommit: result.lastCommit || prev.lastCommit } : prev);
+        if (next && result.syncBusy) next = { ...next, busy: true };
         if (next && result.syncError) next = { ...next, daemonState: 'error', daemonMessage: result.syncError };
         return next;
       });
@@ -539,7 +540,7 @@ function Sidebar({
               <>
                 <span className="sync-status-dot connected" />
                 <span className="sync-status-text">
-                  {syncInfo.lastCommit ? `Synced ${formatSyncTime(syncInfo.lastCommit)}` : 'Connected'}
+                  {syncInfo.busy ? 'Already syncing, try again soon' : syncInfo.lastCommit ? `Synced ${formatSyncTime(syncInfo.lastCommit)}` : 'Connected'}
                 </span>
                 {/* Git sync button lives next to the "Synced X ago" text
                     so it's contextually grouped with the git-sync metadata

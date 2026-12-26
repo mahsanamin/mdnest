@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"net/url"
@@ -191,8 +192,28 @@ func (h *SyncHandler) HandleSync(w http.ResponseWriter, r *http.Request) {
 	// 200 (the commit may have worked), so the app needs this to say so;
 	// before it, a failed manual Sync looked like one that had nothing to do.
 	syncError := ""
+	syncBusy := false
 
 	gitDir := findGitDir(nsDir)
+	if gitDir != "" {
+		// The git-sync service commits to this repository too. Without the
+		// lock the two shared one index file, and one of their commits could
+		// record every note as deleted.
+		ctx, cancel := context.WithTimeout(r.Context(), syncLockWait)
+		unlock, err := gitproc.LockRepo(ctx, gitDir)
+		cancel()
+		if err != nil {
+			log.Printf("sync [%s]: %v", ns, err)
+			gitDir = ""
+			if errors.Is(err, gitproc.ErrRepoBusy) {
+				syncBusy = true
+			} else {
+				syncError = "could not lock the repository: " + firstLine(err.Error())
+			}
+		} else {
+			defer unlock()
+		}
+	}
 	if gitDir != "" {
 		sshEnv := gitSSHEnv(ns)
 
@@ -248,13 +269,22 @@ func (h *SyncHandler) HandleSync(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{
+	resp := map[string]string{
 		"status":     "ok",
 		"git":        gitOutput,
 		"lastCommit": lastCommit,
 		"syncError":  syncError,
-	})
+	}
+	if syncBusy {
+		// Nothing is wrong: the service is syncing this workspace right now.
+		resp["syncBusy"] = "true"
+	}
+	json.NewEncoder(w).Encode(resp)
 }
+
+// syncLockWait is how long a press of Sync waits for the git-sync service to
+// finish its round. A var so tests can shorten it.
+var syncLockWait = 20 * time.Second
 
 // firstLine is the first non-empty line of git's output, for a short message.
 func firstLine(s string) string {
