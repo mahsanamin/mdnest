@@ -79,6 +79,12 @@ All notable changes to mdnest are documented here.
   `mdnest` until you set a name, and a commit that fails for another reason
   shows as "Git sync broken" in the sidebar, with the reason on hover.
 
+- **The change-password form allowed any number of wrong tries.** After 5 wrong
+  current passwords in a row, the form refuses further tries for 15 minutes and
+  says how long to wait. Turning off two-factor sign-in asks for the same
+  password and shares the count. For API clients: the answer is `429` with
+  `Retry-After`. The sign-in page is unchanged.
+
 - **A wrong current password signed you out.** When you mistyped your current
   password in the change-password form, the app ended your session and sent you
   to the sign-in page. The form now stays open and says the password is wrong.

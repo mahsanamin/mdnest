@@ -303,6 +303,7 @@ curl -X POST "http://localhost:8286/api/auth/change-password" \
 |--------|------|-------|
 | 400 | `{"error":"new password is required"}` | Empty new password |
 | 403 | `{"error":"current password is incorrect"}` | Wrong current password. The session stays valid |
+| 429 | `{"error":"Too many wrong passwords. Try again in 15 minutes."}` | 5 wrong current passwords in a row. `Retry-After` holds the seconds left |
 
 ---
 
