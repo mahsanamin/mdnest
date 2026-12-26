@@ -23,7 +23,8 @@ import (
 //
 //   listening  NAME polled in the last chatListenWindow (shown as "waiting")
 //   thinking   NAME's last poll handed it new messages and it has neither
-//              posted nor polled empty since: it is reading or replying
+//              posted nor polled empty since. That is all it proves (NAME
+//              may have been killed), so it is shown as "has new messages"
 //
 // An agent can also say what it is doing ("working"), by posting a message
 // that starts with /status (handled here, never written to the note, so it
@@ -205,16 +206,13 @@ func (s *chatStatusStore) list(ns, relPath string, now time.Time) []ChatStatus {
 }
 
 // busyHeader is the X-Chat-Working value for format=text reads:
-// "codxu: reviewing the PR | lead-qa: thinking". Listening is left out; the
-// summary line already names who is in the chat.
+// "codxu: reviewing the PR | lead-qa: running tests". The CLI prints it as
+// "working now", so it holds only what agents said themselves.
 func busyHeader(st []ChatStatus) string {
 	parts := []string{}
 	for _, s := range st {
-		switch s.Kind {
-		case statusWorking:
+		if s.Kind == statusWorking {
 			parts = append(parts, s.Author+": "+s.Text)
-		case statusThinking:
-			parts = append(parts, s.Author+": thinking")
 		}
 	}
 	return strings.Join(parts, " | ")

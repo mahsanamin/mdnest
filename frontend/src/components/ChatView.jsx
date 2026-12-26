@@ -587,6 +587,29 @@ function agentStatusLabel(a, mentioned) {
   return 'Ready';
 }
 
+// What the agents in this chat are doing, on one quiet line above the message
+// box, in both layouts. It is always there (empty when nobody is present) so
+// the conversation never jumps when an agent comes or goes. It keeps its own
+// clock: a poll that brings nothing new does not redraw the chat.
+export function ChatPresence({ working, account, postingAs }) {
+  const [, tick] = useState(0);
+  const some = working.length > 0;
+  useEffect(() => {
+    if (!some) return undefined;
+    const id = setInterval(() => tick((n) => n + 1), 15_000);
+    return () => clearInterval(id);
+  }, [some]);
+  const line = workingLine(working, account, postingAs);
+  return (
+    <div className="chat-working" role="status" aria-live="polite" title={line?.title || ''} data-testid="chat-working">
+      {line && <>
+        <span className={line.active ? 'chat-active-dot' : 'chat-listening-dot'} aria-hidden="true" />
+        <span className="chat-working-text">{line.text}</span>
+      </>}
+    </div>
+  );
+}
+
 export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = null, agentsEnabled = false, onMention, onOpenDen, AgentMascot = null, decisionRoom }) {
   // A direct URL or a tree click can bypass the list that carries privacy.
   const [isPrivate, setPrivate] = useState(chat.private);
@@ -1338,6 +1361,7 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, canSwitch
   // Rendering it on every keystroke ran marked + DOMPurify over every message
   // in the chat, which made typing lag (~66ms a key with 300 messages).
   const decisionRoom = notesFirst && !askAgent;
+  const presence = <ChatPresence working={working} account={account} postingAs={effectiveAs} />;
   const posted = () => {
     followNext.current = true;
     poll();
@@ -1711,7 +1735,7 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, canSwitch
           {onGone && gone !== 'off' && <button className="chat-btn" onClick={onGone}>Back to chats</button>}
         </div>
       ) : notesFirst && (!doc || quote || decisionRoom) ? (
-        !doc ? null : !doc.canPost ? <div className="nf-info">This chat is read only.</div>
+        !doc ? null : <>{presence}{!doc.canPost ? <div className="nf-info">This chat is read only.</div>
         : quote && askAgent ? <div className="nf-info">Choose a team chat to discuss this passage. <button className="chat-btn" onClick={onClearQuote}>Cancel</button></div>
         : quote ? <Discussion key={JSON.stringify([quote.ns, quote.path, quote.text])}
           chat={{ ...chat, title: doc.title }} quote={quote} onCancel={onClearQuote} onPosted={posted} />
@@ -1722,7 +1746,7 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, canSwitch
           }} onOpenNote={onOpenNote} />
         : <RoomComposer onOpenDen={onOpenDen} mentionNames={mentionNames} writers={writers} readersOpen={readersOpen} sessions={agents} workspaceAgents={globalAgents}
           chat={{ ...chat, title: doc.title }} agentsEnabled={agentsEnabled}
-          draft={draft} setDraft={setDraft} onPosted={posted} onEdit={text => edit({ text, fromComposer: true })} />
+          draft={draft} setDraft={setDraft} onPosted={posted} onEdit={text => edit({ text, fromComposer: true })} />}</>
       ) : (<>
       {showGifs && (
         <div className="chat-gifs" role="listbox" aria-label="React with an image">
@@ -1758,22 +1782,7 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, canSwitch
           <span className="chat-suggest-hint">Tab to complete</span>
         </div>
       )}
-      {/* Who is busy, on one quiet line. It is always there (empty when
-          nobody is working) so the conversation above never jumps when an
-          agent starts or finishes. */}
-      {(() => {
-        const line = workingLine(working, account, effectiveAs);
-        return (
-          <div className="chat-working" role="status" aria-live="polite" title={line?.title || ''} data-testid="chat-working">
-            {line && <>
-              {line.busy
-                ? <span className="chat-working-dots" aria-hidden="true"><i /><i /><i /></span>
-                : <span className="chat-listening-dot" aria-hidden="true" />}
-              <span className="chat-working-text">{line.text}</span>
-            </>}
-          </div>
-        );
-      })()}
+      {presence}
       {/* Slack-style: one roomy box. The text area spans the full width and
           grows with what you type (wrapped lines too, not only Shift+Enter
           ones); the posting name and the buttons sit in a bar inside it. The
