@@ -94,4 +94,7 @@ func TestSignInTriesAtOnceAndMemory(t *testing.T) {
 	if len(s.seen) > signInTriesKept {
 		t.Fatalf("%d counts held, want at most %d", len(s.seen), signInTriesKept)
 	}
+	if s.try("eve", "1.1.1.1") == 0 {
+		t.Fatal("made-up names pushed out a running wait")
+	}
 }

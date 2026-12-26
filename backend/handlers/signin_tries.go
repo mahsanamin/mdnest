@@ -60,10 +60,7 @@ func (s *signInTries) start(w http.ResponseWriter, account, address string) bool
 	t := s.seen[key]
 	if t == nil || now.Sub(t.last) >= signInTriesForget {
 		if t == nil && len(s.seen) >= signInTriesKept {
-			for old := range s.seen { // any one: made-up names must not fill the memory
-				delete(s.seen, old)
-				break
-			}
+			s.makeRoom(now)
 		}
 		t = &tries{}
 		s.seen[key] = t
@@ -77,6 +74,23 @@ func (s *signInTries) start(w http.ResponseWriter, account, address string) bool
 	t.n++
 	t.last = now
 	return true
+}
+
+// makeRoom drops the counts that hold nobody up: made-up names must not fill the
+// memory, nor push out a count that is making somebody wait. Only when all of
+// them do does one of those go.
+func (s *signInTries) makeRoom(now time.Time) {
+	for key, t := range s.seen {
+		if t.n < signInTriesFree || now.Sub(t.last) >= signInTriesForget {
+			delete(s.seen, key)
+		}
+	}
+	for key := range s.seen {
+		if len(s.seen) < signInTriesKept {
+			return
+		}
+		delete(s.seen, key)
+	}
 }
 
 // right forgets the count: the password was the right one.
