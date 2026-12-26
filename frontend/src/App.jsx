@@ -1137,8 +1137,9 @@ function App() {
     if (notesFirst && layoutTurnedOn.current) {
       setNotice({ kind: 'info', text: 'The Notes First layout was turned on for this server. You can go back to the classic layout in Settings.' });
     }
+    // Also when this person keeps the classic layout: nothing changed for them.
     layoutTurnedOn.current = false;
-  }, [notesFirst]);
+  }, [notesFirst, appConfig]);
 
   // Version check: poll /api/config every 60s, compare server version vs build version.
   // The same poll is how an open tab learns about a newer GitHub release and
