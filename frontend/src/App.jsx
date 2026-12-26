@@ -680,19 +680,21 @@ function App() {
     setViewMode(mode);
     localStorage.setItem('mdnest_view_mode', mode);
   }, [deckViewMode, selectedNs, currentPath, setFilePrefs]);
-  // Marp decks must never go through the Live/WYSIWYG editor — it reformats the
-  // markdown and corrupts the frontmatter and slide breaks. Force Basic (raw)
-  // editing for them, regardless of the user's editor-mode preference. A
-  // drawing opened as source is raw scene JSON and carries the same hazard.
-  // A chat note is frontmatter-tagged like a Marp deck, and the Live editor
-  // destroys that frontmatter on autosave (`---` -> `***` + a setext
-  // heading), which silently turns the chat back into a plain note. So when
-  // one is opened as a note, it is locked to Basic exactly like Marp.
   const chatNoteActive = chatEnabled && isChatDoc(content);
+  // Chats, slide decks and drawings must never go through the Live editor. It
+  // rewrites the whole body on the first edit: a chat's messages lose their
+  // ids and types, a deck loses its image layout, a drawing's text is escaped.
+  // They are locked to Basic by what the note IS, not by whether its feature
+  // is on, so turning a feature off and on again never costs anyone a note.
+  const drawingAsText = !appConfig?.excalidraw && isExcalidrawDoc(currentPath);
+  const liveLockReason = isMarpDoc(content) ? 'Disabled for slides: the rich editor would reformat and break the deck'
+    : isChatDoc(content) ? 'Disabled for chats: the rich editor would rewrite the messages'
+    : drawingAsText ? 'Disabled for drawings: the rich editor would rewrite the drawing file'
+    : null;
   // A very large note (over 1 MB) froze the tab in the Live editor and the
   // preview, so it is shown as plain text only (largeFile.js).
   const largeNote = isLargeText(content);
-  const editorModeChosen = effectiveEditorMode(editorMode, marpActive || drawingSource || chatNoteActive || largeNote);
+  const editorModeChosen = effectiveEditorMode(editorMode, !!liveLockReason || drawingSource || largeNote);
   // `.excalidraw.md` files open in the drawing editor (opt-in ENABLE_EXCALIDRAW),
   // bypassing the text editor/preview entirely.
   const excalidrawEnabled = !!appConfig?.excalidraw;
@@ -836,7 +838,7 @@ function App() {
   // sharedMod (above) is false when the shared editing chunk could not be
   // loaded: notes then simply edit the normal way.
   const sharedEligible = sharedEditingOn && sharedModOk && noteLoaded && !largeNote
-    && isSharedEligible({ path: currentPath, isDrawing: isDrawingDoc, isChat: chatNoteActive, isMarp: marpActive });
+    && isSharedEligible({ path: currentPath, isDrawing: isDrawingDoc, isChat: isChatDoc(content), isMarp: isMarpDoc(content) });
   const othersInNote = presenceUsers.some((u) => u.id !== userInfo?.id);
   const sharedForcesLive = sharedEligible && othersInNote && liveCrashedFor !== currentPath;
   const editorModeForNote = sharedForcesLive ? 'live' : editorModeChosen;
@@ -3558,10 +3560,10 @@ function App() {
             }
           }}
           editorMode={editorModeForNote}
-          marpLocked={marpActive || chatNoteActive}
+          marpLocked={!!liveLockReason}
           mobileView={mobileView}
           onMobileViewChange={isMobile && currentPath && !excalidrawActive && !showTaskBoard && !chatsOpen ? (v) => { setMobileView(v); localStorage.setItem('mdnest_mobile_view', v); } : null}
-          liveLockReason={chatNoteActive && !marpActive ? 'Disabled for chats — the rich editor would rewrite the chat tag and turn it back into a plain note' : null}
+          liveLockReason={liveLockReason}
           basicLockReason={sharedForcesLive ? 'Others are editing this note: it stays in Live so everyone edits the same text' : null}
           onSetBoardActive={taskBoardEnabled && selectedNs ? chooseBoardActive : null}
           onSetChatsActive={chatEnabled && !notesFirst ? setChatsActive : null}
@@ -3577,9 +3579,8 @@ function App() {
           onDrawingSourceChange={setDrawingSource}
           boardActive={showTaskBoard}
           onEditorModeChange={pageHandleActive || pagesViewShown ? null : (mode) => {
-            // Marp decks are locked to Basic — ignore attempts to switch to the
-            // Live editor, which would reformat and break the slides.
-            if ((marpActive || chatNoteActive) && mode === 'live') return;
+            // Locked to Basic: ignore attempts to switch to the Live editor.
+            if (liveLockReason && mode === 'live') return;
             setShowTaskBoard(false);
             setChatsOpen(false);
             if (mode === 'basic' && liveCaretRef.current) {
