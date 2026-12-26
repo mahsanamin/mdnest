@@ -302,7 +302,7 @@ curl -X POST "http://localhost:8286/api/auth/change-password" \
 | Status | Body | Cause |
 |--------|------|-------|
 | 400 | `{"error":"new password is required"}` | Empty new password |
-| 401 | `{"error":"current password is incorrect"}` | Wrong current password |
+| 403 | `{"error":"current password is incorrect"}` | Wrong current password. The session stays valid |
 
 ---
 
@@ -1377,6 +1377,32 @@ Return the file's content as it was at a specific commit. Read-only; the respons
 | 400 | `{"error":"invalid ref — must be a commit SHA"}` | `ref` doesn't match `^[0-9a-f]{7,40}$` |
 | 404 | `{"error":"file not found at that commit"}` | The path didn't exist at that commit, or the SHA is unknown |
 | 404 | `{"error":"git-sync is not configured for this namespace"}` | Namespace dir has no `.git/` |
+
+---
+
+### GET /api/note/deleted *(v4.8.21+)*
+
+List notes deleted recently that the git history still has, newest first. Read-only. Reads the last 500 commits and returns at most 100 notes. Moved and renamed notes, chats, HTML page handles and files that are not notes are left out. In multi-user mode each name is included only if the caller could read a note at that path.
+
+**Query parameters:** `ns` (required).
+
+**Response** (200 OK):
+
+```json
+{"notes":[{"path":"Trips/Plan.md","ref":"3f2a...","unix_ts":1798276342}]}
+```
+
+`ref` is a commit that still has the note: read it with `GET /api/note/at`, and bring the note back with `POST /api/note`. `unix_ts` is when the deletion was committed, `0` while it is not committed yet.
+
+### GET /api/note/unsaved *(v4.8.21+)*
+
+Say which files at a path have text that is in no commit yet, so deleting them would lose it. Read-only.
+
+**Query parameters:** `ns` and `path` (a note or a folder), both required.
+
+**Response** (200 OK): `{"count":2,"paths":["Trips/Plan.md","Trips/New.md"]}`. `count` is the full number; `paths` holds at most 20 names.
+
+Both answer 404 `{"error":"git-sync is not configured for this namespace"}` when the namespace has no `.git/`.
 
 ---
 

@@ -1,5 +1,8 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { getNoteHistory, getNoteAtCommit, getNote, restoreNote } from '../api.js';
+import { restoreFacts } from '../deleteFacts.js';
+import ConfirmDialog from './ConfirmDialog.jsx';
+import { guideUrl } from '../features.js';
 import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
 
 // HistoryModal — view per-file git-sync history and (optionally) restore
@@ -10,24 +13,28 @@ import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
 // conflict detection, and websocket file-changed broadcast — restore is
 // not a separate write path).
 //
-// Single mode + multi mode work identically. The presence indicator and
-// confirm-dialog wording adapt based on whether other users are on the
-// same file (passed in via the otherUserNames prop).
+// Before it writes, ConfirmDialog says what happens to the text the note has
+// now (restoreFacts): `flush` saves what is still being typed first, and
+// `unsavedHere` gives the text a failed save left in this tab. Single mode and
+// multi mode work the same; other people on the note are named.
 export default function HistoryModal({
   ns,
   path,
-  currentETag,
+  flush,
+  unsavedHere,
   canWrite,
   otherUserNames,
   onClose,
   onRestored,
 }) {
   const [commits, setCommits] = useState(null); // null = loading, [] = no history
+  // This workspace has no git backup, which is optional: not an error.
+  const [noBackup, setNoBackup] = useState(false);
   const [error, setError] = useState('');
   const [selected, setSelected] = useState(null); // commit object
   const [preview, setPreview] = useState(''); // content at selected commit
   const [previewLoading, setPreviewLoading] = useState(false);
-  const [restoring, setRestoring] = useState(false);
+  const [asking, setAsking] = useState(false);
   // Diff support: when compareTo is non-null, the right pane shows a unified
   // diff between `selected`'s content and `compareTo`'s content. compareTo
   // is either 'current' (the live working file via getNote) or another
@@ -43,8 +50,7 @@ export default function HistoryModal({
       .then((rows) => {
         if (cancelled) return;
         if (rows === null) {
-          setError('git-sync is not configured for this namespace. Set up git-sync to track per-file history.');
-          setCommits([]);
+          setNoBackup(true);
         } else {
           setCommits(rows);
           if (rows.length > 0) setSelected(rows[0]); // default-select most recent
@@ -104,38 +110,47 @@ export default function HistoryModal({
     }
   }, [selected, compareTo]);
 
-  const handleRestore = useCallback(async () => {
-    if (!selected) return;
-    const others = otherUserNames || [];
-    const msg = others.length > 0
-      ? `${others.join(', ')} ${others.length === 1 ? 'is' : 'are'} also viewing this file. Restoring will replace the current content for everyone (their unsaved local edits, if any, are kept until they choose to reload). Continue?`
-      : 'Restore this version? The current content will be overwritten — but git-sync keeps the full history, so this is itself reversible from this same modal.';
-    if (!window.confirm(msg)) return;
-
-    setRestoring(true);
-    setError('');
+  const others = otherUserNames || [];
+  const restore = async ({ etag }) => {
     try {
       const content = await getNoteAtCommit(ns, path, selected.commit);
-      await restoreNote(ns, path, selected.commit, content, currentETag);
+      // Only over the text the person was told about (If-Match).
+      await restoreNote(ns, path, selected.commit, content, etag);
       onRestored(content);
     } catch (err) {
-      if (err.status === 409) {
-        setError('Someone else just saved this file. Close this modal, reload the note, and try again.');
-      } else {
-        setError(err.message);
-      }
-      setRestoring(false);
+      throw err.status === 409 ? new Error('Someone saved this note just now. Press the button again to see what changed.') : err;
     }
-  }, [ns, path, selected, otherUserNames, currentETag, onRestored]);
+  };
 
   const filename = path.split('/').pop();
 
-  useEscapeToClose(onClose, { enabled: !restoring });
+  useEscapeToClose(onClose);
+
+  if (noBackup) {
+    return (
+      <div className="modal-backdrop" onClick={onClose}>
+        <div className="modal" role="dialog" aria-modal="true" aria-label="Version history" onClick={(e) => e.stopPropagation()}>
+          <CloseButton corner onClick={onClose} />
+          <h3>Version history</h3>
+          <p className="settings-server-text">This workspace does not keep earlier versions of its notes yet.</p>
+          <p className="settings-server-text">
+            They come from git backup, an optional feature that is not set up for this workspace.
+            {' '}<a href={guideUrl({ doc: 'setup', heading: 'git-sync' })} target="_blank" rel="noreferrer">How to turn it on</a>
+            {' '}(for the person who runs this server).
+          </p>
+          <div className="modal-actions">
+            <button type="button" className="modal-btn" onClick={onClose}>Done</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
+    <>
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal history-modal" role="dialog" aria-modal="true" aria-label="Version history" onClick={(e) => e.stopPropagation()}>
-        <CloseButton corner onClick={onClose} disabled={restoring} />
+        <CloseButton corner onClick={onClose} />
         <h3>Version history — <code>{filename}</code></h3>
 
         {error && <div className="admin-error">{error}</div>}
@@ -235,19 +250,35 @@ export default function HistoryModal({
           </div>
         )}
 
-        <div className="admin-form-row" style={{ justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>
-          <button type="button" onClick={onClose} disabled={restoring}>Done</button>
+        <div className="modal-actions">
+          <button type="button" className="modal-btn" onClick={onClose} disabled={asking}>Done</button>
           <button
             type="button"
-            onClick={handleRestore}
-            disabled={!selected || !canWrite || restoring}
+            className="modal-btn-primary"
+            onClick={() => setAsking(true)}
+            disabled={!selected || !canWrite || asking}
             title={!canWrite ? 'You have read-only access to this file' : ''}
           >
-            {restoring ? 'Restoring…' : 'Restore this version'}
+            Restore this version
           </button>
         </div>
       </div>
     </div>
+    {asking && (
+      <ConfirmDialog
+        title={`Restore the version from ${absoluteTime(selected.unix_ts)}?`}
+        load={async () => {
+          await flush?.();
+          return restoreFacts(ns, path, { others, mine: unsavedHere?.() ?? null });
+        }}
+        confirmLabel="Restore"
+        lostLabel="Restore and lose the current text"
+        busyLabel="Restoring…"
+        onConfirm={restore}
+        onClose={() => setAsking(false)}
+      />
+    )}
+    </>
   );
 }
 

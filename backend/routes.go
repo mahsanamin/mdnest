@@ -144,6 +144,10 @@ func registerContentRoutes(mux *http.ServeMux, c contentRoutes) {
 		// content at any commit, and comments may write the note's ID marker.
 		mux.Handle("/api/note/history", auth(perms.RequireRead(http.HandlerFunc(c.history.HandleHistory))))
 		mux.Handle("/api/note/at", auth(perms.RequireRead(http.HandlerFunc(c.history.HandleNoteAt))))
+		mux.Handle("/api/note/unsaved", auth(perms.RequireRead(http.HandlerFunc(c.history.HandleUnsaved))))
+		// Deleted notes: across the namespace, each name filtered like a
+		// note the caller would read (middleware.ReadFilterFor).
+		mux.Handle("/api/note/deleted", auth(perms.RequireNsAccess(http.HandlerFunc(c.history.HandleDeleted))))
 		if c.attribution != nil {
 			mux.Handle("/api/note/attribution", auth(perms.RequireRead(http.HandlerFunc(c.attribution.HandleAttribution))))
 		}
@@ -222,6 +226,8 @@ func registerContentRoutes(mux *http.ServeMux, c contentRoutes) {
 		// orthogonally to AUTH_MODE.
 		mux.Handle("/api/note/history", auth(http.HandlerFunc(c.history.HandleHistory)))
 		mux.Handle("/api/note/at", auth(http.HandlerFunc(c.history.HandleNoteAt)))
+		mux.Handle("/api/note/unsaved", auth(http.HandlerFunc(c.history.HandleUnsaved)))
+		mux.Handle("/api/note/deleted", auth(http.HandlerFunc(c.history.HandleDeleted)))
 		// /api/comments intentionally unregistered in single mode.
 		mux.Handle("/api/folder", auth(invalidateSearch(http.HandlerFunc(c.upload.HandleFolder))))
 		mux.Handle("/api/upload", auth(invalidateSearch(http.HandlerFunc(c.upload.HandleUpload))))

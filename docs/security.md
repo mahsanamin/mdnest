@@ -467,7 +467,7 @@ When mdnest is upgraded from a pre-v3.5.0 install, migration `007_namespace_admi
 |---|---|
 | `/api/note`, `/api/tasks`, `/api/chat` | read for GET, write otherwise, on `?path=` |
 | `/api/board` | read on `?path=` for GET; changing the namespace's columns needs write on the namespace root |
-| `/api/note/history`, `/api/note/at`, `/api/note/attribution`, `/api/comments` (all methods) | read on `?path=` |
+| `/api/note/history`, `/api/note/at`, `/api/note/unsaved` (each name it lists is read-checked too), `/api/note/attribution`, `/api/comments` (all methods) | read on `?path=` |
 | `/api/folder`, `/api/upload` (plus the file actually written), `/api/chat/convert` | write on `?path=` |
 | `/api/chat/colors` | read on `?path=` (the chat); the handler then allows only the caller's own account name, or any name for an admin of that workspace |
 | `/api/chat/decision`, `/api/agents/guide` (optional, Notes First) | write on `?path=` (the chat); the handler then checks read on every source note and write on the destination, and compares who can read each of them with who can read the chat |
@@ -475,6 +475,7 @@ When mdnest is upgraded from a pre-v3.5.0 install, migration `007_namespace_admi
 | `/api/move` | write on both `from` and `to`; `from` also checks the private chats inside a folder |
 | `/api/files/<ns>/<path>` | read, in the handler |
 | `/api/search`, `/api/chat/gifs`, `/api/admin/sync-status` | namespace access, then **each result** read-checked |
+| `/api/note/deleted` | namespace access, then **each deleted note** read-checked by its old path; chats are never listed |
 | `/api/tasks/all`, `/api/chats` | namespace filter, then **each task / chat** read-checked by its note |
 | `/api/tree` | grant-filtered listing (names only) |
 | `/api/ws` (live collaboration) | read on the note for every `join` (and for the older per-note handshake); only writers' edits and cursors are relayed |
