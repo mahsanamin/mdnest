@@ -2,6 +2,7 @@ import { useRef, useCallback, useState, useEffect, useMemo } from 'react';
 import AgentDenIcon from './AgentDenIcon.jsx';
 import TreeNode, { isFileDrag } from './TreeNode.jsx';
 import { listChats, searchNotes, adminSyncNamespace, adminSyncStatus } from '../api.js';
+import { mentionsLabel } from '../chat.js';
 import { onTabMessage } from '../tab-sync.js';
 
 // Filter tree nodes by filename match (case-insensitive)
@@ -459,9 +460,11 @@ function Sidebar({
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z"/></svg>
               Files
             </button>
-            <button data-testid="nf-chats" aria-pressed={workspaceNav.chats} onClick={() => workspaceNav.select(true)}>
+            <button data-testid="nf-chats" aria-pressed={workspaceNav.chats} onClick={() => workspaceNav.select(true)}
+              title={workspaceNav.mentions > 0 ? mentionsLabel(workspaceNav.mentions) : undefined}>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M3 4h18v13H10l-5 4v-4H3ZM7 9h10M7 12h6"/></svg>
               Chats
+              {workspaceNav.mentions > 0 && <span className="mention-badge" data-testid="nf-chats-mentions" aria-hidden="true">{workspaceNav.mentions}</span>}
             </button>
           </nav>
         )}

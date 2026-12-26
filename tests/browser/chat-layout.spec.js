@@ -368,6 +368,8 @@ test('A remembered chat that is gone, unreadable or another account\'s opens not
     await page.evaluate(([where, path]) => {
       for (const k of Object.keys(localStorage)) {
         if (k.startsWith('mdnest_last_chat:') && k.endsWith(JSON.stringify(where) + ']')) localStorage.setItem(k, path);
+        // As if the chat had been open there when it was left.
+        if (k.startsWith('mdnest_chat_open:') && k.endsWith(JSON.stringify(where) + ']')) localStorage.setItem(k, '1');
       }
     }, [other, s.note.path]);
     await u.switchTo(other);
@@ -383,6 +385,7 @@ test('A remembered chat that is gone, unreadable or another account\'s opens not
       await page.evaluate(([where, path]) => {
         for (const k of Object.keys(localStorage)) {
           if (k.startsWith('mdnest_last_chat:') && k.endsWith(JSON.stringify(where) + ']')) localStorage.removeItem(k);
+          if (k.startsWith('mdnest_chat_open:') && k.endsWith(JSON.stringify(where) + ']')) localStorage.setItem(k, '1');
         }
         localStorage.setItem('mdnest_last_chat:' + JSON.stringify(['mdnest_notes_first:"someone-else"', where]), path);
       }, [other, c.path]);
@@ -398,6 +401,47 @@ test('A remembered chat that is gone, unreadable or another account\'s opens not
     } finally {
       await page.request.delete('/api/note?' + new URLSearchParams({ ns: c.ns, path: c.path }), { headers });
     }
+  } finally {
+    await s.cleanup();
+  }
+});
+
+// Rule 4: each workspace comes back the way it was left, whatever was
+// looked at in between (T-082).
+test('Each workspace comes back the way I left it', async ({ page }) => {
+  const { headers } = await signIn(page);
+  const s = await seed(page, headers);
+  const u = ui(page);
+  try {
+    await rememberNote(page, other, s.note.path);
+    await rememberNote(page, ns, file);
+    await u.chatsTab.click();
+    await u.item(s.a.title).click();
+    await u.beside.click();
+    await expect(u.room).toHaveClass(/nf-split/);
+
+    // Into the other workspace, where the chat is closed before leaving.
+    await u.switchTo(other);
+    await expect(u.path).toContainText(s.note.path, { timeout: 20_000 });
+    if (await u.room.count()) await u.close.click();
+    await expect(u.room).toHaveCount(0);
+
+    // Back: the first workspace had its chat open beside the note.
+    await u.switchTo(ns);
+    await expect(u.path).toContainText(file, { timeout: 20_000 });
+    await expect(u.heading).toHaveText(s.a.title, { timeout: 20_000 });
+    await expect(u.room).toHaveClass(/nf-split/);
+
+    // The other workspace was left with no chat open, and stays that way.
+    await u.switchTo(other);
+    await expect(u.path).toContainText(s.note.path, { timeout: 20_000 });
+    await page.waitForTimeout(1000);
+    await expect(u.room).toHaveCount(0);
+
+    // And back again.
+    await u.switchTo(ns);
+    await expect(u.heading).toHaveText(s.a.title, { timeout: 20_000 });
+    await expect(u.room).toHaveClass(/nf-split/);
   } finally {
     await s.cleanup();
   }

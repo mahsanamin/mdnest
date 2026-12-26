@@ -960,6 +960,14 @@ type ChatSummary struct {
 	LastAuthor string `json:"lastAuthor,omitempty"`
 	LastTime   string `json:"lastTime,omitempty"`
 	LastText   string `json:"lastText,omitempty"`
+	// MentionedAt is the position (1 = first message) of the latest message
+	// that addresses the person asking, by @name or @all, written by someone
+	// else. 0: none. Compared with the messages they have seen, it tells the
+	// app there is an unread mention without loading every chat (T-080).
+	MentionedAt int `json:"mentionedAt,omitempty"`
+	// mentions: per message with an @, who wrote it and the names it
+	// addresses (lowercased). Kept in the index, never sent.
+	mentions []chatMentionRec
 	// Private is true for a chat with a member list (chat_members.go). Only
 	// members ever see a private chat in the list.
 	Private bool `json:"private,omitempty"`
@@ -978,6 +986,33 @@ type ChatSummary struct {
 type chatIndex struct {
 	mu      sync.Mutex
 	entries map[string]chatIndexEntry
+}
+
+type chatMentionRec struct {
+	at     int
+	author string
+	names  []string
+}
+
+// mentionedAt is the position of the latest message that addresses name and
+// was not written by name, or 0.
+func (c ChatSummary) mentionedAt(name string) int {
+	name = strings.ToLower(strings.TrimSpace(name))
+	if name == "" {
+		return 0
+	}
+	for i := len(c.mentions) - 1; i >= 0; i-- {
+		m := c.mentions[i]
+		if strings.EqualFold(m.author, name) {
+			continue
+		}
+		for _, got := range m.names {
+			if got == name || got == "all" || got == "everyone" {
+				return m.at
+			}
+		}
+	}
+	return 0
 }
 
 type chatIndexEntry struct {
@@ -1032,6 +1067,9 @@ func (h *ChatHandler) HandleList(w http.ResponseWriter, r *http.Request) {
 			if h.canRead(r, ns, "/"+c.Path) {
 				_, c.Private = private[strings.ToLower("/"+c.Path)] // keys are lowercased
 				c.CanDelete = mayRemoveOwnedBy(r, ns, c.Owner)
+				if uc := middleware.UserFromContext(r.Context()); uc != nil {
+					c.MentionedAt = c.mentionedAt(uc.Username)
+				}
 				if h.globalAgents == nil {
 					c.AskAgent = ""
 				}
@@ -1125,6 +1163,15 @@ func (h *ChatHandler) summarize(ctx context.Context, ns, relPath string) (ChatSu
 	if n := len(doc.Messages); n > 0 {
 		last := doc.Messages[n-1]
 		sum.LastAuthor, sum.LastTime, sum.LastText = last.Author, last.Time, chatPreview(last.Text)
+	}
+	for i, m := range doc.Messages {
+		var names []string
+		for _, found := range chatMentionRe.FindAllStringSubmatch(m.Text, -1) {
+			names = append(names, strings.ToLower(strings.TrimRight(found[1], ".-")))
+		}
+		if len(names) > 0 {
+			sum.mentions = append(sum.mentions, chatMentionRec{at: i + 1, author: m.Author, names: names})
+		}
 	}
 	return sum, true
 }
