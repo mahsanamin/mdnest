@@ -92,7 +92,7 @@ import { titleWithCount } from './approvals.js';
 import CollabClient from './collab.js';
 import { normalizeBoard } from './stickies.js';
 import { isMarpDoc, effectiveEditorMode } from './marp.js';
-import { nextConfig, withSwitches } from './featureFlags.js';
+import { nextConfig, offNotice, withSwitches } from './featureFlags.js';
 import { isTaskListPath, isTaskOnlyDoc } from './taskList.js';
 import { focusNewNote } from './focusNewNote.js';
 import { NEW_ITEMS, newItemPath, renamedTo, nodeAt, takenMessage } from './itemNames.js';
@@ -1104,10 +1104,16 @@ function App() {
     document.title = titleWithCount(alias ? `mdnest (${alias})` : 'mdnest', approvals.length + notices.length);
   }, [appConfig?.serverAlias, approvals.length, notices.length]);
 
-  // followConfig takes a new /api/config answer into an open tab.
+  // The switchable features on this person's screen now (set further down,
+  // where the views are known), and whether to explain a new layout.
+  const featuresInUse = useRef({});
+  const layoutTurnedOn = useRef(false);
+
+  // followConfig takes a new /api/config answer into an open tab. `own`: this
+  // tab flipped the switch, so nothing needs explaining.
   const appConfigRef = useRef(null);
   appConfigRef.current = appConfig;
-  const followConfig = useCallback(async (cfg) => {
+  const followConfig = useCallback(async (cfg, own = false) => {
     let next = nextConfig(appConfigRef.current, cfg);
     if (next === appConfigRef.current) return;
     if (appConfigRef.current?.excalidraw && !next.excalidraw) {
@@ -1120,8 +1126,19 @@ function App() {
     }
     // An open deck asks for the shared slide themes again.
     if (!!appConfigRef.current?.marpThemes !== !!next.marpThemes) clearMarpThemeCache();
+    if (!own) {
+      const text = offNotice(appConfigRef.current, next, featuresInUse.current);
+      if (text) setNotice({ kind: 'info', text });
+      layoutTurnedOn.current = !appConfigRef.current?.notesFirst && !!next.notesFirst;
+    }
     setAppConfig(next);
   }, [flushPendingSave]);
+  useEffect(() => {
+    if (notesFirst && layoutTurnedOn.current) {
+      setNotice({ kind: 'info', text: 'The Notes First layout was turned on for this server. You can go back to the classic layout in Settings.' });
+    }
+    layoutTurnedOn.current = false;
+  }, [notesFirst]);
 
   // Version check: poll /api/config every 60s, compare server version vs build version.
   // The same poll is how an open tab learns about a newer GitHub release and
@@ -1157,10 +1174,10 @@ function App() {
   // once. After a flip, ask for the config again for what comes with a feature
   // (the drawing libraries).
   const applySwitches = useCallback((features, flipped) => {
-    followConfig(withSwitches(appConfigRef.current, features));
+    followConfig(withSwitches(appConfigRef.current, features), true);
     if (!flipped) return;
     fetchConfig().then((cfg) => {
-      if (cfg?.version) followConfig(withSwitches(cfg, features));
+      if (cfg?.version) followConfig(withSwitches(cfg, features), true);
     }).catch(() => {});
   }, [followConfig]);
 
@@ -2246,6 +2263,13 @@ function App() {
   // is not shown, so the same chat is never mounted, and polled, twice.
   const chatCanDock = chatEnabled && !isMobile && canDockChat(viewportWidth, sidebarWidth);
   const chatDocked = !notesFirst && sidePanel === 'chat' && chatCanDock && !chatsOpen;
+  featuresInUse.current = {
+    chat: chatDocked || roomShown, // full-screen chats say it themselves
+    notesFirst,
+    taskBoard: showTaskBoard,
+    marp: marpActive && !showTaskBoard && !chatsOpen,
+    excalidraw: isDrawingDoc && !showTaskBoard && !chatsOpen,
+  };
   // The Pages tab (HTML pages on): a compact list beside the note. A Pages
   // tab remembered from before pages were turned off shows Stickies.
   const pagesDocked = sidePanel === 'pages' && pagesEnabled && !!selectedNs;

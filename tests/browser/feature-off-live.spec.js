@@ -150,3 +150,21 @@ test('T-119: an open deck follows the Shared slide themes switch both ways', asy
     await admin.dropTheme('switchtest');
   }
 });
+
+test('T-118: a line says that a feature in use went off, and nothing for one that is not', async ({ page }) => {
+  await admin.flip('marp', true);
+  await admin.flip('taskBoard', true);
+  await admin.create(`${dir}/talk.md`, '---\nmarp: true\n---\n\n# One\n');
+  await signIn(page, `/#${NS}/${dir}/talk.md`);
+  await expect(page.locator('.marp-deck, .marp-slide, iframe').first()).toBeVisible({ timeout: 20_000 });
+  const line = page.getByTestId('notice-bar');
+  await admin.flip('taskBoard', false);
+  await settingsCheck(page);
+  await expect(page.locator('.toolbar-view-board')).toHaveCount(0);
+  await expect(line).toHaveCount(0);
+  await admin.flip('marp', false);
+  await page.clock.runFor(60_000);
+  await expect(line).toContainText('Slides was turned off for this server. Your notes are kept.');
+  await page.clock.runFor(8_000);
+  await expect(line).toHaveCount(0);
+});
