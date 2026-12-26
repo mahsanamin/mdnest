@@ -73,3 +73,25 @@ func serve(fn http.HandlerFunc, r *http.Request) *httptest.ResponseRecorder {
 	fn(w, r)
 	return w
 }
+
+// The rule applies only when a password is set. Someone whose password is
+// already shorter (set before the rule) still signs in, and can then change
+// it to one that follows the rule.
+func TestExistingShortPasswordStillSignsInAndCanBeChanged(t *testing.T) {
+	h := NewAuthHandler("admin", "abc", "jwt-secret", t.TempDir())
+	w := postLogin(h, `{"username":"admin","password":"abc"}`)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"token"`) {
+		t.Fatalf("sign in with an existing short password: %d %s", w.Code, w.Body.String())
+	}
+	w = serve(h.ChangePassword, jsonRequest(http.MethodPost, "/api/auth/change-password", `{"currentPassword":"abc","newPassword":"abc"}`))
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), shortPwMessage) {
+		t.Fatalf("keeping the short password: want 400 %q, got %d %s", shortPwMessage, w.Code, w.Body.String())
+	}
+	w = serve(h.ChangePassword, jsonRequest(http.MethodPost, "/api/auth/change-password", `{"currentPassword":"abc","newPassword":"abcdef"}`))
+	if w.Code != http.StatusOK {
+		t.Fatalf("change to a 6-character password: %d %s", w.Code, w.Body.String())
+	}
+	if w := postLogin(h, `{"username":"admin","password":"abcdef"}`); w.Code != http.StatusOK {
+		t.Fatalf("sign in with the new password: %d %s", w.Code, w.Body.String())
+	}
+}

@@ -21,6 +21,15 @@ All notable changes to mdnest are documented here.
   board or Pages in place. The "Recent chats" screen is gone: with nothing open
   in the main area, Chats shows one line and a "New chat" button.
 
+- **Passwords must be at least 6 characters wherever one is set.** The server
+  now refuses a shorter password when a person is added, when an admin resets
+  one, at the forced change on first sign-in and when someone changes their
+  own, with "Password must be at least 6 characters". Before, only the forms
+  checked, and a temporary password given by an admin had no minimum at all.
+  A script that creates users with a shorter password through the API now gets
+  that error. Existing passwords are not affected: someone whose password is
+  already shorter still signs in, and the rule applies when they change it.
+
 ### Fixed
 
 - **The chat forgot it was beside the note** *(Notes First, optional
