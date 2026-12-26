@@ -46,16 +46,19 @@ async function signIn(page, url = '/') {
 }
 
 const settingsCheck = (page) => page.clock.runFor(61_000);
-const chatUrl = (path) => `/#chats/${NS}/${path}`;
+const chatUrl = (path) => `/#!chats/${NS}/${path}`;
 
 test('T-114: an open chat says that chats are off, and goes on by itself', async ({ page }) => {
   await admin.flip('chat', true);
   await admin.create(`${dir}/room.md`, '---\nmdnest-chat: true\n---\n');
   await admin.post(`${dir}/room.md`, 'hello there');
   await signIn(page, chatUrl(`${dir}/room.md`));
-  await expect(page.getByText('hello there')).toBeVisible();
-  const box = page.locator('.chat-composer textarea');
+  await expect(page.locator('.chat-bubble', { hasText: 'hello there' })).toBeVisible();
+  const box = page.locator('.chat-draft');
   await box.fill('half a sentence');
+
+  // The tab also looks at the settings 5 s after it opened. Let that pass.
+  await page.clock.runFor(6_000);
 
   // A short slip with the switch: this tab has not looked at the settings yet.
   await admin.flip('chat', false);
@@ -74,7 +77,7 @@ test('T-114: an open chat says that chats are off, and goes on by itself', async
   await expect(page.getByTestId('chats-off')).toContainText('Nothing was deleted');
   await admin.flip('chat', true);
   await settingsCheck(page);
-  await expect(page.getByText('hello there')).toBeVisible();
+  await expect(page.locator('.chat-bubble', { hasText: 'hello there' })).toBeVisible();
   await expect(box).toHaveValue('half a sentence');
 });
 
@@ -110,17 +113,29 @@ test('T-117: the last strokes of a drawing are saved when drawings are turned of
   await signIn(page, `/#${NS}/${path}`);
   const canvas = page.locator('.excalidraw canvas.interactive');
   await expect(canvas).toBeVisible({ timeout: 20_000 });
-  await admin.flip('excalidraw', false);
-  // The clock stands still from here, so the canvas's own half-second wait
-  // never ends: only the save before closing can write this shape.
-  await page.clock.pauseAt(new Date(Date.now() + 40_000));
+  await page.clock.pauseAt(new Date(Date.now() + 10_000));
+  // The minute check of the settings is asked but not answered yet, and then
+  // the clock stands still. So the canvas's own half-second wait never ends,
+  // and only the save before closing can write this shape.
+  let answer;
+  const held = new Promise((done) => { answer = done; });
+  let asked = false;
+  await page.route('**/api/config', async (route) => { asked = true; await held; await route.continue(); });
+  await settingsCheck(page);
+  await expect.poll(() => asked).toBe(true);
+  await page.locator('label[title*="Rectangle"]').click();
   const box = await canvas.boundingBox();
-  await page.keyboard.press('r');
-  await page.mouse.move(box.x + 300, box.y + 300);
+  const x = box.x + box.width * 0.55;
+  const y = box.y + box.height * 0.45;
+  await page.mouse.move(x, y);
   await page.mouse.down();
-  await page.mouse.move(box.x + 420, box.y + 380, { steps: 4 });
+  await page.mouse.move(x + 160, y + 120, { steps: 10 });
+  await page.clock.runFor(50);
   await page.mouse.up();
-  await page.clock.fastForward(61_000);
+  await page.clock.runFor(50);
+  expect(await admin.read(path)).not.toContain('"type": "rectangle"');
+  await admin.flip('excalidraw', false);
+  answer();
   await expect(canvas).toHaveCount(0);
   await expect.poll(() => admin.read(path)).toContain('"type": "rectangle"');
 });
@@ -137,7 +152,7 @@ test('T-119: an open deck follows the Shared slide themes switch both ways', asy
         + document.documentElement.outerHTML + [...document.querySelectorAll('*')].map((e) => e.shadowRoot?.innerHTML || '').join('');
       return /rgb\(1, ?2, ?3\)/.test(css);
     });
-    await page.getByRole('button', { name: 'Preview only' }).or(page.locator('.toolbar-view-preview')).first().click();
+    await expect(page.locator('.marp-deck-frame')).toBeVisible({ timeout: 20_000 });
     await expect.poll(themed).toBe(true);
     await admin.flip('marpThemes', false);
     await settingsCheck(page);
@@ -177,7 +192,7 @@ test('T-120: a link to a chat says that chats are off', async ({ page }) => {
   await expect(off).toContainText('Chats is turned off on this server');
   await expect(off).toContainText('this chat is kept');
   await expect(off).toContainText('from the Features screen');
-  expect(page.url()).toContain(`#chats/${NS}/`);
+  expect(page.url()).toContain(`#!chats/${NS}/`);
   await off.getByRole('button', { name: 'Back to notes' }).click();
   await expect(off).toHaveCount(0);
 });
