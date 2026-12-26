@@ -84,6 +84,35 @@ test('renaming the open note keeps its text, typed a moment before', async ({ pa
   expect((await api(page, 'GET', noteUrl(`${dir}/Old.md`))).status).toBe(404);
 });
 
+for (const mode of ['Basic', 'Live']) {
+  test(`typing goes into a new note at once in the ${mode} editor`, async ({ page }) => {
+    await folder(page, { 'Other.md': 'other\n' });
+    await row(page, 'Other.md').click();
+    await page.locator(`.editor-mode-toggle button:has-text("${mode}")`).click();
+    await page.locator('button.sidebar-action-btn', { hasText: '+ Note' }).click();
+    await answerName(page, `Fresh ${mode}`);
+    const editor = page.locator(mode === 'Live' ? '.live-editor-wrapper .ProseMirror' : '.editor-textarea');
+    await expect(editor).toBeFocused();
+    // No click: the first words, with the space that used to press "+ Note".
+    await page.keyboard.type('hello there');
+    await expect(page.getByTestId('name-dialog')).toHaveCount(0);
+    await expect.poll(async () => (await api(page, 'GET', noteUrl(`${dir}/Fresh ${mode}.md`))).text).toContain('hello there');
+  });
+}
+
+test('a new note opens for typing on a phone that was in Preview', async ({ page }) => {
+  await page.evaluate(() => { localStorage.setItem('mdnest_mobile_view', 'preview'); localStorage.setItem('mdnest_view_mode', 'preview'); });
+  await page.setViewportSize(PHONE);
+  await page.reload();
+  await page.locator('.toolbar-hamburger').click();
+  await page.locator('button.sidebar-action-btn', { hasText: '+ Note' }).click();
+  await answerName(page, `${dir}/On a phone`);
+  await page.locator('.live-editor-wrapper .ProseMirror:focus, .editor-textarea:focus').waitFor();
+  await page.keyboard.type('packing list');
+  await expect.poll(async () => (await api(page, 'GET', noteUrl(`${dir}/On a phone.md`))).text).toContain('packing list');
+  expect(await page.evaluate(() => localStorage.getItem('mdnest_mobile_view'))).toBe('preview');
+});
+
 test('a taken name says so once and keeps what was typed', async ({ page }) => {
   await folder(page, { 'Trip plan.md': 'the plan\n', 'Other.md': 'other\n' });
   const dialog = page.getByTestId('name-dialog');

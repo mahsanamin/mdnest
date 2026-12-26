@@ -90,6 +90,7 @@ import CollabClient from './collab.js';
 import { normalizeBoard } from './stickies.js';
 import { isMarpDoc, effectiveEditorMode } from './marp.js';
 import { isTaskListPath, isTaskOnlyDoc } from './taskList.js';
+import { focusNewNote } from './focusNewNote.js';
 import { NEW_ITEMS, newItemPath, renamedTo, nodeAt, takenMessage } from './itemNames.js';
 import { isExcalidrawDoc } from './excalidraw.js';
 import { isSharedEligible } from './sharedEligible.js';
@@ -2772,8 +2773,15 @@ function App() {
     }
     await refreshTree(undefined, { broadcast: true });
     if (item === 'chat') enterChats({ ns, path });
-    else if (item !== 'folder') await openNote(path);
+    const opened = item !== 'chat' && item !== 'folder' && await openNote(path);
     setNameDialog(null);
+    if (item === 'note' && opened) {
+      // An empty note is there to be typed in: leave Preview for it, without
+      // changing the view the person chose for their other notes.
+      setMobileView('editor');
+      setViewMode((mode) => (mode === 'preview' ? 'editor' : mode));
+      focusNewNote(() => editorWrapperRef.current);
+    }
   }, [refreshTree, enterChats, openNote]);
 
   const renameItem = useCallback(async ({ ns, target }, typed) => {
