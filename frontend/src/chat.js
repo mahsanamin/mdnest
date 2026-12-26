@@ -440,7 +440,7 @@ export function roleFor(agents, name) {
 }
 
 // What deleting a chat does, in the words of the warning shown before it
-// (the chats view's popup, and the file tree's confirm for a chat note). Only
+// (the chats view, and the file tree's delete of a chat note). Only
 // the owner or an admin gets this far: the server refuses everyone else.
 export function chatDeleteConsequences(count) {
   const n = Number(count) || 0;
@@ -450,10 +450,6 @@ export function chatDeleteConsequences(count) {
     'Anyone with it open sees that it was deleted, and agents waiting in it are told it is gone and stop.',
     'This cannot be undone here. A git backup of the workspace, if it has one, keeps the old copy.',
   ];
-}
-
-export function chatDeleteWarning(title, count) {
-  return [`Delete the chat "${title}" for everyone?`, '', ...chatDeleteConsequences(count).map((l) => `- ${l}`)].join('\n');
 }
 
 // Unsent drafts, one per chat. Switching to another chat unmounts the open

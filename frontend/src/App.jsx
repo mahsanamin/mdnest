@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { parseRoute, formatRoute, noteLink } from './hashRoute';
-import { chatPathFor, isChatDoc, chatDeleteWarning, unreadMentions, mentionsLabel, CHAT_LIST_POLL_MS } from './chat.js';
+import { isChatDoc, unreadMentions, mentionsLabel, CHAT_LIST_POLL_MS } from './chat.js';
 import Login from './components/Login.jsx';
 import LoginFirebase from './components/LoginFirebase.jsx';
 import LoginSSO from './components/LoginSSO.jsx';
@@ -72,6 +72,10 @@ import ShareDialog from './components/ShareDialog.jsx';
 import HistoryModal from './components/HistoryModal.jsx';
 import AttributionModal from './components/AttributionModal.jsx';
 import MoveToModal from './components/MoveToModal.jsx';
+import ConfirmDialog from './components/ConfirmDialog.jsx';
+import DeletedNotesModal from './components/DeletedNotesModal.jsx';
+import { noteDeleteFacts, folderDeleteFacts } from './deleteFacts.js';
+import NameDialog from './components/NameDialog.jsx';
 import NewDeckModal from './components/NewDeckModal.jsx';
 import PasteModal from './components/PasteModal.jsx';
 import { copyPlainText } from './mermaid-text.js';
@@ -88,7 +92,10 @@ import { titleWithCount } from './approvals.js';
 import CollabClient from './collab.js';
 import { normalizeBoard } from './stickies.js';
 import { isMarpDoc, effectiveEditorMode } from './marp.js';
-import { isTaskListPath, isTaskOnlyDoc, taskListName } from './taskList.js';
+import { nextConfig, withSwitches } from './featureFlags.js';
+import { isTaskListPath, isTaskOnlyDoc } from './taskList.js';
+import { focusNewNote } from './focusNewNote.js';
+import { NEW_ITEMS, newItemPath, renamedTo, nodeAt, takenMessage } from './itemNames.js';
 import { isExcalidrawDoc } from './excalidraw.js';
 import { isSharedEligible } from './sharedEligible.js';
 import { TREE_POLL_MS, shouldPollTree } from './tree-refresh.js';
@@ -432,6 +439,9 @@ function App() {
     const last = localStorage.getItem('mdnest_side_panel_tab');
     return last === 'chat' || last === 'pages' || last === 'outline' ? last : 'stickies';
   });
+  // On a phone the outline is a drawer over one note ("ns/path"), closed once
+  // a heading is picked or another note opens. Not remembered.
+  const [phoneOutline, setPhoneOutline] = useState(null);
   // The chat docked in the panel ({ns, path} | null = the chat list), kept
   // apart from openChat (the full-screen one) so expanding and pinning are
   // explicit moves between the two. Chat follows the workspace chosen in the
@@ -567,8 +577,9 @@ function App() {
   // see new/resolved comments without a manual refresh), so gate on liveCollab
   // — which itself is only true when multi mode is on.
   const commentsEnabled = !!appConfig?.liveCollab;
-  // ENABLE_TASK_BOARD on the backend. When off, /api/tasks and /api/board are
-  // not registered at all, so the button must not be offered.
+  // The task board. When off, /api/tasks and /api/board answer 404, so the
+  // button must not be offered. A superadmin can switch it, and the features
+  // below, while this tab is open.
   const taskBoardEnabled = !!appConfig?.taskBoard;
   const chatEnabled = !!appConfig?.chat;
   const preferenceKey = chatEnabled && appConfig?.notesFirst && (!isMulti || userInfo?.username)
@@ -685,19 +696,21 @@ function App() {
     setViewMode(mode);
     localStorage.setItem('mdnest_view_mode', mode);
   }, [deckViewMode, selectedNs, currentPath, setFilePrefs]);
-  // Marp decks must never go through the Live/WYSIWYG editor — it reformats the
-  // markdown and corrupts the frontmatter and slide breaks. Force Basic (raw)
-  // editing for them, regardless of the user's editor-mode preference. A
-  // drawing opened as source is raw scene JSON and carries the same hazard.
-  // A chat note is frontmatter-tagged like a Marp deck, and the Live editor
-  // destroys that frontmatter on autosave (`---` -> `***` + a setext
-  // heading), which silently turns the chat back into a plain note. So when
-  // one is opened as a note, it is locked to Basic exactly like Marp.
   const chatNoteActive = chatEnabled && isChatDoc(content);
+  // Chats, slide decks and drawings must never go through the Live editor. It
+  // rewrites the whole body on the first edit: a chat's messages lose their
+  // ids and types, a deck loses its image layout, a drawing's text is escaped.
+  // They are locked to Basic by what the note IS, not by whether its feature
+  // is on, so turning a feature off and on again never costs anyone a note.
+  const drawingAsText = !appConfig?.excalidraw && isExcalidrawDoc(currentPath);
+  const liveLockReason = isMarpDoc(content) ? 'Disabled for slides: the rich editor would reformat and break the deck'
+    : isChatDoc(content) ? 'Disabled for chats: the rich editor would rewrite the messages'
+    : drawingAsText ? 'Disabled for drawings: the rich editor would rewrite the drawing file'
+    : null;
   // A very large note (over 1 MB) froze the tab in the Live editor and the
   // preview, so it is shown as plain text only (largeFile.js).
   const largeNote = isLargeText(content);
-  const editorModeChosen = effectiveEditorMode(editorMode, marpActive || drawingSource || chatNoteActive || largeNote);
+  const editorModeChosen = effectiveEditorMode(editorMode, !!liveLockReason || drawingSource || largeNote);
   // `.excalidraw.md` files open in the drawing editor (opt-in ENABLE_EXCALIDRAW),
   // bypassing the text editor/preview entirely.
   const excalidrawEnabled = !!appConfig?.excalidraw;
@@ -792,6 +805,11 @@ function App() {
   const [moveModal, setMoveModal] = useState(null);
   // "+ Slides" dialog: {ns, dir} while open.
   const [newDeck, setNewDeck] = useState(null);
+  // The name dialog: { ns, item, dir } for something new, { ns, target } for
+  // a rename.
+  const [nameDialog, setNameDialog] = useState(null);
+  const [deleteDialog, setDeleteDialog] = useState(null); // { ns, path, folder }
+  const [deletedNotes, setDeletedNotes] = useState(null); // { ns, folder }
   // A reference within this tab. The server checks the source again on paste.
   const [copiedItem, setCopiedItem] = useState(null);
   useEffect(() => { setCopiedItem(null); }, [userInfo?.id, userInfo?.username]);
@@ -841,7 +859,7 @@ function App() {
   // sharedMod (above) is false when the shared editing chunk could not be
   // loaded: notes then simply edit the normal way.
   const sharedEligible = sharedEditingOn && sharedModOk && noteLoaded && !largeNote
-    && isSharedEligible({ path: currentPath, isDrawing: isDrawingDoc, isChat: chatNoteActive, isMarp: marpActive });
+    && isSharedEligible({ path: currentPath, isDrawing: isDrawingDoc, isChat: isChatDoc(content), isMarp: isMarpDoc(content) });
   const othersInNote = presenceUsers.some((u) => u.id !== userInfo?.id);
   const sharedForcesLive = sharedEligible && othersInNote && liveCrashedFor !== currentPath;
   const editorModeForNote = sharedForcesLive ? 'live' : editorModeChosen;
@@ -1116,13 +1134,10 @@ function App() {
   }, [appConfig?.serverAlias, approvals.length, notices.length, mentions]);
 
   // Version check: poll /api/config every 60s, compare server version vs build version.
-  // Same poll keeps `appConfig.latestRelease` fresh — without this update,
-  // long-running tabs would never see the "new GitHub release available"
-  // banner (the backend's poller refreshes its cache every hour, but the
-  // frontend only ever fetched appConfig once on mount). To avoid useless
-  // re-renders we only call setAppConfig when latestRelease.version
-  // actually changed; the other fields (authMode, liveCollab, …) are
-  // immutable at runtime.
+  // The same poll is how an open tab learns about a newer GitHub release and
+  // about a feature a superadmin switched (Features screen): nextConfig keeps
+  // the old object unless one of those changed, so an ordinary poll renders
+  // nothing. The rest of the config cannot change while the server runs.
   useEffect(() => {
     const buildVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : null;
     if (!buildVersion) return;
@@ -1132,16 +1147,31 @@ function App() {
         if (cfg.version && cfg.version !== buildVersion) {
           setUpdateAvailable({ current: buildVersion, latest: cfg.version });
         }
-        setAppConfig((prev) => {
-          if (prev?.latestRelease?.version === cfg?.latestRelease?.version) return prev;
-          return cfg;
-        });
+        setAppConfig((prev) => nextConfig(prev, cfg));
       } catch {}
     };
     const interval = setInterval(check, 60000);
     // Also check once after 5s (catches updates during active sessions)
     const initial = setTimeout(check, 5000);
     return () => { clearInterval(interval); clearTimeout(initial); };
+  }, []);
+
+  // A feature turned off while its view is open: go back to the note.
+  useEffect(() => {
+    if (!appConfig) return;
+    if (!taskBoardEnabled) setShowTaskBoard(false);
+    if (!chatEnabled) setChatsOpen(false);
+  }, [appConfig, taskBoardEnabled, chatEnabled]);
+
+  // After the Features screen read or flipped the switches: use the answer at
+  // once. After a flip, ask for the config again for what comes with a feature
+  // (the drawing libraries).
+  const applySwitches = useCallback((features, flipped) => {
+    setAppConfig((prev) => nextConfig(prev, withSwitches(prev, features)));
+    if (!flipped) return;
+    fetchConfig().then((cfg) => {
+      if (cfg?.version) setAppConfig(withSwitches(cfg, features));
+    }).catch(() => {});
   }, []);
 
   // Handle a file-changed broadcast. Extracted from the collab switch so the
@@ -2232,9 +2262,10 @@ function App() {
   // The Outline tab: the open note's headings. Only beside a note that shows
   // them, so it steps aside for the board, chats, pages, drawings and decks,
   // and comes back with the note.
-  const outlineAvailable = !isMobile && !!currentPath && !showTaskBoard && !chatsOpen && !pagesViewShown
-    && !pageHandleActive && !excalidrawActive && !marpActive && canDockPages(viewportWidth, sidebarWidth);
-  const outlineDocked = sidePanel === 'outline' && outlineAvailable;
+  // A phone has no room beside the note: there it is a drawer from the ⋯ menu.
+  const outlineAvailable = !!currentPath && !showTaskBoard && !chatsOpen && !pagesViewShown
+    && !pageHandleActive && !excalidrawActive && !marpActive && (isMobile || canDockPages(viewportWidth, sidebarWidth));
+  const outlineDocked = outlineAvailable && (isMobile ? phoneOutline === `${selectedNs}/${currentPath}` : sidePanel === 'outline');
   const panelShown = sidePanel === 'stickies' || chatDocked || sidePanel === 'pages' || outlineDocked;
   const panelTabs = [outlineAvailable && 'outline', chatCanDock && !chatsOpen && 'chat', 'stickies', pagesEnabled && selectedNs && 'pages'].filter(Boolean);
   // Where the narrow Pages list fits beside the note (never on a phone).
@@ -2252,6 +2283,11 @@ function App() {
       title: 'Headings of this note, in the side panel',
       active: outlineDocked,
       onClick: () => {
+        if (isMobile) {
+          openSidePanel('closed');
+          setPhoneOutline(outlineDocked ? null : `${selectedNs}/${currentPath}`);
+          return;
+        }
         if (outlineDocked) { setSidePanel('closed'); return; }
         openSidePanel('outline');
       },
@@ -2776,73 +2812,96 @@ function App() {
     return parts.length > 0 ? parts.join('/') + '/' : '';
   }, [currentPath, pickedFolder]);
 
-  const doCreateNote = useCallback(async (target) => {
+  // + Note, + Drawing, + Tasks, + Folder and "New chat" all ask for a name in
+  // the same dialog, which says where the item goes.
+  const askNewItem = useCallback((item, target) => {
     if (!selectedNs) return;
-    let name = prompt('Note name (e.g. my-note.md):');
-    if (!name) return;
-    if (!name.endsWith('.md')) name += '.md';
-    const dir = getTargetDir(target);
-    const path = dir + name.replace(/^\/+/, '');
-    try {
-      await createNote(selectedNs, path);
-      await refreshTree(undefined, { broadcast: true });
-      openNote(path);
-    } catch (e) {
-      alert('Failed to create note: ' + e.message);
-    }
-  }, [selectedNs, getTargetDir, refreshTree, openNote]);
+    setNameDialog({ item, ns: selectedNs, dir: getTargetDir(target) });
+  }, [selectedNs, getTargetDir]);
 
-  // Create an empty Excalidraw drawing and open it in the drawing editor.
-  const doCreateDrawing = useCallback(async (target) => {
-    if (!selectedNs) return;
-    let name = prompt('Drawing name (e.g. sketch.excalidraw.md):');
-    if (!name) return;
-    if (!isExcalidrawDoc(name)) name += '.excalidraw.md';
-    const dir = getTargetDir(target);
-    const path = dir + name.replace(/^\/+/, '');
+  // Throwing keeps the dialog open, with the reason next to the box.
+  const createItem = useCallback(async ({ item, ns, dir }, typed) => {
+    const path = newItemPath(item, dir, typed);
+    const { what } = NEW_ITEMS[item];
+    // The server refuses a taken note name (409), but answers "created" for a
+    // folder that is there and turns a note that is there into a chat, so
+    // those two are looked up here first.
+    const node = nodeAt((await getTree(ns)).children, path);
+    if (node) throw new Error(takenMessage(what, typed, node));
     try {
-      await createNote(selectedNs, path);
-      await refreshTree(undefined, { broadcast: true });
-      openNote(path);
+      if (item === 'folder') await createFolder(ns, path);
+      else if (item === 'chat') await convertToChat(ns, path, typed);
+      else await createNote(ns, path);
     } catch (e) {
-      alert('Failed to create drawing: ' + e.message);
+      throw e.status === 409 ? new Error(takenMessage(what, typed)) : e;
     }
-  }, [selectedNs, getTargetDir, refreshTree, openNote]);
+    await refreshTree(undefined, { broadcast: true });
+    if (item === 'folder') revealInTree(path); // a closed parent folder would hide what was just made
+    if (item === 'chat') enterChats({ ns, path });
+    const opened = item !== 'chat' && item !== 'folder' && await openNote(path);
+    setNameDialog(null);
+    if (item === 'note' && opened) {
+      // An empty note is there to be typed in: leave Preview for it, without
+      // changing the view the person chose for their other notes.
+      setMobileView('editor');
+      setViewMode((mode) => (mode === 'preview' ? 'editor' : mode));
+      focusNewNote(() => editorWrapperRef.current);
+    }
+  }, [refreshTree, enterChats, openNote, revealInTree]);
 
-  // Create an empty task list (`.tasks.md`); it opens on the board.
-  const doCreateTaskList = useCallback(async (target) => {
-    if (!selectedNs) return;
-    const name = prompt('Task list name (e.g. sprint-12.tasks.md):');
-    if (!name || !name.trim()) return;
-    const path = getTargetDir(target) + taskListName(name);
+  const renameItem = useCallback(async ({ ns, target }, typed) => {
+    const oldName = target.path.split('/').pop();
+    const newName = renamedTo(oldName, typed, target.type === 'folder' || target.type === 'directory');
+    if (newName === oldName) { setNameDialog(null); return; }
+    const newPath = target.path.slice(0, target.path.length - oldName.length) + newName;
+    // Write out typing that is still queued: saved after the rename it would
+    // go to the old name.
+    await flushPendingSave();
     try {
-      await createNote(selectedNs, path);
-      await refreshTree(undefined, { broadcast: true });
-      openNote(path);
+      await moveItem(ns, target.path, newPath);
     } catch (e) {
-      alert('Failed to create task list: ' + e.message);
+      if (e.status !== 409) throw e;
+      throw new Error(takenMessage(nodeAt(tree, target.path)?.type === 'folder' ? 'folder' : 'note', typed, nodeAt(tree, newPath)));
     }
-  }, [selectedNs, getTargetDir, refreshTree, openNote]);
+    if (currentPath === target.path) {
+      setCurrentPath(newPath);
+      setHash(ns, newPath);
+    } else if (currentPath && currentPath.startsWith(target.path + '/')) {
+      const updated = newPath + currentPath.substring(target.path.length);
+      setCurrentPath(updated);
+      setHash(ns, updated);
+    }
+    // Update last-path pointer so it follows the rename.
+    const lastForNs = getLastPath(ns);
+    if (lastForNs === target.path) {
+      setLastPath(ns, newPath);
+    } else if (lastForNs && lastForNs.startsWith(target.path + '/')) {
+      setLastPath(ns, newPath + lastForNs.substring(target.path.length));
+    }
+    await refreshTree(undefined, { broadcast: true });
+    setNameDialog(null);
+  }, [currentPath, tree, flushPendingSave, refreshTree, getLastPath, setLastPath]);
+
+  // The text of the open note that is still only in this tab after a flush
+  // (the save failed), or null.
+  const unsavedHere = (path) => (path === currentPathRef.current && hasLocalEdits() ? contentRef.current : null);
+
+  const deleteItem = useCallback(async ({ ns, path, folder }) => {
+    await deleteNote(ns, path);
+    const inside = (p) => !!p && (p === path || (folder && p.startsWith(path + '/')));
+    if (inside(currentPath)) { setCurrentPath(null); setContent(null); setSavedContent(''); }
+    // Forget it as the namespace's last-opened note, so a namespace switch
+    // does not try to reopen it.
+    if (inside(getLastPath(ns))) setLastPath(ns, null);
+    await refreshTree(undefined, { broadcast: true });
+    setDeleteDialog(null);
+  }, [currentPath, getLastPath, setLastPath, refreshTree]);
 
   // A new Marp deck goes through a dialog (theme, styles, outline, preview).
   const doCreateSlides = useCallback((target) => {
     if (!selectedNs) return;
     setNewDeck({ ns: selectedNs, dir: getTargetDir(target) });
   }, [selectedNs, getTargetDir]);
-
-  const doCreateFolder = useCallback(async (target) => {
-    if (!selectedNs) return;
-    const name = prompt('Folder name:');
-    if (!name) return;
-    const dir = getTargetDir(target);
-    const path = dir + name.replace(/^\/+/, '').replace(/\/+$/, '');
-    try {
-      await createFolder(selectedNs, path);
-      await refreshTree(undefined, { broadcast: true });
-    } catch (e) {
-      alert('Failed to create folder: ' + e.message);
-    }
-  }, [selectedNs, getTargetDir, refreshTree]);
 
   useEffect(() => {
     if (!notice || (notice.kind !== 'ok' && notice.kind !== 'info') || notice.action) return undefined;
@@ -2961,37 +3020,24 @@ function App() {
         setShowComments(true);
         break;
       case 'ask-agent': setQuote(null); setAskSelection(target); break;
-      case 'new-note': await doCreateNote(target); break;
-      case 'new-drawing': await doCreateDrawing(target); break;
+      case 'new-note': askNewItem('note', target); break;
+      case 'new-drawing': askNewItem('drawing', target); break;
       case 'new-slides': doCreateSlides(target); break;
-      case 'new-folder': await doCreateFolder(target); break;
+      case 'new-folder': askNewItem('folder', target); break;
       case 'task-board':
         // The board over this folder (the namespace root: the whole workspace).
         setBoardFolder({ path: target?.path || '', n: Date.now() });
         setBoardActive(true);
         break;
-      case 'delete-file': {
+      case 'delete-file':
+      case 'delete-folder': {
         if (!target || !selectedNs) return;
-        // A chat gets the same warning as in the chats view: deleting it
-        // ends the conversation for everyone in it, agents included.
-        const chatInfo = /\.md$/i.test(target.path || '')
-          ? await getChat(selectedNs, target.path, Number.MAX_SAFE_INTEGER).catch(() => null) : null;
-        if (chatInfo && !chatInfo.canDelete) {
-          alert(`"${chatInfo.title || target.name}" is a chat. Only its owner${chatInfo.owner ? ` (${chatInfo.owner})` : ''} or a workspace admin can delete it.`);
-          return;
-        }
-        if (!confirm(chatInfo ? chatDeleteWarning(chatInfo.title || target.name, chatInfo.count) : `Delete "${target.name || target.path}"?`)) return;
-        try {
-          await deleteNote(selectedNs, target.path);
-          if (currentPath === target.path) { setCurrentPath(null); setContent(null); setSavedContent(''); }
-          // Forget this as the namespace's last-opened file so a future
-          // ns switch doesn't try to reopen a now-deleted note.
-          const lastForNs = getLastPath(selectedNs);
-          if (lastForNs === target.path) setLastPath(selectedNs, null);
-          await refreshTree(undefined, { broadcast: true });
-        } catch (e) { alert('Failed to delete: ' + e.message); }
+        setDeleteDialog({ ns: selectedNs, path: target.path, folder: action === 'delete-folder' });
         break;
       }
+      case 'deleted-notes':
+        if (selectedNs) setDeletedNotes({ ns: selectedNs, folder: target?.path || '' });
+        break;
       case 'history': {
         if (!target || !selectedNs) return;
         // Open the file first if it's not already open — the modal
@@ -3050,31 +3096,7 @@ function App() {
         setPasteModal({ ns: selectedNs, folder: target?.path || '' });
         break;
       }
-      case 'delete-folder': {
-        if (!target || !selectedNs) return;
-        if (!confirm(`Delete folder "${target.name || target.path}" and all its contents?`)) return;
-        try {
-          await deleteNote(selectedNs, target.path);
-          if (currentPath && currentPath.startsWith(target.path)) { setCurrentPath(null); setContent(null); setSavedContent(''); }
-          // If the last-opened file lived inside this folder it's gone now.
-          const lastForNs = getLastPath(selectedNs);
-          if (lastForNs && lastForNs.startsWith(target.path)) setLastPath(selectedNs, null);
-          await refreshTree(undefined, { broadcast: true });
-        } catch (e) { alert('Failed to delete folder: ' + e.message); }
-        break;
-      }
-      case 'new-chat': {
-        if (!selectedNs) break;
-        const title = window.prompt('Chat name');
-        if (!title || !title.trim()) break;
-        const path = chatPathFor(title, target?.path || '');
-        try {
-          await convertToChat(selectedNs, path, title.trim());
-          await refreshTree(undefined, { broadcast: true });
-          enterChats({ ns: selectedNs, path });
-        } catch (e) { alert('Failed to create chat: ' + e.message); }
-        break;
-      }
+      case 'new-chat': askNewItem('chat', target || { path: '' }); break;
       case 'copy-link': {
         if (!target?.path || !selectedNs) break;
         const link = noteLink(window.location.origin + window.location.pathname, selectedNs, target.path);
@@ -3096,47 +3118,11 @@ function App() {
       }
       case 'rename': {
         if (!target || !selectedNs) return;
-        const oldName = target.name || target.path.split('/').pop();
-        let newName = prompt('Rename to:', oldName);
-        if (!newName) return;
-        // Preserve the file's extension if the user typed a name without one.
-        // Without this, renaming foo.md to "foo" writes "foo" to disk, and the
-        // tree filter drops files without a recognized text extension — so the
-        // file silently disappears from the sidebar.
-        const isFolder = target.type === 'folder' || target.type === 'directory';
-        if (!isFolder) {
-          const lastDot = oldName.lastIndexOf('.');
-          if (lastDot > 0 && !newName.includes('.')) {
-            newName += oldName.substring(lastDot);
-          }
-        }
-        if (newName === oldName) return;
-        const parts = target.path.split('/');
-        parts.pop();
-        const newPath = parts.length > 0 ? parts.join('/') + '/' + newName : newName;
-        try {
-          await moveItem(selectedNs, target.path, newPath);
-          if (currentPath === target.path) {
-            setCurrentPath(newPath);
-            setHash(selectedNs, newPath);
-          } else if (currentPath && currentPath.startsWith(target.path + '/')) {
-            const updated = newPath + currentPath.substring(target.path.length);
-            setCurrentPath(updated);
-            setHash(selectedNs, updated);
-          }
-          // Update last-path pointer so it follows the rename.
-          const lastForNs = getLastPath(selectedNs);
-          if (lastForNs === target.path) {
-            setLastPath(selectedNs, newPath);
-          } else if (lastForNs && lastForNs.startsWith(target.path + '/')) {
-            setLastPath(selectedNs, newPath + lastForNs.substring(target.path.length));
-          }
-          await refreshTree(undefined, { broadcast: true });
-        } catch (e) { alert('Failed to rename: ' + e.message); }
+        setNameDialog({ ns: selectedNs, target });
         break;
       }
     }
-  }, [selectedNs, currentPath, refreshTree, doCreateNote, doCreateDrawing, doCreateSlides, doCreateFolder, getLastPath, setLastPath, enterChats, flushPendingSave, runDownload, copyFileContents, setBoardActive, copiedItem, canWrite, openNote]);
+  }, [selectedNs, currentPath, askNewItem, doCreateSlides, flushPendingSave, runDownload, copyFileContents, setBoardActive, copiedItem, canWrite, openNote]);
 
   const handleTreeDrop = useCallback(async (fromPath, toFolderPath) => {
     if (!selectedNs) return;
@@ -3522,13 +3508,13 @@ function App() {
         userInfo={userInfo}
         onLogout={logout}
         onAdminPanel={isAdmin && isMulti ? () => setShowAdminPanel(true) : null}
-        onNewNote={canWrite('') ? () => doCreateNote(null) : null}
-        onNewTaskList={taskBoardEnabled && canWrite('') ? () => doCreateTaskList(null) : null}
-        onNewDrawing={excalidrawEnabled && canWrite('') ? () => doCreateDrawing(null) : null}
+        onNewNote={canWrite('') ? () => askNewItem('note', null) : null}
+        onNewTaskList={taskBoardEnabled && canWrite('') ? () => askNewItem('tasks', null) : null}
+        onNewDrawing={excalidrawEnabled && canWrite('') ? () => askNewItem('drawing', null) : null}
         onNewSlides={marpEnabled && canWrite('') ? () => doCreateSlides(null) : null}
         pickedFolder={pickedFolder}
         onPickFolder={pickFolder}
-        onNewFolder={canWrite('') ? () => doCreateFolder(null) : null}
+        onNewFolder={canWrite('') ? () => askNewItem('folder', null) : null}
         onRefreshTree={handleRefresh}
         onBeforeSync={flushPendingSave}
         isAdmin={isAdmin}
@@ -3544,9 +3530,12 @@ function App() {
         }
         onShowReleaseNotes={() => setShowReleaseNotes(true)}
         onShowFeatures={() => setShowFeatures(true)}
+        onSettings={() => setShowChangePassword(true)}
         revealNonce={revealNonce}
         revealPath={revealPath}
-        width={sidebarWidth}
+        // On a phone the stylesheet sizes the drawer; the dragged desktop width
+        // squeezed it and pushed the last header button out of reach.
+        width={isMobile ? undefined : sidebarWidth}
         onResize={setSidebarWidth}
         pageHandles={pagesEnabled}
         onDropFiles={pagesEnabled ? handleDropFiles : null}
@@ -3593,10 +3582,10 @@ function App() {
             }
           }}
           editorMode={editorModeForNote}
-          marpLocked={marpActive || chatNoteActive}
+          marpLocked={!!liveLockReason}
           mobileView={mobileView}
           onMobileViewChange={isMobile && currentPath && !excalidrawActive && !showTaskBoard && !chatsOpen ? (v) => { setMobileView(v); localStorage.setItem('mdnest_mobile_view', v); } : null}
-          liveLockReason={chatNoteActive && !marpActive ? 'Disabled for chats — the rich editor would rewrite the chat tag and turn it back into a plain note' : null}
+          liveLockReason={liveLockReason}
           basicLockReason={sharedForcesLive ? 'Others are editing this note: it stays in Live so everyone edits the same text' : null}
           onSetBoardActive={taskBoardEnabled && selectedNs ? chooseBoardActive : null}
           onSetChatsActive={chatEnabled && !notesFirst ? setChatsActive : null}
@@ -3612,9 +3601,8 @@ function App() {
           onDrawingSourceChange={setDrawingSource}
           boardActive={showTaskBoard}
           onEditorModeChange={pageHandleActive || pagesViewShown ? null : (mode) => {
-            // Marp decks are locked to Basic — ignore attempts to switch to the
-            // Live editor, which would reformat and break the slides.
-            if ((marpActive || chatNoteActive) && mode === 'live') return;
+            // Locked to Basic: ignore attempts to switch to the Live editor.
+            if (liveLockReason && mode === 'live') return;
             setShowTaskBoard(false);
             setChatsOpen(false);
             if (mode === 'basic' && liveCaretRef.current) {
@@ -3959,7 +3947,15 @@ function App() {
                   userId={userInfo?.id}
                   onRecheck={recheckNamespaces}
                 />
-              ) : <p>Select a note or create one to get started.</p>}
+              ) : (
+                <div className="empty-start">
+                  <p>{canWrite('') ? 'Select a note or create one to get started.' : 'Select a note to get started.'}</p>
+                  <div className="modal-actions">
+                    {isMobile && <button type="button" className="modal-btn" onClick={() => setSidebarVisible(true)}>Show notes</button>}
+                    {canWrite('') && <button type="button" className="modal-btn-primary" disabled={!selectedNs} onClick={() => askNewItem('note', null)}>New note</button>}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -4002,7 +3998,8 @@ function App() {
         <HistoryModal
           ns={historyModal.ns}
           path={historyModal.path}
-          currentETag={etagRef.current}
+          flush={flushPendingSave}
+          unsavedHere={() => unsavedHere(historyModal.path)}
           canWrite={canWriteCurrent}
           otherUserNames={(presenceUsers || []).filter(u => u.id !== userInfo?.id).map(u => u.username)}
           onClose={() => setHistoryModal(null)}
@@ -4035,6 +4032,56 @@ function App() {
             setNewDeck(null);
             await refreshTree(undefined, { broadcast: true });
             openNote(path);
+          }}
+        />
+      )}
+      {nameDialog && (nameDialog.target ? (
+        <NameDialog
+          title="Rename"
+          where={nameDialog.ns + ':/' + nameDialog.target.path.split('/').slice(0, -1).join('/')}
+          initial={nameDialog.target.path.split('/').pop()}
+          confirmLabel="Rename"
+          onSubmit={(name) => renameItem(nameDialog, name)}
+          onClose={() => setNameDialog(null)}
+        />
+      ) : (
+        <NameDialog
+          title={NEW_ITEMS[nameDialog.item].title}
+          what={NEW_ITEMS[nameDialog.item].what}
+          where={nameDialog.ns + ':/' + nameDialog.dir}
+          placeholder={NEW_ITEMS[nameDialog.item].placeholder}
+          confirmLabel={NEW_ITEMS[nameDialog.item].confirm}
+          onSubmit={(name) => createItem(nameDialog, name)}
+          onClose={() => setNameDialog(null)}
+        />
+      ))}
+      {deleteDialog && (
+        <ConfirmDialog
+          title={deleteDialog.folder ? 'Delete this folder?' : 'Delete this note?'}
+          load={async () => {
+            await flushPendingSave();
+            return deleteDialog.folder
+              ? folderDeleteFacts(deleteDialog.ns, deleteDialog.path)
+              : noteDeleteFacts(deleteDialog.ns, deleteDialog.path, unsavedHere(deleteDialog.path));
+          }}
+          confirmLabel="Delete"
+          lostLabel="Delete for good"
+          busyLabel="Deleting…"
+          danger
+          onConfirm={() => deleteItem(deleteDialog)}
+          onClose={() => setDeleteDialog(null)}
+        />
+      )}
+      {deletedNotes && (
+        <DeletedNotesModal
+          ns={deletedNotes.ns}
+          folder={deletedNotes.folder}
+          canWrite={canWrite}
+          onClose={() => setDeletedNotes(null)}
+          onRestored={async (path) => {
+            await refreshTree(undefined, { broadcast: true });
+            await openNote(path);
+            setDeletedNotes(null);
           }}
         />
       )}
@@ -4132,7 +4179,7 @@ function App() {
       {showFeatures && (
         <ChunkErrorBoundary label="the Features screen" onDismiss={() => setShowFeatures(false)}>
           <Suspense fallback={null}>
-            <FeaturesScreen config={appConfig} onClose={() => setShowFeatures(false)} />
+            <FeaturesScreen config={appConfig} canSwitch={isSuperAdmin} onSwitched={applySwitches} onClose={() => setShowFeatures(false)} />
           </Suspense>
         </ChunkErrorBoundary>
       )}
@@ -4161,7 +4208,7 @@ function App() {
         <StickiesPanel
           stickies={stickies}
           onChange={updateStickies}
-          onClose={() => setSidePanel('closed')}
+          onClose={() => { setSidePanel('closed'); setPhoneOutline(null); }}
           onExpand={() => setSidePanel('board')}
           saveState={stickySaveState}
           loadState={stickiesLoad}
@@ -4173,6 +4220,7 @@ function App() {
             <OutlinePanel
               getContainer={getSplitView}
               getScroller={getOutlineScroller}
+              onPick={isMobile ? () => setPhoneOutline(null) : undefined}
               refreshKey={`${selectedNs}/${currentPath}|${viewMode}|${editorModeForNote}`}
             />
           )}

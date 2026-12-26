@@ -109,6 +109,7 @@ function Sidebar({
   updateAvailableVersion,
   onShowReleaseNotes,
   onShowFeatures,
+  onSettings,
   revealNonce,
   // What a reveal shows: this path, or the open note when null (the Pages
   // view reveals a page's handle without opening it).
@@ -212,6 +213,9 @@ function Sidebar({
   const [searchQuery, setSearchQuery] = useState('');
   const [contentResults, setContentResults] = useState(null);
   const [searching, setSearching] = useState(false);
+  // The last search got no answer. "No matches" would say the note is not there.
+  const [searchFailed, setSearchFailed] = useState(false);
+  const [searchAgain, setSearchAgain] = useState(0);
   const searchTimer = useRef(null);
 
   // "Show full names" toggle. When on, .sidebar-tree gets the
@@ -302,6 +306,7 @@ function Sidebar({
   // Content search with debounce — triggers after 400ms of typing
   useEffect(() => {
     if (searchTimer.current) clearTimeout(searchTimer.current);
+    setSearchFailed(false);
 
     const q = searchQuery.trim();
     if (!q || q.length < 2 || !selectedNs) {
@@ -318,6 +323,7 @@ function Sidebar({
       } catch (e) {
         console.error('Search failed:', e);
         setContentResults([]);
+        setSearchFailed(true);
       } finally {
         setSearching(false);
       }
@@ -326,7 +332,7 @@ function Sidebar({
     return () => {
       if (searchTimer.current) clearTimeout(searchTimer.current);
     };
-  }, [searchQuery, selectedNs]);
+  }, [searchQuery, selectedNs, searchAgain]);
 
   // Clear search when namespace changes
   useEffect(() => {
@@ -377,7 +383,9 @@ function Sidebar({
     if (longPressTimer.current) { clearTimeout(longPressTimer.current); longPressTimer.current = null; }
   }, []);
 
-  const showContentResults = contentResults && contentResults.length > 0 && searchQuery.trim().length >= 2;
+  // Line 0 is a match on the name, which the tree below already lists.
+  const contentMatches = (contentResults || []).filter((r) => r.line > 0);
+  const showContentResults = contentMatches.length > 0 && searchQuery.trim().length >= 2;
 
   const [rootDragOver, setRootDragOver] = useState(false);
 
@@ -461,7 +469,8 @@ function Sidebar({
           </nav>
         )}
         {workspaceNav?.chats && <div className="nf-list">{workspaceNav.list}</div>}
-        {syncInfo && (
+        {/* No git backup set up: nothing to report, so no line at all. */}
+        {syncInfo && (syncInfo.isGitRepo || syncInfo.daemonState === 'error') && (
           <div className={`sync-status-bar ${syncInfo.daemonState === 'error' ? 'disconnected' : (syncInfo.isGitRepo && syncInfo.hasRemote ? 'connected' : 'disconnected')}`}>
             {syncInfo.daemonState === 'error' ? (
               <>
@@ -521,7 +530,7 @@ function Sidebar({
             ) : (
               <>
                 <span className="sync-status-dot disconnected" />
-                <span className="sync-status-text">{syncInfo.isGitRepo ? 'No remote' : 'Not a git repo'}</span>
+                <span className="sync-status-text">No remote</span>
               </>
             )}
           </div>
@@ -562,9 +571,9 @@ function Sidebar({
         {showContentResults && (
           <div className="search-results">
             <div className="search-results-header">
-              Content matches ({contentResults.length})
+              Content matches ({contentMatches.length})
             </div>
-            {contentResults.map((r, i) => (
+            {contentMatches.map((r, i) => (
               <div
                 key={`${r.path}-${r.line}-${i}`}
                 className={`search-result-item${currentPath === r.path ? ' active' : ''}`}
@@ -578,6 +587,12 @@ function Sidebar({
         )}
 
         {searching && <div className="search-status">Searching...</div>}
+        {searchFailed && !searching && (
+          <div className="search-status" role="alert">
+            Search did not work. Check your connection.{' '}
+            <button type="button" className="search-again" onClick={() => setSearchAgain((n) => n + 1)}>Try again</button>
+          </div>
+        )}
 
         <div
           className={`sidebar-tree${fullNames ? ' full-names' : ''}`}
@@ -650,7 +665,7 @@ function Sidebar({
               onDropFiles={onDropFiles}
             />
           ))}
-          {searchQuery.trim() && filteredTree.length === 0 && !showContentResults && !searching && (
+          {searchQuery.trim() && filteredTree.length === 0 && !showContentResults && !searching && !searchFailed && (
             <div className="sidebar-empty">No matches</div>
           )}
           {/* Distinguish "still loading" from "genuinely empty" — on a slow
@@ -677,7 +692,7 @@ function Sidebar({
         </div>
         {workspaceNav?.agents && <button className="nf-den" onClick={workspaceNav.agents}><AgentDenIcon size={17} />Agent Den</button>}
         {(userInfo || onLogout) && (
-          <UserFooter userInfo={userInfo} onLogout={onLogout} onAdminPanel={onAdminPanel} onFeatures={onShowFeatures} />
+          <UserFooter userInfo={userInfo} onLogout={onLogout} onAdminPanel={onAdminPanel} onFeatures={onShowFeatures} onSettings={onSettings} />
         )}
         <div className="sidebar-server-info" ref={versionInfoRef}>
           <span className="sidebar-host" title={window.location.host}>{window.location.host}</span>
@@ -776,10 +791,11 @@ function Sidebar({
   );
 }
 
-function UserFooter({ userInfo, onLogout, onAdminPanel, onFeatures }) {
+function UserFooter({ userInfo, onLogout, onAdminPanel, onFeatures, onSettings }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
   const menuRef = useRef(null);
+  const buttonRef = useRef(null);
 
   // Display name picks the first non-empty of: username, email local-part,
   // or "User" — so a freshly-claimed SSO row with username NULL still shows
@@ -809,13 +825,23 @@ function UserFooter({ userInfo, onLogout, onAdminPanel, onFeatures }) {
         setMenuOpen(false);
       }
     };
+    const handleKey = (e) => {
+      if (e.key !== 'Escape') return;
+      setMenuOpen(false);
+      buttonRef.current?.focus();
+    };
     document.addEventListener('mousedown', handleClick);
-    return () => document.removeEventListener('mousedown', handleClick);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleClick);
+      document.removeEventListener('keydown', handleKey);
+    };
   }, [menuOpen]);
+  const run = (fn) => () => { setMenuOpen(false); fn(); };
 
   return (
     <div className="sidebar-footer" ref={menuRef}>
-      <div className="sidebar-user-row" onClick={() => setMenuOpen(!menuOpen)}>
+      <button type="button" ref={buttonRef} className="sidebar-user-row" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
         <div className="user-avatar">
           {showImg ? (
             <img
@@ -832,26 +858,33 @@ function UserFooter({ userInfo, onLogout, onAdminPanel, onFeatures }) {
           <span className="sidebar-username">{displayName}</span>
           <span className="sidebar-role">{userInfo?.role || ''}</span>
         </div>
-      </div>
+        <svg className="sidebar-user-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="6 15 12 9 18 15"/></svg>
+      </button>
       {menuOpen && (
-        <div className="user-menu">
+        <div className="user-menu" role="menu">
           {onFeatures && (
-            <div className="user-menu-item" data-testid="menu-features" onClick={() => { setMenuOpen(false); onFeatures(); }}>
-              <span className="user-menu-icon">&#9733;</span>
+            <button type="button" role="menuitem" className="user-menu-item" data-testid="menu-features" onClick={run(onFeatures)}>
+              <span className="user-menu-icon" aria-hidden="true">&#9733;</span>
               Features
-            </div>
+            </button>
           )}
           {onAdminPanel && (
-            <div className="user-menu-item" onClick={() => { setMenuOpen(false); onAdminPanel(); }}>
-              <span className="user-menu-icon">&#9881;</span>
+            <button type="button" role="menuitem" className="user-menu-item" onClick={run(onAdminPanel)}>
+              <svg className="user-menu-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg>
               Manage Users & Access
-            </div>
+            </button>
+          )}
+          {onSettings && (
+            <button type="button" role="menuitem" className="user-menu-item" data-testid="menu-settings" onClick={run(onSettings)}>
+              <span className="user-menu-icon" aria-hidden="true">&#9881;</span>
+              Settings
+            </button>
           )}
           {onLogout && (
-            <div className="user-menu-item" onClick={() => { setMenuOpen(false); onLogout(); }}>
-              <span className="user-menu-icon">&#8618;</span>
+            <button type="button" role="menuitem" className="user-menu-item" onClick={run(onLogout)}>
+              <span className="user-menu-icon" aria-hidden="true">&#8618;</span>
               Sign Out
-            </div>
+            </button>
           )}
         </div>
       )}

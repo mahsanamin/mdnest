@@ -302,7 +302,7 @@ curl -X POST "http://localhost:8286/api/auth/change-password" \
 | Status | Body | Cause |
 |--------|------|-------|
 | 400 | `{"error":"new password is required"}` | Empty new password |
-| 401 | `{"error":"current password is incorrect"}` | Wrong current password |
+| 403 | `{"error":"current password is incorrect"}` | Wrong current password. The session stays valid |
 
 ---
 
@@ -505,6 +505,40 @@ before restarting and poll until it changes:
 ```bash
 curl -X POST http://localhost:8286/api/admin/restart -H "Authorization: Bearer $TOKEN"
 ```
+
+---
+
+## Feature switches
+
+### GET, PUT, DELETE /api/admin/features
+
+The features that can be turned on and off while the server runs, the same list
+as the switches on the Features screen. Superadmin only in multi-user mode
+(others get 403); in single-user mode the signed-in user owns the server.
+
+- `GET` lists every switch.
+- `PUT` with `{"key":"taskBoard","on":true}` saves a switch. 400 for an unknown
+  key, 409 with the reason when the feature cannot be turned on here.
+- `DELETE ?key=taskBoard` removes the saved value, so the config file applies.
+
+All three answer with the whole list, since one switch can move another:
+
+```json
+{"features":[{"key":"taskBoard","setting":"ENABLE_TASK_BOARD","on":true,"default":false,
+  "saved":true,"updatedBy":"sam","updatedAt":"2026-12-26T09:00:00Z"}]}
+```
+
+| Field | Meaning |
+|---|---|
+| `key` | `chat`, `notesFirst`, `taskBoard`, `marp`, `marpThemes`, `excalidraw` or `agentApprovals`, the same names as in `GET /api/config` |
+| `on` | the value in effect |
+| `default` | what the config file says |
+| `saved` | the saved switch, `null` when there is none |
+| `reason` | why it cannot be turned on here, absent when it can |
+| `waiting` | on `agentApprovals`: requests that turning it off would drop |
+
+`GET /api/config` always reports the value in effect. While a feature is off,
+its routes answer 404 to everyone.
 
 ---
 
@@ -1346,6 +1380,32 @@ Return the file's content as it was at a specific commit. Read-only; the respons
 
 ---
 
+### GET /api/note/deleted *(v4.8.21+)*
+
+List notes deleted recently that the git history still has, newest first. Read-only. Reads the last 500 commits and returns at most 100 notes. Moved and renamed notes, chats, HTML page handles and files that are not notes are left out. In multi-user mode each name is included only if the caller could read a note at that path.
+
+**Query parameters:** `ns` (required).
+
+**Response** (200 OK):
+
+```json
+{"notes":[{"path":"Trips/Plan.md","ref":"3f2a...","unix_ts":1798276342}]}
+```
+
+`ref` is a commit that still has the note: read it with `GET /api/note/at`, and bring the note back with `POST /api/note`. `unix_ts` is when the deletion was committed, `0` while it is not committed yet.
+
+### GET /api/note/unsaved *(v4.8.21+)*
+
+Say which files at a path have text that is in no commit yet, so deleting them would lose it. Read-only.
+
+**Query parameters:** `ns` and `path` (a note or a folder), both required.
+
+**Response** (200 OK): `{"count":2,"paths":["Trips/Plan.md","Trips/New.md"]}`. `count` is the full number; `paths` holds at most 20 names.
+
+Both answer 404 `{"error":"git-sync is not configured for this namespace"}` when the namespace has no `.git/`.
+
+---
+
 ### PATCH /api/note
 
 Append or prepend text to a note. Creates the file if it doesn't exist.
@@ -1901,7 +1961,7 @@ history so edits made outside the app are still attributed.
 ### GET / PUT / DELETE /api/marp/themes
 
 The centralized Marp theme catalog. Requires `ENABLE_MARP_THEMES=true` on top of
-`ENABLE_MARP`; the routes are not registered otherwise.
+`ENABLE_MARP`, or both switches on the Features screen; the routes answer 404 otherwise.
 
 `GET` is available to any authenticated user (a deck in any namespace has to be
 able to resolve its theme). `PUT` and `DELETE` are superadmin-only.
@@ -2546,7 +2606,7 @@ read check.
 
 ## Agent approvals *(experimental, `ENABLE_AGENT_APPROVALS=true`)*
 
-Not registered unless the switch is on, and never on `MDNEST_ROLE=app`.
+404 unless the feature is on (config file or Features screen), and never on `MDNEST_ROLE=app`.
 Requests are kept in memory (default 10 minutes, at most 60). Every request
 belongs to the account that created it; another account gets `404` (or `410`
 on `wait`), as if it did not exist. Setup: [chat.md](chat.md).

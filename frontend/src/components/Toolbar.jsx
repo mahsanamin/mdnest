@@ -446,6 +446,14 @@ function Toolbar({ onShowFeatures, notesFirst, backToRoom, currentPath, onToggle
                 Agent Den
               </button>
             )}
+            {/* The side panel buttons a phone's bar has no room for (CSS picks
+                which): the note's name needs the space more. */}
+            {(panelButtons || []).filter((b) => b.id !== 'chats').map((b) => (
+              <button key={b.id} role="menuitem" className={`more-panel more-panel-${b.id}`} title={b.title} onClick={runMore(b.onClick)} data-testid={`more-${b.id}`}>
+                {PANEL_ICONS[b.id]}
+                {b.active ? `Close ${b.label.toLowerCase()}` : b.label}
+              </button>
+            ))}
             {/* In chat mode the note underneath is not on screen, so its file
                 actions are not offered: Delete would act on a note you cannot
                 see. */}

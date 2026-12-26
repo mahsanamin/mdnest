@@ -11,6 +11,7 @@
 // note: the .excalidraw.md stays portable and two people can view one drawing
 // with different themes.
 import { test, expect } from '@playwright/test';
+import { answerName } from './name-dialog.js';
 
 const USER = process.env.MDNEST_USER || 'e2e';
 const PASS = process.env.MDNEST_PASSWORD || 'e2epass123';
@@ -26,8 +27,8 @@ async function signIn(page) {
 async function newDrawing(page, name) {
   const drawingBtn = page.locator('button:has-text("+ Drawing")');
   if (!(await drawingBtn.count())) test.skip(true, 'drawings disabled (ENABLE_EXCALIDRAW)');
-  page.once('dialog', (d) => d.accept(name));
   await drawingBtn.click();
+  await answerName(page, name);
   await expect(page.locator('.excalidraw canvas').first()).toBeVisible({ timeout: 30_000 });
 }
 

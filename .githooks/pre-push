@@ -103,6 +103,16 @@ else
   FAILED=1
 fi
 
+# git-sync never drops a version that is in the history (needs only git).
+echo -n "git-sync keeps history... "
+if bash tests/git-sync-history.sh > /dev/null 2>&1; then
+  echo "OK"
+else
+  echo "FAILED"
+  echo "  Run: bash tests/git-sync-history.sh"
+  FAILED=1
+fi
+
 # 2b-ii. `mdnest edit` concurrency guard. Separate from the unit tests above
 # because it needs a fake backend that reports the request it received: the
 # unit tier can only prove the splice helpers work, and helpers that work

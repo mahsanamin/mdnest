@@ -393,6 +393,25 @@ export async function getNoteHistory(ns, path) {
   return res.json();
 }
 
+// Notes deleted recently that the history still has, newest first:
+// [{path, ref, unix_ts}] (unix_ts 0: the deletion is not synced yet). null
+// where the workspace has no history.
+export async function getDeletedNotes(ns) {
+  const res = await request(`/note/deleted?ns=${encodeURIComponent(ns)}`);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error('Failed to load deleted notes');
+  return (await res.json()).notes;
+}
+
+// Files at a path (usually a folder) whose text is in no commit yet:
+// {count, paths}, with the first names only. null where there is no history.
+export async function getUnsaved(ns, path) {
+  const res = await request(`/note/unsaved?ns=${encodeURIComponent(ns)}&path=${encodeURIComponent(path)}`);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error('Failed to check the version history');
+  return res.json();
+}
+
 // Fetch a file's content at a specific commit SHA.
 // ref must be a hex string (commit SHA); branch names are rejected by
 // the backend.
@@ -427,12 +446,19 @@ export async function restoreNote(ns, path, ref, content, ifMatch) {
   return saveNote(ns, path, content, ifMatch, { restoreFrom: ref });
 }
 
+// Why the server said no: its own words, and the status, so the caller can
+// tell a taken name (409) from anything else.
+async function refusal(res, fallback) {
+  const data = await res.json().catch(() => ({}));
+  return Object.assign(new Error(data.error || fallback), { status: res.status });
+}
+
 export async function createNote(ns, path) {
   const res = await request(`/note?ns=${encodeURIComponent(ns)}&path=${encodeURIComponent(path)}`, {
     method: 'POST',
     body: '',
   });
-  if (!res.ok) throw new Error('Failed to create note');
+  if (!res.ok) throw await refusal(res, 'Failed to create note');
   return res.json();
 }
 
@@ -453,7 +479,7 @@ export async function createFolder(ns, path) {
   const res = await request(`/folder?ns=${encodeURIComponent(ns)}&path=${encodeURIComponent(path)}`, {
     method: 'POST',
   });
-  if (!res.ok) throw new Error('Failed to create folder');
+  if (!res.ok) throw await refusal(res, 'Failed to create folder');
   return res.json();
 }
 
@@ -593,7 +619,7 @@ export async function moveItem(ns, fromPath, toPath) {
   const res = await request(`/move?ns=${encodeURIComponent(ns)}&from=${encodeURIComponent(fromPath)}&to=${encodeURIComponent(toPath)}`, {
     method: 'POST',
   });
-  if (!res.ok) throw new Error('Failed to move item');
+  if (!res.ok) throw await refusal(res, 'Failed to move item');
   return res.json();
 }
 
@@ -1242,6 +1268,22 @@ export async function removeChatMember(ns, path, userId) {
 }
 
 // --- Server restart (Settings > Server) ---
+
+// --- Feature switches (Features screen, superadmin) ---
+
+// Each call resolves to the list of switches: [{key, setting, on, default,
+// saved, updatedBy, updatedAt, reason, waiting}]. See docs/api.md.
+async function featureSwitches(path = '', options) {
+  const res = await request(`/admin/features${path}`, options);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.features) throw new Error(data.error || 'The feature switches could not be reached');
+  return data.features;
+}
+export const getFeatureSwitches = () => featureSwitches();
+export const setFeatureSwitch = (key, on) => featureSwitches('', {
+  method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, on }),
+});
+export const resetFeatureSwitch = (key) => featureSwitches(`?key=${encodeURIComponent(key)}`, { method: 'DELETE' });
 
 // restartServer asks the backend to restart itself. Superadmin-only in multi
 // mode. Pair it with waitForRestart: the request returns before the restart.

@@ -69,6 +69,7 @@ function ContextMenu({ visible, trigger, x, y, target, copiedItem, onAction, onC
     // A new message can scroll the thread while the header menu is open.
     // Only dismiss a button menu when its anchor moves.
     const handleScroll = event => {
+      if (menuRef.current?.contains(event.target)) return; // the menu itself, in a low window
       if (!trigger || event.target.contains(trigger)) onClose();
     };
     const handleKeyDown = (e) => {
@@ -92,22 +93,11 @@ function ContextMenu({ visible, trigger, x, y, target, copiedItem, onAction, onC
   useEffect(() => {
     if (!visible || !menuRef.current) return;
     const menu = menuRef.current;
-    // The layout size, not getBoundingClientRect: the menu opens with a
-    // scale(0.95) animation, so its box is 5% small at this moment and a menu
-    // clamped by it ran a few pixels past the window's edge.
-    const width = menu.offsetWidth;
-    const height = menu.offsetHeight;
-    const vw = document.documentElement.clientWidth || window.innerWidth;
-    const vh = document.documentElement.clientHeight || window.innerHeight;
-    const gap = 8;
-
-    let adjX = x;
-    let adjY = y;
-
-    if (x + width > vw - gap) adjX = vw - width - gap;
-    if (y + height > vh - gap) adjY = vh - height - gap;
-    if (adjX < gap) adjX = gap;
-    if (adjY < gap) adjY = gap;
+    // offsetWidth/offsetHeight, not getBoundingClientRect(): the menu opens
+    // with a scale animation, so its rect is 5% short here and the last item
+    // of a long menu ended up below the window.
+    const adjX = Math.max(8, Math.min(x, window.innerWidth - menu.offsetWidth - 8));
+    const adjY = Math.max(8, Math.min(y, window.innerHeight - menu.offsetHeight - 8));
 
     menu.style.left = `${adjX}px`;
     menu.style.top = `${adjY}px`;
