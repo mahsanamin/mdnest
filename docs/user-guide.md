@@ -392,7 +392,7 @@ Click **Reply** on any open thread to continue the conversation under the main c
 
 - **Resolve** collapses the thread into the "Resolved" section at the bottom of the sidebar. Resolved threads stop highlighting their text.
 - **Reopen** brings a resolved thread back to active and restores its highlight.
-- **Delete** is available to the comment's author and to admins. Soft-deleted comments are removed from the sidebar and the JSONL file keeps a `deletedAt` timestamp.
+- **Delete** is available to the comment's author and to admins. It asks first: a deleted comment takes its replies with it and cannot be brought back in the app. Soft-deleted comments are removed from the sidebar and the JSONL file keeps a `deletedAt` timestamp.
 
 ### Comments survive file moves
 
@@ -415,7 +415,7 @@ A private scratch pad that follows you rather than the note you have open. Click
 - **+ New sticky** adds an empty card at the top and puts the cursor in its title. The title shares the top row with the card's controls, so an untitled sticky costs no space.
 - Below the title is free text for whatever the note is, and **+ to-do** adds a checklist. A sticky is usually a small list rather than one yes/no thing, so ticking happens per item: Enter opens the next line, Backspace on an empty line removes it, and the card header shows progress like `2/5`. A card whose whole checklist is done fades and strikes its title — it stays where it is rather than jumping to the bottom.
 - A card with no checklist is just a note. It never counts as unfinished and never gets struck through.
-- Each card also has a **colour dot** for one of five colours, and a **×** to delete it.
+- Each card also has a **colour dot** for one of five colours, and a **bin** to delete it. A card with something in it asks first, because there is no undo; an empty one just goes.
 - If the board can’t be loaded (the server restarting, a dropped connection), you get a **Try again** button rather than an empty board. Editing is held until it loads, so a failed read can never overwrite what’s on the server.
 - Everything saves by itself about half a second after you stop typing. The header says **Saving…** while a save is in flight and **Not saved** in red if one failed — nothing is hidden behind a silent autosave here.
 - The toolbar icon carries a badge counting **unfinished to-dos** across every sticky — things left to do, not notes containing something. A blank line does not count until you write in it.

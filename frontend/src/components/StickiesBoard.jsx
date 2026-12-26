@@ -1,11 +1,11 @@
 import { useRef, useState, useEffect, useCallback } from 'react';
 import StickyCard from './StickyCard.jsx';
+import { useDeleteSticky } from './useDeleteSticky.jsx';
 import StickiesLoadError from './StickiesLoadError.jsx';
 import {
   newSticky,
   addSticky,
   editSticky,
-  removeSticky,
   isBoardFull,
   layoutBoard,
   boardExtent,
@@ -43,6 +43,7 @@ function StickiesBoard({ stickies, onChange, onCollapse, onClose, saveState, loa
   const [resize, setResize] = useState(null);
 
   const full = isBoardFull(stickies);
+  const [askDelete, deleteDialog] = useDeleteSticky(stickies, onChange);
 
   useEffect(() => {
     const onResize = () => setBoardWidth(window.innerWidth);
@@ -72,8 +73,9 @@ function StickiesBoard({ stickies, onChange, onCollapse, onClose, saveState, loa
 
   // Escape leaves the board. It covers the whole app, so without a keyboard
   // way out a user who opened it by accident has to find the small × .
+  // An open dialog takes Escape first and marks it handled.
   useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape' && !drag) onCollapse(); };
+    const onKey = (e) => { if (e.key === 'Escape' && !e.defaultPrevented && !drag) onCollapse(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onCollapse, drag]);
@@ -178,7 +180,7 @@ function StickiesBoard({ stickies, onChange, onCollapse, onClose, saveState, loa
     tidyUp();
   }, [stickies, tidyUp]);
 
-  return (
+  return (<>
     <div className="stickies-board">
       <div className="stickies-board-header">
         <h2>Stickies</h2>
@@ -257,7 +259,7 @@ function StickiesBoard({ stickies, onChange, onCollapse, onClose, saveState, loa
                 }}
                 onResizeStart={isMobile ? undefined : startResize}
                 onCardChange={(next) => onChange(editSticky(stickies, c.id, next))}
-                onDelete={() => onChange(removeSticky(stickies, c.id))}
+                onDelete={() => askDelete(c)}
               />
             );
           })}
@@ -270,7 +272,8 @@ function StickiesBoard({ stickies, onChange, onCollapse, onClose, saveState, loa
         </div>
       )}
     </div>
-  );
+    {deleteDialog}
+  </>);
 }
 
 export default StickiesBoard;
