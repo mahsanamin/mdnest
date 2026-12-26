@@ -686,6 +686,7 @@
   line-height: 1.5;
 }
 .chat-error { color: var(--danger); font-size: 0.82rem; }
+.chat-empty-start { text-align: left; padding: 12px 16px; }
 .chat-room-error { padding: 4px 14px; }
 
 /* Docked in the side panel: one column, like a phone, and the shorter

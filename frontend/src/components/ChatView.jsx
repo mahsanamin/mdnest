@@ -277,9 +277,17 @@ function ChatList({ picker, scope, chats, loading, error, openChat, onSelect, fi
   const titleCount = new Map();
   if (picker) for (const c of chats) titleCount.set(c.title, (titleCount.get(c.title) || 0) + 1);
   if (error) return <div className="chat-empty chat-error">{error}</div>;
+  // No chats: the hint sits where the list would start, with no filter for
+  // nothing above it (it used to land at the bottom, under an empty list).
+  const none = !picker && !loading && chats.length === 0;
   return (
     <>
-      {(scope !== undefined || inTab.length > 6) && (
+      {none && (
+        <div className="chat-empty chat-empty-start">
+          {scope !== undefined ? <>No chats here yet. Start one with <b>+ New</b>.</> : <>No chats in this workspace yet. Create one with <b>+ New</b>, or right-click a folder and choose <b>New chat</b>.</>}
+        </div>
+      )}
+      {!none && (scope !== undefined || inTab.length > 6) && (
         <input className="chat-input chat-filter" aria-label="Filter chats" placeholder="Filter chats" value={filter} onChange={(e) => onFilter(e.target.value)} />
       )}
       <ul className="chat-list-items">
@@ -333,11 +341,6 @@ function ChatList({ picker, scope, chats, loading, error, openChat, onSelect, fi
         </div>
       )}
       {picker && !loading && shown.length === 0 && <div className="chat-empty">No matching chats</div>}
-      {!picker && !loading && chats.length === 0 && (
-        <div className="chat-empty">
-          {scope !== undefined ? <>Start a chat with <b>+ New</b>.</> : <>No chats in this workspace yet. Create one with <b>+ New</b>, or right-click a folder and choose <b>New chat</b>.</>}
-        </div>
-      )}
     </>
   );
 }

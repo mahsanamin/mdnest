@@ -48,3 +48,17 @@ test('The chat menu keeps a gap from the right edge of the window (T-084)', asyn
     await c.remove();
   }
 });
+
+test('With no chats, the hint is where the list would start (T-088)', async ({ page }) => {
+  await signIn(page);
+  await page.route('**/api/chats?*', route => route.fulfill({ json: { chats: [] } }));
+  await page.goto(`/?notesFirst=1#${ns}/${file}`);
+  await page.getByTestId('nf-chats').click();
+  const hint = page.locator('.chat-list .chat-empty');
+  await expect(hint).toContainText('+ New');
+  // Nothing to filter, so no filter field.
+  await expect(page.getByLabel('Filter chats')).toHaveCount(0);
+  const header = await page.locator('.chat-list-header').boundingBox();
+  const box = await hint.boundingBox();
+  expect(box.y - (header.y + header.height)).toBeLessThan(40);
+});
