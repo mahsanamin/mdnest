@@ -342,12 +342,12 @@ echo
 H="$(new_home)"; HOME="$H" "$CLI" login @feat "$URL" mdnest_good >/dev/null 2>&1
 echo "off" > "$WORK/pages"
 out="$(HOME="$H" "$CLI" features @feat --json 2>&1)"
-eq "features --json: pages off when the server does not have them" '{"pages": false, "pages_scripts": false, "pages_in_git": false, "chat": false, "agents": false, "agent_modes": [], "task_board": false, "excalidraw": false, "marp": false, "live_collab": false}' "$out"
+eq "features --json: pages off when the server does not have them" '{"pages": false, "pages_scripts": false, "pages_in_git": false, "chat": false, "agents": false, "agent_modes": [], "task_board": false, "notes_first": false, "excalidraw": false, "marp": false, "marp_themes": false, "agent_approvals": false, "live_collab": false}' "$out"
 echo "on" > "$WORK/pages"
 out="$(HOME="$H" "$CLI" features @feat --json 2>&1)"
-eq "features --json: pages on, scripts off" '{"pages": true, "pages_scripts": false, "pages_in_git": false, "chat": true, "agents": false, "agent_modes": [], "task_board": true, "excalidraw": false, "marp": false, "live_collab": false}' "$out"
+eq "features --json: pages on, scripts off" '{"pages": true, "pages_scripts": false, "pages_in_git": false, "chat": true, "agents": false, "agent_modes": [], "task_board": true, "notes_first": false, "excalidraw": false, "marp": false, "marp_themes": false, "agent_approvals": false, "live_collab": false}' "$out"
 out="$(HOME="$H" "$CLI" features @feat 2>&1)"
-case "$out" in *"pages        on"*"scripts off"*) ok "features: plain list says pages on, scripts off" ;; *) bad "features: plain list says pages on, scripts off" "$out" ;; esac
+case "$out" in *"pages           on"*"scripts off"*) ok "features: plain list says pages on, scripts off" ;; *) bad "features: plain list says pages on, scripts off" "$out" ;; esac
 echo on > "$WORK/in-git"
 out="$(HOME="$H" "$CLI" features @feat --json 2>&1)"
 contains "features reports pages in git" "$out" '"pages_in_git": true'

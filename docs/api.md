@@ -508,6 +508,40 @@ curl -X POST http://localhost:8286/api/admin/restart -H "Authorization: Bearer $
 
 ---
 
+## Feature switches
+
+### GET, PUT, DELETE /api/admin/features
+
+The features that can be turned on and off while the server runs, the same list
+as the switches on the Features screen. Superadmin only in multi-user mode
+(others get 403); in single-user mode the signed-in user owns the server.
+
+- `GET` lists every switch.
+- `PUT` with `{"key":"taskBoard","on":true}` saves a switch. 400 for an unknown
+  key, 409 with the reason when the feature cannot be turned on here.
+- `DELETE ?key=taskBoard` removes the saved value, so the config file applies.
+
+All three answer with the whole list, since one switch can move another:
+
+```json
+{"features":[{"key":"taskBoard","setting":"ENABLE_TASK_BOARD","on":true,"default":false,
+  "saved":true,"updatedBy":"sam","updatedAt":"2026-12-26T09:00:00Z"}]}
+```
+
+| Field | Meaning |
+|---|---|
+| `key` | `chat`, `notesFirst`, `taskBoard`, `marp`, `marpThemes`, `excalidraw` or `agentApprovals`, the same names as in `GET /api/config` |
+| `on` | the value in effect |
+| `default` | what the config file says |
+| `saved` | the saved switch, `null` when there is none |
+| `reason` | why it cannot be turned on here, absent when it can |
+| `waiting` | on `agentApprovals`: requests that turning it off would drop |
+
+`GET /api/config` always reports the value in effect. While a feature is off,
+its routes answer 404 to everyone.
+
+---
+
 ## Admin (multi-user mode only)
 
 These endpoints are only available when `AUTH_MODE=multi`. All require an admin role (`superadmin` or `admin`) — collaborators receive a 403.
@@ -1901,7 +1935,7 @@ history so edits made outside the app are still attributed.
 ### GET / PUT / DELETE /api/marp/themes
 
 The centralized Marp theme catalog. Requires `ENABLE_MARP_THEMES=true` on top of
-`ENABLE_MARP`; the routes are not registered otherwise.
+`ENABLE_MARP`, or both switches on the Features screen; the routes answer 404 otherwise.
 
 `GET` is available to any authenticated user (a deck in any namespace has to be
 able to resolve its theme). `PUT` and `DELETE` are superadmin-only.
@@ -2543,7 +2577,7 @@ read check.
 
 ## Agent approvals *(experimental, `ENABLE_AGENT_APPROVALS=true`)*
 
-Not registered unless the switch is on, and never on `MDNEST_ROLE=app`.
+404 unless the feature is on (config file or Features screen), and never on `MDNEST_ROLE=app`.
 Requests are kept in memory (default 10 minutes, at most 60). Every request
 belongs to the account that created it; another account gets `404` (or `410`
 on `wait`), as if it did not exist. Setup: [chat.md](chat.md).

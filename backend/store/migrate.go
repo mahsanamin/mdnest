@@ -408,6 +408,19 @@ var migrations = []struct {
 			);
 		`,
 	},
+	{
+		// Feature switches saved from the Features screen
+		// (store/feature_settings.go). No row means the config file decides.
+		name: "023_create_feature_settings",
+		sql: `
+			CREATE TABLE IF NOT EXISTS feature_settings (
+				key        TEXT PRIMARY KEY,
+				is_on      BOOLEAN NOT NULL,
+				updated_by TEXT NOT NULL DEFAULT '',
+				updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+			);
+		`,
+	},
 }
 
 // Migrate runs all pending migrations. Safe to call on every startup.
