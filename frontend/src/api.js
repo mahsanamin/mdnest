@@ -33,7 +33,9 @@ export async function request(path, options = {}) {
   if (res.status === 401) {
     clearToken();
     window.location.reload();
-    throw new Error('Unauthorized');
+    const err = new Error('Unauthorized');
+    err.status = 401;
+    throw err;
   }
   if (res.status === 403) {
     const data = await res.json().catch(() => ({}));
@@ -337,6 +339,10 @@ export async function saveNote(ns, path, content, ifMatch, opts = {}) {
     method: 'PUT',
     headers,
     body: content,
+    // A connection that went dead without closing must end as a failed save
+    // (which is tried again), not hold up every later one. Half a minute,
+    // plus the time a slow uplink (20 KB/s) needs for this note.
+    signal: AbortSignal.timeout?.(30_000 + Math.ceil(content.length / 20)),
   });
   if (res.status === 409) {
     const data = await res.json().catch(() => ({}));
@@ -352,7 +358,11 @@ export async function saveNote(ns, path, content, ifMatch, opts = {}) {
     err.status = 404;
     throw err;
   }
-  if (!res.ok) throw new Error('Failed to save note');
+  if (!res.ok) {
+    const err = new Error('Failed to save note');
+    err.status = res.status;
+    throw err;
+  }
   return res.json();
 }
 

@@ -1679,6 +1679,16 @@ pre:hover .code-copy-btn {
 .ws-status-dot.connected { background: var(--success); }
 .ws-status-dot.down { background: var(--text-muted); }
 
+/* Text that has not reached its file. Shown at every width. */
+.save-status {
+  font-size: 0.75rem;
+  color: var(--warning);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
 /* Session superseded full-screen overlay */
 .session-superseded {
   display: flex;

@@ -196,6 +196,8 @@ Live Mode is only available in editor-only view (the pen icon). Split view alway
 
 Changes are saved automatically in both modes. There is no manual save button -- your edits are sent to the backend as you type. As of v3.6.1, autosave will refuse to truncate a non-empty note to empty (a defensive guard against editor bugs that could otherwise wipe content); to deliberately empty a file, delete it via right-click → Delete.
 
+If a save does not get through (no network, or the server is down), the toolbar says **Not saved, trying again** and mdnest keeps trying until it works. You can go on typing, and you can open other notes meanwhile: the text of a note you left is still saved, and the toolbar names that note until it is. Reloading or closing the tab asks first while something is not saved. If someone else changed the note in the meantime, both changes are kept. If the text cannot be saved at all (the note was deleted, or you may no longer change it), mdnest says why and offers **Copy text**.
+
 ---
 
 ## Recovering lost content
