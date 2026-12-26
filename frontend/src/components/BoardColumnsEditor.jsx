@@ -68,7 +68,7 @@ export default function BoardColumnsEditor({ board, onCancel, onSave, boardOff =
   };
 
   return (
-    <div className="tb-modal-backdrop" onClick={onCancel}>
+    <div className="tb-modal-backdrop" onClick={boardOff ? undefined : onCancel}>
       <div className="tb-modal" role="dialog" aria-modal="true" aria-label="Board settings" onClick={(e) => e.stopPropagation()}>
         <CloseButton corner onClick={onCancel} />
         <h3>Board settings</h3>

@@ -285,7 +285,7 @@ export default function TaskEditor({ board, task, defaultNote, defaultColumn, no
   );
   if (inline) return form;
   return (
-    <div className="tb-modal-backdrop" onClick={onCancel}>
+    <div className="tb-modal-backdrop" onClick={boardOff ? undefined : onCancel}>
       {form}
     </div>
   );

@@ -95,6 +95,10 @@ test('T-116: a task form with typed text stays when the board is turned off', as
 
   await settingsCheck(page);
   await expect(form.getByTestId('board-off')).toContainText('Task board was turned off');
+  // Seen from the top of a long form too, and a click beside the form keeps it.
+  await form.evaluate((el) => { el.scrollTop = 0; });
+  await expect(form.getByTestId('board-off')).toBeInViewport({ ratio: 1 });
+  await page.mouse.click(5, 5);
   await expect(form.getByLabel('Title', { exact: true })).toHaveValue('Order the cake');
   await expect(form.getByLabel('Notes')).toHaveValue('chocolate, for twelve');
   await expect(form.getByRole('button', { name: 'Create' })).toBeDisabled();

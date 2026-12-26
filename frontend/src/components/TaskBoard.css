@@ -367,13 +367,25 @@
   gap: 10px;
   margin-top: 14px;
   padding: 8px 12px;
-  background: var(--warning-wash);
+  /* In view wherever the form is scrolled to, and nothing shows through. */
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  background: linear-gradient(var(--warning-wash), var(--warning-wash)) var(--bg);
   color: var(--text);
   border: 1px solid var(--warning);
   border-radius: 6px;
   font-size: 13px;
 }
 .tb-off span { flex: 1 1 240px; }
+.tb-off button {
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 4px 12px;
+  cursor: pointer;
+}
 .tb-modal-actions {
   display: flex;
   justify-content: flex-end;
@@ -389,6 +401,7 @@
   cursor: pointer;
 }
 .tb-modal-actions button.primary { background: var(--accent); color: var(--text-inverse-deep); border-color: var(--accent); }
+.tb-modal-actions button:disabled { opacity: 0.5; cursor: default; }
 
 @media (max-width: 640px) {
   .tb-column { flex-basis: 82vw; }

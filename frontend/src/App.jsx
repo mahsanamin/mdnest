@@ -2351,7 +2351,7 @@ function App() {
   featuresInUse.current = {
     chat: chatDocked || roomShown, // full-screen chats say it themselves
     notesFirst,
-    taskBoard: showTaskBoard,
+    taskBoard: showTaskBoard && !boardUnsaved, // a form with typed text says it itself
     marp: marpActive && !showTaskBoard && !chatsOpen,
     excalidraw: isDrawingDoc && !showTaskBoard && !chatsOpen,
   };
