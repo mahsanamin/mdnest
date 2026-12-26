@@ -1408,7 +1408,7 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
                 </div>
               ) : (
                 <>
-                  {notesFirst && m.meta?.decisionDraft && <strong className="nf-revision">Room draft</strong>}
+                  {notesFirst && m.meta?.decisionDraft && <strong className="nf-revision">Chat draft</strong>}
                   <Html className="chat-bubble" html={renderMessage(m.text, chat.ns, gifs)} />
                 </>
               )}

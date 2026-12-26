@@ -81,3 +81,23 @@ test('A new chat is ready to type in (T-087)', async ({ page }) => {
     for (const c of list.chats || []) if (c.title === title) await page.request.delete('/api/note?' + new URLSearchParams({ ns, path: c.path }), { headers });
   }
 });
+
+test('A draft is called a chat draft and says what it is for (T-086)', async ({ page }) => {
+  const { headers } = await signIn(page);
+  const c = await makeChat(page, headers, 'Draft');
+  try {
+    await page.goto(`/?notesFirst=1#!chats/${ns}/${c.path}`);
+    await expect(page.locator('.chat-room-title h2')).toHaveText(c.title, { timeout: 20_000 });
+    const button = page.getByRole('button', { name: 'New draft' });
+    await expect(button).toHaveAttribute('title', /chat/);
+    await button.click();
+    const card = page.locator('.nf-decision');
+    await expect(card.locator('h3')).toHaveText('Chat draft');
+    await expect(card).toContainText('A draft is text you write together in this chat');
+    await expect(card).toContainText('Everyone in this chat will see this draft');
+    await expect(card.getByRole('button', { name: 'Post draft to chat' })).toBeVisible();
+    await expect(card).not.toContainText(/\broom\b/i);
+  } finally {
+    await c.remove();
+  }
+});

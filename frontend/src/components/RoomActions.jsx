@@ -276,7 +276,7 @@ export function RoomComposer({ chat, agentsEnabled, mentionNames = [], sessions 
             setGuideOpen(true);
             input.current.focus();
           }}><AgentDenIcon size={16} />Ask agent</button>}
-        <button className="chat-btn" onClick={() => onEdit(draft)}><NoteIcon />New draft</button>
+        <button className="chat-btn" title="Write text together in this chat, then save it as a note" onClick={() => onEdit(draft)}><NoteIcon />New draft</button>
       </>}
     </div>
   </fieldset>;
@@ -380,21 +380,22 @@ export function DecisionEditor({ chat, initial, onClose, onPosted, onOpenNote, r
   const preview = draft && renderPreview && document.getElementById('nf-draft-preview');
   return <fieldset className="nf-card nf-decision" disabled={busy}>
     {preview && createPortal(<section aria-label="Decision preview">
-      <header><strong>{saved ? saved.path : 'Room draft'}</strong><span>{saved ? 'Saved' : 'Only in this chat'}</span></header>
+      <header><strong>{saved ? saved.path : 'Chat draft'}</strong><span>{saved ? 'Saved' : 'Only in this chat'}</span></header>
       <article>
         {renderPreview(text)}
         {paths.length > 0 && <><h2>Sources</h2><ul>{paths.map(path => <li key={path}>{path}</li>)}</ul></>}
       </article>
     </section>, preview)}
-    <h3>{saved ? 'Note created' : review ? 'Review save' : draft ? 'New Markdown note' : 'Room draft'}</h3>
+    <h3>{saved ? 'Note created' : review ? 'Review save' : draft ? 'New Markdown note' : 'Chat draft'}</h3>
+    {!saved && !review && !draft && <p className="nf-draft-help">A draft is text you write together in this chat. Post it here so others can read and revise it, and save it as a note when it is ready.</p>}
     {saved ? <>
       <div className="nf-info" role="status">Saved in {chat.ns}. Link not posted.</div>
       <button className="chat-btn" onClick={() => onOpenNote(chat.ns, saved.path)}>{saved.path}</button>
-      <p>Share the link with {chat.title || chat.path}? The conversation stays out of the note.</p>
+      <p>Share the link with {chat.title || chat.path}? The chat's messages stay out of the note.</p>
     </> : !draft ? <>
       <textarea autoFocus {...NO_GRAMMAR_ASSIST} aria-label="Markdown draft" value={text} onChange={e => setText(e.target.value)} />
       <SourcePicker {...{ chat, paths, setPaths, tree }} />
-      <div className="nf-info">Everyone in this room will see this revision and its sources. No file will be created yet.</div>
+      <div className="nf-info">Everyone in this chat will see this draft and its sources. No file is created yet.</div>
     </> : <>
       {review ? <div className="nf-info">
         <strong>{chat.ns}/{destination}</strong><br />Readers · {review.audience}
@@ -429,7 +430,7 @@ export function DecisionEditor({ chat, initial, onClose, onPosted, onOpenNote, r
         }}>{review ? 'Back' : 'Edit draft'}</button>}
         {review ? <button className="chat-btn chat-btn-primary" data-testid="nf-save" onClick={save}>{error ? 'Retry save' : 'Create note'}</button>
           : draft ? <button className="chat-btn chat-btn-primary" data-testid="nf-review" disabled={!tree.data || !filename || /[/\\]/.test(filename)} onClick={check}>Review save</button>
-          : <button className="chat-btn chat-btn-primary" data-testid="nf-draft" disabled={!text.trim()} onClick={record}>Post draft to room</button>}
+          : <button className="chat-btn chat-btn-primary" data-testid="nf-draft" disabled={!text.trim()} onClick={record}>Post draft to chat</button>}
       </>}
     </div>
   </fieldset>;

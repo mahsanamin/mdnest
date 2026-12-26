@@ -420,7 +420,7 @@ export default function Agents({ ns, serverAlias, onClose, onSaved }) {
         {current && canTest(current) && <AgentTest key={current.etag} ns={ns} agent={current} disabled={dirty} onDone={load} />}
       </section>}
     </form> : <>
-      <p className="den-intro">Use <b>@</b> in a conversation to ask an available agent. It can only read notes you can access.</p>
+      <p className="den-intro">Use <b>@</b> in a chat to ask an available agent. It can only read notes you can access.</p>
       <ForwardedCredentials runner={data?.runner} /><TrustedRunner runner={data?.runner} />
       <div className="agents-actions">
         <strong>Workspace agents{data && <span> {data.agents.length}</span>}</strong>

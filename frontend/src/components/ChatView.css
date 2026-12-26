@@ -1024,6 +1024,7 @@
 .nf-room-view .nf-decision { flex: 1 1 auto; max-height: none; }
 .nf-room-view .nf-decision textarea { min-height: 180px; flex: 1 0 auto; font-family: monospace; border: 1px solid var(--border); padding: 10px; }
 .nf-room-view .nf-decision pre { white-space: pre-wrap; margin: 0; }
+.nf-draft-help { margin: 0; color: var(--text-muted); font-size: 0.84rem; }
 .nf-room-view .nf-decision .nf-buttons { margin-top: auto; }
 .nf-room-view .chat-room:has(.nf-decision) .chat-messages-wrap { display: none; }
 @media (max-width: 768px) {
