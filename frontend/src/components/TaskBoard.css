@@ -732,7 +732,16 @@
 }
 
 /* --- full task editor -------------------------------------------------- */
-.tb-editor { max-width: 560px; width: 92vw; max-height: 85vh; overflow-y: auto; }
+.tb-editor { max-width: 560px; width: 92vw; max-height: 85vh; overflow-y: auto; padding-bottom: 0; }
+/* The buttons, and what went wrong, stay at the bottom of the window. */
+.tb-editor-foot { position: sticky; bottom: 0; z-index: 1; margin: 0 -20px; padding: 12px 20px 16px; background: var(--bg); border-top: 1px solid var(--border); }
+.tb-editor-foot .tb-modal-actions { margin-top: 0; }
+.tb-editor-foot .tb-error { margin: 0 0 12px; }
+.tb-editor-foot .tb-off { margin: 0 0 12px; }
+.tb-editor-inline .tb-editor-foot { background: var(--surface); }
+.tb-editor-more { margin-bottom: 14px; }
+.tb-editor-more > summary { cursor: pointer; font-size: 13px; color: var(--text); padding: 6px 0; margin-bottom: 8px; }
+.tb-editor-more > summary span { color: var(--text-muted); font-size: 12px; margin-left: 4px; }
 .tb-modal-field select,
 .tb-modal-field textarea,
 .tb-modal-field input {
@@ -939,6 +948,6 @@
     inset: 0;
     z-index: 900;
     border-left: 0;
-    padding: 8px;
+    padding: 8px 8px 0;
   }
 }

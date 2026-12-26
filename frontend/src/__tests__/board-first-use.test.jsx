@@ -56,3 +56,30 @@ describe('a new task (T-090)', () => {
     expect(api.createTask).toHaveBeenCalledWith('alpha', expect.objectContaining({ note: 'Plans/todo.md' }));
   });
 });
+
+describe('the task form (T-093)', () => {
+  const tasks = [
+    { path: 'a.md', line: 3, raw: '- [ ] Plain', text: 'Plain', column: 'todo', steps: [], tags: [], due: '2020-01-02', assignee: 'noah' },
+    { path: 'a.md', line: 5, raw: '- [ ] Rich', text: 'Rich', column: 'todo', steps: [], tags: ['ui'], priority: 'high' },
+  ];
+  const edit = async (name) => {
+    api.getTasks.mockResolvedValue({ board: { columns }, tasks });
+    await show();
+    await click([...host.querySelectorAll('.tb-card')].find((c) => c.textContent.includes(name)).querySelector('.tb-expand'));
+  };
+  const folded = (label) => !!field(label).closest('details:not([open])');
+  it('starts with title, note, column, due and assignee; the rest is under More', async () => {
+    await show();
+    await click(button('+ New task'));
+    for (const label of ['Title', 'Note', 'Column', 'Due', 'Assignee']) expect(field(label).closest('details'), label).toBeNull();
+    for (const label of ['Priority', 'Workload', 'Tags']) expect(folded(label), label).toBe(true);
+    expect(host.querySelector('.tb-editor').textContent).not.toContain('Expanded by default');
+  });
+  it('opens More for a task that uses something in it, and not for another', async () => {
+    await edit('Rich');
+    expect(folded('Priority')).toBe(false);
+    await click(button('Cancel'));
+    await edit('Plain');
+    expect(folded('Priority')).toBe(true);
+  });
+});

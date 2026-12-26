@@ -73,6 +73,10 @@ export default function TaskEditor({ board, task, defaultNote, defaultColumn, no
   const [notes, setNotes] = useState(task?.notes || '');
   const [err, setErr] = useState(null);
 
+  // The fields few tasks use are folded under More, unless this task uses one.
+  const [usesMore] = useState(() => !!task && !!(task.priority || task.workload || task.milestone || task.tags?.length
+    || task.dependsOn?.length || task.blockedBy?.length || task.relatedTo?.length || task.defaultExpanded || task.steps?.length || task.notes));
+
   const addStep = () => setSteps((s) => [...s, { text: '', checked: false }]);
   const updateStep = (i, patch) => setSteps((s) => s.map((st, j) => (j === i ? { ...st, ...patch } : st)));
   const removeStep = (i) => setSteps((s) => s.filter((_, j) => j !== i));
@@ -189,6 +193,20 @@ export default function TaskEditor({ board, task, defaultNote, defaultColumn, no
               {cols.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
             </select>
           </label>
+          <label className="tb-modal-field">Due
+            <input type="date" value={due} onChange={(e) => setDue(e.target.value)} />
+          </label>
+          <label className="tb-modal-field">Assignee
+            <select value={assignee} onChange={(e) => setAssignee(e.target.value)}>
+              <option value="">—</option>
+              {assigneeOptions.map((u) => <option key={u} value={u}>{u}</option>)}
+            </select>
+          </label>
+        </div>
+
+        <details className="tb-editor-more" open={usesMore}>
+        <summary>More <span>priority, tags, steps, notes and links to other tasks</span></summary>
+        <div className="tb-editor-grid">
           <label className="tb-modal-field">Priority
             <select value={priority} onChange={(e) => setPriority(e.target.value)}>
               <option value="">—</option>
@@ -197,17 +215,11 @@ export default function TaskEditor({ board, task, defaultNote, defaultColumn, no
               <option value="low">low</option>
             </select>
           </label>
-          <label className="tb-modal-field">Due
-            <input type="date" value={due} onChange={(e) => setDue(e.target.value)} />
-          </label>
           <label className="tb-modal-field">Workload
-            <input value={workload} placeholder="easy / medium / hard" onChange={(e) => setWorkload(e.target.value)} />
-          </label>
-          <label className="tb-modal-field">Assignee
-            <select value={assignee} onChange={(e) => setAssignee(e.target.value)}>
-              <option value="">—</option>
-              {assigneeOptions.map((u) => <option key={u} value={u}>{u}</option>)}
-            </select>
+            <input value={workload} list="tb-editor-workloads" placeholder="Any words, like easy or 2 days" onChange={(e) => setWorkload(e.target.value)} />
+            <datalist id="tb-editor-workloads">
+              {['easy', 'medium', 'hard'].map((w) => <option key={w} value={w} />)}
+            </datalist>
           </label>
           {milestoneOptions.length > 0 && (
             <label className="tb-modal-field">Milestone
@@ -240,7 +252,7 @@ export default function TaskEditor({ board, task, defaultNote, defaultColumn, no
 
         <label className="tb-check-field">
           <input type="checkbox" checked={defaultExpanded} onChange={(e) => setDefaultExpanded(e.target.checked)} />
-          Expanded by default
+          Always show the whole card on the board
         </label>
 
         <div className="tb-modal-field">Relations
@@ -274,12 +286,16 @@ export default function TaskEditor({ board, task, defaultNote, defaultColumn, no
         <label className="tb-modal-field">Notes
           <textarea {...NO_GRAMMAR_ASSIST} rows={4} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </label>
+        </details>
         </fieldset>
 
-        {boardOff ? <BoardOffNotice text={asText()} /> : err && <div className="tb-error">{err}</div>}
-        <div className="tb-modal-actions">
-          <button onClick={onCancel}>{readOnly ? 'Close' : 'Cancel'}</button>
-          {!readOnly && <button className="primary" onClick={submit} disabled={boardOff}>{isNew ? 'Create' : 'Save'}</button>}
+        {/* Stays in view however long the form is, with whatever went wrong. */}
+        <div className="tb-editor-foot">
+          {boardOff ? <BoardOffNotice text={asText()} /> : err && <div className="tb-error">{err}</div>}
+          <div className="tb-modal-actions">
+            <button onClick={onCancel}>{readOnly ? 'Close' : 'Cancel'}</button>
+            {!readOnly && <button className="primary" onClick={submit} disabled={boardOff}>{isNew ? 'Create' : 'Save'}</button>}
+          </div>
         </div>
       </div>
   );

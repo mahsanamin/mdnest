@@ -199,7 +199,7 @@ test('hold at the edge to reach an off-screen column, then drop on it', async ({
 test('card controls still click (edit opens the editor, no drag)', async ({ page }) => {
   await runCase(page, 'workspace', async ({ card }) => {
     await card.getByRole('button', { name: '✎ edit' }).click();
-    await expect(page.locator('.tb-editor-grid')).toBeVisible();
+    await expect(page.locator('.tb-editor')).toBeVisible();
     return 'todo'; // unmoved
   });
 });

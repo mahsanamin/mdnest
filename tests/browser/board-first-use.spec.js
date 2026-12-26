@@ -1,0 +1,49 @@
+// The task board as somebody sees it who has never used it (T-090, T-093 to
+// T-096): what fits on the screen and what lines up, which jsdom cannot tell.
+import { test, expect } from '@playwright/test';
+
+const USER = process.env.MDNEST_USER || 'e2e';
+const PASS = process.env.MDNEST_PASSWORD || 'e2epass123';
+const NS = process.env.MDNEST_TEST_NS || 'testing_workspace';
+
+async function openBoard(page) {
+  await page.addInitScript(() => localStorage.setItem('mdnest_taskboard_scope', 'workspace'));
+  await page.goto('/');
+  await page.fill('input[name=username]', USER);
+  await page.fill('input[name=password]', PASS);
+  await page.click('button:has-text("Sign in")');
+  await expect(page.locator('.ns-label, .ns-select')).toBeVisible();
+  await page.goto(`/#!board/${NS}`);
+  await expect(page.locator('.tb-panel')).toBeVisible();
+}
+async function newTask(page) {
+  const button = page.getByRole('button', { name: '+ New task' });
+  if (!(await button.isVisible())) await page.getByRole('button', { name: 'Board options' }).click();
+  await button.click();
+  const form = page.getByRole('dialog', { name: 'New task' });
+  await expect(form).toBeVisible();
+  return form;
+}
+
+for (const [name, width, height] of [['a laptop', 1280, 950], ['a small laptop', 1280, 700], ['a phone', 390, 780]]) {
+  test(`the task form keeps its buttons in view on ${name} (T-093)`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await openBoard(page);
+    const form = await newTask(page);
+    const create = form.getByRole('button', { name: 'Create' });
+    await expect(form.getByLabel('Assignee')).toBeInViewport({ ratio: 1 });
+    await expect(create).toBeInViewport({ ratio: 1 });
+    await form.locator('summary').click();
+    for (const top of [0, 100_000]) {
+      await form.evaluate((el, y) => { el.scrollTop = y; }, top);
+      await expect(create).toBeInViewport({ ratio: 1 });
+    }
+    // At the end of the form nothing hides behind the buttons.
+    const notes = await form.getByLabel('Notes').boundingBox();
+    const foot = await form.locator('.tb-editor-foot').boundingBox();
+    expect(notes.y + notes.height).toBeLessThanOrEqual(foot.y);
+    // What went wrong is said in view, from anywhere in the form.
+    await create.click();
+    await expect(form.getByText('A title is required')).toBeInViewport({ ratio: 1 });
+  });
+}
