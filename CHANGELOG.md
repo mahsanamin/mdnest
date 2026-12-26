@@ -6,6 +6,17 @@ All notable changes to mdnest are documented here.
 
 ## v4.8.21 (in progress)
 
+### Changed
+
+- **A cleaner Settings screen.** The sections are now listed down the left in
+  groups (your account, connecting apps, the open namespace, and the
+  superadmin's server restart), with the open section on the right. The
+  dialog keeps one size, and the title, the list and the close button stay in
+  view while a long section scrolls. On a phone the list comes first and a
+  section opens with a Back button. Escape closes it and the arrow keys move
+  through the list. Text you have typed is kept when you switch sections.
+  Every setting is still there and works as before.
+
 ### Fixed
 
 - **"Manage users & access" opened a blank page** *(needs team setup; v4.8.20

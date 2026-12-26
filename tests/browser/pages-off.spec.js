@@ -40,7 +40,8 @@ test('pages off: no section, no chunk, no route', async ({ page, request }) => {
   await expect(page.getByText('Pages', { exact: true })).toHaveCount(0);
   await page.click('.toolbar-more-btn');
   await page.click('.toolbar-more-settings');
-  await expect(page.locator('.settings-tabs').getByRole('button', { name: 'Pages', exact: true })).toHaveCount(0);
+  await expect(page.locator('.settings-tabs').getByRole('tab', { name: 'CLI', exact: true })).toHaveCount(1);
+  await expect(page.locator('.settings-tabs').getByRole('tab', { name: 'Pages', exact: true })).toHaveCount(0);
   expect(chunks, 'the pages chunk was requested with pages off').toEqual([]);
 
   const token = await page.evaluate(() => localStorage.getItem('mdnest_token'));

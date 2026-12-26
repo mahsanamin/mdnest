@@ -402,13 +402,13 @@
   background: var(--surface-3);
 }
 
-/* Appearance tab: one row per choice, because the third option ("match
-   system") has an explanation and does not fit a two-state switch. */
+/* Appearance: the three theme choices side by side. */
 .theme-options {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-2);
-  margin: var(--space-3) 0;
+  margin: var(--space-2) 0;
+  max-width: 460px;
 }
 .theme-option {
   display: flex;
@@ -2458,55 +2458,215 @@ pre:hover .code-copy-btn {
   color: var(--text);
 }
 
+/* Settings: a fixed-size dialog with the section list on the left and the
+   open section on the right. The size does not change from section to
+   section, so the list never jumps under the mouse, and only the right side
+   scrolls, so the title, the list and the close button stay in view. The
+   height fits a short laptop screen (about 700px) with room to spare. */
+.modal.settings-dialog {
+  width: 880px;
+  max-width: calc(100vw - 32px);
+  height: min(680px, calc(100vh - 32px));
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
 .settings-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  margin-bottom: 0.8rem;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-5);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
 }
 
 .settings-header h3 {
   margin: 0;
   color: var(--text);
   font-size: 1.1rem;
+  flex: 1;
+}
+
+.settings-close,
+.settings-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: var(--radius);
+}
+.settings-close:hover,
+.settings-back:hover { background: var(--surface-2); }
+.settings-close:focus-visible,
+.settings-back:focus-visible,
+.settings-tabs button:focus-visible,
+.settings-link-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* Only a phone shows the Back button (see the media query below). */
+.settings-back {
+  display: none;
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.settings-shell {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.settings-nav {
+  width: 210px;
+  flex-shrink: 0;
+  overflow-y: auto;
+  padding: var(--space-3) var(--space-2);
+  border-right: 1px solid var(--border);
+  background: var(--bg-deep);
 }
 
 .settings-tabs {
   display: flex;
-  gap: 2px;
-  margin-bottom: 1rem;
-  border-bottom: 1px solid var(--border);
-  /* Seven tabs already filled the 500px modal exactly; adding Appearance
-     pushed "Credentials" past the edge and wrapped two labels onto a second
-     line inside their own button. Wrapping the ROW keeps every tab reachable
-     and readable as the set grows, which a horizontal scroller would not — a
-     tab you have to discover by dragging is a hidden tab. */
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: var(--space-4);
 }
 
-.settings-tabs button {
-  padding: 0.4rem 0.8rem;
-  background: transparent;
+.settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.settings-group-title {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 0 var(--space-3) var(--space-1);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   color: var(--text-muted);
-  border: none;
-  border-bottom: 2px solid transparent;
-  font-size: 0.85rem;
-  cursor: pointer;
-  /* Never break a label across lines; the row wraps instead. */
+}
+
+.settings-group-note {
+  font-size: 0.72rem;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.settings-tabs button.active {
-  color: var(--accent);
-  border-bottom-color: var(--accent);
+.settings-tabs button {
+  display: block;
+  width: 100%;
+  padding: 0.4rem var(--space-3);
+  background: transparent;
+  color: var(--text-2);
+  border: none;
+  border-radius: var(--radius);
+  font-size: 0.85rem;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .settings-tabs button:hover {
+  background: var(--surface-2);
   color: var(--text);
 }
 
+.settings-tabs button.active {
+  background: var(--accent-wash);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.settings-main {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: var(--space-5);
+}
+
+.settings-pane[hidden] { display: none; }
+
+.settings-pane-head {
+  margin-bottom: var(--space-4);
+}
+
+.settings-pane-title {
+  margin: 0 0 var(--space-1);
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.settings-lead {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+/* One text size for every section, including the ones drawn by other
+   components (Agents, Pages, the personal namespace's Git backup). */
+.settings-main p,
+.settings-main .settings-server-text {
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+.settings-main .agents-runner-settings h3,
+.settings-main .adm-sec h4 {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: 0.9rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--text);
+}
+.settings-main .agents-runner-settings h3:first-child { margin-top: 0; }
+
+.settings-hint,
+.settings-muted {
+  margin: var(--space-2) 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.settings-success {
+  margin: var(--space-4) 0;
+  color: var(--success);
+}
+
+.settings-link-btn {
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.token-dismiss { margin-top: var(--space-2); }
+
 .settings-content {
-  min-height: 200px;
+  min-height: 0;
 }
 
 .settings-description {
@@ -2514,6 +2674,29 @@ pre:hover .code-copy-btn {
   font-size: 0.8rem;
   margin-bottom: 1rem;
   line-height: 1.4;
+}
+
+@media (max-width: 768px) {
+  /* Phone: the dialog fills the screen and the section list and the open
+     section take turns, with Back to return to the list. */
+  .modal.settings-dialog {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    border-radius: 0;
+    border: none;
+  }
+  .settings-header { padding-left: var(--space-3); }
+  .settings-dialog.pane-open .settings-back { display: inline-flex; }
+  .settings-nav {
+    width: 100%;
+    border-right: none;
+    background: transparent;
+  }
+  .settings-tabs button { padding: 0.7rem var(--space-3); font-size: 0.95rem; }
+  .settings-shell:not(.pane-open) .settings-main { display: none; }
+  .settings-shell.pane-open .settings-nav { display: none; }
+  .settings-main { padding: var(--space-4); }
 }
 
 .token-create-row {
@@ -7691,7 +7874,9 @@ body.sidebar-resizing iframe {
   max-width: calc(100vw - 8px);
 }
 .nf-actions button:first-child { background: var(--accent); color: var(--text-inverse); }
-.nf-setting { display: flex; gap: 8px; margin: 18px 0; }
+.nf-setting { display: flex; align-items: flex-start; gap: 8px; margin: var(--space-2) 0; font-size: 0.85rem; color: var(--text); cursor: pointer; }
+.nf-setting input { margin-top: 3px; }
+.nf-setting-hint { display: block; margin: 2px 0 0; }
 .notes-first .toolbar-more-menu button.more-view { display: flex; }
 @media (max-width: 768px) {
   .nf-actions button { padding: 10px 7px; }
