@@ -37,6 +37,10 @@ taken off a private chat), the server takes their socket out of that note and
 says so (`note-left`). The rest of the visit keeps its socket, and joining the
 note again goes through the check.
 
+When a note or its folder is moved, people in it get `note-moved` with the new
+place, before the old room closes. Each server checks every person against the
+new place first; someone who may not open it there gets no message.
+
 A tab left open from before v4.8.13 still uses the older form,
 `/api/ws?ns=...&path=...&token=...`, one socket per note, and it keeps
 working. The other way round, a new browser against an older backend: when the

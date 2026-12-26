@@ -16,6 +16,7 @@ const (
 	wireNote     = "note"     // fan out to conns on a specific note (Key)
 	wireNsPrefix = "nsprefix" // fan out to conns whose note is under a namespace (Ns)
 	wireAll      = "all"      // fan out to every conn
+	wireMoved    = "moved"    // a note or folder in Ns moved (Payload is a movedItem)
 	wirePresence = "presence" // advertise an instance's local user-set for a note
 )
 

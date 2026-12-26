@@ -301,6 +301,12 @@ export default function LiveEditorCrepe({
   const lastReportedRef = useRef(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  // Read when Crepe has finished loading, which is well after the first
+  // render: the value from that render may be out of date by then.
+  const readOnlyRef = useRef(readOnly);
+  readOnlyRef.current = readOnly;
+  const placeRef = useRef({ ns, currentPath });
+  placeRef.current = { ns, currentPath };
   const onWikiLinkRef = useRef(onWikiLink);
   onWikiLinkRef.current = onWikiLink;
   const wikiIndexRef = useRef(wikiIndex);
@@ -369,7 +375,9 @@ export default function LiveEditorCrepe({
     // bytes hold just the filename (e.g. `![](photo.png)`); the rendered
     // <img src=> is resolved to the absolute `/api/files/<ns>/<dir>/<file>`
     // URL via proxyDomURL below.
+    // Where the note is now: the editor outlives a rename of the note.
     const uploadHandler = async (file) => {
+      const { ns, currentPath } = placeRef.current;
       if (!ns || !currentPath) return '';
       try {
         const data = await uploadImage(ns, currentPath, file);
@@ -383,6 +391,7 @@ export default function LiveEditorCrepe({
     const proxyDomURL = (url) => {
       if (!url) return url;
       if (/^(https?:|data:|blob:|\/)/i.test(url)) return url;
+      const { ns, currentPath } = placeRef.current;
       const dir = currentPath ? currentPath.split('/').slice(0, -1).join('/') : '';
       const prefix = dir ? `${ns}/${dir}` : ns;
       // Append the JWT as a query param so the browser's <img src=> GET
@@ -580,7 +589,9 @@ export default function LiveEditorCrepe({
       // The initial document is in; anything after this is a user edit.
       suppressSaveRef.current = false;
       setInnerEditor(crepe.editor);
-      if (readOnly) crepe.setReadonly(true);
+      // As it is now, not as it was when the editor was created: a note opened
+      // after a deleted one started read-only and stayed that way (T-104).
+      crepe.setReadonly(!!readOnlyRef.current);
     }).catch((err) => {
       // eslint-disable-next-line no-console
       console.error('Crepe init failed:', err);

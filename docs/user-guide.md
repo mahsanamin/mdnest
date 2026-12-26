@@ -16,7 +16,7 @@ Open mdnest in your browser (your admin will give you the URL). The login screen
 - **Multi-user mode (local):** enter the credentials your admin provided. 2FA may be required on first sign-in or if your admin enabled `REQUIRE_2FA`.
 - **Single-user mode** *(personal install)*: enter the username and password from `mdnest.conf`'s `MDNEST_USER` / `MDNEST_PASSWORD`.
 
-A successful login gives you a 30-day session. The browser stores a JWT in `localStorage`; closing the tab doesn't sign you out, but clearing site data does.
+A successful login gives you a 30-day session. The browser stores a JWT in `localStorage`; closing the tab doesn't sign you out, but clearing site data does. If the session ends while you are typing, the sign-in page says so, and text that was not saved yet is put back and saved when you sign in again in the same tab.
 
 After login your name and IdP profile picture appear at the bottom of the sidebar. The picture refreshes from the IdP on every sign-in (since profile-picture URLs at Google etc. rotate).
 
@@ -196,6 +196,8 @@ Live Mode is only available in editor-only view (the pen icon). Split view alway
 
 Changes are saved automatically in both modes. There is no manual save button -- your edits are sent to the backend as you type. As of v3.6.1, autosave will refuse to truncate a non-empty note to empty (a defensive guard against editor bugs that could otherwise wipe content); to deliberately empty a file, delete it via right-click → Delete.
 
+If a save does not get through (no network, or the server is down), the toolbar says **Not saved, trying again** and mdnest keeps trying until it works. You can go on typing, and you can open other notes meanwhile: the text of a note you left is still saved, and the toolbar names that note until it is. Reloading or closing the tab asks first while something is not saved. If someone else changed the note in the meantime, both changes are kept. If the text cannot be saved at all (the note was deleted, or you may no longer change it), mdnest says why and offers **Copy text**.
+
 ---
 
 ## Recovering lost content
@@ -349,6 +351,7 @@ When live collab is on, mdnest opens a WebSocket from your browser to the backen
 - **Typing indicator.** When someone is actively typing, their initial pulses faintly and "is typing…" appears beside it, so you know to expect changes.
 - **Shared editing.** Two or more people in the same markdown note, in the **Live** editor, edit one shared copy of it: everyone's typing appears for the others as they type, nothing anyone types is lost, and one of the browsers saves the merged note. Changes made outside mdnest while you edit (git-sync, the CLI, an agent) are merged in. Front matter is left exactly as it is. While someone else is in the note, the Basic editor switches to Live. Drawings, chats and slide decks keep the old behaviour. Details and limits: [collab.md](collab.md). Shared editing needs a single backend server; see the warning there.
 - **Conflict banner.** Only where shared editing does not apply (drawings, chats, decks, Basic mode alone, or an install with `SHARED_EDITING=false`): if someone else saved the note while you had unsaved edits, your next save is refused instead of overwriting theirs, and a banner offers to reload.
+- **A renamed note takes you along.** When someone renames or moves the note you have open, your screen goes to the new name and says who did it ("Renamed to NewName.md by priya"). If it went to another workspace, a button opens it there. If you may not open the new place, you only read that the note is no longer here. Needs live collaboration, and a change made through mdnest: a rename by git or on the disk still shows that the note is gone.
 - **Tree refresh.** When someone else creates / renames / deletes a file in your namespace, your sidebar updates within a second without a manual refresh. This covers changes made *through mdnest*; a write that lands straight on the filesystem (a git-sync pull, an editor on the host) sends no event, and is picked up by the sidebar's own 30-second refresh instead — that refresh runs whether or not live collab is on.
 
 Live collab is gated on the WebSocket hub being up. If `/api/ws` is unreachable (server restart, proxy hiccup, a network that blocks websockets), the editor still works and saves as usual: you just lose the presence, cursors, typing together and auto-tree-refresh until the connection is back (the app retries with backoff). The small dot in the toolbar says which: green "Live", or grey "Not live" after a couple of seconds without a connection. A note never waits for the connection before you can type.

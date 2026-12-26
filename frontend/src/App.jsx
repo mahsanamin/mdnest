@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useReducer, useRef } from 'react';
 import { parseRoute, formatRoute, noteLink } from './hashRoute';
 import { isChatDoc, unreadMentions, mentionsLabel, CHAT_LIST_POLL_MS } from './chat.js';
 import Login from './components/Login.jsx';
@@ -115,6 +115,9 @@ import {
   getNote,
   listComments,
   saveNote,
+  movedHere,
+  onSignInEnd,
+  saveNoteOnLeave,
   getTree,
   getNamespaces,
   getNamespaceList,
@@ -135,7 +138,7 @@ import {
 import { readLayoutChoice, saveLayoutChoice, readLastChat, saveLastChat, readChatOpen, saveChatOpen } from './chatLayout.js';
 import { buildPathIndex } from './wikilink.js';
 import { fileSizeIn, isLargeSize, isLargeText, largeFileQuestion } from './largeFile.js';
-import { noteOpenError, workspaceLinkError } from './noteErrors.js';
+import { movedText, noteOpenError, workspaceLinkError } from './noteErrors.js';
 import { parseDockedChats, serializeDockedChats, withDockedChat, withoutChat } from './dockedChats.js';
 import { createEchoGate } from './echo-gate.js';
 import { broadcastTabMessage, onTabMessage } from './tab-sync.js';
@@ -147,6 +150,8 @@ import {
   cacheTheme,
   isTheme,
 } from './theme.js';
+import { UnsavedNotes, stuckReason } from './unsaved.js';
+import { accountOf, forgetText, keepText, signInNotice, takeText } from './signInEnd.js';
 import './App.css';
 
 // Top-level logout. In Firebase mode we also clear the local Google session
@@ -157,6 +162,7 @@ import './App.css';
 let signingOut = false;
 function logout() {
   signingOut = true;
+  forgetText();
   try { sessionStorage.removeItem('mdnest_room_reload'); } catch { /* private window */ }
   signOutFirebase().finally(apiLogout);
 }
@@ -254,11 +260,20 @@ function decodeJwtSub(token) {
   }
 }
 
+// A save still on its way after this long is shown as not saved.
+const SLOW_SAVE_MS = 4000;
+
 const PICK_NOTE_NOTICE = 'Pick a note from Files to open it beside this chat.';
 
 function App() {
   const [ssoError, setSsoError] = useState(() => consumeSSOHashOnLoad());
   const [authenticated, setAuthenticated] = useState(!!getToken());
+  // Whose page this is. Read once: another tab can sign out, or sign someone
+  // else in, while this page still holds this person's text.
+  const [account] = useState(() => accountOf(getToken()));
+  // The sign-in ended and the browser would not put the unsaved text aside:
+  // the page stays, so that the text can be copied.
+  const [signInOver, setSignInOver] = useState(false);
   const [namespaces, setNamespaces] = useState([]);
   // False until the namespace list has answered once: before that, an empty
   // list means "not loaded yet", not "there are none", so the no-namespaces
@@ -328,6 +343,27 @@ function App() {
   // file's content.
   // The open note's shared editing session (sharedDoc.js), when there is one.
   const sharedRef = useRef(null);
+  // Text that is not in its file yet, for the open note and for notes left
+  // while they could not be saved (unsaved.js). Its callbacks are assigned
+  // further down, once what they use exists.
+  const unsavedHooks = useRef({});
+  const [, unsavedChanged] = useReducer((n) => n + 1, 0);
+  const [unsaved] = useState(() => {
+    const list = new UnsavedNotes({
+    saveNote,
+    getNote,
+    loadMerge: () => loadWithRetry(() => import('./sharedText.js')).then((m) => m.mergeThreeWay),
+    isOpen: (ns, path) => unsavedHooks.current.isOpen(ns, path),
+    retryOpen: () => unsavedHooks.current.retryOpen(),
+    savesDone: () => saveChainRef.current,
+    onChange: unsavedChanged,
+    onConflict: (note) => unsavedHooks.current.onConflict(note),
+    });
+    if (authenticated) list.restore(takeText(account));
+    return list;
+  });
+  // The shared room's own report that this tab's typing is not in the file.
+  const [roomUnsaved, setRoomUnsaved] = useState(false);
   const flushPendingSave = useCallback(async () => {
     // First let the active editor hand over anything it is still debouncing.
     // It calls handleContentChange synchronously, which queues the save we
@@ -342,6 +378,24 @@ function App() {
       try { await sharedRef.current.flush(); } catch { /* reported by the session */ }
     }
   }, []);
+  // Load a note to show it. `shown` is the server's text with anything typed
+  // here that never got saved put back into it.
+  const loadNote = useCallback(async (ns, path) => {
+    // Only this note's own save is waited for: a slow one of the note being
+    // left must not hold up opening the next.
+    if (unsaved.get(ns, path)) await unsaved.deliver(ns, path);
+    const { text, etag } = await getNote(ns, path);
+    const shown = await unsaved.reopen(ns, path, text, etag);
+    // Typed in the note being left while this one loaded.
+    if (editorFlushRef.current) editorFlushRef.current();
+    return { text, etag, shown };
+  }, [unsaved]);
+  // Give up the open note's unsaved text: the person asked for the server's.
+  const dropUnsaved = useCallback((ns, path) => {
+    if (saveTimerRef.current) { clearTimeout(saveTimerRef.current); saveTimerRef.current = null; }
+    pendingSaveRef.current = null;
+    unsaved.drop(ns, path);
+  }, [unsaved]);
   const [sidebarVisible, setSidebarVisible] = useState(false);
   // Bumped by the toolbar "reveal in tree" button; Sidebar watches it to expand
   // ancestors, scroll the active row into view, and flash it.
@@ -825,6 +879,12 @@ function App() {
   }, [currentPath]);
   // A save that found its note gone (moved or deleted elsewhere): {ns, path}.
   const [missingNote, setMissingNote] = useState(null);
+  // What to do when someone else renames or moves the open note.
+  const followMoveRef = useRef(() => {});
+  // The editor's React key. It belongs to the note, not to its name: when the
+  // open note is renamed, the same editor stays, with its caret and undo.
+  // `n` goes up then, so no other note can ever get the key that stayed.
+  const [renamed, setRenamed] = useState({ n: 0, at: null, key: null });
   const [updateAvailable, setUpdateAvailable] = useState(null); // {current, latest}
   // Click feedback for the "Refresh Now" button — without this, clicking
   // can feel like nothing happened because the new bundle download +
@@ -872,7 +932,10 @@ function App() {
   // The connection dot: 'connected', or 'down' once the socket has been down
   // for LIVE_DOWN_AFTER_MS. null until the first answer.
   const [liveShown, setLiveShown] = useState(null);
-  const [sharedDisabled, setSharedDisabled] = useState(false);
+  // The note (`ns/path`) whose shared editing ended for good: it is gone, or
+  // this person may no longer write it. Named, so that it never makes the
+  // next note read-only, not even for its first render.
+  const [sharedDisabled, setSharedDisabled] = useState(null);
   const etagRef = useRef(null);
   // Echo gate: recognizes the file-changed echoes of this tab's own saves so
   // they never raise a self-conflict banner. The backend broadcasts BEFORE it
@@ -909,12 +972,14 @@ function App() {
     if (saveTimerRef.current) { clearTimeout(saveTimerRef.current); saveTimerRef.current = null; }
     pendingSaveRef.current = null;
     saveSeqRef.current += 1; // a save already queued finds itself outdated and stops
+    // What was not saved is not sent any more, and is offered to copy.
+    unsaved.refuse(ns, path);
     contentRef.current = null;
     setCurrentPath(null); setContent(null); setSavedContent('');
     setHash(ns, null);
     setLastPath(ns, null);
     setNotice({ kind: 'error', text: `You no longer have access to ${ns}/${path}. An admin removed it, so the note was closed.` });
-  }, [setLastPath]);
+  }, [setLastPath, unsaved]);
   // Ask the server whether the open note can still be read. A 403 closes it.
   const checkOpenNoteAccess = useCallback(() => {
     const ns = selectedNsRef.current;
@@ -1330,6 +1395,9 @@ function App() {
           contentRef.current = msg.content;
           setContent(msg.content);
           break;
+        case 'note-moved':
+          followMoveRef.current(msg);
+          break;
         case 'tree-changed':
           // Debounce tree refresh — multiple rapid tree-changed events
           // (e.g. bulk file operations) should only trigger one refresh
@@ -1409,6 +1477,16 @@ function App() {
   // collab never downloads it.
   const sharedKey = wantShared ? `${selectedNs}\n${currentPath}` : null;
   const handleSharedEvent = useCallback((ev) => {
+    // What this person typed and the room had not saved: there is no file to
+    // save it to any more, so it is offered to them.
+    const sharedNoteGone = () => {
+      const ns = selectedNsRef.current;
+      const path = currentPathRef.current;
+      const work = sharedRef.current?.unsavedWork();
+      if (!work) return;
+      unsaved.put(ns, path, work);
+      unsaved.failed(ns, path, { status: 404 });
+    };
     switch (ev.type) {
       case 'bound':
         sharedBoundRef.current = true;
@@ -1417,6 +1495,10 @@ function App() {
         // queued is in the room already (it was bound to the editor as is).
         if (saveTimerRef.current) { clearTimeout(saveTimerRef.current); saveTimerRef.current = null; }
         pendingSaveRef.current = null;
+        unsaved.drop(selectedNsRef.current, currentPathRef.current);
+        break;
+      case 'unsaved':
+        setRoomUnsaved(ev.on);
         break;
       case 'unbound':
         // The connection went: save the normal way again, starting from what
@@ -1437,12 +1519,14 @@ function App() {
         break;
       case 'missing':
       case 'closed':
-        setSharedDisabled(true);
+        sharedNoteGone();
+        setSharedDisabled(`${selectedNsRef.current}/${currentPathRef.current}`);
         setMissingNote({ ns: selectedNsRef.current, path: currentPathRef.current });
         break;
       case 'error': {
-        setSharedDisabled(true);
+        setSharedDisabled(`${selectedNsRef.current}/${currentPathRef.current}`);
         if (ev.error === 'missing') {
+          sharedNoteGone();
           setMissingNote({ ns: selectedNsRef.current, path: currentPathRef.current });
           break;
         }
@@ -1462,6 +1546,14 @@ function App() {
     });
   }, [sharedEditingOn, sharedMod]);
 
+  // Taken before the editor goes: once it is unmounted, nothing can turn the
+  // room's document into the note's text any more. (Layout cleanups all run
+  // before the first ordinary one, which is where the editor lets go.)
+  const sharedWorkRef = useRef(null);
+  useLayoutEffect(() => () => {
+    sharedWorkRef.current = sharedRef.current?.unsavedWork() || null;
+  }, [sharedKey, canWriteCurrent, sharedMod]);
+
   // The session for the open note starts at once. It joins the room when
   // the socket is in the note and binds to the editor as it is then; the
   // editor does not wait for it.
@@ -1469,7 +1561,7 @@ function App() {
     if (!sharedKey || !collabRef.current || !sharedMod) return undefined;
     sharedBoundRef.current = false;
     setSharedBound(false);
-    setSharedDisabled(false);
+    setSharedDisabled(null);
     const me = userInfo ? (presenceUsersRef.current || []).find((u) => u.id === userInfo.id) : null;
     let session = null;
     session = new sharedMod.SharedSession({
@@ -1492,15 +1584,26 @@ function App() {
     }, SHARED_SLOW_LOG_MS);
     return () => {
       clearTimeout(slow);
-      // Navigation already flushed it (flushPendingSave); a switch to Basic
-      // alone saves what is pending before the session goes.
+      // Navigation already flushed it (flushPendingSave). What is still not
+      // in the file (that save failed, or this is a switch to Basic, which
+      // flushes nothing) is saved the normal way.
       const s = session;
+      const work = sharedWorkRef.current;
+      sharedWorkRef.current = null;
       s.leave();
       s.flush().catch(() => {}).finally(() => s.destroy());
       if (sharedRef.current === s) sharedRef.current = null;
       sharedBoundRef.current = false;
       setSharedSession(null);
       setSharedBound(false);
+      setRoomUnsaved(false);
+      if (!work) return;
+      if (selectedNsRef.current === s.ns && currentPathRef.current === s.path) {
+        handleSharedEvent({ type: 'unbound', ...work });
+      } else {
+        unsaved.put(s.ns, s.path, work);
+        unsaved.deliverLeft();
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sharedKey, canWriteCurrent, sharedMod]);
@@ -1669,8 +1772,8 @@ function App() {
 
     refreshTree(selectedNs).then(() => {
       if (currentPath) {
-        getNote(selectedNs, currentPath).then(({ text, etag }) => {
-          setContent(text);
+        loadNote(selectedNs, currentPath).then(({ text, etag, shown }) => {
+          setContent(shown);
           setSavedContent(text);
           etagRef.current = etag;
           // Scroll-restore the file the user had last open in this
@@ -1909,6 +2012,7 @@ function App() {
           hashNavPending.current = true;
           openNoteDirect(ns, path).finally(() => { hashNavPending.current = false; });
         } else {
+          flushPendingSave();
           setCurrentPath(null);
           setContent(null);
           setSavedContent('');
@@ -2041,9 +2145,9 @@ function App() {
     // flushPendingSave. Must happen before getNote(), which replaces etagRef.
     await flushPendingSave();
     try {
-      const { text, etag } = await getNote(ns, path);
+      const { text, etag, shown } = await loadNote(ns, path);
       setCurrentPath(path);
-      setContent(text);
+      setContent(shown);
       setSavedContent(text);
       etagRef.current = etag;
       restoreScrollPosition(ns, path);
@@ -2058,7 +2162,7 @@ function App() {
       // Keep the address on what is actually open, not on the link that failed.
       setHash(ns === selectedNs ? ns : selectedNs, currentPathRef.current);
     }
-  }, [restoreScrollPosition, commentsEnabled, flushPendingSave, selectedNs, tree]);
+  }, [restoreScrollPosition, commentsEnabled, flushPendingSave, loadNote, selectedNs, tree]);
 
   const handleSelectNsRef = useRef(null);
   const handleSelectNs = useCallback((ns) => {
@@ -2133,7 +2237,7 @@ function App() {
       if (!safeToLeave()) return;
     }
     try {
-      const { text, etag } = await getNote(selectedNs, path);
+      const { text, etag, shown } = await loadNote(selectedNs, path);
       if (fromRoom && !safeToLeave()) return;
       // A tree click on a chat should not replace the active document even
       // briefly. Opening its raw source from the room is still intentional.
@@ -2143,7 +2247,7 @@ function App() {
         return;
       }
       setCurrentPath(path);
-      setContent(text);
+      setContent(shown);
       setSavedContent(text);
       etagRef.current = etag;
       setConflictBanner(null);
@@ -2163,7 +2267,7 @@ function App() {
       if (e.name !== 'PermissionError') console.error('Failed to open note:', e);
       reportError(noteOpenError(e, selectedNs, path));
     }
-  }, [selectedNs, currentPath, scrollToPendingHeading, restoreScrollPosition, commentsEnabled, setLastPath, flushPendingSave, tree, notesFirst]);
+  }, [selectedNs, currentPath, scrollToPendingHeading, restoreScrollPosition, commentsEnabled, setLastPath, flushPendingSave, loadNote, tree, notesFirst]);
 
   // Stable identity on purpose: this is handed to every task card, which is
   // memoised. An inline arrow here would be a new function on every App
@@ -2183,6 +2287,7 @@ function App() {
   // The chats view asks first, in its own warning popup (ChatView).
   const deleteChat = useCallback(async (ns, path) => {
     await deleteNote(ns, path);
+    unsaved.drop(ns, path);
     if (ns === selectedNs && currentPath === path) { setCurrentPath(null); setContent(null); setSavedContent(''); }
     if (getLastPath(ns) === path) setLastPath(ns, null);
     if (ns === selectedNs) await refreshTree(undefined, { broadcast: true });
@@ -2617,13 +2722,14 @@ function App() {
     }
   }, []);
   showOutsideRef.current = showOutside;
-  const mergeAndSave = useCallback(async (ns, path, base, ours, theirs) => {
+  const mergeAndSave = useCallback(async (ns, path, base, ours, theirs, typed) => {
     const { mergeThreeWay } = await import('./sharedText.js');
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const report = {};
       const merged = mergeThreeWay(base, ours, theirs.text, report);
       try {
         const r = await saveNote(ns, path, merged, theirs.etag);
+        unsaved.settle(ns, path, typed, merged, r.etag);
         if (selectedNsRef.current !== ns || currentPathRef.current !== path) return true;
         savedContentRef.current = merged;
         setSavedContent(merged);
@@ -2650,6 +2756,9 @@ function App() {
     if (newContent === savedContentRef.current && newContent === contentRef.current) return;
     setContent(newContent);
     setConflictBanner(null);
+    if (selectedNs && currentPath) {
+      unsaved.put(selectedNs, currentPath, { base: savedContentRef.current, etag: etagRef.current, text: newContent });
+    }
 
     // Mark local user as typing — blocks remote content from overwriting
     localTypingUntil.current = Date.now() + 1500;
@@ -2667,6 +2776,11 @@ function App() {
     // namespace and content of the edit that scheduled it, so running it late
     // still writes to the right file.
     const doSave = async (seq) => {
+      // savedContentRef and etagRef describe the OPEN note, and a save queued
+      // behind a slow one can run after a switch. The text of a note that was
+      // left is saved from the unsaved list, with its own version.
+      const stillOpen = () => selectedNsRef.current === selectedNs && currentPathRef.current === currentPath;
+      if (!stillOpen()) { unsaved.deliverLeft(); return; }
       if (seq !== saveSeqRef.current) return; // a newer save will write all of this
       // Access to the note is being checked, or is gone: wait, and write
       // nothing if it is gone.
@@ -2675,96 +2789,101 @@ function App() {
       if (accessLostRef.current === `${selectedNs}\n${currentPath}`) return;
       // The note joined its room meanwhile: the room's saver writes it.
       if (sharedBoundRef.current) return;
-      // This edit was made on `madeOn`. If the saved text moved since (an
-      // outside change was merged in while this save waited behind another),
-      // writing the edit as it is would put the old text back over the
-      // merged-in change, with a fresh etag, so nothing would refuse it.
-      // Rebase the edit onto the saved text first.
-      let content = newContent;
-      // Only while this edit's note is still the open one: savedContentRef
-      // and etagRef describe the open note, and a save queued behind a slow
-      // one can run after a switch. Rebasing then would merge the OTHER
-      // note's text into this one. Off the open note the edit is written as
-      // it was made (the server's If-Match still refuses a stale write).
-      const sameNote = selectedNsRef.current === selectedNs && currentPathRef.current === currentPath;
-      if (sameNote && savedContentRef.current !== madeOn) {
-        const { mergeThreeWay } = await import('./sharedText.js');
-        content = mergeThreeWay(madeOn, newContent, savedContentRef.current);
-      }
-      if (content === savedContentRef.current) return; // nothing new to write
-      // What this edit was made on top of: the text we last saved or were
-      // handed (a load, a remote save), or someone's live typing we were
-      // showing when we started to type (shown, never saved as ours).
-      const base = savedContentRef.current;
-      const shownRemote = remoteLiveRef.current;
       if (!currentPath || !selectedNs) return;
-      // Safety against destructive autosave: never write empty content
-      // when we know the file had content when we loaded it. This is the
-      // path that, pre-v3.6.1, allowed Milkdown's undo-to-empty to land
-      // on disk via the debounced auto-PUT and erase the user's work.
-      // The deliberate clear-this-file path uses clearNote() (allow-empty=1)
-      // and bypasses this guard. The backend has the same check as a
-      // last line of defense in case this ever fails to fire.
-      if (content === '' && (savedContentRef.current || '') !== '') {
-        console.warn('mdnest: autosave skipped — refusing to overwrite non-empty note with empty content. Use the explicit clear action to deliberately empty a file.');
-        return;
-      }
-      const saveToken = echoGate.beginSave();
-      try {
-        const result = await saveNote(selectedNs, currentPath, content, etagRef.current);
+      // The server refused this note's text (gone, or no longer allowed).
+      if (unsaved.get(selectedNs, currentPath)?.stuck) return;
+      // `text` is in the file now, and this edit with it.
+      const saved = (text, etag) => {
+        unsaved.settle(selectedNs, currentPath, newContent, text, etag);
+        if (!stillOpen()) return;
         // At once, not on the next render: the next edit records what it was
         // made on from this.
-        savedContentRef.current = content;
-        setSavedContent(content);
-        if (result.etag) { etagRef.current = result.etag; echoGate.rememberOwnEtag(result.etag); }
-      } catch (e) {
-        if (e.status === 409) {
+        savedContentRef.current = text;
+        setSavedContent(text);
+        if (etag) { etagRef.current = etag; echoGate.rememberOwnEtag(etag); }
+      };
+      const slow = setTimeout(() => unsaved.late(selectedNs, currentPath), SLOW_SAVE_MS);
+      const saveToken = echoGate.beginSave();
+      try {
+        // This edit was made on `madeOn`. If the saved text moved since (an
+        // outside change was merged in while this save waited behind another),
+        // writing the edit as it is would put the old text back over the
+        // merged-in change, with a fresh etag, so nothing would refuse it.
+        // Rebase the edit onto the saved text first.
+        let content = newContent;
+        if (savedContentRef.current !== madeOn) {
+          const mergeThreeWay = await unsaved.loadMerge();
+          content = mergeThreeWay(madeOn, newContent, savedContentRef.current);
+        }
+        if (content === savedContentRef.current) { // nothing new to write
+          unsaved.settle(selectedNs, currentPath, newContent, content, etagRef.current);
+          return;
+        }
+        // What this edit was made on top of: the text we last saved or were
+        // handed (a load, a remote save), or someone's live typing we were
+        // showing when we started to type (shown, never saved as ours).
+        const base = savedContentRef.current;
+        const shownRemote = remoteLiveRef.current;
+        // Safety against destructive autosave: never write empty content
+        // when we know the file had content when we loaded it. This is the
+        // path that, pre-v3.6.1, allowed Milkdown's undo-to-empty to land
+        // on disk via the debounced auto-PUT and erase the user's work.
+        // The deliberate clear-this-file path uses clearNote() (allow-empty=1)
+        // and bypasses this guard. The backend has the same check as a
+        // last line of defense in case this ever fails to fire.
+        if (content === '' && (base || '') !== '') {
+          console.warn('mdnest: autosave skipped — refusing to overwrite non-empty note with empty content. Use the explicit clear action to deliberately empty a file.');
+          unsaved.settle(selectedNs, currentPath, newContent, base, etagRef.current);
+          return;
+        }
+        try {
+          const result = await saveNote(selectedNs, currentPath, content, etagRef.current);
+          saved(content, result.etag);
+        } catch (e) {
+          if (e.status !== 409) throw e;
           // Confirm it is a real conflict before saying so: if the server
           // already holds exactly this text, adopt its etag and move on.
-          let resolved = false;
-          try {
-            const latest = await getNote(selectedNs, currentPath);
-            if (latest.text === content) {
-              resolved = true;
-              savedContentRef.current = content;
-              setSavedContent(content);
-              etagRef.current = latest.etag;
-            } else if (latest.text === base || (shownRemote !== null && latest.text === shownRemote)) {
-              // The server holds exactly what this edit was built on (we had
-              // already seen that text, e.g. through someone's live typing,
-              // only its etag was newer). Nothing of theirs is lost by
-              // writing ours on top, so save again with the current etag.
-              const retry = await saveNote(selectedNs, currentPath, content, latest.etag);
-              savedContentRef.current = content;
-              setSavedContent(content);
-              if (retry.etag) { etagRef.current = retry.etag; echoGate.rememberOwnEtag(retry.etag); }
-              resolved = true;
-            }
-            if (!resolved && sharedBoundRef.current) {
-              // Bound to the room while this save was out: the room's saver
-              // merges the file, merging here too would apply it twice.
-              resolved = true;
-            }
-            if (!resolved) {
-              // Someone else changed the note since this edit's base: the
-              // CLI, an agent, another tab. Merge their change with this
-              // typing and save the result, so neither is lost. Lines both
-              // sides changed differently keep both (sharedText.mergeThreeWay).
-              resolved = await mergeAndSave(selectedNs, currentPath, base, content, latest);
-            }
-          } catch { /* fall through to the banner */ }
-          if (!resolved) setConflictBanner({ username: 'another user', etag: e.etag });
-        } else if (e.status === 404) {
+          const latest = await getNote(selectedNs, currentPath);
+          if (latest.text === content) {
+            saved(content, latest.etag);
+          } else if (latest.text === base || (shownRemote !== null && latest.text === shownRemote)) {
+            // The server holds exactly what this edit was built on (we had
+            // already seen that text, e.g. through someone's live typing,
+            // only its etag was newer). Nothing of theirs is lost by
+            // writing ours on top, so save again with the current etag.
+            const retry = await saveNote(selectedNs, currentPath, content, latest.etag);
+            saved(content, retry.etag);
+          } else if (sharedBoundRef.current) {
+            // Bound to the room while this save was out: the room's saver
+            // merges the file, merging here too would apply it twice.
+          } else if (!await mergeAndSave(selectedNs, currentPath, base, content, latest, newContent)) {
+            // Someone else changed the note since this edit's base: the
+            // CLI, an agent, another tab. mergeAndSave saves their change
+            // and this typing together, so neither is lost; lines both
+            // sides changed differently keep both (sharedText.mergeThreeWay).
+            // Here the note kept changing under it.
+            if (stillOpen()) setConflictBanner({ username: 'another user', etag: latest.etag });
+            throw e;
+          }
+        }
+      } catch (e) {
+        console.error('Auto-save failed:', e);
+        // Tried again until it works, unless the server refused it: then the
+        // text stays, and is offered (see unsaved.js).
+        unsaved.failed(selectedNs, currentPath, e);
+        if (!stillOpen()) return;
+        if (e.status === 404) {
           // Moved or deleted elsewhere. The PUT does not re-create the note
           // at its old path; say so, and keep the text on screen to copy.
-          setMissingNote({ ns: selectedNs, path: currentPath });
+          setMissingNote((m) => (m && m.ns === selectedNs && m.path === currentPath ? m : { ns: selectedNs, path: currentPath }));
         } else if (e.name === 'PermissionError') {
-          console.error('Save blocked: no write permission');
+          // Its text is not sent again. Closes the note if it cannot be read either.
           checkOpenNoteAccess();
-        } else {
-          console.error('Auto-save failed:', e);
+        } else if (!unsaved.get(selectedNs, currentPath)?.stuck && !pendingSaveRef.current) {
+          pendingSaveRef.current = runSave;
         }
       } finally {
+        clearTimeout(slow);
         // Re-check any broadcast that arrived while the save was in flight —
         // our own echo is now recognizable, a real remote change still lands.
         // (A no-op if the user switched notes mid-save: the token's epoch
@@ -2774,6 +2893,7 @@ function App() {
     };
     const runSave = () => {
       pendingSaveRef.current = null;
+      saveTimerRef.current = null;
       const seq = ++saveSeqRef.current;
       const job = saveChainRef.current.then(() => doSave(seq));
       saveChainRef.current = job.catch(() => {});
@@ -2783,6 +2903,83 @@ function App() {
     saveTimerRef.current = setTimeout(runSave, 800);
   }, [currentPath, selectedNs, mergeAndSave]);
   contentChangeRef.current = handleContentChange;
+
+  unsavedHooks.current = {
+    // A note whose text has not loaded yet is not being edited.
+    isOpen: (ns, path) => selectedNsRef.current === ns && currentPathRef.current === path && contentRef.current !== null,
+    retryOpen: () => {
+      if (saveTimerRef.current || sharedBoundRef.current) return; // a save is due anyway
+      if (pendingSaveRef.current) { pendingSaveRef.current().catch(() => {}); return; }
+      const note = contentRef.current === null ? null : unsaved.get(selectedNsRef.current, currentPathRef.current);
+      if (note && !note.stuck) contentChangeRef.current?.(note.text);
+    },
+    onConflict: (note) => setNotice({
+      kind: 'info',
+      text: `Someone else also changed ${note.path.split('/').pop()}. Where you both changed the same line, both versions are in the note to check.`,
+    }),
+  };
+  // A note was left, or came back with text of ours that is not saved.
+  const contentLoaded = content !== null;
+  useEffect(() => {
+    unsaved.deliverLeft();
+    if (contentLoaded && unsaved.get(selectedNs, currentPath)) unsavedHooks.current.retryOpen();
+  }, [unsaved, selectedNs, currentPath, contentLoaded]);
+  useEffect(() => {
+    const online = () => unsaved.retryNow();
+    const anyUnsaved = () => {
+      if (editorFlushRef.current) editorFlushRef.current();
+      return unsaved.size > 0 || !!sharedRef.current?.unsavedWork();
+    };
+    // Closing or reloading with text that is not in the file: save it now,
+    // and ask. When the person stays, it was saved or is being retried.
+    let kept = false;
+    const beforeUnload = (e) => {
+      if (signingOut || kept || !anyUnsaved()) return;
+      flushPendingSave().catch(() => {});
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    // Some browsers (on phones) never ask, so also try to save on the way
+    // out. A shared note's saver does this itself.
+    const pageHide = () => {
+      // The sign-in form reloads too, with the text waiting to be taken.
+      if (signingOut || !authenticated) return;
+      keepText(account, everything());
+      for (const n of unsaved.all()) if (!n.stuck) saveNoteOnLeave(n.ns, n.path, n.text, n.etag);
+    };
+    // Everything not saved, also what is only in a shared note's room here.
+    const everything = () => {
+      if (editorFlushRef.current) editorFlushRef.current();
+      const s = sharedRef.current;
+      const work = s?.unsavedWork();
+      return work ? [...unsaved.all(), { ns: s.ns, path: s.path, ...work }] : unsaved.all();
+    };
+    onSignInEnd(() => {
+      kept = keepText(account, everything());
+      if (!kept) setSignInOver(true);
+      return kept;
+    });
+    // Back from the browser's page cache: the text is on screen again.
+    const pageShow = (e) => { if (e.persisted) forgetText(); };
+    window.addEventListener('pageshow', pageShow);
+    window.addEventListener('online', online);
+    window.addEventListener('beforeunload', beforeUnload);
+    window.addEventListener('pagehide', pageHide);
+    return () => {
+      onSignInEnd(null);
+      window.removeEventListener('pageshow', pageShow);
+      window.removeEventListener('online', online);
+      window.removeEventListener('beforeunload', beforeUnload);
+      window.removeEventListener('pagehide', pageHide);
+    };
+  }, [unsaved, flushPendingSave, account, authenticated]);
+  const handleLogout = useCallback(async () => {
+    // Not longer than a moment: with no network the answer is known at once.
+    await Promise.race([flushPendingSave().catch(() => {}), new Promise((r) => setTimeout(r, 3000))]);
+    if ((unsaved.size > 0 || sharedRef.current?.unsavedWork())
+      && !window.confirm('Some of your text is not saved yet. Sign out and lose it?')) return;
+    logout();
+  }, [unsaved, flushPendingSave]);
 
 
   // Send cursor position to collab
@@ -2818,6 +3015,12 @@ function App() {
       return;
     }
     const newContent = lines.join('\n');
+    if (!sharedBoundRef.current) {
+      // An edit like any other: checked against the server's version, and
+      // tried again when it fails.
+      contentChangeRef.current?.(newContent);
+      return;
+    }
     setContent(newContent);
     setSavedContent(newContent);
     if (currentPath && selectedNs) {
@@ -2827,6 +3030,10 @@ function App() {
         if (result.etag) { etagRef.current = result.etag; echoGate.rememberOwnEtag(result.etag); }
       } catch (e) {
         console.error('Checkbox save failed:', e);
+        // The room still has it unticked: show that, and say why.
+        setContent(content);
+        setSavedContent(content);
+        setNotice({ kind: 'error', text: 'The checkbox could not be saved. Try again.' });
       } finally {
         echoGate.endSave(saveToken).forEach(handleFileChanged);
       }
@@ -2921,6 +3128,7 @@ function App() {
       if (e.status !== 409) throw e;
       throw new Error(takenMessage(nodeAt(tree, target.path)?.type === 'folder' ? 'folder' : 'note', typed, nodeAt(tree, newPath)));
     }
+    unsaved.move(ns, target.path, ns, newPath);
     if (currentPath === target.path) {
       setCurrentPath(newPath);
       setHash(ns, newPath);
@@ -2938,14 +3146,17 @@ function App() {
     }
     await refreshTree(undefined, { broadcast: true });
     setNameDialog(null);
-  }, [currentPath, tree, flushPendingSave, refreshTree, getLastPath, setLastPath]);
+  }, [currentPath, tree, flushPendingSave, refreshTree, getLastPath, setLastPath, unsaved]);
 
   // The text of the open note that is still only in this tab after a flush
   // (the save failed), or null.
-  const unsavedHere = (path) => (path === currentPathRef.current && hasLocalEdits() ? contentRef.current : null);
+  // Or typed in a note since left, where the save has not worked yet.
+  const unsavedHere = (path) => unsaved.get(selectedNsRef.current, path)?.text
+    ?? (path === currentPathRef.current && hasLocalEdits() ? contentRef.current : null);
 
   const deleteItem = useCallback(async ({ ns, path, folder }) => {
     await deleteNote(ns, path);
+    unsaved.drop(ns, path);
     const inside = (p) => !!p && (p === path || (folder && p.startsWith(path + '/')));
     if (inside(currentPath)) { setCurrentPath(null); setContent(null); setSavedContent(''); }
     // Forget it as the namespace's last-opened note, so a namespace switch
@@ -2953,7 +3164,7 @@ function App() {
     if (inside(getLastPath(ns))) setLastPath(ns, null);
     await refreshTree(undefined, { broadcast: true });
     setDeleteDialog(null);
-  }, [currentPath, getLastPath, setLastPath, refreshTree]);
+  }, [currentPath, getLastPath, setLastPath, refreshTree, unsaved]);
 
   // A new Marp deck goes through a dialog (theme, styles, outline, preview).
   const doCreateSlides = useCallback((target) => {
@@ -3189,6 +3400,7 @@ function App() {
     if (fromPath === newPath) return;
     try {
       await moveItem(selectedNs, fromPath, newPath);
+      unsaved.move(selectedNs, fromPath, selectedNs, newPath);
       if (currentPath === fromPath) {
         setCurrentPath(newPath);
         setHash(selectedNs, newPath);
@@ -3325,8 +3537,10 @@ function App() {
     await refreshTree(selectedNs, { broadcast: true });
     if (currentPath) {
       try {
-        const { text, etag } = await getNote(selectedNs, currentPath);
-        setContent(text);
+        await flushPendingSave();
+        const { text, etag, shown } = await loadNote(selectedNs, currentPath);
+        if (selectedNsRef.current !== selectedNs || currentPathRef.current !== currentPath) return;
+        setContent(shown);
         setSavedContent(text);
         etagRef.current = etag;
         setConflictBanner(null);
@@ -3334,13 +3548,14 @@ function App() {
         // Note may have been deleted
       }
     }
-  }, [authenticated, selectedNs, currentPath, refreshTree, showTaskBoard]);
+  }, [authenticated, selectedNs, currentPath, refreshTree, showTaskBoard, flushPendingSave, loadNote]);
 
   // Reload note content (used by conflict banner)
   const handleReloadNote = useCallback(async () => {
     if (!selectedNs || !currentPath) return;
     try {
       const { text, etag } = await getNote(selectedNs, currentPath);
+      dropUnsaved(selectedNs, currentPath);
       setContent(text);
       setSavedContent(text);
       remoteLiveRef.current = null;
@@ -3350,7 +3565,7 @@ function App() {
     } catch (e) {
       console.error('Failed to reload:', e);
     }
-  }, [selectedNs, currentPath]);
+  }, [selectedNs, currentPath, dropUnsaved]);
 
   const handleToolbarRename = useCallback(() => {
     if (!currentPath || !selectedNs) return;
@@ -3377,6 +3592,7 @@ function App() {
   const openLinkedNoteStable = useCallback((...args) => openLinkedNoteRef.current?.(...args), []);
 
   if (!authenticated) {
+    const notice = signInNotice();
     // Render the Firebase flow only once the backend config has loaded so
     // we know which login component to mount. While appConfig is still
     // null, show a minimal splash to avoid flashing the wrong form.
@@ -3387,16 +3603,16 @@ function App() {
     // default flow below is unchanged (still strict SSO).
     const params = new URLSearchParams(window.location.search);
     if (params.get('login') === 'dev' && appConfig.devLoginEnabled) {
-      return <LoginDev onLogin={() => window.location.reload()} />;
+      return <LoginDev onLogin={() => window.location.reload()} notice={notice} />;
     }
 
     if (appConfig.userProvider === 'firebase') {
-      return <LoginFirebase onLogin={() => window.location.reload()} />;
+      return <LoginFirebase onLogin={() => window.location.reload()} notice={notice} />;
     }
     if (appConfig.userProvider === 'sso') {
-      return <LoginSSO providerLabel={appConfig.ssoProvider} errorCode={ssoError} />;
+      return <LoginSSO providerLabel={appConfig.ssoProvider} errorCode={ssoError} notice={notice} />;
     }
-    return <Login onLogin={() => window.location.reload()} serverAlias={appConfig.serverAlias} />;
+    return <Login onLogin={() => window.location.reload()} serverAlias={appConfig.serverAlias} notice={notice} />;
   }
 
   if (showAdminPanel && isAdmin && isMulti) {
@@ -3410,6 +3626,46 @@ function App() {
       marpThemesEnabled={!!appConfig?.marpThemes}
     />;
   }
+
+  const openNoteKey = `${selectedNs}/${currentPath}`;
+  const editorKey = renamed.at === openNoteKey ? renamed.key : `${openNoteKey}#${renamed.n}`;
+  // Someone renamed or moved the open note, and the server says this person
+  // may open it at the new place (it says nothing otherwise).
+  followMoveRef.current = ({ ns, path, toNs, toPath, username }) => {
+    if (ns !== selectedNsRef.current || path !== currentPathRef.current || movedHere(ns, path)) return;
+    // Everything typed so far, from the editor and from the room.
+    if (editorFlushRef.current) editorFlushRef.current();
+    if (sharedRef.current) {
+      sharedRef.current.release();
+      sharedRef.current = null;
+    }
+    // The old path takes no more saves; the text goes along.
+    if (saveTimerRef.current) { clearTimeout(saveTimerRef.current); saveTimerRef.current = null; }
+    pendingSaveRef.current = null;
+    unsaved.move(ns, path, toNs, toPath);
+    const by = username === userInfo?.username ? '' : username;
+    if (toNs !== ns) {
+      // Another workspace: the person decides whether to go there.
+      setSharedDisabled(`${ns}/${path}`);
+      setMissingNote({ ns, path, to: { ns: toNs, path: toPath }, by });
+      return;
+    }
+    setRenamed((r) => ({ n: r.n + 1, at: `${toNs}/${toPath}`, key: editorKey }));
+    setCurrentPath(toPath);
+    setLastPath(toNs, toPath);
+    setNotice({ kind: 'info', text: movedText(path, toPath, by) });
+  };
+  const unsavedView = unsaved.view(selectedNs, currentPath, roomUnsaved);
+  // Every note that is not saved, for the one Copy text button.
+  const unsavedText = () => {
+    const s = sharedRef.current;
+    const work = s?.unsavedWork();
+    const notes = work ? [...unsaved.all(), { path: s.path, text: work.text }] : unsaved.all();
+    return notes.length === 1 ? notes[0].text : notes.map((n) => `${n.path}\n\n${n.text}`).join('\n\n');
+  };
+  const copyUnsaved = (text) => setNotice(copyPlainText(text)
+    ? { kind: 'ok', text: 'Your text is on the clipboard.' }
+    : { kind: 'error', text: 'The browser blocked the clipboard.' });
 
   const passageActions = [
     notesFirst && { action: 'discuss', label: 'Discuss', icon: 'chat', id: 'nf-selection-discuss' },
@@ -3564,7 +3820,7 @@ function App() {
         visible={sidebarVisible}
         onClose={() => { setSidebarVisible(false); if (!roomShown) setQuote(null); }}
         userInfo={userInfo}
-        onLogout={logout}
+        onLogout={handleLogout}
         onAdminPanel={isAdmin && isMulti ? () => setShowAdminPanel(true) : null}
         onNewNote={canWrite('') ? () => askNewItem('note', null) : null}
         onNewTaskList={taskBoardEnabled && canWrite('') ? () => askNewItem('tasks', null) : null}
@@ -3677,6 +3933,7 @@ function App() {
             }
           }}
           onRefresh={handleRefresh}
+          saveStatus={signInOver ? 'Not saved' : unsavedView.label}
           commentCount={commentsEnabled ? comments.filter(c => !c.parentId && !c.resolved).length : 0}
           panelButtons={panelButtons}
           onOpenAgents={appConfig?.agents?.enabled && selectedNs ? openAgents : null}
@@ -3715,9 +3972,24 @@ function App() {
             </button>
           </div>
         )}
+        {signInOver && (
+          <div className="conflict-banner" role="alert" data-testid="signin-over-banner">
+            Your sign-in has expired, and this browser could not keep your unsaved text. Copy it before you sign in again.
+            <button onClick={() => copyUnsaved(unsavedText())}>Copy text</button>
+            <button onClick={() => { apiLogout(); }}>Sign in</button>
+          </div>
+        )}
+        {unsavedView.stuck && (
+          <div className="conflict-banner" role="alert" data-testid="unsaved-banner">
+            Your last changes to {unsavedView.stuck.path.split('/').pop()} were not saved: {stuckReason(unsavedView.stuck.stuck)}.
+            <button onClick={() => copyUnsaved(unsavedView.stuck.text)}>Copy text</button>
+            <button onClick={() => dropUnsaved(unsavedView.stuck.ns, unsavedView.stuck.path)}>Discard</button>
+          </div>
+        )}
         {conflictBanner && (
           <div className="conflict-banner floating-notice" role="alert">
             This file was modified by {conflictBanner.username}. Your changes may conflict.
+            <button onClick={() => copyUnsaved(content || '')}>Copy text</button>
             <button onClick={handleReloadNote}>Reload</button>
             <button onClick={() => setConflictBanner(null)}>Dismiss</button>
           </div>
@@ -3730,8 +4002,12 @@ function App() {
         )}
         {missingNote && missingNote.ns === selectedNs && missingNote.path === currentPath && (
           <div className="conflict-banner" data-testid="missing-note-banner">
-            This note is no longer here: it was moved or deleted. Your latest edits were not saved.
-            <button onClick={() => { copyPlainText(content || ''); setNotice({ kind: 'ok', text: 'Your text is on the clipboard.' }); }}>Copy my text</button>
+            {missingNote.to
+              ? `This note is now in ${missingNote.to.ns}: ${missingNote.to.path}${missingNote.by ? `, moved by ${missingNote.by}` : ''}.`
+              : 'This note is no longer here: it was moved or deleted.'}
+            {unsaved.get(selectedNs, currentPath) && ' Your latest edits were not saved.'}
+            {missingNote.to && <button onClick={() => { const { ns, path } = missingNote.to; setMissingNote(null); openNoteIn(ns, path); }}>Open it there</button>}
+            <button onClick={() => copyUnsaved(unsaved.get(selectedNs, currentPath)?.text ?? (content || ''))}>Copy text</button>
             <button onClick={() => setMissingNote(null)}>Dismiss</button>
           </div>
         )}
@@ -3899,7 +4175,7 @@ function App() {
                             contains the moment-the-prop-was-empty (because we only
                             mount once content is a real string). */}
                         <LiveEditor
-                            key={wantShared ? `${selectedNs}/${currentPath}#shared` : `${selectedNs}/${currentPath}`}
+                            key={wantShared ? `${editorKey}#shared` : editorKey}
                             content={content}
                             collabPlugin={wantShared && sharedMod ? sharedMod.collabPlugin : null}
                             shared={sharedSession}
@@ -3911,7 +4187,7 @@ function App() {
                             // Editable at once: before the room is bound the
                             // note saves the normal way. Read-only only
                             // without write permission.
-                            readOnly={!canWriteCurrent || (sharedSession && sharedDisabled)}
+                            readOnly={!canWriteCurrent || (sharedSession && sharedDisabled === `${selectedNs}/${currentPath}`)}
                             ns={selectedNs}
                             currentPath={currentPath}
                             comments={commentsEnabled ? comments : []}
@@ -3934,7 +4210,7 @@ function App() {
                   ) : (
                     <Editor
                       basicCaretRef={basicCaretRef}
-                      key={`${selectedNs}/${currentPath}`}
+                      key={editorKey}
                       content={content}
                       onChange={canWriteCurrent ? handleContentChange : null}
                       currentPath={currentPath}
@@ -4069,6 +4345,7 @@ function App() {
             // and etag. We also update local state immediately so the
             // editor reflects the restored content without waiting for
             // the round-trip through the websocket.
+            dropUnsaved(historyModal.ns, historyModal.path);
             setContent(text);
             setSavedContent(text);
             setHistoryModal(null);
@@ -4138,6 +4415,9 @@ function App() {
           canWrite={canWrite}
           onClose={() => setDeletedNotes(null)}
           onRestored={async (path) => {
+            // Still on screen as a note that is gone: let go of it, so that it
+            // opens as any note does, not as the read-only leftover.
+            if (path === currentPath) { setMissingNote(null); setCurrentPath(null); setContent(null); setSavedContent(''); }
             await refreshTree(undefined, { broadcast: true });
             await openNote(path);
             setDeletedNotes(null);
@@ -4158,6 +4438,7 @@ function App() {
               setNotice({ kind: 'ok', text: `Copied to ${ns === fromNs ? '' : ns + ':'}${path}` });
               return;
             }
+            unsaved.move(fromNs, fromPath, ns, path);
             // A move: follow anything that pointed at the old place — the open
             // note, and each namespace's remembered last note.
             const follow = (p) => (p === fromPath ? path : (p && p.startsWith(fromPath + '/') ? path + p.substring(fromPath.length) : null));
