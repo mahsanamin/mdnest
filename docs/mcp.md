@@ -139,7 +139,7 @@ the connected stdio client, so enable it only for a client you trust.
 Every mode needs mdnest credentials. The recommended credential is a long-lived
 **API token**:
 
-1. Open mdnest, go to **Settings (gear icon) → API Tokens**.
+1. Open mdnest, open the **⋯** menu, choose **Settings**, then **API Tokens**.
 2. Create a token. It looks like `mdnest_xxxxxxxx…`.
 3. Keep it secret — it grants the same access as your account.
 
