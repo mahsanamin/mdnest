@@ -593,6 +593,7 @@ function Sidebar({
             } catch (err) { /* ignore */ }
           }}
         >
+          {selectedNs && (<>
           {/* The namespace root, as a real row.
               Selecting a folder aims "+ Note"/"+ Drawing"/"+ Folder" at it, and
               that stuck: there was no way back to the top level short of
@@ -628,6 +629,7 @@ function Sidebar({
                 The namespace is named in the row's tooltip instead. */}
             <span className="tree-label">root</span>
           </div>
+          </>)}
           {Array.isArray(filteredTree) && filteredTree.map((node) => (
             <TreeNode
               key={node.path || node.name}
@@ -661,7 +663,9 @@ function Sidebar({
               <span>Loading…</span>
             </div>
           )}
-          {!searchQuery.trim() && (!tree || tree.length === 0) && !treeLoading && (
+          {/* No namespace open (none the person can open): no root, no
+              "No files yet", nothing to suggest a namespace is there. */}
+          {selectedNs && !searchQuery.trim() && (!tree || tree.length === 0) && !treeLoading && (
             <div className="sidebar-empty">No files yet</div>
           )}
           {/* When the tree IS already populated and a refresh is in
