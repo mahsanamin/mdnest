@@ -62,3 +62,22 @@ test('With no chats, the hint is where the list would start (T-088)', async ({ p
   const box = await hint.boundingBox();
   expect(box.y - (header.y + header.height)).toBeLessThan(40);
 });
+
+test('A new chat is ready to type in (T-087)', async ({ page }) => {
+  const { headers } = await signIn(page);
+  const title = `Polish Ready ${Date.now().toString(36)}`;
+  await page.goto(`/?notesFirst=1#${ns}/${file}`);
+  await page.getByTestId('nf-chats').click();
+  await page.locator('.chat-list').getByRole('button', { name: '+ New', exact: true }).click();
+  await page.getByPlaceholder('Chat name').fill(title);
+  await page.getByRole('button', { name: 'Create chat' }).click();
+  await expect(page.locator('.chat-room-title h2')).toHaveText(title, { timeout: 20_000 });
+  try {
+    await expect(page.getByRole('textbox', { name: 'Message' })).toBeFocused({ timeout: 5_000 });
+    await page.keyboard.type('first words');
+    await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('first words');
+  } finally {
+    const list = await (await page.request.get('/api/chats?' + new URLSearchParams({ ns }), { headers })).json();
+    for (const c of list.chats || []) if (c.title === title) await page.request.delete('/api/note?' + new URLSearchParams({ ns, path: c.path }), { headers });
+  }
+});

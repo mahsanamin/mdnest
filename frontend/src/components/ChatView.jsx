@@ -133,6 +133,10 @@ function useVisible() {
   return visible;
 }
 
+// The chat just made with + New: its room puts the caret in the message box
+// once, so the first message can be typed at once (T-087).
+let focusComposerFor = null;
+
 function NewChatForm({ notesFirst, inviteOnly, ns, account, canPrivate, onCreated, onCancel }) {
   const [title, setTitle] = useState('');
   // Private by default where it exists (multi mode): a new chat is for the
@@ -173,6 +177,7 @@ function NewChatForm({ notesFirst, inviteOnly, ns, account, canPrivate, onCreate
     setError('');
     try {
       await convertToChat(ns, path, title.trim(), canPrivate && (inviteOnly || isPrivate), [...picked]);
+      focusComposerFor = `${ns}/${path}`;
       onCreated({ ns, path, private: canPrivate && (inviteOnly || isPrivate) });
     } catch (err) {
       setError(err.message);
@@ -1454,6 +1459,17 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
   useEffect(() => {
     if (notesFirst && !quote) focusTitle.current?.focus({ preventScroll: true });
   }, [notesFirst, chat.ns, chat.path]);
+  // A chat just created: the message box gets the caret, not the title. On
+  // a phone the keyboard would cover the room, so it waits for a tap there.
+  useEffect(() => {
+    if (!doc || focusComposerFor !== `${chat.ns}/${chat.path}`) return;
+    focusComposerFor = null;
+    if (isMobile || window.matchMedia?.('(pointer: coarse)').matches) return;
+    requestAnimationFrame(() => {
+      const box = roomRef.current?.querySelector('textarea[aria-label="Message"]') || draftRef.current;
+      box?.focus();
+    });
+  }, [doc, chat.ns, chat.path, isMobile]);
   const openedAgents = useRef(null);
   useEffect(() => {
     if (!chat.openAgents || !doc || openedAgents.current === chat) return;
