@@ -8277,11 +8277,11 @@ body.sidebar-resizing iframe {
 }
 /* The far folders give way first, then the last folder, then the name. */
 .note-bar .toolbar-path-dir { flex: 0 1000000 auto; }
-.note-bar .toolbar-path-parent { flex: 0 0 auto; }
+.note-bar :is(.toolbar-path-parent, .toolbar-path-slash) { flex: 0 0 auto; color: var(--text-muted); }
 .note-bar .toolbar-path-base { flex: 0 0 auto; font-weight: 600; }
 .note-bar[data-fit="2"] .toolbar-path-parent { flex-shrink: 1000; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .note-bar[data-fit="2"] .toolbar-path-base { flex-shrink: 1; }
-.note-bar[data-dir="off"] .toolbar-path-dir { display: none; }
+.note-bar[data-dir="off"] :is(.toolbar-path-dir, .toolbar-path-slash) { display: none; }
 /* Unsaved text matters more than the name: its words keep their room. */
 .note-bar .save-status { flex: none; max-width: 280px; }
 .note-bar .toolbar-path-none { overflow: hidden; text-overflow: ellipsis; }
@@ -8345,7 +8345,7 @@ body.sidebar-resizing iframe {
   .toolbar.note-bar > .toolbar-hamburger { display: inline-flex; }
   .toolbar.note-bar > .toolbar-path { font-size: 0.95rem; }
   /* The menu behind ☰ says where the note is; the bar keeps its name. */
-  .note-bar :is(.toolbar-path-dir, .toolbar-path-parent) { display: none; }
+  .note-bar :is(.toolbar-path-dir, .toolbar-path-slash, .toolbar-path-parent) { display: none; }
   .note-bar .bar-tools { gap: 0; }
   .note-bar .save-status { max-width: 104px; max-height: 3.6em; line-height: 1.2; white-space: normal; overflow-wrap: anywhere; }
   .notes-first .bar-switch { padding: 4px; }

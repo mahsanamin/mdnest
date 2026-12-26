@@ -120,14 +120,14 @@ export default function NoteBar(props) {
 
   // ── Tools: on a phone only Chats stays in the bar, the rest is in ⋯ ──
   const board = onSetBoardActive && !boardActive && {
-    id: 'board', label: 'Task board', title: 'Task board for this workspace', icon: ICONS.board, className: 'toolbar-view-board', onClick: () => onSetBoardActive(true),
+    id: 'board', label: 'Task board', title: 'Task board for this workspace', icon: ICONS.board, onClick: () => onSetBoardActive(true),
   };
   const comments = currentPath && !boardActive && onToggleComments && {
-    id: 'comments', label: 'Comments', title: 'Comments on this note', icon: ICONS.comments, count: commentCount, className: 'toolbar-comments', onClick: onToggleComments,
+    id: 'comments', label: 'Comments', title: 'Comments on this note', icon: ICONS.comments, count: commentCount, onClick: onToggleComments,
   };
   const panel = (id) => {
     const b = (panelButtons || []).find(p => p.id === id);
-    return b && { ...b, icon: panelIcons[id], count: b.badge, className: `toolbar-panel-${id}` };
+    return b && { ...b, icon: panelIcons[id], count: b.badge };
   };
   const agents = onOpenAgents && agentsNamespace && {
     id: 'agent-den', label: 'Agent Den', title: `Agents in ${agentsNamespace}`, icon: <AgentDenIcon size={16} />,
@@ -177,7 +177,7 @@ export default function NoteBar(props) {
       {view ? <span className="toolbar-path toolbar-view-title">{view}</span> : (
         <span className="toolbar-path" title={currentPath || undefined}>
           {!currentPath && <span className="toolbar-path-none">No file selected</span>}
-          {parts.length > 0 && <span className="toolbar-path-dir">{parts.join('/')}/</span>}
+          {parts.length > 0 && <><span className="toolbar-path-dir">{parts.join('/')}</span><span className="toolbar-path-slash">/</span></>}
           {parent && <span className="toolbar-path-parent">{parent}/</span>}
           {currentPath && <span className="toolbar-path-base">{base}</span>}
         </span>
