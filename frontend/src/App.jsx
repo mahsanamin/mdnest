@@ -1103,6 +1103,23 @@ function App() {
     document.title = titleWithCount(alias ? `mdnest (${alias})` : 'mdnest', approvals.length + notices.length);
   }, [appConfig?.serverAlias, approvals.length, notices.length]);
 
+  // followConfig takes a new /api/config answer into an open tab.
+  const appConfigRef = useRef(null);
+  appConfigRef.current = appConfig;
+  const followConfig = useCallback(async (cfg) => {
+    let next = nextConfig(appConfigRef.current, cfg);
+    if (next === appConfigRef.current) return;
+    if (appConfigRef.current?.excalidraw && !next.excalidraw) {
+      // The drawing canvas is about to close, and it drops what its debounce
+      // still holds. Save that first, as opening another note does, then hand
+      // over what was drawn while saving: the autosave takes it from there.
+      try { await flushPendingSave(); } catch { /* the save reports itself */ }
+      editorFlushRef.current?.();
+      next = nextConfig(appConfigRef.current, cfg);
+    }
+    setAppConfig(next);
+  }, [flushPendingSave]);
+
   // Version check: poll /api/config every 60s, compare server version vs build version.
   // The same poll is how an open tab learns about a newer GitHub release and
   // about a feature a superadmin switched (Features screen): nextConfig keeps
@@ -1117,14 +1134,14 @@ function App() {
         if (cfg.version && cfg.version !== buildVersion) {
           setUpdateAvailable({ current: buildVersion, latest: cfg.version });
         }
-        setAppConfig((prev) => nextConfig(prev, cfg));
+        await followConfig(cfg);
       } catch {}
     };
     const interval = setInterval(check, 60000);
     // Also check once after 5s (catches updates during active sessions)
     const initial = setTimeout(check, 5000);
     return () => { clearInterval(interval); clearTimeout(initial); };
-  }, []);
+  }, [followConfig]);
 
   // A feature turned off while its view is open: go back to the note. Chats
   // stays where it is and says so (ChatsOff), since the chat is not gone.
@@ -1137,12 +1154,12 @@ function App() {
   // once. After a flip, ask for the config again for what comes with a feature
   // (the drawing libraries).
   const applySwitches = useCallback((features, flipped) => {
-    setAppConfig((prev) => nextConfig(prev, withSwitches(prev, features)));
+    followConfig(withSwitches(appConfigRef.current, features));
     if (!flipped) return;
     fetchConfig().then((cfg) => {
-      if (cfg?.version) setAppConfig(withSwitches(cfg, features));
+      if (cfg?.version) followConfig(withSwitches(cfg, features));
     }).catch(() => {});
-  }, []);
+  }, [followConfig]);
 
   // Handle a file-changed broadcast. Extracted from the collab switch so the
   // echo gate can replay deferred messages through the exact same logic once

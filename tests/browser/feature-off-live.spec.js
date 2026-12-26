@@ -95,11 +95,32 @@ test('T-116: a task form with typed text stays when the board is turned off', as
   await expect(form.getByLabel('Title', { exact: true })).toHaveValue('Order the cake');
   await expect(form.getByLabel('Notes')).toHaveValue('chocolate, for twelve');
   await expect(form.getByRole('button', { name: 'Create' })).toBeDisabled();
-  await page.evaluate(() => { document.execCommand = () => true; navigator.clipboard && (navigator.clipboard.writeText = (t) => { window.copied = t; return Promise.resolve(); }); });
   await form.getByRole('button', { name: 'Copy text' }).click();
   await expect(form.getByRole('button', { name: 'Copied' })).toBeVisible();
 
   // Closed by the person: now the board goes too.
   await form.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.locator('.tb-panel')).toHaveCount(0);
+});
+
+test('T-117: the last strokes of a drawing are saved when drawings are turned off', async ({ page }) => {
+  await admin.flip('excalidraw', true);
+  const path = `${dir}/sketch.excalidraw.md`;
+  await admin.create(path, '');
+  await signIn(page, `/#${NS}/${path}`);
+  const canvas = page.locator('.excalidraw canvas.interactive');
+  await expect(canvas).toBeVisible({ timeout: 20_000 });
+  await admin.flip('excalidraw', false);
+  // The clock stands still from here, so the canvas's own half-second wait
+  // never ends: only the save before closing can write this shape.
+  await page.clock.pauseAt(new Date(Date.now() + 40_000));
+  const box = await canvas.boundingBox();
+  await page.keyboard.press('r');
+  await page.mouse.move(box.x + 300, box.y + 300);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 420, box.y + 380, { steps: 4 });
+  await page.mouse.up();
+  await page.clock.fastForward(61_000);
+  await expect(canvas).toHaveCount(0);
+  await expect.poll(() => admin.read(path)).toContain('"type": "rectangle"');
 });
