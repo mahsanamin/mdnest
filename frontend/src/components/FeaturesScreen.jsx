@@ -26,7 +26,7 @@ function SwitchInfo({ sw, busy, onReset }) {
   if (sw.saved === null) {
     return <p className="features-note" data-testid="feature-source">From the config file (<code>{sw.setting}</code>).</p>;
   }
-  const when = sw.updatedAt ? ` on ${new Date(sw.updatedAt).toLocaleDateString()}` : '';
+  const when = sw.updatedAt ? ` on ${new Date(sw.updatedAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}` : '';
   return (
     <p className="features-note" data-testid="feature-source">
       Turned {word(sw.saved)}{sw.updatedBy ? ` by ${sw.updatedBy}` : ''}{when}. The config file says {word(sw.default)}.{' '}

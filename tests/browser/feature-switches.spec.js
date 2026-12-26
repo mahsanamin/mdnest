@@ -76,6 +76,8 @@ test('a superadmin turns the task board on, uses it, and turns it off again', as
   await flip(page, 'task-board').click(); // on: no question
   await expect(flip(page, 'task-board')).toHaveAttribute('aria-checked', 'true');
   await expect(row(page, 'task-board').getByTestId('feature-source')).toContainText(`Turned on by ${ADMIN}`);
+  // The month as a word: 26/12 and 12/26 read as different days by country.
+  await expect(row(page, 'task-board').getByTestId('feature-source')).toContainText(/ on (\d{1,2} )?[A-Z][a-z]{2} (\d{1,2}, )?\d{4}\./);
   await screen(page).screenshot({ path: testInfo.outputPath('features-switches.png') });
   await page.keyboard.press('Escape');
 
