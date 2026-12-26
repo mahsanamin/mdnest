@@ -114,6 +114,15 @@ describe('Settings dialog', () => {
     createToken.mockReset();
   });
 
+  it('the CLI examples use the open namespace (T-102)', async () => {
+    await act(async () => { root.render(<Settings namespace="engineering" onClose={() => {}} />); });
+    await act(async () => { tab('CLI').click(); });
+    const text = host.querySelector('#settings-pane-cli').textContent;
+    expect(text).toContain('mdnest read engineering/todo.md');
+    expect(text).toContain('mdnest append engineering/log.md -');
+    expect(text).not.toContain('notes/todo.md');
+  });
+
   it('the MCP steps start from nothing (T-100)', async () => {
     await act(async () => { root.render(<Settings onClose={() => {}} />); });
     await act(async () => { tab('MCP').click(); });

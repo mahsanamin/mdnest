@@ -5,6 +5,7 @@ import { loadWithRetry } from '../lazyWithRetry.js';
 const PagesSettings = lazy(() => loadWithRetry(() => import('./Pages.jsx')).then((m) => ({ default: m.PagesSettings })));
 const AgentsSettings = lazy(() => loadWithRetry(() => import('../agents/Agents.jsx')).then((m) => ({ default: m.AgentsSettings })));
 import CodeBlock from './CodeBlock.jsx';
+import { shellQuote } from '../chat.js';
 import { changePassword, listTokens, createToken, revokeToken, restartServer, readBootId, waitForRestart, getWorkspaceStatus, getMyGitBackup, saveMyGitBackup, turnOffMyGitBackup } from '../api.js';
 import { SyncState, RepoFields, repoPayload } from './AdminGit.jsx';
 import { settingsSections, pickSection, stepSection } from '../settingsSections.js';
@@ -150,7 +151,7 @@ function Settings({ notesFirst, onNotesFirst, onClose, userProvider, themePrefer
               />
             ))}
             {pane('tokens', <TokensTab version={tokensVersion} />)}
-            {pane('cli', <CliTab onTokenCreated={() => setTokensVersion((v) => v + 1)} />)}
+            {pane('cli', <CliTab namespace={namespace} onTokenCreated={() => setTokensVersion((v) => v + 1)} />)}
             {pane('mcp', <McpTab onTokens={() => open('tokens', true)} />)}
             {pane('api', <ApiTab onTokens={() => open('tokens', true)} />)}
             {passwordEnabled && pane('password', <PasswordTab />)}
@@ -406,7 +407,9 @@ function CliTokenButton({ onCreated }) {
 // Three separate jobs, because most people arriving here need only one of
 // them: install the CLI, update one that is already installed, or connect an
 // installed CLI to this server (often as one more server next to others).
-function CliTab({ onTokenCreated }) {
+function CliTab({ namespace, onTokenCreated }) {
+  // Examples use the namespace open now, so they work when pasted.
+  const ex = namespace || 'notes';
   const serverUrl = getServerUrl();
   return (
     <div className="settings-content">
@@ -442,9 +445,9 @@ function CliTab({ onTokenCreated }) {
       <h4 className="settings-section-title">Use it</h4>
       <CodeBlock code={`mdnest servers
 mdnest list
-mdnest read notes/todo.md
-mdnest search notes "query"
-echo "text" | mdnest append notes/log.md -`} />
+mdnest read ${shellQuote(`${ex}/todo.md`)}
+mdnest search ${shellQuote(ex)} "query"
+echo "text" | mdnest append ${shellQuote(`${ex}/log.md`)} -`} />
       <p className="settings-description">
         <code>mdnest help</code> lists every command.
       </p>
