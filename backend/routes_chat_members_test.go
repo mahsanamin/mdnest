@@ -16,6 +16,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -1003,6 +1004,60 @@ func TestChatConvert_PrivateWithMembers(t *testing.T) {
 	json.Unmarshal([]byte(body), &m)
 	if len(m.Members) != 2 {
 		t.Errorf("want the creator and Mia once each, got %s", body)
+	}
+}
+
+// A deleted private chat is in nobody's list of deleted notes: not even its
+// name. Nor is a note that was a private chat before someone took the chat
+// header out, for anyone who was not in it.
+func TestPrivateChat_DeletedIsNotListed(t *testing.T) {
+	cs := newChatServer(t)
+	alpha := filepath.Join(cs.root, "alpha")
+	git := func(args ...string) {
+		cmd := exec.Command("git", append([]string{"-C", alpha, "-c", "user.name=t", "-c", "user.email=t@e"}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(alpha, ".git")); err != nil {
+		git("init", "-q")
+	}
+	list := func(uid int, role string) string {
+		code, body := cs.get(jwtFor(t, uid, role, nil), "/api/note/deleted?ns=alpha")
+		if code != http.StatusOK {
+			t.Fatalf("%d %s", code, body)
+		}
+		return body
+	}
+	if err := os.WriteFile(filepath.Join(alpha, "Chats", "plain.md"), []byte("plain\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "-A")
+	git("commit", "-qm", "sync")
+	for _, p := range []string{"secret.md", "plain.md"} {
+		if err := os.Remove(filepath.Join(alpha, "Chats", p)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, uid := range []int{uidOwen, uidMia, uidNate} {
+		if body := list(uid, "collaborator"); strings.Contains(body, "secret") || !strings.Contains(body, "Chats/plain.md") {
+			t.Errorf("user %d: %s", uid, body)
+		}
+	}
+	// The same path as an ordinary note: still only for its members.
+	if err := os.WriteFile(filepath.Join(alpha, "Chats", "secret.md"), []byte("no header any more\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "-A")
+	git("commit", "-qm", "sync")
+	os.Remove(filepath.Join(alpha, "Chats", "secret.md"))
+	for who, body := range map[string]string{"non-member": list(uidNate, "collaborator"), "workspace admin": list(uidAdmin, "admin")} {
+		if strings.Contains(body, "secret") {
+			t.Errorf("%s: %s", who, body)
+		}
+	}
+	if body := list(uidMia, "collaborator"); !strings.Contains(body, "Chats/secret.md") {
+		t.Errorf("a member: %s", body)
 	}
 }
 

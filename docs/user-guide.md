@@ -200,13 +200,23 @@ Changes are saved automatically in both modes. There is no manual save button --
 
 ## Recovering lost content
 
-If you lose content -- accidental delete, a stuck undo, fat-fingered overwrite -- there are three recovery paths depending on whether you've enabled the optional **git-sync** sidecar.
+If you lose content -- accidental delete, a stuck undo, fat-fingered overwrite -- there are a few recovery paths depending on whether you've enabled the optional **git-sync** sidecar.
 
 ### In-app History (v3.7.0+, fastest)
 
-Right-click any note → **History**. A modal opens listing the most recent 50 git-sync commits affecting that file, newest first. Click any commit to preview its content, then click **Restore this version** to write that older content back. The restoration itself goes through the regular save path, so it's also versioned -- if you restore to the wrong commit, the History modal can take you back.
+Right-click any note → **History**. A modal opens listing the most recent 50 git-sync commits affecting that file, newest first. Click any commit to preview its content, then click **Restore this version** to write that older content back.
+
+Restoring writes over the text the note has now. mdnest first checks whether that text is in the version history. If it is, you can go back to it from History. If it is not (you typed it after the last sync), the dialog says that it will be gone for good and gives you a **Copy current text** button. If the note changes while the question is open, you are asked again.
 
 If git-sync isn't configured for the namespace, the modal tells you so and points at the setup hint. In multi-user installs, if other people are currently viewing the same file, the modal warns you and asks for confirmation before restoring; they see an info banner explaining what happened so it's not a silent surprise.
+
+### Deleted notes (needs git-sync)
+
+Right-click a folder, or **root** for the whole workspace → **Deleted notes**. It lists the notes deleted recently (from the last 500 commits, at most 100 notes) with the last text the version history has. **Restore this note** puts the note back in its old place. It never writes over a note that has taken the name since.
+
+Chats and HTML pages are not listed. A deleted HTML page is gone for good. In multi-user installs you see only notes you are allowed to read.
+
+Before you delete a note or folder, the dialog says whether it can be brought back this way. Text typed since the last sync cannot.
 
 ### With git-sync (manual, via the git remote)
 
@@ -639,7 +649,8 @@ The context menu provides quick actions for files and folders in the sidebar.
 - Download as zip -- the whole folder
 - Copy / Paste here -- copy a file or folder into the selected folder
 - Paste text as note -- create a note from clipboard text
-- Delete Folder -- remove the folder and all its contents
+- Deleted notes -- notes deleted from this folder recently, and a button to bring one back (needs git-sync)
+- Delete Folder -- remove the folder and all its contents. The dialog says how many notes are in it and whether they can be brought back
 
 **File context menu options:**
 
@@ -648,7 +659,8 @@ The context menu provides quick actions for files and folders in the sidebar.
 - Move to… / Copy to… -- to another folder or namespace
 - Download -- save the file
 - Copy file contents -- the note as plain text, for pasting anywhere or into Paste text as note on another server
-- Delete -- remove the file
+- History -- older versions of the note, and restoring one (needs git-sync)
+- Delete -- remove the file. The dialog says whether it can be brought back
 - Attribution *(v4.2.0+, multi mode)* -- who created the note, who last edited it, and everyone who has contributed. Built from an activity trail of every save, cross-checked against the note's git history so edits made outside the app are still credited. Single-mode installs have no user identities to attribute, so the entry is hidden.
 
 **Toolbar actions** (appear when a file is open):

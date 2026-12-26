@@ -5505,6 +5505,44 @@ pre:hover .code-copy-btn {
   cursor: not-allowed;
 }
 
+.moveto-actions button.danger {
+  background: var(--danger);
+  color: var(--text-inverse);
+  border-color: var(--danger);
+}
+/* The dialog is mounted after the one it is asked from, so it is on top. */
+/* ConfirmDialog: what will be lost, before something is deleted or written over. */
+.confirm-dialog { overflow-y: auto; }
+.confirm-dialog:focus { outline: none; }
+.confirm-lines p {
+  margin: 0 0 8px;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.confirm-lines.lost {
+  padding: 8px 12px 0;
+  border: 1px solid var(--danger);
+  border-radius: 6px;
+  background: var(--danger-wash);
+}
+.confirm-copy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 0.85rem;
+}
+.confirm-copy button {
+  min-height: 40px;
+  padding: 8px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text);
+  cursor: pointer;
+}
+
 /* Move/Copy picker additions (namespace, name, dry-run result) and the
    "Paste text as note" capture box (issue #114). */
 .moveto-field {

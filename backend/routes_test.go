@@ -492,6 +492,40 @@ func TestRoutes_HistoryAndNoteAtNeedReadOnThePath(t *testing.T) {
 	}
 }
 
+// The deleted list names only what the caller could read as a note.
+func TestRoutes_DeletedAndUnsavedStayInsideTheGrant(t *testing.T) {
+	ts := newTestServer(t, true)
+	for _, p := range []string{"Private/p.md", "Shared/a.md"} {
+		if err := os.Remove(filepath.Join(ts.root, "alpha", p)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	names := func(tok string) string {
+		code, body := ts.get(tok, "/api/note/deleted?ns=alpha")
+		if code != 200 {
+			t.Fatalf("deleted: %d %s", code, body)
+		}
+		return body
+	}
+	for who, tok := range map[string]string{"folder grant": jwtFor(t, uidPat, "collaborator", nil), "group grant": jwtFor(t, uidGus, "collaborator", nil)} {
+		if body := names(tok); strings.Contains(body, "Private") || !strings.Contains(body, "Shared/a.md") {
+			t.Errorf("%s: %s", who, body)
+		}
+		if code, body := ts.get(tok, "/api/note/unsaved?ns=alpha&path=Private"); code != http.StatusForbidden {
+			t.Errorf("%s: unsaved in /Private: %d %s", who, code, body)
+		}
+	}
+	if body := names(jwtFor(t, uidOwen, "collaborator", nil)); !strings.Contains(body, "Private/p.md") || !strings.Contains(body, "Shared/a.md") {
+		t.Errorf("full reader: %s", body)
+	}
+	// No grant in the workspace, the superadmin included.
+	for who, tok := range map[string]string{"stranger": jwtFor(t, 9999, "collaborator", nil), "superadmin": jwtFor(t, 9998, "superadmin", nil)} {
+		if code, body := ts.get(tok, "/api/note/deleted?ns=alpha"); code != http.StatusForbidden || strings.Contains(body, "a.md") {
+			t.Errorf("%s: %d %s", who, code, body)
+		}
+	}
+}
+
 func TestRoutes_AttributionNeedsReadOnThePath(t *testing.T) {
 	ts := newTestServer(t, true)
 	code, _ := ts.get(jwtFor(t, uidPat, "collaborator", nil), "/api/note/attribution?ns=alpha&path=Private/p.md")

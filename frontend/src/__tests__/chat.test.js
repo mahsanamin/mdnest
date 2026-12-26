@@ -5,7 +5,7 @@ import {
   mentionsName, highlightMentions, participants, mentionQuery, completeMention,
   avatarFor, reactions, gifMarkdown, expandGifRefs, initialOf, roleFor,
 } from '../chat.js';
-import { chatDeleteConsequences, chatDeleteWarning, loadDraft, saveDraft } from '../chat.js';
+import { chatDeleteConsequences, loadDraft, saveDraft } from '../chat.js';
 
 describe('chat naming', () => {
   it('slugifies a channel name into a shell-safe filename', () => {
@@ -365,8 +365,7 @@ describe('context size', () => {
 
 describe('the warning before a chat is deleted', () => {
   it('says it is for everyone, what happens to agents, and that it cannot be undone', () => {
-    const w = chatDeleteWarning('Release room', 12);
-    expect(w).toMatch(/^Delete the chat "Release room" for everyone\?/);
+    const w = chatDeleteConsequences(12).join('\n');
     expect(w).toContain('All 12 messages are deleted');
     expect(w).toContain('agents waiting in it are told it is gone');
     expect(w).toContain('cannot be undone');

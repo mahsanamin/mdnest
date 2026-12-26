@@ -10,6 +10,7 @@
 //  2. The sidebar's "+ Note" / "+ Drawing" always created at the namespace
 //     root, even with a folder selected in the tree.
 import { test, expect } from '@playwright/test';
+import { answerName } from './name-dialog.js';
 
 const USER = process.env.MDNEST_USER || 'e2e';
 const PASS = process.env.MDNEST_PASSWORD || 'e2epass123';
@@ -57,8 +58,8 @@ test.afterEach(async ({ page }) => {
 
 async function create(page, label, name) {
   made.push(name);
-  page.once('dialog', (d) => d.accept(name));
   await btn(page, label).click();
+  await answerName(page, name);
 }
 
 test('a new note lands in the folder selected in the tree', async ({ page }) => {
