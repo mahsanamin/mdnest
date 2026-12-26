@@ -605,13 +605,11 @@ fi
 # the catalog would land in the container's writable layer and be discarded by
 # `mdnest-server rebuild` (compose up --force-recreate). Back it with a named
 # volume declared up front — same pattern as mdnest-secrets — so it survives a
-# rebuild. Only emitted when the theme catalog is enabled.
-MARP_THEMES_NAMED_VOLUME=""
-if [ "$ENABLE_MARP_THEMES" = "true" ]; then
-  BACKEND_VOLUMES="${BACKEND_VOLUMES}      - mdnest-marp-themes:/data/notes/.marp-themes
+# rebuild. Always declared, and empty until themes are used: a superadmin can
+# turn themes on from the Features screen without coming back here.
+BACKEND_VOLUMES="${BACKEND_VOLUMES}      - mdnest-marp-themes:/data/notes/.marp-themes
 "
-  MARP_THEMES_NAMED_VOLUME="  mdnest-marp-themes:"
-fi
+MARP_THEMES_NAMED_VOLUME="  mdnest-marp-themes:"
 
 # SSH key for git pull/push (backend sync button + git-sync sidecar)
 # HTML pages: app data that is not notes, so it needs its own volume or a

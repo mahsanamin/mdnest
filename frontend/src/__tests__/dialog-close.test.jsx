@@ -27,6 +27,7 @@ const { default: HistoryModal } = await import('../components/HistoryModal.jsx')
 const { default: NewDeckModal } = await import('../components/NewDeckModal.jsx');
 const { default: BoardColumnsEditor } = await import('../components/BoardColumnsEditor.jsx');
 const { default: TaskEditor } = await import('../components/TaskEditor.jsx');
+const { default: FeaturesScreen } = await import('../components/FeaturesScreen.jsx');
 const { ResetPasswordModal } = await import('../components/AdminPeople.jsx');
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -38,6 +39,7 @@ const board = { columns: [{ id: 'todo', title: 'To do', status: 'todo', done: fa
 // [name, render(onClose)]
 const DIALOGS = [
   ['Settings', (c) => <Settings onClose={c} />],
+  ['Features', (c) => <FeaturesScreen config={{}} onSwitched={() => {}} onClose={c} />],
   ['Manage access', (c) => <ShareDialog namespace="notes" path="/a" onClose={c} />],
   ['Paste text as note', (c) => <PasteModal namespace="notes" folder="" onClose={c} onPasted={() => {}} />],
   ['Move to', (c) => <MoveToModal namespace="notes" source={{ path: '/a.md', type: 'file' }} onClose={c} onDone={() => {}} />],

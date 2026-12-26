@@ -6,7 +6,8 @@ without leaving your files**. The markdown note is the single source of truth:
 the scene is stored inside the note, and every drawing is a plain file, so it
 reuses the same history, restore, comments and search as any other note.
 
-> **Off by default.** The editor is opt-in: set `ENABLE_EXCALIDRAW=true` in
+> **Off by default.** The editor is opt-in: a superadmin turns it on from the
+> [Features screen](user-guide.md#features-screen), or set `ENABLE_EXCALIDRAW=true` in
 > `mdnest.conf` (then `./mdnest-server reload`) — or `excalidraw.enabled=true` in
 > the Helm chart. While it is off, `.excalidraw.md` files open as plain text and
 > the (large) Excalidraw bundle is never loaded, so an install that doesn't want

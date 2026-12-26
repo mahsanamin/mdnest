@@ -294,7 +294,7 @@ collab:
 # -----------------------------------------------------------------------------
 # Task board (opt-in). Projects the `- [ ]` checkboxes in your notes into a
 # per-namespace kanban board. Off by default and independent of `auth.mode`;
-# when off the `/api/tasks` and `/api/board` routes are not registered and the
+# when off the `/api/tasks` and `/api/board` routes answer 404 and the
 # UI chunk is never loaded.
 # -----------------------------------------------------------------------------
 taskBoard:
@@ -319,7 +319,7 @@ marp:
   # -- Enable Marp slide rendering (`ENABLE_MARP`). Off by default; renders `marp: true` notes as a slide deck in the Live view. Independent of `auth.mode`.
   enabled: false
   themes:
-    # -- Enable the centralized Marp theme catalog + superadmin editor (`ENABLE_MARP_THEMES`). A separate opt-in on top of `marp.enabled`. Off by default; when off the theme routes are not registered, nothing is seeded, and the admin tab is hidden. Themes live in a reserved, hidden namespace (never mirrored to a git remote).
+    # -- Enable the centralized Marp theme catalog + superadmin editor (`ENABLE_MARP_THEMES`). A separate opt-in on top of `marp.enabled`. Off by default; when off the theme routes answer 404, nothing is seeded, and the admin tab is hidden. Themes live in a reserved, hidden namespace (never mirrored to a git remote).
     enabled: false
 
 # -----------------------------------------------------------------------------
