@@ -325,7 +325,8 @@ test('Opening a chat from Files focuses the room and keeps drafts across layouts
     await page.locator('.chat-room-header').getByRole('button', { name: 'Back to note' }).click();
     await expect(editor).toBeVisible();
     await expect(page.getByTestId('nf-mode').getByText('Live')).toBeInViewport();
-    await expect(page.locator('.toolbar .nf-theme')).toBeInViewport({ ratio: 1 });
+    // Light or dark is in the ⋯ menu on a phone, so the note's name has room.
+    await expect(page.locator('.toolbar .nf-theme')).toBeHidden();
     await page.screenshot({ path: test.info().outputPath('phone-note.png') });
     await page.getByTestId('nf-back').click();
     await expect(message).toHaveValue('Can we try the new layout?');

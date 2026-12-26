@@ -133,3 +133,17 @@ test('phone: only the selected section row is highlighted', async ({ browser, ba
   expect(lit).toHaveLength(1);
   await context.close();
 });
+
+test('a wrong current password says so in the form and keeps you signed in', async ({ page }) => {
+  await openSettings(page);
+  await page.getByRole('tab', { name: 'Password', exact: true }).click();
+  await page.getByLabel('Current password').fill('not-my-password');
+  await page.getByLabel('New password', { exact: true }).fill('something-else-1');
+  await page.getByLabel('Confirm new password').fill('something-else-1');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByRole('alert')).toHaveText(/current password is (incorrect|not right)/i);
+  await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
+  // Still signed in after a reload.
+  await page.reload();
+  await expect(page.locator('.ns-label, .ns-select')).toBeVisible();
+});

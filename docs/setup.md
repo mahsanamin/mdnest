@@ -605,7 +605,7 @@ Git sync starts automatically when keys are found in `git-sync/keys/`. No keys =
 
 The sync loop runs every 600 seconds (10 minutes) per namespace:
 
-1. **Commit** — stages all changes and commits. If the previous unpushed commit is also a sync commit, it squashes into it instead of creating a new one. This keeps history clean when push fails across multiple cycles.
+1. **Commit**: stages all changes and makes a new commit when something changed. While the push fails (offline, or refused by the remote) each interval with changes adds one commit, and they all go out with the next push that works. A commit is never rewritten, so every version the History window shows stays there.
 2. **Pull** — pulls from the remote with rebase for linear history.
 3. **Push** — pushes to the remote. If push fails, retries next cycle.
 

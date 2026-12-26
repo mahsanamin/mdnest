@@ -107,6 +107,9 @@
   color: var(--text-muted);
   font-size: 1.1rem;
 }
+.empty-start { padding: 1rem; text-align: center; }
+.empty-start .modal-actions { justify-content: center; }
+.empty-start button { min-height: 40px; }
 
 /* Login */
 .login-screen {
@@ -906,6 +909,15 @@
   font-size: 0.75rem;
   color: var(--text-muted);
   font-style: italic;
+}
+.search-again {
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 .sidebar-tree {
@@ -1907,17 +1919,9 @@ pre:hover .code-copy-btn {
   color: var(--text);
 }
 
-.comment-sidebar-close {
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  font-size: 1.2rem;
-  cursor: pointer;
-}
-
-.comment-sidebar-close:hover {
-  color: var(--text);
-}
+/* An open ⋯ menu shows above the panel (the toolbar is at 30), so on a phone,
+   where the panel covers most of the screen, the menu can be used. */
+#root:has(.toolbar-more-menu) .comment-sidebar { z-index: 29; }
 
 .comment-sidebar-add {
   padding: 12px 16px;
@@ -3022,6 +3026,10 @@ pre:hover .code-copy-btn {
   border-radius: 8px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
   min-width: 200px;
+  /* A window lower than the menu scrolls it (ContextMenu.jsx places it). */
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
+  box-sizing: border-box;
   padding: 4px 0;
   animation: ctxFadeIn 0.1s ease-out;
 }
@@ -3345,6 +3353,12 @@ pre:hover .code-copy-btn {
 }
 
 .sidebar-user-row {
+  width: 100%;
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -3418,7 +3432,14 @@ pre:hover .code-copy-btn {
   z-index: 100;
 }
 
+.sidebar-user-arrow { margin-left: auto; flex-shrink: 0; color: var(--text-muted); }
+
 .user-menu-item {
+  width: 100%;
+  background: none;
+  border: none;
+  font: inherit;
+  text-align: left;
   padding: 8px 14px;
   cursor: pointer;
   font-size: 0.85rem;
@@ -3429,7 +3450,7 @@ pre:hover .code-copy-btn {
   transition: background 0.1s;
 }
 
-.user-menu-item:hover {
+.user-menu-item:is(:hover, :focus-visible) {
   background: var(--surface-3);
 }
 
@@ -4065,8 +4086,11 @@ pre:hover .code-copy-btn {
   max-width: 100%;
 }
 
-.mermaid-live-toolbar {
+/* Two classes: the Live editor resets the padding of everything inside it,
+   which put the hint right at the frame's edge. */
+.mermaid-live-block .mermaid-live-toolbar {
   display: flex;
+  flex-wrap: wrap; /* the hint takes its own line beside a small diagram */
   gap: 2px;
   padding: 4px 8px;
   background: var(--bg-deep);
@@ -4193,6 +4217,8 @@ pre:hover .code-copy-btn {
 
 .mermaid-live-hint {
   margin-left: auto;
+  align-self: center;
+  white-space: nowrap;
   color: var(--text-dim);
   font-size: 0.65rem;
   font-style: italic;
@@ -5503,6 +5529,44 @@ pre:hover .code-copy-btn {
 .moveto-actions button:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+.moveto-actions button.danger {
+  background: var(--danger);
+  color: var(--text-inverse);
+  border-color: var(--danger);
+}
+/* The dialog is mounted after the one it is asked from, so it is on top. */
+/* ConfirmDialog: what will be lost, before something is deleted or written over. */
+.confirm-dialog { overflow-y: auto; }
+.confirm-dialog:focus { outline: none; }
+.confirm-lines p {
+  margin: 0 0 8px;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.confirm-lines.lost {
+  padding: 8px 12px 0;
+  border: 1px solid var(--danger);
+  border-radius: 6px;
+  background: var(--danger-wash);
+}
+.confirm-copy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 0.85rem;
+}
+.confirm-copy button {
+  min-height: 40px;
+  padding: 8px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text);
+  cursor: pointer;
 }
 
 /* Move/Copy picker additions (namespace, name, dry-run result) and the
@@ -7219,6 +7283,10 @@ pre:hover .code-copy-btn {
   right: 0;
   min-width: 220px;
   max-width: calc(100vw - 20px);
+  /* A low screen scrolls the menu instead of losing its last entries. */
+  max-height: calc(100dvh - 70px);
+  overflow-y: auto;
+  box-sizing: border-box;
   padding: 6px;
   background: var(--surface);
   border: 1px solid var(--border-strong);
@@ -7227,6 +7295,7 @@ pre:hover .code-copy-btn {
   display: flex;
   flex-direction: column;
 }
+.toolbar-more-menu > * { flex-shrink: 0; }
 .toolbar-more-menu > button {
   display: flex;
   align-items: center;
@@ -8021,6 +8090,18 @@ body.sidebar-resizing iframe {
 .nf-theme svg { width: 18px; height: 18px; }
 .nf-home { position: relative; }
 .nf-home > .nf-theme { position: absolute; top: 10px; right: 14px; }
+/* On a phone the open note's name comes first: theme, Pages and Stickies are
+   in the ⋯ menu, which leaves the name a readable width. */
+.toolbar-more-menu .more-panel { display: none; }
 @media (max-width: 768px) {
+  /* ☰ first: the container rule above gives the path order 0, which put the
+     button that opens the file list in the middle of the bar. */
+  .toolbar > .toolbar-group:first-child { order: -1; }
+  .toolbar .toolbar-panel-outline { display: none; }
+  .toolbar-more-menu .more-panel-outline { display: flex; }
   .notes-first .nf-theme { width: 40px; height: 40px; }
+  .notes-first .toolbar .nf-theme,
+  .toolbar--nf .toolbar-panel-pages,
+  .toolbar--nf .toolbar-panel-stickies { display: none; }
+  .toolbar--nf .toolbar-more-menu :is(.more-panel-pages, .more-panel-stickies) { display: flex; }
 }

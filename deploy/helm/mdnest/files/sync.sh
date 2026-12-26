@@ -9,8 +9,9 @@ git config --global safe.directory '*'
 
 echo "git-sync: starting sync loop (every ${SYNC_INTERVAL}s)"
 
-# Squash into HEAD if HEAD is an unpushed sync commit. Only collapses the
-# topmost commit — earlier commits in the unpushed range are unchanged.
+# Always a new commit, also when the last one is not pushed yet. Amending an
+# unpushed sync commit dropped the text it held: a note restored to an older
+# version while the push was failing lost what History had just shown.
 commit_changes() {
   name="$1"
   TIMESTAMP=$(date -u '+%Y-%m-%d %H:%M:%S UTC')
@@ -20,18 +21,6 @@ commit_changes() {
   if git diff --cached --quiet; then
     echo "git-sync [$name]: nothing to commit at ${TIMESTAMP}"
     return
-  fi
-
-  REMOTE_BRANCH=$(git rev-parse --abbrev-ref --symbolic-full-name @{u} 2>/dev/null)
-  if [ -n "$REMOTE_BRANCH" ]; then
-    LAST_MSG=$(git log -1 --format=%s 2>/dev/null)
-    AHEAD=$(git rev-list --count "$REMOTE_BRANCH"..HEAD 2>/dev/null || echo "0")
-
-    if [ "$AHEAD" -gt 0 ] && echo "$LAST_MSG" | grep -q "^sync: "; then
-      git commit --amend -m "sync: ${TIMESTAMP}"
-      echo "git-sync [$name]: squashed into existing sync commit at ${TIMESTAMP}"
-      return
-    fi
   fi
 
   git commit -m "sync: ${TIMESTAMP}"
@@ -208,7 +197,7 @@ sync_repo() {
   git config user.name  "${GIT_AUTHOR_NAME:-mdnest}"
   git config user.email "${GIT_AUTHOR_EMAIL:-mdnest@localhost}"
 
-  # Commit local changes (squash if previous sync commit is unpushed)
+  # Commit local changes
   commit_changes "$name"
 
   # Resolve SSH key: per-namespace key > default key > SSH_KEY_PATH mount > skip
