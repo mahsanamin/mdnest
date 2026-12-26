@@ -54,6 +54,12 @@ All notable changes to mdnest are documented here.
   you update and restart the git-sync service; text already lost this way does
   not come back.
 
+- **A wrong current password signed you out.** When you mistyped your current
+  password in the change-password form, the app ended your session and sent you
+  to the sign-in page. The form now stays open and says the password is wrong.
+  For API clients: `POST /api/auth/change-password` answers `403` instead of
+  `401` in this case.
+
 - **The chat forgot it was beside the note** *(Notes First, optional
   preview)*. Choosing "Beside note" or "Expand chat" is now kept in the browser
   and used every time a chat opens, also after a workspace switch or in a new
