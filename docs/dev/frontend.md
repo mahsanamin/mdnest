@@ -37,6 +37,42 @@ The long form of the rules in `frontend/AGENTS.md`. Read the section for the cod
 - Crepe nodeView composition: when overriding a node view that Crepe registers (e.g. `code_block` for mermaid, `table` for the click-to-cursor fix), the pattern is to wait for `SchemaReady`, read the existing entry from `nodeViewCtx`, then append a new entry with the same node-type id. `Object.fromEntries(nodeViewCtx)` keeps the last entry for duplicate keys, so ours wins; we keep a reference to the original factory and delegate to it for cases we don't want to override.
 - Both editor implementations share the same onChange/content props — Crepe is now the only Live editor, but `App.jsx` keeps its lazy import named `LiveEditor` so the JSX call site stays editor-agnostic.
 
+## Where a chat sits in Notes First
+
+These rules decide the chat layout in Notes First. A change to this layout is
+checked against them and walked by hand in a browser at a wide and a narrow
+width; `tests/browser/chat-layout.spec.js` walks every move below. The classic
+layout (Notes First off) does not use any of this.
+
+1. Where a chat sits, beside the main area or full size, is one choice, kept
+   in this browser (`mdnest_chat_layout`, see `chatLayout.js`). The layout you
+   last had is the layout you get next. It changes only when you change the
+   layout yourself: the "Beside note" and "Expand chat" button, Files while a
+   chat is full size, or opening a note from a link in the chat. Switching
+   workspace, picking another chat, closing the chat, a reload or a new tab
+   does not reset it.
+2. Chats (the sidebar tab, and the Chats button in the note toolbar, which
+   does the same) never covers the main area. It shows the chat list on the
+   left and leaves the note, the task board or Pages where they are.
+3. A chat picked from the list opens where the choice says. Discussing a
+   passage is the one exception: the chat sits beside the passage for that
+   once, and the choice is not changed.
+4. Each workspace remembers its last chat, per signed-in account
+   (`mdnest_last_chat:` plus the account and the workspace). After a workspace
+   switch with a chat open, the new workspace's last chat opens in the same
+   place. If there is none, or it was deleted, or this account can no longer
+   read it, nothing opens and no error shows, and the next chat picked opens
+   where the choice says. A chat is never offered to another account on the
+   same browser.
+5. With nothing in the main area, a chat shows full size, because there is
+   nothing to sit beside. Opening a note puts it beside again when that is the
+   choice. Chats with nothing in the main area shows one line and the "New
+   chat" button, never a second list of chats.
+6. A phone or a narrow window (`onePane`) shows one pane. The choice is kept
+   and applies again when the window is wide.
+7. Stickies, Outline and Pages share the right side with the chat. When they
+   close, or Chats is clicked, the chat comes back where it was.
+
 ## Live editing, shared editing and outside changes
 
 Read all of this before touching `App.jsx` save paths, `LiveEditorCrepe.jsx`, `sharedDoc.js`, `sharedText.js`, `collab.js` or the note poll.

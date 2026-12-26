@@ -307,6 +307,7 @@ deploy/
 
 tests/browser/admin-panel.spec.js # Multi mode only (runs in e2e-collab-multi.sh, which passes the seeded admin as MDNEST_ADMIN_USER/MDNEST_ADMIN_PASSWORD): an admin opens "Manage users & access", sees the people list, goes back to the notes and opens it again, with no page error.
 tests/browser/agent-den.spec.js # Agent Den on desktop (beside the panel group, label, tooltip, keyboard open, Escape returns focus) and phone (⋯ entry, 44px row, focus back to ⋯) in dark and light; workspace switch retargets it; side panel keeps one row and Agent Den reachable.
+tests/browser/chat-layout.spec.js # The chat layout rules (docs/dev/frontend.md "Where a chat sits in Notes First") walked move by move: two workspaces (testing_workspace and zz_e2e_target, each test makes and deletes its own chats and note), reload, a new tab, Expand then Files, nothing in the main area, the task board, Stickies, Outline and Pages, a remembered chat that is deleted, unreadable or another account's, a narrow window and a phone. Hash-only navigation is handled as an in-app link, so the setup loads the page fully each time.
 tests/browser/notes-first-nav.spec.js # Files and Chats navigation, room focus, header navigation, direct agent setup, mention completion, resizing and draft preservation.
 tests/browser/notes-room.spec.js # Mobile review and retry of a failed link post without repeating the save.
 tests/browser/notes-decision.spec.js # Real passage, room, reviewed note, separate link and unfinished reply. Work stays open when a note loads beside it.
