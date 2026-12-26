@@ -65,3 +65,21 @@ test('the name of the open note is readable, and what made room for it is in the
   await expect(board).toHaveCount(0);
   await expect(name).toBeVisible();
 });
+
+test('the outline opens from the ⋯ menu and closes on the heading that was picked', async ({ page }) => {
+  const filler = 'A line of text.\n\n'.repeat(40);
+  await openNote(page, 'Long.md', `# First part\n\n${filler}## Second part\n\n${filler}## Third part\n\n${filler}`);
+  await page.getByTestId('nf-mode').getByText('Preview').click();
+  const heading = page.locator('.preview-pane h2', { hasText: 'Second part' });
+  await expect(heading).toBeAttached();
+  await expect(heading).not.toBeInViewport();
+
+  await page.locator('.toolbar-more-btn').click();
+  await page.locator('.toolbar-more-menu').getByRole('menuitem', { name: 'Outline' }).click();
+  const outline = page.getByTestId('outline-panel');
+  await expect(outline.getByRole('button')).toHaveText(['First part', 'Second part', 'Third part']);
+  await page.screenshot({ path: test.info().outputPath('outline.png') });
+  await outline.getByRole('button', { name: 'Second part' }).click();
+  await expect(outline).toHaveCount(0);
+  await expect(heading).toBeInViewport();
+});

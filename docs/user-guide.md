@@ -729,9 +729,9 @@ entry for the section you are reading is highlighted and follows as you
 scroll, and the list follows your edits. It needs no `[TOC]` in the note and
 writes nothing into it. It reads the headings shown in the Live editor, or in
 the preview when the Live editor is not showing; the Basic editor alone has
-none to show. It is offered beside a note where the side panel fits (not on a
-phone), and steps aside for the task board, chats, HTML pages, drawings and
-slide decks.
+none to show. It is offered beside a note where the side panel fits, and steps
+aside for the task board, chats, HTML pages, drawings and slide decks. On a
+phone, open it from the **⋯** menu; it closes when you pick a heading.
 
 ---
 

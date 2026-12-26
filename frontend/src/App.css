@@ -8025,6 +8025,8 @@ body.sidebar-resizing iframe {
    in the ⋯ menu, which leaves the name a readable width. */
 .toolbar-more-menu .more-panel { display: none; }
 @media (max-width: 768px) {
+  .toolbar .toolbar-panel-outline { display: none; }
+  .toolbar-more-menu .more-panel-outline { display: flex; }
   .notes-first .nf-theme { width: 40px; height: 40px; }
   .notes-first .toolbar .nf-theme,
   .toolbar--nf .toolbar-panel-pages,
