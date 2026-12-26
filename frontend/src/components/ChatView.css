@@ -597,31 +597,15 @@
   overflow: hidden;
 }
 .chat-working-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chat-working-dots { display: inline-flex; gap: 3px; flex: 0 0 auto; }
-/* Someone is here and waiting: a still dot, so listening never looks busy. */
-.chat-listening-dot {
+/* Still dots: nothing here is a proven sign of work, so nothing moves. */
+.chat-listening-dot, .chat-active-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--success);
   flex: 0 0 auto;
 }
-.chat-working-dots i {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--text-muted);
-  animation: chat-working-pulse 1.4s ease-in-out infinite;
-}
-.chat-working-dots i:nth-child(2) { animation-delay: 0.2s; }
-.chat-working-dots i:nth-child(3) { animation-delay: 0.4s; }
-@keyframes chat-working-pulse {
-  0%, 80%, 100% { opacity: 0.25; }
-  40% { opacity: 1; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .chat-working-dots i { animation: none; opacity: 0.6; }
-}
+.chat-active-dot { background: var(--accent); }
 
 .chat-composer {
   padding: 2px 14px 12px;
@@ -1215,6 +1199,16 @@
 .nf-work form input { display: block; margin-top: 8px; width: 100%; box-sizing: border-box; padding: 10px; }
 .nf-work form button { min-height: 38px; }
 .nf-work form :is(input, button) { border-radius: 10px; }
+/* In line with the message box, without the classic composer's edge. */
+.nf-room-view .chat-thread .chat-working:has(~ .nf-card, ~ .nf-info) {
+  box-sizing: border-box;
+  width: min(980px, 100% - 2 * var(--thread-inset, 16px));
+  margin: 4px auto -6px;
+  padding: 0 14px;
+  color: var(--text-secondary);
+  border-top: none;
+  background: none;
+}
 .nf-room-view .nf-composer {
   gap: 6px;
   padding: 10px 12px;

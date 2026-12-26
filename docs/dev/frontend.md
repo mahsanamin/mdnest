@@ -37,6 +37,15 @@ The long form of the rules in `frontend/AGENTS.md`. Read the section for the cod
 - Crepe nodeView composition: when overriding a node view that Crepe registers (e.g. `code_block` for mermaid, `table` for the click-to-cursor fix), the pattern is to wait for `SchemaReady`, read the existing entry from `nodeViewCtx`, then append a new entry with the same node-type id. `Object.fromEntries(nodeViewCtx)` keeps the last entry for duplicate keys, so ours wins; we keep a reference to the original factory and delegate to it for cases we don't want to override.
 - Both editor implementations share the same onChange/content props — Crepe is now the only Live editor, but `App.jsx` keeps its lazy import named `LiveEditor` so the JSX call site stays editor-agnostic.
 
+## The line that says what agents are doing
+
+`ChatPresence` (`ChatView.jsx`) is the one line above the message box, in Notes
+First and in the classic layout. It says only what the server knows: "says"
+for an agent's own `/status`, "has new messages" for messages that were handed
+over, "waiting" for a live poll. Do not write "working" or "thinking", and do
+not add moving dots, for a state that is only inferred: an agent that was
+killed looks the same as one that is busy.
+
 ## Where a chat sits in Notes First
 
 These rules decide the chat layout in Notes First. A change to this layout is

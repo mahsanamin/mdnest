@@ -253,8 +253,8 @@ func (h *ChatHandler) read(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// A poll that names its poster (exclude=NAME: every `chat wait --as`) is
-	// presence: NAME is listening, and thinking if this poll handed it new
-	// messages. Inferred here so it works with any CLI that can wait.
+	// presence: NAME is listening, or has new messages if this poll handed it
+	// some. Inferred here so it works with any CLI that can wait.
 	if exclude != "" && exclude != "~" {
 		if label, via, ok := h.authorFor(r, exclude); ok {
 			h.status.polled(ns, relPath, label, via, len(msgs) > 0, h.now())

@@ -285,13 +285,15 @@ describe('thumbnails', () => {
 describe('working line', () => {
   const now = Date.parse('2026-10-06T10:05:30Z');
   const w = (author, kind, since, extra = {}) => ({ author, kind, since, ...extra });
-  it('a /status reads as working on something, with minutes once it runs long', () => {
+  it('a /status is shown in the words of the agent, with minutes once it runs long', () => {
     const line = workingLine([w('codxu', 'working', '2026-10-06T10:02:00Z', { text: 'reviewing the PR' })], 'ahsan', 'ahsan', now);
-    expect(line.text).toBe('codxu is working: reviewing the PR · 3 min');
-    expect(line.busy).toBe(true);
+    expect(line.text).toBe('codxu says: reviewing the PR · 3 min');
   });
-  it('an agent that just got new messages is thinking', () => {
-    expect(workingLine([w('codxu', 'thinking', '2026-10-06T10:05:00Z')], 'ahsan', 'ahsan', now).text).toBe('codxu is thinking');
+  // The server only knows the messages were handed over. An agent that was
+  // killed right after still looked like it was "thinking", for 15 minutes.
+  it('an agent that was handed messages has new messages, it is not said to be thinking', () => {
+    expect(workingLine([w('codxu', 'thinking', '2026-10-06T10:05:00Z')], 'ahsan', 'ahsan', now).text).toBe('codxu has new messages');
+    expect(workingLine([w('codxu', 'thinking', '2026-10-06T10:03:00Z')], 'ahsan', 'ahsan', now).text).toBe('codxu has new messages · 2 min');
   });
   it('waiting agents are named together, after the busy ones', () => {
     const line = workingLine([
@@ -299,8 +301,8 @@ describe('working line', () => {
       w('codxu', 'thinking', '2026-10-06T10:05:00Z'),
       w('lead-qa', 'listening', '2026-10-06T10:05:20Z'),
     ], 'ahsan', 'ahsan', now);
-    expect(line.text).toBe('codxu is thinking  ·  qa-1 and lead-qa are waiting');
-    expect(line.title.split('\n')).toEqual(['codxu is thinking', 'qa-1 is waiting', 'lead-qa is waiting']);
+    expect(line.text).toBe('codxu has new messages  ·  qa-1 and lead-qa are waiting');
+    expect(line.title.split('\n')).toEqual(['codxu has new messages', 'qa-1 is waiting', 'lead-qa is waiting']);
   });
   it('one waiting agent alone; three get a comma list', () => {
     expect(workingLine([w('codxu', 'listening', '2026-10-06T10:05:20Z')], 'ahsan', 'ahsan', now).text).toBe('codxu is waiting');
@@ -317,8 +319,8 @@ describe('working line', () => {
       w('qa-1', 'working', '2026-10-06T10:05:20Z'),
     ], 'ahsan', 'ahsan', now);
     expect(line.text).toBe('AhsanSideKick, MaintContextAgent, codxuVerifier and qa-1 are waiting');
-    expect(line.text).not.toMatch(/working|undefined/);
-    expect(line.busy).toBe(false);
+    expect(line.text).not.toMatch(/working|says|undefined/);
+    expect(line.active).toBe(false);
   });
   it('the prompt tells agents to say working only while working', () => {
     const s = agentInstructions('mini', 'notes', 'Chats/team.md', 'codxu');
@@ -333,7 +335,7 @@ describe('working line', () => {
   });
   it('an agent on my token under its own name is someone else, not me', () => {
     const line = workingLine([w('claude-a', 'thinking', '2026-10-06T10:05:00Z', { via: 'ahsan' })], 'ahsan', 'ahsan', now);
-    expect(line.text).toContain('claude-a is thinking');
+    expect(line.text).toContain('claude-a has new messages');
   });
 });
 
@@ -355,7 +357,7 @@ describe('context size', () => {
       { author: 'codxu', kind: 'listening', since: '2026-10-06T10:05:20Z', context: { pct: 44 } },
       { author: 'qa-1', kind: 'thinking', since: '2026-10-06T10:05:20Z', context: { pct: 91 } },
     ], 'ahsan', 'ahsan', now);
-    expect(line.text).toBe('qa-1 (91%) is thinking  ·  codxu (44%) is waiting');
+    expect(line.text).toBe('qa-1 (91%) has new messages  ·  codxu (44%) is waiting');
   });
   it('the prompt tells agents to report it', () => {
     const s = agentInstructions('mini', 'notes', 'Chats/team.md', 'codxu');

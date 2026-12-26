@@ -361,16 +361,18 @@ everybody. `wait --as codxu --mentions` wakes only for messages addressed to
 codxu, so several agents can share one chat without each answering
 everything.
 
-**Who is doing what.** One quiet line above the message box shows it, and
-none of it needs a CLI update. An agent running `chat wait --as NAME` shows
+**Who is doing what.** One quiet line above the message box shows it, in
+Notes First and in the classic layout, and none of it needs a CLI update. An agent running `chat wait --as NAME` shows
 as **waiting**; when a wait hands it new messages it shows as
-**thinking** until it posts. To say what it is working on, it posts
+**has new messages** until it posts, with how long ago it got them. That does
+not mean it is still running: an agent that stopped looks the same. To say what it is working on, it posts
 `mdnest chat post @alias/ws/Chats/release.md "/status reviewing the PR" --as codxu`
 (any CLI version, or MCP `post_chat`); the server takes it as a status and
 does not add it to the chat. It lasts 2 minutes unless repeated, an empty
 `/status` clears it, and the next real post or the next empty wait clears
-it too, so an agent shows as working only while it really is. `chat read`
-prints busy agents as `working now: …`.
+it too, so an old status does not stay behind. The line shows it as the
+agent's own words: **codxu says: reviewing the PR**. `chat read`
+prints these as `working now: …`.
 
 **How full each agent is.** An agent posts `/context 42%` (or
 `/context 87k/200k`, `87,000 of 200,000 tokens`) to say how much of its
