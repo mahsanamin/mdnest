@@ -686,6 +686,7 @@
   line-height: 1.5;
 }
 .chat-error { color: var(--danger); font-size: 0.82rem; }
+.chat-empty-start { text-align: left; padding: 12px 16px; }
 .chat-room-error { padding: 4px 14px; }
 
 /* Docked in the side panel: one column, like a phone, and the shorter
@@ -740,6 +741,7 @@
 }
 .chat-suggest-item.first { border-color: var(--accent); color: var(--accent); }
 .chat-suggest-hint { color: var(--text-faint); font-size: 0.72rem; margin-left: 4px; }
+.chat-suggest-note { display: block; color: var(--text-muted); font-size: 0.74rem; padding: 4px 6px 2px; }
 .chat-agent pre { white-space: pre-wrap; user-select: text; }
 
 /* Chat images: reactions in messages, avatars beside names, the picker. */
@@ -970,9 +972,9 @@
 .nf-room-view .chat-msg-meta .nf-edit { padding-block: 0; }
 .nf-room-view .nf-edit svg { display: none; }
 @media (max-width: 768px), (hover: none) {
-  .nf-room-view .nf-edit span { display: none; }
-  .nf-room-view .nf-edit svg { display: block; }
-  .nf-room-view .chat-msg .nf-edit { color: var(--text-secondary); padding: 9px; margin: -7px 0 -7px auto; }
+  .nf-room-view .nf-edit { display: inline-flex; align-items: center; gap: 4px; }
+  .nf-room-view .nf-edit svg { display: block; width: 14px; height: 14px; }
+  .nf-room-view .chat-msg .nf-edit { color: var(--text-secondary); padding: 6px 4px; margin: -5px 0 -5px auto; }
   .nf-room-view .chat-msg-meta { align-self: stretch; }
 }
 @media (min-width: 769px) and (hover: hover) and (pointer: fine) {
@@ -1024,6 +1026,7 @@
 .nf-room-view .nf-decision { flex: 1 1 auto; max-height: none; }
 .nf-room-view .nf-decision textarea { min-height: 180px; flex: 1 0 auto; font-family: monospace; border: 1px solid var(--border); padding: 10px; }
 .nf-room-view .nf-decision pre { white-space: pre-wrap; margin: 0; }
+.nf-draft-help { margin: 0; color: var(--text-muted); font-size: 0.84rem; }
 .nf-room-view .nf-decision .nf-buttons { margin-top: auto; }
 .nf-room-view .chat-room:has(.nf-decision) .chat-messages-wrap { display: none; }
 @media (max-width: 768px) {
@@ -1344,6 +1347,8 @@
 .nf-work.overlay nav button[aria-pressed=true]:not(.chat-btn) { background: var(--accent-wash); box-shadow: none; }
 .nf-mentions { padding: 10px; border-radius: 12px; background: var(--surface); }
 .nf-mentions header { padding: 0 6px 8px; }
+.nf-guide-empty { display: block; padding: 0 6px 6px; color: var(--text-muted); }
+.nf-guide-empty .chat-link-btn { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }
 .nf-mentions [role=listbox] { max-height: min(24vh, 220px); overflow: auto; }
 .nf-mentions [role=option] { width: 100%; display: flex; gap: 10px; align-items: center; padding: 9px; border-radius: 8px; color: var(--text); }
 .nf-mentions [role=option]:is([aria-selected=true], :hover) { background: var(--accent-wash); color: var(--accent); }

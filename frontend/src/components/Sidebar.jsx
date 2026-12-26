@@ -2,6 +2,7 @@ import { useRef, useCallback, useState, useEffect, useMemo } from 'react';
 import AgentDenIcon from './AgentDenIcon.jsx';
 import TreeNode, { isFileDrag } from './TreeNode.jsx';
 import { listChats, searchNotes, adminSyncNamespace, adminSyncStatus } from '../api.js';
+import { mentionsLabel } from '../chat.js';
 import { onTabMessage } from '../tab-sync.js';
 
 // Filter tree nodes by filename match (case-insensitive)
@@ -459,9 +460,11 @@ function Sidebar({
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z"/></svg>
               Files
             </button>
-            <button data-testid="nf-chats" aria-pressed={workspaceNav.chats} onClick={() => workspaceNav.select(true)}>
+            <button data-testid="nf-chats" aria-pressed={workspaceNav.chats} onClick={() => workspaceNav.select(true)}
+              title={workspaceNav.mentions > 0 ? mentionsLabel(workspaceNav.mentions) : undefined}>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M3 4h18v13H10l-5 4v-4H3ZM7 9h10M7 12h6"/></svg>
               Chats
+              {workspaceNav.mentions > 0 && <span className="mention-badge" data-testid="nf-chats-mentions" aria-hidden="true">{workspaceNav.mentions}</span>}
             </button>
           </nav>
         )}
@@ -608,6 +611,7 @@ function Sidebar({
             } catch (err) { /* ignore */ }
           }}
         >
+          {selectedNs && (<>
           {/* The namespace root, as a real row.
               Selecting a folder aims "+ Note"/"+ Drawing"/"+ Folder" at it, and
               that stuck: there was no way back to the top level short of
@@ -643,6 +647,7 @@ function Sidebar({
                 The namespace is named in the row's tooltip instead. */}
             <span className="tree-label">root</span>
           </div>
+          </>)}
           {Array.isArray(filteredTree) && filteredTree.map((node) => (
             <TreeNode
               key={node.path || node.name}
@@ -676,7 +681,9 @@ function Sidebar({
               <span>Loading…</span>
             </div>
           )}
-          {!searchQuery.trim() && (!tree || tree.length === 0) && !treeLoading && (
+          {/* No namespace open (none the person can open): no root, no
+              "No files yet", nothing to suggest a namespace is there. */}
+          {selectedNs && !searchQuery.trim() && (!tree || tree.length === 0) && !treeLoading && (
             <div className="sidebar-empty">No files yet</div>
           )}
           {/* When the tree IS already populated and a refresh is in

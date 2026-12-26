@@ -53,3 +53,20 @@ describe('last chat per workspace', () => {
     expect(readLastChat(alice, 'work', broken)).toBe(null);
   });
 });
+
+describe('chat open when a workspace was left', () => {
+  const alice = 'mdnest_notes_first:"alice"';
+  const bob = 'mdnest_notes_first:"bob"';
+
+  it('is unknown until saved, then kept per account and workspace', async () => {
+    const { readChatOpen, saveChatOpen } = await import('../chatLayout.js');
+    const s = memory();
+    expect(readChatOpen(alice, 'work', s)).toBe(null);
+    saveChatOpen(alice, 'work', true, s);
+    saveChatOpen(alice, 'home', false, s);
+    expect(readChatOpen(alice, 'work', s)).toBe(true);
+    expect(readChatOpen(alice, 'home', s)).toBe(false);
+    expect(readChatOpen(bob, 'work', s)).toBe(null);
+    expect(readChatOpen(alice, 'work', broken)).toBe(null);
+  });
+});

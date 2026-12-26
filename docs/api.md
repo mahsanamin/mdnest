@@ -2598,9 +2598,12 @@ is cacheable.
 ### GET /api/chats[?ns=][&format=text]
 
 Every chat the caller can read, across namespaces, most recently active
-first: `{"chats":[{"ns","path","title","count","lastAuthor","lastTime","lastText","private"}]}`.
+first: `{"chats":[{"ns","path","title","count","lastAuthor","lastTime","lastText","mentionedAt","private"}]}`.
 `private` is present and `true` for a private chat (only its members ever
-see it listed).
+see it listed). `mentionedAt` (multi mode) is the position, counting from 1,
+of the latest message that addresses the caller by `@username`, `@all` or
+`@everyone` and was written by someone else; it is left out when there is
+none. Compared with `count`, it tells whether a mention is unread.
 It applies the same namespace filter as `/api/tasks/all`, plus a per-note
 read check.
 

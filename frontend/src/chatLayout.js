@@ -33,3 +33,23 @@ export function saveLastChat(account, ns, path, storage = globalThis.localStorag
     else storage.removeItem(lastChatKey(account, ns));
   } catch { /* private window */ }
 }
+
+// Whether a chat was showing when the person last left a workspace, per
+// account. Each workspace comes back the way it was left. null: never left
+// with this kept (the switch then follows the workspace being left).
+export function chatOpenKey(account, ns) {
+  return 'mdnest_chat_open:' + JSON.stringify([account, ns]);
+}
+
+export function readChatOpen(account, ns, storage = globalThis.localStorage) {
+  if (!account || !ns) return null;
+  try {
+    const v = storage.getItem(chatOpenKey(account, ns));
+    return v === '1' ? true : v === '0' ? false : null;
+  } catch { return null; }
+}
+
+export function saveChatOpen(account, ns, open, storage = globalThis.localStorage) {
+  if (!account || !ns) return;
+  try { storage.setItem(chatOpenKey(account, ns), open ? '1' : '0'); } catch { /* private window */ }
+}

@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { parseRoute, formatRoute, noteLink } from './hashRoute';
-import { isChatDoc } from './chat.js';
+import { isChatDoc, unreadMentions, mentionsLabel, CHAT_LIST_POLL_MS } from './chat.js';
 import Login from './components/Login.jsx';
 import LoginFirebase from './components/LoginFirebase.jsx';
 import LoginSSO from './components/LoginSSO.jsx';
@@ -131,8 +131,8 @@ import {
   fetchStickies,
   saveStickies,
   logout as apiLogout,
-  PermissionError, convertToChat } from './api.js';
-import { readLayoutChoice, saveLayoutChoice, readLastChat, saveLastChat } from './chatLayout.js';
+  PermissionError, convertToChat, listChats } from './api.js';
+import { readLayoutChoice, saveLayoutChoice, readLastChat, saveLastChat, readChatOpen, saveChatOpen } from './chatLayout.js';
 import { buildPathIndex } from './wikilink.js';
 import { fileSizeIn, isLargeSize, isLargeText, largeFileQuestion } from './largeFile.js';
 import { noteOpenError, workspaceLinkError } from './noteErrors.js';
@@ -637,7 +637,12 @@ function App() {
     setAskSelection(null);
     setSidePanel(tab => tab === 'discussion' ? 'closed' : tab);
     setBesideNote(layoutChoice.current);
-    const path = switched && roomWasShown.current ? readLastChat(preferenceKey, selectedNs) : null;
+    // Each workspace comes back the way it was left: a chat that was open
+    // there when you left opens again, whatever you looked at in between. A
+    // workspace never left before follows the one you are leaving.
+    if (switched) saveChatOpen(preferenceKey, before.selectedNs, roomWasShown.current);
+    const reopen = switched && (readChatOpen(preferenceKey, selectedNs) ?? roomWasShown.current);
+    const path = reopen ? readLastChat(preferenceKey, selectedNs) : null;
     if (path) reopenChat.current?.(selectedNs, path, preferenceKey);
   }, [notesFirst, preferenceKey, selectedNs, authenticated]);
   useEffect(() => {
@@ -895,6 +900,42 @@ function App() {
     return remoteLiveRef.current === null || cur !== remoteLiveRef.current.trim();
   }, []);
   const pollPathRef = useRef(null); // tracks current file for stale poll detection
+
+  // Access taken away while a note is open (T-074). The note closes with one
+  // line saying so, and from then on nothing typed in it is sent: no save, no
+  // live text. accessLostRef holds the note ("ns\npath"); accessCheckRef is
+  // the check in flight, which a queued save waits for before it writes.
+  const accessLostRef = useRef(null);
+  const accessCheckRef = useRef(null);
+  const loseAccess = useCallback((ns, path) => {
+    if (selectedNsRef.current !== ns || currentPathRef.current !== path) return;
+    accessLostRef.current = `${ns}\n${path}`;
+    if (saveTimerRef.current) { clearTimeout(saveTimerRef.current); saveTimerRef.current = null; }
+    pendingSaveRef.current = null;
+    saveSeqRef.current += 1; // a save already queued finds itself outdated and stops
+    contentRef.current = null;
+    setCurrentPath(null); setContent(null); setSavedContent('');
+    setHash(ns, null);
+    setLastPath(ns, null);
+    setNotice({ kind: 'error', text: `You no longer have access to ${ns}/${path}. An admin removed it, so the note was closed.` });
+  }, [setLastPath]);
+  // Ask the server whether the open note can still be read. A 403 closes it.
+  const checkOpenNoteAccess = useCallback(() => {
+    const ns = selectedNsRef.current;
+    const path = currentPathRef.current;
+    if (!ns || !path) return Promise.resolve(true);
+    const check = getNote(ns, path).then(() => true, (e) => {
+      if (e?.status !== 403) return true;
+      loseAccess(ns, path);
+      return false;
+    }).finally(() => { if (accessCheckRef.current === check) accessCheckRef.current = null; });
+    accessCheckRef.current = check;
+    return check;
+  }, [loseAccess]);
+  // Another note (or the same one, after access came back) starts clean.
+  useEffect(() => {
+    if (currentPath && accessLostRef.current !== `${selectedNs}\n${currentPath}`) accessLostRef.current = null;
+  }, [selectedNs, currentPath]);
   const treeRefreshTimer = useRef(null); // debounce for tree-changed events
 
   // Determine write access for current namespace/path
@@ -1097,12 +1138,40 @@ function App() {
   // server — same as the static <title> in index.html.
   // Agent approvals (experimental): polled on every view while the server
   // has them on, so the waiting count can sit in the tab title.
+  // Unread mentions of you (T-080): the chats of this workspace polled at the
+  // chat list's pace, whether or not the list is showing, so a mention shows
+  // on the Chats buttons and in the tab title. Only a signed-in account can
+  // be mentioned, so single mode has none.
+  const [mentionChats, setMentionChats] = useState(null);
+  const mentionScope = notesFirst && authenticated && isMulti && appConfig?.chat && selectedNs && userInfo?.username
+    ? JSON.stringify([selectedNs, userInfo.username]) : null;
+  useEffect(() => {
+    setMentionChats(null);
+    if (!mentionScope) return undefined;
+    const [ns] = JSON.parse(mentionScope);
+    let alive = true;
+    // Only chats with a mention are kept, and the state changes only when
+    // they do, so the poll does not re-render the app every time.
+    const load = () => listChats(ns).then(all => {
+      const list = all.filter(c => c.mentionedAt > 0).map(c => ({ ns: c.ns, path: c.path, mentionedAt: c.mentionedAt }));
+      if (alive) setMentionChats(cur => (cur?.scope === mentionScope && JSON.stringify(cur.list) === JSON.stringify(list) ? cur : { scope: mentionScope, list }));
+    }).catch(() => {});
+    load();
+    const id = setInterval(load, CHAT_LIST_POLL_MS);
+    return () => { alive = false; clearInterval(id); };
+  }, [mentionScope]);
+  const mentions = useMemo(() => (mentionChats?.scope === mentionScope
+    ? unreadMentions(mentionChats.list, userInfo?.username || null, room) : 0),
+  // Opening a chat marks it seen in storage: room in the dependencies
+  // recounts when it opens or closes.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [mentionChats, mentionScope, userInfo?.username, room?.ns, room?.path]);
   const approvalsEnabled = !!appConfig?.agentApprovals && authenticated;
   const { approvals, notices, refresh: refreshApprovals, dismiss: dismissNotice, notifyState, enableNotifications } = useApprovals(approvalsEnabled);
   useEffect(() => {
     const alias = appConfig?.serverAlias;
-    document.title = titleWithCount(alias ? `mdnest (${alias})` : 'mdnest', approvals.length + notices.length);
-  }, [appConfig?.serverAlias, approvals.length, notices.length]);
+    document.title = titleWithCount(alias ? `mdnest (${alias})` : 'mdnest', approvals.length + notices.length + mentions);
+  }, [appConfig?.serverAlias, approvals.length, notices.length, mentions]);
 
   // The switchable features on this person's screen now (set further down,
   // where the views are known), and whether to explain a new layout.
@@ -1311,12 +1380,24 @@ function App() {
           }, 1000);
           break;
         case 'access-changed':
+          // The open note first, at once: a save queued meanwhile waits for
+          // this answer instead of sending text the person may no longer
+          // be allowed to see.
+          checkOpenNoteAccess();
           // Debounce — multiple grant changes in quick succession
           if (treeRefreshTimer.current) clearTimeout(treeRefreshTimer.current);
-          treeRefreshTimer.current = setTimeout(() => {
-            loadNamespaces();
+          treeRefreshTimer.current = setTimeout(async () => {
             fetchMe().then(setUserInfo).catch(() => {});
-            if (selectedNsRef.current) refreshTree(selectedNsRef.current);
+            const list = await loadNamespaces();
+            const open = selectedNsRef.current;
+            if (open && Array.isArray(list) && !list.includes(open)) {
+              // The open namespace is gone from this person's list: its file
+              // list goes too, to the next namespace they can open, or none.
+              if (list.length && handleSelectNsRef.current) handleSelectNsRef.current(list[0]);
+              else { setSelectedNs(null); setTree([]); setHash(null, null); }
+              return;
+            }
+            if (open) refreshTree(open);
           }, 1000);
           break;
         case 'file-changed':
@@ -1709,7 +1790,9 @@ function App() {
         // here used to be the end of it: the person's next saves were all
         // refused and their typing was lost on reload.
       } catch (e) {
-        // Transient errors — skip silently
+        // Refused: access was taken away (without live collaboration this
+        // check is how the page learns it). Anything else is transient.
+        if (e?.status === 403 && pollPathRef.current === myPollKey) checkOpenNoteAccess();
       }
     }, NOTE_POLL_MS);
     return () => clearInterval(interval);
@@ -2309,7 +2392,8 @@ function App() {
       },
     },
     notesFirst && selectedNs ? {
-      id: 'chats', label: 'Chats', title: 'Open chats',
+      id: 'chats', label: 'Chats', title: mentions > 0 ? `Open chats. ${mentionsLabel(mentions)}` : 'Open chats',
+      badge: mentions,
       active: chatList || roomShown,
       onClick: () => selectWorkspace(true),
     } : chatEnabled && {
@@ -2619,7 +2703,9 @@ function App() {
     // Mark local user as typing — blocks remote content from overwriting
     localTypingUntil.current = Date.now() + 1500;
 
-    // Broadcast content to other users via WebSocket (live typing)
+    // Broadcast content to other users via WebSocket (live typing), never
+    // for a note this person lost access to.
+    if (accessLostRef.current === `${selectedNs}\n${currentPath}`) return;
     if (collabRef.current) collabRef.current.sendContent(newContent);
 
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
@@ -2631,6 +2717,11 @@ function App() {
     // still writes to the right file.
     const doSave = async (seq) => {
       if (seq !== saveSeqRef.current) return; // a newer save will write all of this
+      // Access to the note is being checked, or is gone: wait, and write
+      // nothing if it is gone.
+      if (accessCheckRef.current && !(await accessCheckRef.current)) return;
+      if (seq !== saveSeqRef.current) return;
+      if (accessLostRef.current === `${selectedNs}\n${currentPath}`) return;
       // The note joined its room meanwhile: the room's saver writes it.
       if (sharedBoundRef.current) return;
       // This edit was made on `madeOn`. If the saved text moved since (an
@@ -2718,6 +2809,7 @@ function App() {
           setMissingNote({ ns: selectedNs, path: currentPath });
         } else if (e.name === 'PermissionError') {
           console.error('Save blocked: no write permission');
+          checkOpenNoteAccess();
         } else {
           console.error('Auto-save failed:', e);
         }
@@ -3504,6 +3596,7 @@ function App() {
           select: chats => selectWorkspace(chats, true),
           list: chatList && (!isMobile || sidebarVisible) ? workspaceChat(true) : null,
           agents: appConfig.agents?.enabled ? openAgents : null,
+          mentions,
         } : null}
         tree={tree}
         treeLoading={treeLoading}
@@ -4016,6 +4109,7 @@ function App() {
         <ShareDialog
           namespace={shareTarget.namespace}
           path={shareTarget.path}
+          isSuperAdmin={isSuperAdmin}
           onClose={() => setShareTarget(null)}
         />
       )}
