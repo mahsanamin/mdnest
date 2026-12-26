@@ -96,3 +96,20 @@ describe('Board settings (T-094)', () => {
     expect(dialog.querySelector('.tb-modal-hint').textContent).toMatch(/status word is written in the task's status: line in its note\. Tick Done on the column/);
   });
 });
+
+describe('the List view (T-095)', () => {
+  it('shows due date, person and column, and marks what is overdue', async () => {
+    localStorage.setItem('mdnest_taskboard_mode', 'list');
+    api.getTasks.mockResolvedValue({ board: { columns }, tasks: [
+      { path: 'a.md', line: 3, raw: '- [ ] Late', text: 'Late', column: 'doing', due: '2020-01-02', assignee: 'noah' },
+      { path: 'a.md', line: 9, raw: '- [ ] Later', text: 'Later on', column: 'todo', due: '2999-01-02' },
+    ] });
+    await show();
+    const [late, later] = host.querySelectorAll('.tb-list-items li');
+    expect(late.querySelector('.tb-due.overdue').textContent).toBe('📅 2020-01-02 overdue');
+    expect([...late.querySelectorAll('.tb-chip')].map((e) => e.textContent)).toEqual(['👤 noah', 'Doing']);
+    expect(later.querySelector('.tb-due.overdue')).toBeNull();
+    expect(later.textContent).toContain('2999-01-02');
+    expect(late.querySelector('[aria-label="Edit task"]')).not.toBeNull();
+  });
+});

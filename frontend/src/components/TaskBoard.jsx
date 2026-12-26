@@ -9,7 +9,7 @@ import {
 } from '@dnd-kit/core';
 import { getTasks, patchTask, saveBoard, createTask, getNamespaceUsers, getAllTasks, deleteTask } from '../api';
 import { sortTasks, SORT_MODES } from '../task-sort.js';
-import { matchesTaskFilters } from '../taskFilters';
+import { matchesTaskFilters, isOverdue } from '../taskFilters';
 import { buildRelationLookup, resolveTask } from '../relations';
 import { laneAt, edgeScrollStep } from '../boardLanes';
 import { pageGroups, LIST_PAGE } from '../listPage';
@@ -1013,12 +1013,17 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
                       />
                       <span className="tb-list-text">{t.text || <em>(empty)</em>}</span>
                     </label>
+                    <span className="tb-list-meta">
+                      {t.due && <span className={`tb-due${isOverdue(t) ? ' overdue' : ''}`} title="Due date">📅 {t.due}{isOverdue(t) ? ' overdue' : ''}</span>}
+                      {t.assignee && <span className="tb-chip" title="Assignee">👤 {t.assignee}</span>}
+                      <span className="tb-chip" title="Column">{columns.find((c) => c.id === t.column)?.title || t.column}</span>
+                    </span>
                     {canWrite && (
-                      <button type="button" className="tb-expand" onClick={() => openEdit(t)} title="Edit task">✎</button>
-                    )}
-                    {canWrite && (
-                      <button type="button" className="tb-card-delete" title="Delete task"
-                        onClick={() => { if (confirm(`Delete task “${t.text || '(empty)'}”? This removes it from ${t.path}.`)) handleDelete(t); }}>🗑</button>
+                      <span className="tb-list-actions">
+                        <button type="button" className="tb-list-btn" onClick={() => openEdit(t)} title="Edit task" aria-label="Edit task">✎</button>
+                        <button type="button" className="tb-list-btn danger" title="Delete task" aria-label="Delete task"
+                          onClick={() => { if (confirm(`Delete task “${t.text || '(empty)'}”? This removes it from ${t.path}.`)) handleDelete(t); }}>🗑</button>
+                      </span>
                     )}
                   </li>
                 ))}

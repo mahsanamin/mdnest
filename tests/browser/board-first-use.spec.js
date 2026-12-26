@@ -66,3 +66,32 @@ for (const [name, width] of [['a laptop', 1280], ['a phone', 390]]) {
     expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth), 'no sideways scrolling').toBeLessThanOrEqual(0);
   });
 }
+
+test('a List row has its details on one line, with buttons big enough to hit (T-095)', async ({ page, request }) => {
+  const { token } = await (await request.post('/api/auth/login', { data: { username: USER, password: PASS } })).json();
+  const headers = { Authorization: `Bearer ${token}` };
+  const path = `first-use-${Date.now()}.md`;
+  const url = `/api/note?ns=${NS}&path=${path}`;
+  const text = `Book the venue ${path}`;
+  expect((await request.post(url, { headers, data: `# Plan\n\nProse.\n\n- [ ] ${text}\n  - status: doing\n  - due: 2020-01-02\n  - assignee: noah\n` })).status()).toBe(201);
+  try {
+    await openBoard(page);
+    await page.locator('.tb-mode-toggle button', { hasText: 'List' }).click();
+    const row = page.locator('.tb-list-items li', { hasText: text });
+    await expect(row.locator('.tb-list-meta')).toContainText('2020-01-02 overdue');
+    await expect(row.locator('.tb-list-meta')).toContainText('noah');
+    await expect(row.locator('.tb-list-meta')).toContainText('Doing');
+    const middle = async (l) => { const b = await l.boundingBox(); return b.y + b.height / 2; };
+    const title = await middle(row.locator('.tb-list-text'));
+    for (const l of [row.locator('.tb-due'), row.getByRole('button', { name: 'Edit task' })]) expect(Math.abs((await middle(l)) - title)).toBeLessThan(8);
+    for (const name of ['Edit task', 'Delete task']) {
+      const b = await row.getByRole('button', { name }).boundingBox();
+      expect(Math.min(b.width, b.height), name).toBeGreaterThanOrEqual(28);
+    }
+    // On a phone the two buttons stay together.
+    await page.setViewportSize({ width: 390, height: 780 });
+    expect(Math.abs((await middle(row.getByRole('button', { name: 'Edit task' }))) - (await middle(row.getByRole('button', { name: 'Delete task' }))))).toBeLessThan(2);
+  } finally {
+    await request.delete(url, { headers });
+  }
+});

@@ -278,10 +278,16 @@
 .tb-list-note:hover { text-decoration: underline; }
 .tb-list-items { list-style: none; }
 .tb-list-items li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
   padding: 4px 0;
   border-bottom: 1px solid var(--border);
 }
 .tb-list-items li label {
+  flex: 1 1 200px;
+  min-width: 0;
   display: flex;
   align-items: flex-start;
   gap: 8px;
@@ -291,7 +297,21 @@
 .tb-list-items li.checked .tb-list-text {
   color: var(--text-muted);
 }
-.tb-list-text { font-size: 13px; line-height: 1.5; }
+.tb-list-text { font-size: 13px; line-height: 1.5; min-width: 0; overflow-wrap: anywhere; }
+.tb-list-actions { display: flex; margin-left: auto; }
+.tb-list-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11px; color: var(--text-secondary); }
+.tb-list-btn {
+  width: 32px;
+  height: 32px;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: 15px;
+  cursor: pointer;
+}
+.tb-list-btn:hover { background: var(--surface-2); border-color: var(--border); color: var(--text); }
+.tb-list-btn.danger:hover { color: var(--danger); }
 
 /* --- Columns editor modal --- */
 .tb-modal-backdrop {
