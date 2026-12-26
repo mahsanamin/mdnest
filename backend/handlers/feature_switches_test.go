@@ -206,16 +206,16 @@ func TestFeatureSwitchAppReplica(t *testing.T) {
 	}
 }
 
-// A change on one replica reaches the others, and a database outage keeps the
-// last known values.
-// Themes turned on without a volume behind them would be lost on a rebuild.
+// Themes turned on without a volume behind them would be lost on a rebuild. An
+// app replica has no volume of its own: its themes go to the writer's.
 func TestFeatureSwitchThemesNeedStorage(t *testing.T) {
 	for _, tc := range []struct {
+		role string
 		conf string
 		kept bool
 		want int
-	}{{"", false, 409}, {"", true, 200}, {"true", false, 200}} {
-		f := NewFeatureSwitches(FeatureSwitchesConfig{Store: &memFeatures{}, Role: "single", StorageKind: "local", ThemesKept: func() bool { return tc.kept },
+	}{{"single", "", false, 409}, {"single", "", true, 200}, {"single", "true", false, 200}, {"app", "", false, 200}} {
+		f := NewFeatureSwitches(FeatureSwitchesConfig{Store: &memFeatures{}, Role: tc.role, StorageKind: "local", ThemesKept: func() bool { return tc.kept },
 			Setting: func(n string) string {
 				return map[string]string{"ENABLE_MARP": "true", "ENABLE_MARP_THEMES": tc.conf}[n]
 			}})
@@ -239,6 +239,8 @@ func TestUnderMount(t *testing.T) {
 	}
 }
 
+// A change on one replica reaches the others, and a database outage keeps the
+// last known values.
 func TestFeatureSwitchReplicas(t *testing.T) {
 	s := &memFeatures{}
 	a, b := testSwitches(s, true, "single", nil), testSwitches(s, true, "single", nil)
