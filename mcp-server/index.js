@@ -84,7 +84,7 @@ async function authenticate() {
 // ---------------------------------------------------------------------------
 // The gated features (task board, Marp, Excalidraw, chat, pages) are read from the backend's
 // unauthenticated GET /api/config at startup and again while running, since a
-// superadmin can switch some of them from the web app (refreshFeatures below).
+// superadmin can switch some of them from the web app (followFeatures below).
 // Their tools are only offered when the backend has them enabled — an operator running notes-only
 // mdnest sees no task/drawing/slide tools. If /api/config can't be read we stay
 // permissive (expose everything) rather than hide a working feature; once it has
