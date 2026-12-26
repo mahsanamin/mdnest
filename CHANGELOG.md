@@ -6,6 +6,13 @@ All notable changes to mdnest are documented here.
 
 ## v4.8.21 (in progress)
 
+### Changed
+
+- **Chats no longer covers the note** *(Notes First, optional preview)*.
+  Clicking Chats shows the chat list on the left and leaves the note, the task
+  board or Pages in place. The "Recent chats" screen is gone: with nothing open
+  in the main area, Chats shows one line and a "New chat" button.
+
 ### Fixed
 
 - **The chat forgot it was beside the note** *(Notes First, optional

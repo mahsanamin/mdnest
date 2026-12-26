@@ -641,7 +641,10 @@ function App() {
   const besideWhat = showTaskBoard ? 'board' : pagesViewShown ? 'pages' : 'note';
   const canSplit = canChooseLayout && (!!currentPath || showTaskBoard || pagesViewShown);
   const splitRoom = roomShown && besideNote && canSplit;
-  const homeShown = notesFirst && chatList && !isMobile && !roomShown && !quote && sidePanel === 'closed';
+  // Chats never covers what fills the main area. With nothing there, the
+  // main area says how to start (one line and New chat).
+  const mainEmpty = !currentPath && !showTaskBoard && !pagesViewShown;
+  const homeShown = notesFirst && chatList && !isMobile && !roomShown && !quote && sidePanel === 'closed' && mainEmpty;
   const chatInFront = homeShown || (roomShown && !splitRoom);
 
   // "Basic" on a drawing shows the file's markdown source rather than the
