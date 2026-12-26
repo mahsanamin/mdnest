@@ -211,6 +211,9 @@ function Sidebar({
   const [searchQuery, setSearchQuery] = useState('');
   const [contentResults, setContentResults] = useState(null);
   const [searching, setSearching] = useState(false);
+  // The last search got no answer. "No matches" would say the note is not there.
+  const [searchFailed, setSearchFailed] = useState(false);
+  const [searchAgain, setSearchAgain] = useState(0);
   const searchTimer = useRef(null);
 
   // "Show full names" toggle. When on, .sidebar-tree gets the
@@ -301,6 +304,7 @@ function Sidebar({
   // Content search with debounce — triggers after 400ms of typing
   useEffect(() => {
     if (searchTimer.current) clearTimeout(searchTimer.current);
+    setSearchFailed(false);
 
     const q = searchQuery.trim();
     if (!q || q.length < 2 || !selectedNs) {
@@ -317,6 +321,7 @@ function Sidebar({
       } catch (e) {
         console.error('Search failed:', e);
         setContentResults([]);
+        setSearchFailed(true);
       } finally {
         setSearching(false);
       }
@@ -325,7 +330,7 @@ function Sidebar({
     return () => {
       if (searchTimer.current) clearTimeout(searchTimer.current);
     };
-  }, [searchQuery, selectedNs]);
+  }, [searchQuery, selectedNs, searchAgain]);
 
   // Clear search when namespace changes
   useEffect(() => {
@@ -575,6 +580,12 @@ function Sidebar({
         )}
 
         {searching && <div className="search-status">Searching...</div>}
+        {searchFailed && !searching && (
+          <div className="search-status" role="alert">
+            Search did not work. Check your connection.{' '}
+            <button type="button" className="search-again" onClick={() => setSearchAgain((n) => n + 1)}>Try again</button>
+          </div>
+        )}
 
         <div
           className={`sidebar-tree${fullNames ? ' full-names' : ''}`}
@@ -647,7 +658,7 @@ function Sidebar({
               onDropFiles={onDropFiles}
             />
           ))}
-          {searchQuery.trim() && filteredTree.length === 0 && !showContentResults && !searching && (
+          {searchQuery.trim() && filteredTree.length === 0 && !showContentResults && !searching && !searchFailed && (
             <div className="sidebar-empty">No matches</div>
           )}
           {/* Distinguish "still loading" from "genuinely empty" — on a slow

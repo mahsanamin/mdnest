@@ -910,6 +910,15 @@
   color: var(--text-muted);
   font-style: italic;
 }
+.search-again {
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
 
 .sidebar-tree {
   flex: 1;
