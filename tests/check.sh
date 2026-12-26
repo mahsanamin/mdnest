@@ -102,11 +102,12 @@ echo "Level $LEVEL on $(git rev-parse --short HEAD) ($(echo "$CHANGED" | grep -c
 
 # run NAME LOG COMMAND...: run one check, record its exit code next to its log.
 # Results are read back from those files, because the checks run in two
-# background lanes and a subshell cannot update this shell's counters.
+# background lanes and a subshell cannot update this shell's counters. Input is
+# empty: a check that reads an open stdin would otherwise wait forever.
 run() {
   local name="$1" log="$LOGDIR/$2" t0=$SECONDS rc; shift 2
   step "$name"
-  "$@" >"$log" 2>&1; rc=$?
+  "$@" </dev/null >"$log" 2>&1; rc=$?
   # SOFT=1: a failure is a warning (rc 3), counted in neither total.
   if [ "$rc" -ne 0 ] && [ "$rc" -ne 2 ] && [ "${SOFT:-0}" = 1 ]; then
     printf '  \033[33mWARN\033[0m %s failed at load %s, not blocking at this level (log: %s)\n' \
