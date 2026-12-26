@@ -37,6 +37,8 @@ import (
 const maxChatMessage = 64 << 10 // 64KB — a message, not a document
 
 type ChatHandler struct {
+	enabled              func() bool // nil = always on; see SetSwitches
+	notesFirstOn         func() bool // nil = on once SetNotesFirst was called
 	notesFirst           *decisionService
 	store                storage.Storage
 	nsFilter             func(r *http.Request, namespaces []string) []string
@@ -492,6 +494,12 @@ func (h *ChatHandler) appendStructuredMessage(r *http.Request, ns, relPath, labe
 
 // appendChatLocked takes ownership of unlock so notifications run outside the note lock.
 func (h *ChatHandler) appendChatLocked(r *http.Request, ns, relPath, label, via, text string, options chatPostOptions, unlock func()) (ChatDoc, int, string) {
+	// Chat may have been turned off since the caller started: an agent's
+	// answer or an approval card must not land in it any more.
+	if !h.Enabled() {
+		unlock()
+		return ChatDoc{}, http.StatusNotFound, "chat is turned off on this server"
+	}
 	ctx := r.Context()
 	data, err := h.store.ReadFile(ctx, ns, relPath)
 	if errors.Is(err, storage.ErrNotExist) {
@@ -779,6 +787,32 @@ func ChatEnabled(setting, role string) bool {
 		return false
 	}
 	return role != "app"
+}
+
+// SetSwitches lets chat and Notes First be turned on and off while the server
+// runs. Each func is asked on every use.
+func (h *ChatHandler) SetSwitches(chat, notesFirst func() bool) {
+	h.enabled, h.notesFirstOn = chat, notesFirst
+}
+
+// Enabled reports whether chat is on now.
+func (h *ChatHandler) Enabled() bool { return h.enabled == nil || h.enabled() }
+
+// decisions is the Notes First state, or nil while Notes First is off.
+func (h *ChatHandler) decisions() *decisionService {
+	if h.notesFirstOn != nil && !h.notesFirstOn() {
+		return nil
+	}
+	return h.notesFirst
+}
+
+// colorStore is the shared name colors, or nil while Notes First is off:
+// only its layout shows them, so nothing is stored or read without it.
+func (h *ChatHandler) colorStore() store.ChatColorStore {
+	if h.notesFirstOn != nil && !h.notesFirstOn() {
+		return nil
+	}
+	return h.colors
 }
 
 // HandleConvert makes a note a chat, creating it when it does not exist —

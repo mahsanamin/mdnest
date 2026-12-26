@@ -141,7 +141,7 @@ func (h *ChatHandler) HandleDecision(w http.ResponseWriter, r *http.Request) {
 		chatJSONError(w, 405, "POST required")
 		return
 	}
-	s := h.notesFirst
+	s := h.decisions()
 	if s == nil || s.root == "" || h.coordinationDisabled {
 		chatJSONError(w, 404, "Notes First is unavailable")
 		return

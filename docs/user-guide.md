@@ -481,7 +481,7 @@ Checkboxes are also the atoms of the **[Task Board](#task-board)**: any checkbox
 > choice is per browser and is never written into the note, so the file stays
 > portable and two people can view one drawing differently.
 
-> Opt-in: the board appears only when the operator sets `ENABLE_TASK_BOARD=true`
+> Opt-in: the board appears only when a superadmin turns it on from the [Features screen](#features-screen) or the operator sets `ENABLE_TASK_BOARD=true`
 > (see [setup](setup.md)). If you don't see the board button, that's why.
 
 The task board gathers every task-list item in a namespace and presents it as a kanban board or a flat list. Because tasks live in your notes, the board is just a view of them -- editing on the board edits the note, and editing the note updates the board.
@@ -534,7 +534,7 @@ See **[Task Model](tasks.md)** for the exact markdown a task compiles to, and th
 the chats in the current workspace (a picker switches workspace). Where there
 is room it opens in the side panel, and the panel's ⤢ button
 opens the full chats view; on a phone or a narrow window it opens full screen
-directly. Chat is on by default; `ENABLE_CHAT=false` turns it off. A chat is just a note tagged `mdnest-chat: true`, and each
+directly. Chat is on by default; a superadmin can turn it off from the [Features screen](#features-screen). A chat is just a note tagged `mdnest-chat: true`, and each
 message is appended to it, so people here and agents using `mdnest chat`
 talk in the same file. Create one with **+ New**, or right-click a folder →
 **New chat**. **Agents** (in the chat header) lists the agents in the chat and adds one:
@@ -755,11 +755,34 @@ whether it is on for this server, a short note on how to use it, and a link to
 its full guide.
 
 Features that the basic install does not turn on are labeled **Optional** or
-**Needs team setup**. For a feature that is off, the screen shows the line to
-set in `mdnest.conf` and a prompt you can copy and give to an AI session that
-can reach the server. Only the person who runs the server can turn a feature
-on. The web app cannot see whether the MCP server or git backup is set up, so
-those two show **Set up on the server** instead of on or off.
+**Needs team setup**. The web app cannot see whether the MCP server or git
+backup is set up, so those two show **Set up on the server** instead of on or
+off.
+
+### Turning a feature on or off
+
+The features that can change while the server runs come first: Chats, Notes
+First layout, Task board, Slides, Shared slide themes, Drawings and Agent
+approvals. A superadmin (or the one user of a single-user install) has a switch
+on each of those rows. Nobody else can change them.
+
+- A switch changes the feature for everyone on the server, without a restart.
+- Before a feature goes off, the screen says what everyone loses sight of. No
+  notes, chats, tasks, themes or drawings are deleted, and turning the feature
+  on again shows them again. For Agent approvals it also says how many requests
+  are waiting: those are dropped, and the agents ask in their own terminal.
+- Tabs that are already open follow by themselves within about a minute. No
+  reload is needed.
+- A saved switch wins over the config file. The row shows who changed it and
+  what the config file says, and **Reset** goes back to the config file.
+- A switch that cannot be used says why. Notes First needs Chats, and Shared
+  slide themes need Slides. If you turn Chats off, Notes First goes off with it
+  and everyone sees the classic layout. It comes back when Chats is on again.
+
+The other features are set up when the server starts, so their rows say **Set
+in the config file, needs a restart** and why. When one is off, the screen
+shows the line to set in `mdnest.conf` and a prompt you can copy and give to an
+AI session that can reach the server.
 
 The **What's new in mdnest** link at the top opens https://mdnest.dev/whats-new,
 which shows each release with screenshots. It is there on every version, not

@@ -56,7 +56,7 @@ The usual changes:
 | add a second notes folder | another line under `backend.volumes`: `- /srv/work:/data/notes/work` (each mount is one namespace in the sidebar) |
 | reach it from other machines | `ports: ["3236:80"]` instead of `127.0.0.1:3236:80` |
 | use my own reverse proxy | delete `ports`, attach `frontend` to your proxy's network, point the proxy at `frontend:80`, and set `FRONTEND_ORIGIN` to your public URL (the block at the end of the file shows the lines) |
-| turn on the task board, drawings or slides | uncomment `ENABLE_TASK_BOARD`, `ENABLE_EXCALIDRAW` or `ENABLE_MARP` |
+| turn on the task board, drawings or slides | nothing: use the switches on the [Features screen](user-guide.md#features-screen). To have them on from the start, uncomment `ENABLE_TASK_BOARD`, `ENABLE_EXCALIDRAW` or `ENABLE_MARP` |
 | accounts for a team | uncomment the multi-user block at the end of the file (adds Postgres) |
 | pin a version | replace `:latest` with a release, e.g. `:4.5.3`, on **both** images |
 
@@ -187,7 +187,7 @@ On first run, `setup.sh` copies `mdnest.conf.sample` to `mdnest.conf` and exits,
 | `ENABLE_LIVE_COLLAB` | `false` | Enable WebSocket-based live collaboration: presence, cursors, comments, real-time tree updates. Multi mode only. |
 | `SHARED_EDITING` *(v4.8.10+)* | `true` | With live collaboration on, people in the same markdown note edit one shared copy (Yjs) and one browser saves it, so nobody's typing is lost. **Single backend only**: always off on `MDNEST_ROLE=app`. `false` keeps whole-file saves. Rejected at setup time if not `true`/`false`. See [collab.md](collab.md). |
 | `DEFAULT_THEME` *(v4.3.0+)* | `auto` | Theme for users who have not chosen one: `auto` follows the viewer's operating system setting, `dark` and `light` pin it. A per-user choice is stored server-side and always overrides this, so changing it later only affects people who have never picked. Rejected at setup time if it is not one of the three values. |
-| `ENABLE_TASK_BOARD` *(v4.0.0+)* | `false` | Enable the kanban task board over note checkboxes, including task relations, filters and the cross-workspace "All workspaces" scope. Routes are not registered and the UI chunk is not loaded when off. |
+| `ENABLE_TASK_BOARD` *(v4.0.0+)* | `false` | Enable the kanban task board over note checkboxes, including task relations, filters and the cross-workspace "All workspaces" scope. Its routes answer 404 and the UI chunk is not loaded when off. |
 | `ENABLE_MARP` *(v4.1.0+)* | `false` | Render a note whose frontmatter declares `marp: true` as a slide deck in the Preview pane. The Marp engine chunk only downloads for a deck. |
 | `ENABLE_MARP_THEMES` *(v4.2.0+)* | `false` | Requires `ENABLE_MARP`. Adds a shared theme catalog decks reference by name (`theme: <name>`) plus a superadmin **Marp Themes** admin tab. Themes live in the reserved `.marp-themes` namespace; `setup.sh` backs it with the `mdnest-marp-themes` named volume so a rebuild doesn't wipe them, and the Helm chart already mounts all of `/data/notes`. |
 | `ENABLE_AGENT_APPROVALS` *(v4.8.5+, experimental)* | `false` | Answer an agent's (Claude Code or Codex) permission prompt from mdnest: the question shows as a card, you press Allow or Deny in the browser, and the agent continues. Each machine also has to opt in, see `docs/chat.md`. Decisions are accepted only from a browser login. Requests live in memory and are not available on `MDNEST_ROLE=app`. Read the added risk in `docs/security.md` before turning it on. |
@@ -217,8 +217,8 @@ On first run, `setup.sh` copies `mdnest.conf.sample` to `mdnest.conf` and exits,
 | `STORAGE_BACKEND` *(v4.0.0+)* | `local` | `local` (filesystem; git history via the optional git-sync sidecar) or `git` (in-process git with idle-debounced commits, which also enables comment-marker recovery across a delete+recreate). Only these two values are accepted; anything else fails at startup. |
 | `GRANT_MAX_DEPTH` | `3` | Cap on how deep into a namespace tree a grant's path can go (`/` = depth 0). New grants beyond this depth return 400. Existing rows are grandfathered. Set `0` for no limit. |
 | `INSECURE_DEV_LOGIN` | `false` | **Dev-only.** Enables `POST /api/auth/dev-login` which mints a session for any existing user by email — bypassing the IdP. Loud red warning pill renders on every authenticated page while this is on. NEVER enable on a non-localhost deployment. |
-| `ENABLE_CHAT` | `true` | Chat rooms stored as notes, for people and AI agents. `false` turns it off: the `/api/chat*` routes are not registered and the browser never loads the chat code. See [chat.md](chat.md). |
-| `ENABLE_NOTES_FIRST` *(v4.8.20+)* | `false` | Optional preview. A chat shown in front of or beside a note, with shared name colors and the Work view. Needs chat, local file storage (`STORAGE_BACKEND=local`) and one backend replica; anywhere else the setting is ignored and the backend log says so at startup. It is then the layout everyone gets, and a person can switch back to the classic layout in **Settings > Appearance**. With it off, its routes are not registered and no name colors are stored. See [Notes First](chat.md#notes-first-optional-preview). |
+| `ENABLE_CHAT` | `true` | Chat rooms stored as notes, for people and AI agents. `false` turns it off: the `/api/chat*` routes answer 404 and the browser never loads the chat code. See [chat.md](chat.md). |
+| `ENABLE_NOTES_FIRST` *(v4.8.20+)* | `false` | Optional preview. A chat shown in front of or beside a note, with shared name colors and the Work view. Needs chat, local file storage (`STORAGE_BACKEND=local`) and one backend replica; anywhere else the setting is ignored and the backend log says so at startup. It is then the layout everyone gets, and a person can switch back to the classic layout in **Settings > Appearance**. With it off, its routes answer 404 and no name colors are stored. See [Notes First](chat.md#notes-first-optional-preview). |
 | `SEARCH_MAX_RESULTS` | `30` | Most results one search returns. |
 | `SEARCH_MAX_FILE_SIZE` | `1048576` | Files larger than this many bytes (1 MB) are skipped by search. |
 | `SEARCH_WORKERS` | `8` | How many files search reads at once. Raise it for a large repository (5,000+ notes). |
@@ -235,6 +235,54 @@ On first run, `setup.sh` copies `mdnest.conf.sample` to `mdnest.conf` and exits,
 | `DISABLE_UPDATE_CHECK` *(v3.8.0+)* | `false` | When `true`, the backend stops polling GitHub for newer mdnest releases. The "Update available" badge in the sidebar disappears. Useful for air-gapped or privacy-sensitive installs. |
 | `UPDATE_CHECK_REPO` *(v3.8.0+)* | `mahsanamin/mdnest` | Owner/repo to poll for releases. Override if you've forked mdnest and want the badge to track your fork instead of upstream. |
 | `MOUNT_<name>` | *(none, at least one required)* | Maps a namespace to a host directory. See below. |
+
+### Settings you can also change from the web app
+
+Seven settings are only the starting value: `ENABLE_CHAT`,
+`ENABLE_NOTES_FIRST`, `ENABLE_TASK_BOARD`, `ENABLE_MARP`, `ENABLE_MARP_THEMES`,
+`ENABLE_EXCALIDRAW` and `ENABLE_AGENT_APPROVALS`. A superadmin can turn these
+features on and off from the
+[Features screen](user-guide.md#features-screen) while the server runs. A saved
+switch wins over the config file until someone presses **Reset** there, so if a
+change in `mdnest.conf` seems to do nothing, look at that screen first.
+
+`ENABLE_AGENTS`, `ENABLE_LIVE_COLLAB`, `ENABLE_PAGES` and `ENABLE_MCP` are set
+up when the server starts and can only be changed in the config file.
+
+The switches are saved in `features.json` in the secrets folder
+(`SECRETS_DIR`, next to `tokens.json`) in single-user mode, and in the
+`feature_settings` table in multi-user mode. Neither holds anything until
+someone uses a switch. With several backend copies, each one picks up a change
+within 5 seconds.
+
+Shared slide themes are kept in `.marp-themes` in the notes folder, which needs
+a volume of its own. `setup.sh` always adds it. With your own Compose file, add
+the `mdnest-marp-themes` lines from `deploy/compose/docker-compose.yml`. Without
+the volume the switch stays off and says so, because the next rebuild would
+delete the themes.
+
+#### Going back without the screen
+
+If a switch ever leaves you unable to use the web app, remove the saved value
+on the server. The config file then applies again.
+
+Single-user mode: delete the file and restart. To remove one switch only, take
+its entry out of the file instead.
+
+```bash
+docker compose exec backend rm /data/secrets/features.json
+docker compose restart backend
+```
+
+Multi-user mode: delete the row. No restart is needed. Leave out the `WHERE`
+part to remove every switch.
+
+```bash
+docker compose exec postgres psql -U mdnest -d mdnest -c "DELETE FROM feature_settings WHERE key = 'chat'"
+```
+
+The keys are `chat`, `notesFirst`, `taskBoard`, `marp`, `marpThemes`,
+`excalidraw` and `agentApprovals`.
 
 ### Example Configuration
 

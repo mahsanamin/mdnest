@@ -430,33 +430,31 @@ func main() {
 		}
 	}
 
-	// Task board (optional, off by default). When disabled the /api/tasks and
-	// /api/board routes are never registered — a clean 404 rather than a
-	// half-present feature — and the frontend never loads the board chunk.
-	enableTaskBoard := env("ENABLE_TASK_BOARD", "false") == "true"
-
-	// Marp slides (optional, off by default). When enabled the frontend renders
-	// a note whose frontmatter says `marp: true` as a slide deck in the Live view
-	// instead of the editor; when disabled it never loads the Marp engine chunk.
-	enableMarp := env("ENABLE_MARP", "false") == "true"
-	// ENABLE_MARP_THEMES is a separate opt-in on top of ENABLE_MARP: the
-	// centralized theme catalog (reserved namespace, seed, /api/marp/themes,
-	// admin editor). Off by default so plain-Marp operators are unaffected.
-	enableMarpThemes := enableMarp && env("ENABLE_MARP_THEMES", "false") == "true"
-	// ENABLE_EXCALIDRAW opens .excalidraw.md files in the drawing editor. Off by
-	// default so an operator who just wants notes carries none of its chunk.
-	enableExcalidraw := env("ENABLE_EXCALIDRAW", "false") == "true"
-	// Chat: a note tagged `mdnest-chat: true` is a channel people and agents
-	// append to. On by default (single and multi mode alike), ENABLE_CHAT=false
-	// turns it off, and the multi-replica app role keeps it off unless set
-	// to true; see handlers.ChatEnabled. When off, the /api/chat* routes are
-	// never registered and the frontend never loads the chat chunk.
-	enableChat := handlers.ChatEnabled(env("ENABLE_CHAT", ""), env("MDNEST_ROLE", "single"))
+	// The optional features a superadmin can turn on and off while the server
+	// runs (handlers/feature_switches.go). ENABLE_CHAT, ENABLE_NOTES_FIRST,
+	// ENABLE_TASK_BOARD, ENABLE_MARP, ENABLE_MARP_THEMES, ENABLE_EXCALIDRAW and
+	// ENABLE_AGENT_APPROVALS are only the defaults: a saved switch wins. Their
+	// handlers are always built and their routes always registered; a route
+	// answers 404 while its feature is off. Same store split as preferences:
+	// Postgres in multi mode, a file in the secrets dir in single mode.
+	var featureStore store.FeatureSettingStore
+	if multiMode {
+		featureStore = store.NewPostgresFeatureSettingStore(db)
+	} else {
+		featureStore = store.NewFileFeatureSettingStore(secretsDir)
+	}
+	switches := handlers.NewFeatureSwitches(handlers.FeatureSwitchesConfig{
+		Store:       featureStore,
+		Setting:     func(name string) string { return env(name, "") },
+		Role:        env("MDNEST_ROLE", "single"),
+		StorageKind: stg.Kind(),
+		MultiMode:   multiMode,
+		SingleUser:  env("MDNEST_USER", "admin"),
+		ThemesKept: func() bool {
+			return handlers.PathSurvivesRebuild(filepath.Join(absNotesDir, storage.SystemNamespaceMarpThemes))
+		},
+	})
 	var agentsHandler *handlers.AgentsHandler
-	// Agent approvals (experimental): an agent's permission prompt answered
-	// from mdnest. Off unless ENABLE_AGENT_APPROVALS=true, and never on the
-	// multi-replica app role (requests live in this process's memory).
-	enableApprovals := handlers.ApprovalsEnabled(env("ENABLE_AGENT_APPROVALS", ""), env("MDNEST_ROLE", "single"))
 
 	// HTML pages (optional, off by default): view-only pages published into a
 	// namespace, stored in PAGES_DIR or the namespace's private folder. Off on the
@@ -785,7 +783,7 @@ func main() {
 			}
 			if ns := r.URL.Query().Get("ns"); ns != "" {
 				searchHandler.InvalidateCache(ns)
-				if enableChat {
+				if switches.On(handlers.FeatureChat) {
 					chatHandler.WakeNamespace(ns)
 				}
 				if collabHub != nil {
@@ -824,16 +822,12 @@ func main() {
 	configHandler := handlers.NewConfigHandler(authMode, enableCollab, serverAlias, require2FA)
 	configHandler.SetSharedEditing(collabHub.SharedEditing())
 	configHandler.SetGrantMaxDepth(grantMaxDepth)
-	configHandler.SetTaskBoard(enableTaskBoard)
-	configHandler.SetMarp(enableMarp)
-	configHandler.SetMarpThemes(enableMarpThemes)
-	configHandler.SetExcalidraw(enableExcalidraw)
-	configHandler.SetChat(enableChat)
-	notesFirst := handlers.NotesFirstEnabled(env("ENABLE_NOTES_FIRST", ""), enableChat, env("MDNEST_ROLE", "single"), stg.Kind())
-	if !notesFirst && handlers.NotesFirstEnabled(env("ENABLE_NOTES_FIRST", ""), true, "single", "local") {
+	configHandler.SetSwitches(switches)
+	// Whether Notes First can ever be on here: one backend, local files.
+	notesFirst := handlers.NotesFirstEnabled("true", true, env("MDNEST_ROLE", "single"), stg.Kind())
+	if !switches.On(handlers.FeatureNotesFirst) && handlers.NotesFirstEnabled(env("ENABLE_NOTES_FIRST", ""), true, "single", "local") {
 		log.Printf("ENABLE_NOTES_FIRST is set but Notes First stays off: it needs chat, one backend (not MDNEST_ROLE=app) and local file storage")
 	}
-	configHandler.SetNotesFirst(notesFirst)
 	if notesFirst {
 		chatHandler.SetNotesFirst(absNotesDir, grantStore, nsAdminStore, groupStore)
 		// Shared name colors, so every device shows the same color for a
@@ -848,19 +842,16 @@ func main() {
 		}
 	}
 	configHandler.SetAgents(agentsHandler)
-	configHandler.SetAgentApprovals(enableApprovals)
 	configHandler.SetDefaultTheme(env("DEFAULT_THEME", "auto"))
-	if enableExcalidraw {
-		// Operator-provided default Excalidraw libraries: comma-separated URLs to
-		// .excalidrawlib files preloaded into every drawing (org shape set).
-		var excalidrawLibs []string
-		for _, u := range strings.Split(env("EXCALIDRAW_LIBRARIES", ""), ",") {
-			if u = strings.TrimSpace(u); u != "" {
-				excalidrawLibs = append(excalidrawLibs, u)
-			}
+	// Operator-provided default Excalidraw libraries: comma-separated URLs to
+	// .excalidrawlib files preloaded into every drawing (org shape set).
+	var excalidrawLibs []string
+	for _, u := range strings.Split(env("EXCALIDRAW_LIBRARIES", ""), ",") {
+		if u = strings.TrimSpace(u); u != "" {
+			excalidrawLibs = append(excalidrawLibs, u)
 		}
-		configHandler.SetExcalidrawLibraries(excalidrawLibs)
 	}
+	configHandler.SetExcalidrawLibraries(excalidrawLibs)
 
 	// Update-availability check — opt out by setting DISABLE_UPDATE_CHECK=true.
 	// One HTTPS GET to api.github.com per server every hour; failures are
@@ -962,18 +953,9 @@ func main() {
 
 	// Centralized Marp themes: a global, read-for-all / write-for-superadmin
 	// catalog stored in a reserved hidden namespace. Decks reference a theme by
-	// name (`theme: <name>`) instead of embedding a per-deck style block. Opt-in
-	// via ENABLE_MARP_THEMES (on top of ENABLE_MARP); available in both modes.
-	if enableMarpThemes {
-		marpThemeHandler := handlers.NewMarpThemeHandler(stg)
-		mux.Handle("/api/marp/themes", authMiddleware.Wrap(http.HandlerFunc(marpThemeHandler.Handle)))
-		// Seed the neutral starter theme once, from the node that owns the tree
-		// (single or writer). App replicas read it from the coherence tier after
-		// the writer hydrates the reserved namespace.
-		if env("MDNEST_ROLE", "single") != "app" {
-			marpThemeHandler.SeedDefault(context.Background())
-		}
-	}
+	// name (`theme: <name>`) instead of embedding a per-deck style block. On
+	// top of Marp; available in both modes.
+	marpThemeHandler := handlers.NewMarpThemeHandler(stg)
 
 	// Multi-mode routes (require admin role for /admin/*, authenticated for /me)
 	if multiMode {
@@ -1063,29 +1045,24 @@ func main() {
 		transfer:    transferHandler,
 		search:      searchHandler,
 		sync:        syncHandler,
-	}
-	if enableTaskBoard {
-		routes.tasks = taskHandler
+		features:    switches,
+		tasks:       taskHandler,
+		chat:        chatHandler,
+		notesFirst:  notesFirst,
+		marpThemes:  marpThemeHandler,
+		approvals:   handlers.NewApprovalHandler(multiMode, taskCanWrite),
 	}
 	// The namespace member list feeds the task assignee picker and the
 	// private chat member picker, so either feature turns it on.
-	if enableTaskBoard || enableChat {
-		if pg, ok := grantStore.(*store.PostgresGrantStore); ok && perms != nil {
-			routes.team = http.HandlerFunc(handlers.NewTeamHandler(stg, pg).HandleNamespaceUsers)
-		}
-	}
-	if enableChat {
-		routes.chat = chatHandler
-		routes.notesFirst = notesFirst
+	if pg, ok := grantStore.(*store.PostgresGrantStore); ok && perms != nil {
+		routes.team = http.HandlerFunc(handlers.NewTeamHandler(stg, pg).HandleNamespaceUsers)
 	}
 	if enableCollab {
 		routes.ws = handlers.NewWSHandler(collabHub, jwtSecret, perms)
 	}
-	if enableApprovals {
-		routes.approvals = handlers.NewApprovalHandler(multiMode, taskCanWrite)
-		if enableChat {
-			routes.approvals.SetChat(chatHandler)
-		}
+	routes.approvals.SetChat(chatHandler)
+	connectSwitches(routes, env("MDNEST_ROLE", "single") != "app")
+	if switches.On(handlers.FeatureApprovals) {
 		log.Printf("agent approvals: on (experimental)")
 	}
 	var pagesHandler *handlers.PagesHandler
@@ -1096,6 +1073,7 @@ func main() {
 		configHandler.SetPages(true, pagesHandler.ScriptMode(), int(pagesCfg.MaxBytes>>20), pagesCfg.MaxFiles, pagesCfg.InGit)
 	}
 	registerContentRoutes(mux, routes)
+	switches.Watch(appCtx, handlers.FeatureRefresh)
 
 	// Trust all mounted directories for git operations
 	exec.Command("git", "config", "--global", "safe.directory", "*").Run()

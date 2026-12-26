@@ -72,7 +72,7 @@ BE_IMAGE="$(e2e_backend_image "$BUILD_ROOT" "$LOGDIR")" || { fail "backend build
 FE_IMAGE="$(e2e_frontend_image "$BUILD_ROOT" "$LOGDIR")" || { fail "frontend build failed"; exit 1; }
 pass "images ready: $BE_IMAGE, $FE_IMAGE"
 
-DEFAULT_SPECS="collab-shared-editing.spec.js collab-note-safety.spec.js collab-cli.spec.js presence.spec.js shared-unavailable.spec.js live-never-blocks.spec.js content-loss.spec.js admin-panel.spec.js features-screen.spec.js"
+DEFAULT_SPECS="collab-shared-editing.spec.js collab-note-safety.spec.js collab-cli.spec.js presence.spec.js shared-unavailable.spec.js live-never-blocks.spec.js content-loss.spec.js admin-panel.spec.js features-screen.spec.js feature-switches.spec.js"
 # shellcheck disable=SC2086
 SHARDS="$(e2e_cap_shards "$(e2e_shards)" ${MDNEST_E2E_SPECS:-$DEFAULT_SPECS})"
 BUDGET="$(e2e_budget_mode)"

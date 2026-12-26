@@ -1269,6 +1269,22 @@ export async function removeChatMember(ns, path, userId) {
 
 // --- Server restart (Settings > Server) ---
 
+// --- Feature switches (Features screen, superadmin) ---
+
+// Each call resolves to the list of switches: [{key, setting, on, default,
+// saved, updatedBy, updatedAt, reason, waiting}]. See docs/api.md.
+async function featureSwitches(path = '', options) {
+  const res = await request(`/admin/features${path}`, options);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.features) throw new Error(data.error || 'The feature switches could not be reached');
+  return data.features;
+}
+export const getFeatureSwitches = () => featureSwitches();
+export const setFeatureSwitch = (key, on) => featureSwitches('', {
+  method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, on }),
+});
+export const resetFeatureSwitch = (key) => featureSwitches(`?key=${encodeURIComponent(key)}`, { method: 'DELETE' });
+
 // restartServer asks the backend to restart itself. Superadmin-only in multi
 // mode. Pair it with waitForRestart: the request returns before the restart.
 export async function restartServer() {
