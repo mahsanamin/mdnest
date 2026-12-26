@@ -1,0 +1,49 @@
+// What a phone shows around a note: the drawer, the top bar, its ⋯ menu and
+// the empty first screen. Each test makes its own folder and removes it.
+import { expect, test } from '@playwright/test';
+
+const ns = process.env.MDNEST_TEST_NS || 'testing_workspace';
+let dir;
+
+const api = (page, method, route, path, body) => page.evaluate(async ([method, url, body]) => {
+  const r = await fetch(url, { method, headers: { Authorization: 'Bearer ' + localStorage.getItem('mdnest_token') }, body });
+  if (!r.ok) throw new Error(`${method} ${url}: ${r.status}`);
+}, [method, `/api/${route}?ns=${encodeURIComponent(ns)}&path=${encodeURIComponent(path)}`, body]);
+
+test.beforeEach(async ({ page }) => {
+  dir = null;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?notesFirst=1');
+  await page.fill('input[name=username]', process.env.MDNEST_USER || 'e2e');
+  await page.fill('input[name=password]', process.env.MDNEST_PASSWORD || 'e2epass123');
+  await page.click('button:has-text("Sign in")');
+  await expect(page.locator('.toolbar-hamburger')).toBeVisible();
+});
+
+test.afterEach(async ({ page }) => {
+  if (dir) await api(page, 'DELETE', 'note', dir);
+});
+
+async function openNote(page, name, body) {
+  dir = 'phone-screen-' + Date.now();
+  await api(page, 'POST', 'note', `${dir}/${name}`, '');
+  await api(page, 'PUT', 'note', `${dir}/${name}`, body);
+  await page.goto(`/?notesFirst=1#${ns}/${dir}/${name}`);
+  await expect(page.locator('.toolbar-path-base')).toHaveText(name);
+}
+
+test('every button in the drawer header can be tapped', async ({ page }) => {
+  await page.locator('.toolbar-hamburger').click();
+  const drawer = page.locator('.sidebar.sidebar-open');
+  await expect(drawer).toBeInViewport({ ratio: 1 });
+  const edge = await drawer.evaluate((el) => el.getBoundingClientRect().right);
+  const buttons = page.locator('.sidebar-tree-controls .tree-control-btn');
+  expect(edge).toBeGreaterThan(340); // most of the screen, not the desktop width
+  await expect(buttons).toHaveCount(4);
+  for (const b of await buttons.all()) {
+    const box = await b.boundingBox();
+    expect(box.x + box.width).toBeLessThanOrEqual(edge);
+  }
+  await buttons.last().click();
+  await expect(buttons.last()).toHaveAttribute('aria-pressed', 'true');
+});

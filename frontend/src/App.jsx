@@ -3511,7 +3511,9 @@ function App() {
         onShowFeatures={() => setShowFeatures(true)}
         revealNonce={revealNonce}
         revealPath={revealPath}
-        width={sidebarWidth}
+        // On a phone the stylesheet sizes the drawer; the dragged desktop width
+        // squeezed it and pushed the last header button out of reach.
+        width={isMobile ? undefined : sidebarWidth}
         onResize={setSidebarWidth}
         pageHandles={pagesEnabled}
         onDropFiles={pagesEnabled ? handleDropFiles : null}
