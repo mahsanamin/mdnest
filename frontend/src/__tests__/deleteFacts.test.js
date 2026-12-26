@@ -6,7 +6,7 @@ const api = vi.hoisted(() => ({
   getChat: vi.fn(), getNote: vi.fn(), getNoteAtCommit: vi.fn(), getNoteHistory: vi.fn(), getTree: vi.fn(), getUnsaved: vi.fn(),
 }));
 vi.mock('../api.js', () => api);
-const { noteDeleteFacts, folderDeleteFacts } = await import('../deleteFacts.js');
+const { noteDeleteFacts, folderDeleteFacts, restoreFacts } = await import('../deleteFacts.js');
 
 // versions: texts, newest first; null is a commit that deleted the note.
 function note(text, versions) {
@@ -94,5 +94,16 @@ describe('deleting a folder', () => {
     expect(await folderDeleteFacts('n', 'Empty')).toMatchObject({ lost: false });
     api.getUnsaved.mockResolvedValue(null);
     expect(said(await folderDeleteFacts('n', 'Trips'))).toContain('nothing in it can be brought back');
+  });
+});
+
+describe('restoring a version', () => {
+  it('says the current text is lost unless a version has it, and names the others', async () => {
+    note('now', ['before']);
+    const f = await restoreFacts('n', 'a.md', { others: ['mia', 'nate'] });
+    expect(f).toMatchObject({ lost: true, copy: 'now', etag: 'e1' });
+    expect(said(f)).toContain('mia, nate have this note open');
+    note('now', ['now', 'before']);
+    expect((await restoreFacts('n', 'a.md')).lost).toBeFalsy();
   });
 });

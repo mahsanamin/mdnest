@@ -292,6 +292,71 @@ test.describe('with version history', () => {
     await expect(page.locator('.toolbar-path')).toContainText('open.md');
   });
 
+  test('a restore never takes text without saying so, and what a version has survives', async ({ page }) => {
+    write('Plan.md', 'version one\n');
+    await sync(page);
+    write('Plan.md', 'version two\n');
+    await sync(page);
+    await open(page, 'Plan.md');
+    await type(page, 'an hour of work');
+    const history = page.getByRole('dialog', { name: 'Version history' });
+    const askRestore = async () => {
+      await menu(page, row(page, 'Plan.md'), 'History');
+      await history.locator('.history-commit-item').last().click();
+      await expect(history.locator('.history-content')).toContainText('version one');
+      await history.getByRole('button', { name: 'Restore this version' }).click();
+    };
+    await askRestore();
+    await expect(confirm(page)).toContainText('that text will be gone for good');
+    await expect(confirm(page).getByRole('button', { name: 'Copy current text' })).toBeVisible();
+    // Escape closes the question, not the history under it.
+    await page.keyboard.press('Escape');
+    await expect(confirm(page)).toHaveCount(0);
+    await expect(history).toBeVisible();
+    expect(disk('Plan.md')).toContain('an hour of work');
+    await page.keyboard.press('Escape');
+
+    await sync(page);
+    await askRestore();
+    await expect(confirm(page)).toContainText('is in the version history too');
+    // Another program saves while the question is open: nothing is written.
+    write('Plan.md', 'written meanwhile\n');
+    await confirm(page).getByRole('button', { name: 'Restore', exact: true }).click();
+    await expect(confirm(page)).toContainText('This changed a moment ago');
+    expect(disk('Plan.md')).toBe('written meanwhile\n');
+    await sync(page);
+    await confirm(page).getByRole('button', { name: /^Restore/ }).click();
+    await expect(confirm(page)).toContainText('is in the version history too');
+    await confirm(page).getByRole('button', { name: 'Restore', exact: true }).click();
+    await expect(history).toHaveCount(0);
+    await expect.poll(() => disk('Plan.md')).toContain('version one');
+    await sync(page);
+    expect(versions('Plan.md')).toContain('an hour of work');
+    expect(versions('Plan.md')).toContain('written meanwhile');
+  });
+
+  test('text a second tab could not save yet is still there after a restore', async ({ page, context }) => {
+    write('Plan.md', 'version one\n');
+    await sync(page);
+    write('Plan.md', 'version two\n');
+    await sync(page);
+    const other = await context.newPage();
+    await open(other, 'Plan.md');
+    await open(page, 'Plan.md');
+    await other.route('**/api/note?**', (r) => (r.request().method() === 'PUT' ? r.abort() : r.continue()));
+    await type(other, 'typed in the other tab');
+    await menu(page, row(page, 'Plan.md'), 'History');
+    const history = page.getByRole('dialog', { name: 'Version history' });
+    await history.locator('.history-commit-item').last().click();
+    await history.getByRole('button', { name: 'Restore this version' }).click();
+    await confirm(page).getByRole('button', { name: 'Restore', exact: true }).click();
+    await expect(history).toHaveCount(0);
+    await page.waitForTimeout(6000); // longer than the note poll of the other tab
+    await expect(other.locator('.editor-textarea')).toHaveValue(/typed in the other tab/);
+    await other.unroute('**/api/note?**');
+    await other.close({ runBeforeUnload: false });
+  });
+
   test('the delete question and the deleted list fit a phone', async ({ page }) => {
     write('Plan.md', 'a line\n'.repeat(80));
     write('Other.md', 'other\n');

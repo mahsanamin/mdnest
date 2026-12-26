@@ -3926,7 +3926,8 @@ function App() {
         <HistoryModal
           ns={historyModal.ns}
           path={historyModal.path}
-          currentETag={etagRef.current}
+          flush={flushPendingSave}
+          unsavedHere={() => unsavedHere(historyModal.path)}
           canWrite={canWriteCurrent}
           otherUserNames={(presenceUsers || []).filter(u => u.id !== userInfo?.id).map(u => u.username)}
           onClose={() => setHistoryModal(null)}

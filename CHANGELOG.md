@@ -38,6 +38,10 @@ All notable changes to mdnest are documented here.
 
 ### Fixed
 
+- **Restoring an old version could lose the text you had.** The dialog
+  promised that a restore could always be undone. That was not true for text
+  typed since the last sync. It now checks, and when the text would be lost it
+  says so and offers a copy first.
 - **Typing after creating a note went nowhere.** The cursor is now in the new
   note.
 - **A taken name gave an unclear message and threw away what you typed.** It

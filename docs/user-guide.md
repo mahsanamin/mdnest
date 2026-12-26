@@ -204,7 +204,9 @@ If you lose content -- accidental delete, a stuck undo, fat-fingered overwrite -
 
 ### In-app History (v3.7.0+, fastest)
 
-Right-click any note → **History**. A modal opens listing the most recent 50 git-sync commits affecting that file, newest first. Click any commit to preview its content, then click **Restore this version** to write that older content back. The restoration itself goes through the regular save path, so it's also versioned -- if you restore to the wrong commit, the History modal can take you back.
+Right-click any note → **History**. A modal opens listing the most recent 50 git-sync commits affecting that file, newest first. Click any commit to preview its content, then click **Restore this version** to write that older content back.
+
+Restoring writes over the text the note has now. mdnest first checks whether that text is in the version history. If it is, you can go back to it from History. If it is not (you typed it after the last sync), the dialog says that it will be gone for good and gives you a **Copy current text** button. If the note changes while the question is open, you are asked again.
 
 If git-sync isn't configured for the namespace, the modal tells you so and points at the setup hint. In multi-user installs, if other people are currently viewing the same file, the modal warns you and asks for confirmation before restoring; they see an info banner explaining what happened so it's not a silent surprise.
 

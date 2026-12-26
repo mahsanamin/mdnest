@@ -120,3 +120,23 @@ export async function folderDeleteFacts(ns, path) {
   if (pages) lines.push(`${plural(pages, 'HTML page is', 'HTML pages are')} deleted for good.`);
   return { lines, lost };
 }
+
+// Restoring an older version writes over the current text.
+export async function restoreFacts(ns, path, { others = [], mine = null } = {}) {
+  const lines = [];
+  if (others.length) {
+    lines.push(`${others.join(', ')} ${others.length === 1 ? 'has' : 'have'} this note open. It changes for everyone.`);
+  }
+  const s = await savedState(ns, path);
+  if (stuckHere(s, mine)) return { etag: s.etag, lost: true, copy: mine, lines: [...lines, STUCK] };
+  if (s.state === 'saved' || s.state === 'older') {
+    return { etag: s.etag, lines: [...lines, 'The text the note has now is in the version history too, so you can go back to it from here.'] };
+  }
+  if (!s.text.trim()) return { etag: s.etag, lines: [...lines, 'The note is empty now, so no text is lost.'] };
+  return {
+    etag: s.etag,
+    lost: true,
+    copy: s.text,
+    lines: [...lines, 'The text the note has now is not in the version history yet. Restoring writes over it, and that text will be gone for good.'],
+  };
+}
