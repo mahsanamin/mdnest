@@ -44,7 +44,7 @@ import { insert, markdownToSlice, replaceAll } from '@milkdown/utils';
 import { blockConfig } from '@milkdown/plugin-block';
 import { uploadConfig } from '@milkdown/plugin-upload';
 import { findParent } from '@milkdown/prose';
-import { uploadImage } from '../api.js';
+import { getToken, uploadImage } from '../api.js';
 import { withDefaultImageTitle } from '../image-title-default.js';
 import { htmlToMarkdown, hasRichContent } from '../html-to-md.js';
 import { looksLikeMarkdown } from '../markdown-utils.js';
@@ -399,7 +399,7 @@ export default function LiveEditorCrepe({
       // /api/files. The auth middleware accepts ?token= as a fallback.
       let resolved = `/api/files/${prefix}/${url}`;
       try {
-        const tok = localStorage.getItem('mdnest_token');
+        const tok = getToken();
         if (tok) resolved += `?token=${encodeURIComponent(tok)}`;
       } catch { /* localStorage unavailable */ }
       return resolved;

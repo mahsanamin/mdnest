@@ -85,6 +85,13 @@ All notable changes to mdnest are documented here.
   password and shares the count. For API clients: the answer is `429` with
   `Retry-After`. The sign-in page is unchanged.
 
+- **A tab could save your text under another account.** The sign-in is shared by
+  all tabs of a browser. When another tab signed in as a different person, a
+  tab that was already open kept showing the first person's note and sent its
+  saves as the second. Such a tab now stops: it sends nothing more, says who is
+  signed in, and offers unsaved text to copy. If the first person signs in
+  again and the tab is reloaded, their unsaved text comes back.
+
 - **A wrong current password signed you out.** When you mistyped your current
   password in the change-password form, the app ended your session and sent you
   to the sign-in page. The form now stays open and says the password is wrong.

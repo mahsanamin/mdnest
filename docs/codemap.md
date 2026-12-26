@@ -249,6 +249,7 @@ frontend/
     __tests__/unsaved.test.js # Backoff, merge, refused saves, lost access, a save whose answer was lost, renames
     signInEnd.js             # When the sign-in expires or the page reloads: unsaved text goes to this tab's sessionStorage, marked with a salted hash of the account, and comes back once. Also the sentence on the sign-in form.
     __tests__/signInEnd.test.js # One reader, another account gets nothing, neither name nor token is stored, storage refused
+    __tests__/other-account.test.js # Another account in localStorage: nothing is sent, the app is told once, the other person is not signed out
     echo-gate.js             # v4.1.1+ — pure module (no React): suppresses the file-changed echo of a tab's own save. In-flight-save window + epoch token: broadcasts arriving before the PUT response resolves are deferred and re-checked once the save settles; reset() on note switch invalidates the window. Closes the self-conflict-banner race (issue #82).
     __tests__/echo-gate.test.js # Pins the echo-beats-response race, late echoes, note-switch epochs
     frontMatter.js           # v4.8.13+: splitFrontMatter / joinFrontMatter with no dependencies (the Live editor needs them; sharedText.js re-exports them); frontMatterInner / withFrontMatterInner feed the Live editor's header box and always put edits back between the same fences.
@@ -369,6 +370,7 @@ tests/browser/note-renamed.spec.js # Several accounts (tests/e2e-collab-multi.sh
 tests/browser/note-gone.spec.js # Two accounts (tests/e2e-collab-multi.sh): the open note is deleted or renamed by someone else, and the next note takes typing. Stay in the note a few seconds first: leaving at once hides the bug.
 tests/browser/save-safety.spec.js # Both harnesses: network off or saves failing while typing, leaving the note, someone else's newer version, reload asks, a deleted note is not created again. Checks the bytes in the file.
 tests/browser/sign-in-expired.spec.js # Both harnesses: a really expired token (signed with the test server's secret) and a revoked one while typing, storage refused, another account next.
+tests/browser/other-account-tab.spec.js # Two accounts (collab harness): another tab signs in as somebody else while a note is open, in Live and Basic; no request goes out as them, the text can be copied, and comes back to the first person
 tests/browser/name-dialog.js # Helper: answerName(page, name) fills the app's name dialog. Specs that create something through the UI use it
 tests/browser/note-safety.spec.js # Create, rename, delete and restore from the web app: own dialogs (any browser popup fails the test), nothing typed is lost
 tests/browser/dialog-close.spec.js # Settings and Copy to close with the Close button and with Escape; Escape in the Copy to search box clears it before closing.

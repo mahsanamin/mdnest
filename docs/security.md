@@ -308,6 +308,9 @@ When a sign-in expires, or the page is reloaded, text that is not saved yet is p
 It is removed as soon as it is read, at the next signed-in load in that tab: the same account gets it back, and for any other account it is dropped.
 Signing out removes it, and so does closing the tab.
 
+The sign-in itself is kept per browser, so every tab shares it.
+A tab remembers whose page it is: when another tab signs in as a different account, it sends no more requests, closes its live connection, and offers its unsaved text to copy until it is reloaded.
+
 ### API tokens
 
 For headless callers (CLI, MCP server, scripts):
