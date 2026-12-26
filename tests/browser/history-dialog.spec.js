@@ -51,3 +51,15 @@ test('its buttons look like every other dialog, and Restore is the main one', as
   await dialog.getByRole('button', { name: 'Done' }).click();
   await expect(dialog).toHaveCount(0);
 });
+
+test('without git backup it says so plainly, with no error and nothing to restore', async ({ page }) => {
+  await page.route('**/api/note/history*', (route) => route.fulfill({ status: 404, json: { error: 'not a git repo' } }));
+  const dialog = await openHistory(page);
+  await expect(dialog).toContainText('does not keep earlier versions of its notes yet');
+  await expect(dialog.getByRole('link', { name: 'How to turn it on' })).toHaveAttribute('href', /^https:\/\/mdnest\.dev\/docs\//);
+  await expect(dialog.locator('.admin-error')).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Restore this version' })).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('nobackup.png') });
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+});

@@ -44,7 +44,7 @@ export const FEATURES = [
   },
   {
     id: 'history', group: 'core', name: 'Note history', status: on,
-    how: 'Right-click a note and choose History to see earlier versions and restore one.',
+    how: 'Right-click a note and choose History to see earlier versions and restore one. The versions come from git backup, so a workspace without it has none.',
     guide: { doc: 'user-guide', heading: 'in-app-history-v370-fastest' },
   },
   {

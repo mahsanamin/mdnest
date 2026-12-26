@@ -204,6 +204,8 @@ If you lose content -- accidental delete, a stuck undo, fat-fingered overwrite -
 
 ### In-app History (v3.7.0+, fastest)
 
+This needs git backup for the workspace, which is optional; without it the History dialog says so and links to the setup guide.
+
 Right-click any note → **History**. A modal opens listing the most recent 50 git-sync commits affecting that file, newest first. Click any commit to preview its content, then click **Restore this version** to write that older content back. The restoration itself goes through the regular save path, so it's also versioned -- if you restore to the wrong commit, the History modal can take you back.
 
 If git-sync isn't configured for the namespace, the modal tells you so and points at the setup hint. In multi-user installs, if other people are currently viewing the same file, the modal warns you and asks for confirmation before restoring; they see an info banner explaining what happened so it's not a silent surprise.

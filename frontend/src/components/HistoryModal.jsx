@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { getNoteHistory, getNoteAtCommit, getNote, restoreNote } from '../api.js';
+import { guideUrl } from '../features.js';
 import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
 
 // HistoryModal — view per-file git-sync history and (optionally) restore
@@ -23,6 +24,8 @@ export default function HistoryModal({
   onRestored,
 }) {
   const [commits, setCommits] = useState(null); // null = loading, [] = no history
+  // This workspace has no git backup, which is optional: not an error.
+  const [noBackup, setNoBackup] = useState(false);
   const [error, setError] = useState('');
   const [selected, setSelected] = useState(null); // commit object
   const [preview, setPreview] = useState(''); // content at selected commit
@@ -43,8 +46,7 @@ export default function HistoryModal({
       .then((rows) => {
         if (cancelled) return;
         if (rows === null) {
-          setError('git-sync is not configured for this namespace. Set up git-sync to track per-file history.');
-          setCommits([]);
+          setNoBackup(true);
         } else {
           setCommits(rows);
           if (rows.length > 0) setSelected(rows[0]); // default-select most recent
@@ -131,6 +133,26 @@ export default function HistoryModal({
   const filename = path.split('/').pop();
 
   useEscapeToClose(onClose, { enabled: !restoring });
+
+  if (noBackup) {
+    return (
+      <div className="modal-backdrop" onClick={onClose}>
+        <div className="modal" role="dialog" aria-modal="true" aria-label="Version history" onClick={(e) => e.stopPropagation()}>
+          <CloseButton corner onClick={onClose} />
+          <h3>Version history</h3>
+          <p className="settings-server-text">This workspace does not keep earlier versions of its notes yet.</p>
+          <p className="settings-server-text">
+            They come from git backup, an optional feature that is not set up for this workspace.
+            {' '}<a href={guideUrl({ doc: 'setup', heading: 'git-sync' })} target="_blank" rel="noreferrer">How to turn it on</a>
+            {' '}(for the person who runs this server).
+          </p>
+          <div className="modal-actions">
+            <button type="button" className="modal-btn" onClick={onClose}>Done</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
