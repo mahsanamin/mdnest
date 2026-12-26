@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { parseRoute, formatRoute, noteLink } from './hashRoute';
-import { isChatDoc, chatDeleteWarning } from './chat.js';
+import { isChatDoc } from './chat.js';
 import Login from './components/Login.jsx';
 import LoginFirebase from './components/LoginFirebase.jsx';
 import LoginSSO from './components/LoginSSO.jsx';
@@ -72,6 +72,9 @@ import ShareDialog from './components/ShareDialog.jsx';
 import HistoryModal from './components/HistoryModal.jsx';
 import AttributionModal from './components/AttributionModal.jsx';
 import MoveToModal from './components/MoveToModal.jsx';
+import ConfirmDialog from './components/ConfirmDialog.jsx';
+import DeletedNotesModal from './components/DeletedNotesModal.jsx';
+import { noteDeleteFacts, folderDeleteFacts } from './deleteFacts.js';
 import NameDialog from './components/NameDialog.jsx';
 import NewDeckModal from './components/NewDeckModal.jsx';
 import PasteModal from './components/PasteModal.jsx';
@@ -117,7 +120,6 @@ import {
   createNote,
   createFolder,
   deleteNote,
-  getChat,
   moveItem,
   downloadItem,
   fetchConfig,
@@ -793,6 +795,8 @@ function App() {
   // The name dialog: { ns, item, dir } for something new, { ns, target } for
   // a rename.
   const [nameDialog, setNameDialog] = useState(null);
+  const [deleteDialog, setDeleteDialog] = useState(null); // { ns, path, folder }
+  const [deletedNotes, setDeletedNotes] = useState(null); // { ns, folder }
   // A reference within this tab. The server checks the source again on paste.
   const [copiedItem, setCopiedItem] = useState(null);
   useEffect(() => { setCopiedItem(null); }, [userInfo?.id, userInfo?.username]);
@@ -2817,6 +2821,21 @@ function App() {
     setNameDialog(null);
   }, [currentPath, tree, flushPendingSave, refreshTree, getLastPath, setLastPath]);
 
+  // The text of the open note that is still only in this tab after a flush
+  // (the save failed), or null.
+  const unsavedHere = (path) => (path === currentPathRef.current && hasLocalEdits() ? contentRef.current : null);
+
+  const deleteItem = useCallback(async ({ ns, path, folder }) => {
+    await deleteNote(ns, path);
+    const inside = (p) => !!p && (p === path || (folder && p.startsWith(path + '/')));
+    if (inside(currentPath)) { setCurrentPath(null); setContent(null); setSavedContent(''); }
+    // Forget it as the namespace's last-opened note, so a namespace switch
+    // does not try to reopen it.
+    if (inside(getLastPath(ns))) setLastPath(ns, null);
+    await refreshTree(undefined, { broadcast: true });
+    setDeleteDialog(null);
+  }, [currentPath, getLastPath, setLastPath, refreshTree]);
+
   // A new Marp deck goes through a dialog (theme, styles, outline, preview).
   const doCreateSlides = useCallback((target) => {
     if (!selectedNs) return;
@@ -2949,28 +2968,15 @@ function App() {
         setBoardFolder({ path: target?.path || '', n: Date.now() });
         setBoardActive(true);
         break;
-      case 'delete-file': {
+      case 'delete-file':
+      case 'delete-folder': {
         if (!target || !selectedNs) return;
-        // A chat gets the same warning as in the chats view: deleting it
-        // ends the conversation for everyone in it, agents included.
-        const chatInfo = /\.md$/i.test(target.path || '')
-          ? await getChat(selectedNs, target.path, Number.MAX_SAFE_INTEGER).catch(() => null) : null;
-        if (chatInfo && !chatInfo.canDelete) {
-          alert(`"${chatInfo.title || target.name}" is a chat. Only its owner${chatInfo.owner ? ` (${chatInfo.owner})` : ''} or a workspace admin can delete it.`);
-          return;
-        }
-        if (!confirm(chatInfo ? chatDeleteWarning(chatInfo.title || target.name, chatInfo.count) : `Delete "${target.name || target.path}"?`)) return;
-        try {
-          await deleteNote(selectedNs, target.path);
-          if (currentPath === target.path) { setCurrentPath(null); setContent(null); setSavedContent(''); }
-          // Forget this as the namespace's last-opened file so a future
-          // ns switch doesn't try to reopen a now-deleted note.
-          const lastForNs = getLastPath(selectedNs);
-          if (lastForNs === target.path) setLastPath(selectedNs, null);
-          await refreshTree(undefined, { broadcast: true });
-        } catch (e) { alert('Failed to delete: ' + e.message); }
+        setDeleteDialog({ ns: selectedNs, path: target.path, folder: action === 'delete-folder' });
         break;
       }
+      case 'deleted-notes':
+        if (selectedNs) setDeletedNotes({ ns: selectedNs, folder: target?.path || '' });
+        break;
       case 'history': {
         if (!target || !selectedNs) return;
         // Open the file first if it's not already open — the modal
@@ -3029,19 +3035,6 @@ function App() {
         setPasteModal({ ns: selectedNs, folder: target?.path || '' });
         break;
       }
-      case 'delete-folder': {
-        if (!target || !selectedNs) return;
-        if (!confirm(`Delete folder "${target.name || target.path}" and all its contents?`)) return;
-        try {
-          await deleteNote(selectedNs, target.path);
-          if (currentPath && currentPath.startsWith(target.path)) { setCurrentPath(null); setContent(null); setSavedContent(''); }
-          // If the last-opened file lived inside this folder it's gone now.
-          const lastForNs = getLastPath(selectedNs);
-          if (lastForNs && lastForNs.startsWith(target.path)) setLastPath(selectedNs, null);
-          await refreshTree(undefined, { broadcast: true });
-        } catch (e) { alert('Failed to delete folder: ' + e.message); }
-        break;
-      }
       case 'new-chat': askNewItem('chat', target || { path: '' }); break;
       case 'copy-link': {
         if (!target?.path || !selectedNs) break;
@@ -3068,7 +3061,7 @@ function App() {
         break;
       }
     }
-  }, [selectedNs, currentPath, refreshTree, askNewItem, doCreateSlides, getLastPath, setLastPath, flushPendingSave, runDownload, copyFileContents, setBoardActive, copiedItem, canWrite, openNote]);
+  }, [selectedNs, currentPath, askNewItem, doCreateSlides, flushPendingSave, runDownload, copyFileContents, setBoardActive, copiedItem, canWrite, openNote]);
 
   const handleTreeDrop = useCallback(async (fromPath, toFolderPath) => {
     if (!selectedNs) return;
@@ -3989,6 +3982,36 @@ function App() {
           onClose={() => setNameDialog(null)}
         />
       ))}
+      {deleteDialog && (
+        <ConfirmDialog
+          title={deleteDialog.folder ? 'Delete this folder?' : 'Delete this note?'}
+          load={async () => {
+            await flushPendingSave();
+            return deleteDialog.folder
+              ? folderDeleteFacts(deleteDialog.ns, deleteDialog.path)
+              : noteDeleteFacts(deleteDialog.ns, deleteDialog.path, unsavedHere(deleteDialog.path));
+          }}
+          confirmLabel="Delete"
+          lostLabel="Delete for good"
+          busyLabel="Deleting…"
+          danger
+          onConfirm={() => deleteItem(deleteDialog)}
+          onClose={() => setDeleteDialog(null)}
+        />
+      )}
+      {deletedNotes && (
+        <DeletedNotesModal
+          ns={deletedNotes.ns}
+          folder={deletedNotes.folder}
+          canWrite={canWrite}
+          onClose={() => setDeletedNotes(null)}
+          onRestored={async (path) => {
+            await refreshTree(undefined, { broadcast: true });
+            await openNote(path);
+            setDeletedNotes(null);
+          }}
+        />
+      )}
       {moveModal && (
         <MoveToModal
           mode={moveModal.mode}

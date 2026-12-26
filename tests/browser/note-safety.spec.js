@@ -1,6 +1,9 @@
 // Creating, renaming, deleting and restoring notes from the web app: its own
 // dialogs (never a browser popup), honest about what is lost, and nothing
 // typed is thrown away. Every test removes the files it made.
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { test, expect } from '@playwright/test';
 import { answerName } from './name-dialog.js';
 
@@ -46,8 +49,13 @@ async function folder(page, notes = {}) {
 }
 const row = (page, name) => page.locator('.tree-row', { hasText: name }).first();
 const menu = async (page, target, label) => {
-  await target.click({ button: 'right' });
-  await page.locator('.context-menu-item', { hasText: label }).first().click();
+  const item = page.locator('.context-menu-item', { hasText: label }).first();
+  // Again if the menu did not come up: the phone's side panel slides in.
+  await expect(async () => {
+    await target.click({ button: 'right' });
+    await expect(item).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 15_000 });
+  await item.click();
 };
 
 test('a new note is asked for in the app, says where it goes, and Escape cancels', async ({ page }) => {
@@ -91,8 +99,7 @@ for (const mode of ['Basic', 'Live']) {
     await page.locator(`.editor-mode-toggle button:has-text("${mode}")`).click();
     await page.locator('button.sidebar-action-btn', { hasText: '+ Note' }).click();
     await answerName(page, `Fresh ${mode}`);
-    const editor = page.locator(mode === 'Live' ? '.live-editor-wrapper .ProseMirror' : '.editor-textarea');
-    await expect(editor).toBeFocused();
+    await page.locator(mode === 'Live' ? '.live-editor-wrapper .ProseMirror:focus' : '.editor-textarea:focus').waitFor();
     // No click: the first words, with the space that used to press "+ Note".
     await page.keyboard.type('hello there');
     await expect(page.getByTestId('name-dialog')).toHaveCount(0);
@@ -145,5 +152,174 @@ test('the name dialog fits a phone', async ({ page }) => {
   const dialog = page.getByTestId('name-dialog');
   await expect(dialog.getByRole('button', { name: 'Create note' })).toBeInViewport();
   await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeInViewport();
+  await page.keyboard.press('Escape');
+});
+
+// --- Delete, Deleted notes and restore, in a workspace with history ---------
+//
+// The workspace is a git repository of its own that the test makes and
+// removes. sync() stands in for one round of git-sync (git-sync itself is
+// tested in tests/git-sync-history.sh).
+const NOTES_DIR = process.env.MDNEST_NOTES_DIR || '';
+
+test.describe('with version history', () => {
+  test.skip(!NOTES_DIR, 'needs MDNEST_NOTES_DIR (tests/e2e-browser.sh sets it)');
+  let ns;
+  let root;
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: root, stdio: 'pipe' });
+  // On a Mac, Docker's file sharing shows a commit made here to the backend a
+  // second late, so wait until the backend has it. (git-sync commits from a
+  // container and has no such delay.)
+  let synced = 0;
+  const sync = async (page) => {
+    synced += 1;
+    write('zz-sync.txt', String(synced));
+    git('add', '-A');
+    git('commit', '-q', '-m', 'sync');
+    await expect.poll(async () => {
+      const r = await api(page, 'GET', `/api/note/history?ns=${ns}&path=zz-sync.txt`);
+      return r.status === 200 ? JSON.parse(r.text).length : r.status;
+    }, { timeout: 15_000 }).toBe(synced);
+  };
+  const write = (name, text) => { mkdirSync(dirname(join(root, name)), { recursive: true }); writeFileSync(join(root, name), text); };
+  const disk = (name) => (existsSync(join(root, name)) ? readFileSync(join(root, name), 'utf8') : null);
+  const versions = (name) => git('log', '-p', '--format=', '--', name).toString();
+  const confirm = (page) => page.getByTestId('confirm-dialog');
+  const open = async (page, name) => {
+    // A full load: the page may have read the workspace list before this one
+    // was made.
+    await page.goto('about:blank');
+    await page.goto(`/#${ns}/${name}`);
+    await expect(page.locator('.toolbar-path')).toContainText(name.split('/').pop(), { timeout: 20_000 });
+    await page.locator('.editor-mode-toggle button:has-text("Basic")').click();
+    await expect(page.locator('.editor-textarea')).toBeVisible();
+  };
+  const type = async (page, text) => {
+    await page.locator('.editor-textarea').press('ControlOrMeta+End');
+    await page.locator('.editor-textarea').pressSequentially(text);
+  };
+
+  test.beforeEach(() => {
+    ns = `zz_${dir}`;
+    root = join(NOTES_DIR, ns);
+    mkdirSync(root);
+    synced = 0;
+    git('init', '-q');
+  });
+  test.afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  test('a deleted note is found and brought back', async ({ page }) => {
+    write('Trips/Plan.md', 'the packing list\n');
+    write('Trips/Other.md', 'other\n');
+    await sync(page);
+    await open(page, 'Trips/Plan.md');
+    await menu(page, row(page, 'Plan.md'), /^Delete$/);
+    await expect(confirm(page)).toContainText('"Plan.md" will be deleted.');
+    await expect(confirm(page)).toContainText('You can bring it back');
+    await page.keyboard.press('Escape');
+    await expect(confirm(page)).toHaveCount(0);
+    expect(disk('Trips/Plan.md')).not.toBeNull();
+
+    await menu(page, row(page, 'Plan.md'), /^Delete$/);
+    await expect(confirm(page).getByRole('button', { name: 'Delete', exact: true })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(row(page, 'Plan.md')).toHaveCount(0);
+    expect(disk('Trips/Plan.md')).toBeNull();
+
+    // Before and after the next sync, it is in the list.
+    for (const after of [false, true]) {
+      if (after) await sync(page);
+      await menu(page, row(page, 'Trips'), 'Deleted notes');
+      const list = page.getByTestId('deleted-notes');
+      await expect(list.locator('.history-commit-item')).toHaveCount(1);
+      await expect(list).toContainText('the packing list');
+      if (!after) { await page.keyboard.press('Escape'); await expect(list).toHaveCount(0); }
+    }
+    await page.getByRole('button', { name: 'Restore this note' }).click();
+    await expect(page.locator('.toolbar-path')).toContainText('Plan.md');
+    await expect(page.getByTestId('deleted-notes')).toHaveCount(0);
+    expect(disk('Trips/Plan.md')).toContain('the packing list');
+  });
+
+  test('bringing a note back never writes over one that took its name', async ({ page }) => {
+    write('Trips/Plan.md', 'the old plan\n');
+    write('Trips/Other.md', 'other\n');
+    await sync(page);
+    rmSync(join(root, 'Trips/Plan.md'));
+    await open(page, 'Trips/Other.md');
+    await menu(page, row(page, 'Trips'), 'Deleted notes');
+    await expect(page.getByTestId('deleted-notes')).toContainText('the old plan');
+    write('Trips/Plan.md', 'the new plan\n');
+    await page.getByRole('button', { name: 'Restore this note' }).click();
+    await expect(page.getByTestId('deleted-notes').getByRole('alert')).toContainText('already exists here');
+    expect(disk('Trips/Plan.md')).toBe('the new plan\n');
+  });
+
+  test('deleting text that is in no version yet says so and offers a copy', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    write('Plan.md', 'first\n');
+    await sync(page);
+    await open(page, 'Plan.md');
+    await type(page, 'typed just now');
+    await menu(page, row(page, 'Plan.md'), /^Delete$/);
+    await expect(confirm(page)).toContainText('that text will be gone for good');
+    await confirm(page).getByRole('button', { name: 'Copy current text' }).click();
+    await expect(confirm(page)).toContainText('Copied.');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('typed just now');
+    // A sync ran while the question was open: it is asked again, truthfully.
+    await sync(page);
+    await confirm(page).getByRole('button', { name: 'Delete for good' }).click();
+    await expect(confirm(page)).toContainText('This changed a moment ago');
+    await expect(confirm(page)).toContainText('You can bring it back');
+    expect(disk('Plan.md')).toContain('typed just now');
+    await confirm(page).getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect(confirm(page)).toHaveCount(0);
+    expect(disk('Plan.md')).toBeNull();
+  });
+
+  test('deleting a folder counts its notes, and leaves a folder with a longer name open', async ({ page }) => {
+    for (const n of ['Trip/a.md', 'Trip/Old/b.md', 'Trip/c.md', 'Trips/open.md']) write(n, `${n}\n`);
+    await sync(page);
+    write('Trip/c.md', 'newer\n');
+    await open(page, 'Trips/open.md');
+    await menu(page, page.locator('.tree-row').filter({ hasText: /^\W*Trip\W*$/ }).first(), 'Delete folder');
+    await expect(confirm(page)).toContainText('3 notes');
+    await expect(confirm(page)).toContainText('1 file has text that is not in the version history yet');
+    await expect(confirm(page)).toContainText('c.md');
+    await confirm(page).getByRole('button', { name: 'Delete for good' }).click();
+    await expect(confirm(page)).toHaveCount(0);
+    expect(existsSync(join(root, 'Trip'))).toBe(false);
+    await expect(page.locator('.toolbar-path')).toContainText('open.md');
+  });
+
+  test('the delete question and the deleted list fit a phone', async ({ page }) => {
+    write('Plan.md', 'a line\n'.repeat(80));
+    write('Other.md', 'other\n');
+    await sync(page);
+    await open(page, 'Other.md');
+    rmSync(join(root, 'Plan.md'));
+    await page.setViewportSize(PHONE);
+    await page.reload();
+    await page.locator('.toolbar-hamburger').click();
+    await menu(page, row(page, 'Other.md'), /^Delete$/);
+    for (const name of ['Delete', 'Cancel', 'Close']) await expect(confirm(page).getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Escape');
+    await menu(page, row(page, 'root'), 'Deleted notes');
+    await expect(page.getByTestId('deleted-notes')).toContainText('Plan.md');
+    for (const name of ['Restore this note', 'Close']) await expect(page.getByTestId('deleted-notes').getByRole('button', { name, exact: true }).last()).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Escape');
+  });
+});
+
+test('without version history, deleting says it cannot be brought back', async ({ page }) => {
+  test.skip(existsSync(join(NOTES_DIR, NS, '.git')), 'this workspace has history');
+  await folder(page, { 'Gone.md': 'text\n' });
+  await menu(page, row(page, 'Gone.md'), /^Delete$/);
+  const dialog = page.getByTestId('confirm-dialog');
+  await expect(dialog).toContainText('no version history, so it cannot be brought back');
+  await dialog.getByRole('button', { name: 'Delete for good' }).click();
+  await expect(row(page, 'Gone.md')).toHaveCount(0);
+  await menu(page, row(page, dir), 'Deleted notes');
+  await expect(page.getByTestId('deleted-notes').getByRole('alert')).toContainText('no version history');
   await page.keyboard.press('Escape');
 });

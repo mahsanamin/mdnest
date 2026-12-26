@@ -393,6 +393,25 @@ export async function getNoteHistory(ns, path) {
   return res.json();
 }
 
+// Notes deleted recently that the history still has, newest first:
+// [{path, ref, unix_ts}] (unix_ts 0: the deletion is not synced yet). null
+// where the workspace has no history.
+export async function getDeletedNotes(ns) {
+  const res = await request(`/note/deleted?ns=${encodeURIComponent(ns)}`);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error('Failed to load deleted notes');
+  return (await res.json()).notes;
+}
+
+// Files at a path (usually a folder) whose text is in no commit yet:
+// {count, paths}, with the first names only. null where there is no history.
+export async function getUnsaved(ns, path) {
+  const res = await request(`/note/unsaved?ns=${encodeURIComponent(ns)}&path=${encodeURIComponent(path)}`);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error('Failed to check the version history');
+  return res.json();
+}
+
 // Fetch a file's content at a specific commit SHA.
 // ref must be a hex string (commit SHA); branch names are rejected by
 // the backend.
