@@ -223,11 +223,11 @@ test('deleting a chat from the file tree gives the chat warning', async ({ page 
     await page.goto('/');
     const row = page.locator('.sidebar .tree-row', { hasText: chat }).first();
     await row.click({ button: 'right' });
-    let message = '';
-    page.once('dialog', (d) => { message = d.message(); d.dismiss(); });
     await page.locator('.context-menu-item', { hasText: /^Delete$/ }).click();
-    await expect.poll(() => message).toContain('for everyone');
-    expect(message).toContain('agents waiting in it are told it is gone');
+    const dialog = page.getByTestId('confirm-dialog');
+    await expect(dialog).toContainText('for everyone?');
+    await expect(dialog).toContainText('agents waiting in it are told it is gone');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
     expect((await api(page, 'GET', `/api/note?ns=${NS}&path=${encodeURIComponent(chat)}`)).status).toBe(200);
   } finally {
     await cleanup(page, plain, chat);

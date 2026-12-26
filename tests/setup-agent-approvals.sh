@@ -85,10 +85,10 @@ fi
 rm -rf "$sb"
 
 # 5) The backend reads the name setup.sh writes, and it is documented.
-if grep -q "\"$KEY\"" "$REPO_ROOT/backend/main.go"; then
+if grep -q "\"$KEY\"" "$REPO_ROOT/backend/handlers/feature_switches.go"; then
   ok "the backend reads $KEY"
 else
-  bad "the backend reads $KEY" "no env(\"$KEY\") in backend/main.go"
+  bad "the backend reads $KEY" "no \"$KEY\" in backend/handlers/feature_switches.go"
 fi
 if grep -q "$KEY" "$REPO_ROOT/mdnest.conf.sample"; then
   ok "$KEY is documented in mdnest.conf.sample"

@@ -3,6 +3,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FEATURES, GROUPS, featureRows, enablePrompt } from '../features.js';
+import { LIVE_FEATURES } from '../featureFlags.js';
 import { whatsNewPageUrl } from '../whatsNew.js';
 
 const DOCS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../../../docs');
@@ -114,7 +115,7 @@ describe('Features screen list', () => {
     expect(ok.collab.needsText).toBe('');
   });
 
-  it('gives an off feature a prompt that names its setting, and an on feature none', () => {
+  it('gives an off feature without a switch a prompt that names its setting', () => {
     const rows = featureRows({ authMode: 'single', chat: true });
     for (const r of rows) {
       if (r.state === 'on' || !r.enable) {
@@ -126,7 +127,38 @@ describe('Features screen list', () => {
       expect(r.prompt).toContain(r.url);
       expect(r.prompt).not.toMatch(/[<>]/); // pastes cleanly
     }
-    expect(enablePrompt(FEATURES.find((f) => f.id === 'task-board'))).toContain('ENABLE_TASK_BOARD=true');
+    expect(enablePrompt(FEATURES.find((f) => f.id === 'pages'))).toContain('ENABLE_PAGES=true');
+  });
+
+  it('puts the features with a switch first and the always-on list last', () => {
+    expect(GROUPS[0].id).toBe('switch');
+    expect(GROUPS.at(-1).id).toBe('core');
+    const live = FEATURES.filter((f) => f.group === 'switch');
+    expect(live.map((f) => f.key).sort()).toEqual([...LIVE_FEATURES].sort());
+    for (const f of FEATURES.filter((x) => x.group !== 'switch')) expect(f.key, f.id).toBeUndefined();
+    // A switch beats mdnest.conf, so a row with one must not send people there.
+    for (const f of live) expect(f.enable, f.id).toBeUndefined();
+  });
+
+  it('says before a feature goes off what everyone loses and that the data is kept', () => {
+    for (const f of FEATURES.filter((x) => x.group === 'switch')) {
+      const text = f.offText({}, 0);
+      expect(text, f.id).toMatch(/on this server/);
+      expect(text, f.id).toMatch(/kept|stay/);
+    }
+    const chat = FEATURES.find((f) => f.id === 'chat');
+    expect(chat.offText({ notesFirst: true })).toMatch(/Notes First goes off with it/);
+    expect(chat.offText({})).not.toMatch(/Notes First/);
+    const approvals = FEATURES.find((f) => f.id === 'approvals');
+    expect(approvals.offText({}, 0)).toMatch(/No requests are waiting/);
+    expect(approvals.offText({}, 1)).toMatch(/1 request is waiting now and will be dropped/);
+    expect(approvals.offText({}, 3)).toMatch(/3 requests are waiting now and will be dropped/);
+  });
+
+  it('says why the others need a restart', () => {
+    for (const id of ['agents', 'collab', 'pages', 'mcp']) {
+      expect(featureRows({}).find((r) => r.id === id).restartText, id).toMatch(/^Set in the config file, needs a restart\. \S/);
+    }
   });
 
   it('links to What\'s new on every version', () => {
