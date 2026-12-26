@@ -8,6 +8,7 @@ import { changePassword, listTokens, createToken, revokeToken, restartServer, re
 import { SyncState, RepoFields, repoPayload } from './AdminGit.jsx';
 import { settingsSections, pickSection, stepSection } from '../settingsSections.js';
 import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
+import { passwordProblem } from '../passwordRule.js';
 
 // Derive server URL from current browser location
 function getServerUrl() {
@@ -617,7 +618,7 @@ function PasswordTab() {
     if (!currentPassword) { setError('Current password is required'); return; }
     if (!newPassword) { setError('New password is required'); return; }
     if (newPassword !== confirmPassword) { setError('New passwords do not match'); return; }
-    if (newPassword.length < 6) { setError('New password must be at least 6 characters'); return; }
+    if (passwordProblem(newPassword)) { setError(passwordProblem(newPassword)); return; }
 
     setLoading(true);
     try {

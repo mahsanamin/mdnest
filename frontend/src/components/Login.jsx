@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { login, verifyTOTP, setupTOTPWithTemp, forcedPasswordChange } from '../api.js';
+import { passwordProblem } from '../passwordRule.js';
 
 // Auto-focus hook — works reliably across step transitions
 function useAutoFocus(deps) {
@@ -107,8 +108,8 @@ function Login({ onLogin, serverAlias }) {
       setError('Passwords do not match');
       return;
     }
-    if (newPassword.length < 6) {
-      setError('Password must be at least 6 characters');
+    if (passwordProblem(newPassword)) {
+      setError(passwordProblem(newPassword));
       return;
     }
     setLoading(true);

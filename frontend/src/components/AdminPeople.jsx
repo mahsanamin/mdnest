@@ -26,6 +26,7 @@ import PathPicker from './PathPicker.jsx';
 import { GitBackup, AddNamespace, GitConnections, SyncState } from './AdminGit.jsx';
 import { buildDirectory, name, pathLabel, viaLabel, accessSummary, matchesPerson, pickerChoices, pickerLabel, personalBackupOf } from '../adminDirectory.js';
 import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
+import { passwordProblem } from '../passwordRule.js';
 
 // People and Namespaces: the two ways an admin looks at access. Both read the
 // same directory (users, their grants, groups, namespace admins), so a change
@@ -373,7 +374,7 @@ function AddAccessRow({ namespaces, grantMaxDepth, onAdd, label, lockedNs, subje
 // Add a person. Nothing beyond the account itself is required from a
 // super-admin: groups and namespace access are both optional, so a team run
 // entirely through groups never has to pick a namespace here.
-function InviteForm({ isSuperAdmin, namespaces, groups, isFederated, grantMaxDepth, onDone }) {
+export function InviteForm({ isSuperAdmin, namespaces, groups, isFederated, grantMaxDepth, onDone }) {
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -389,6 +390,7 @@ function InviteForm({ isSuperAdmin, namespaces, groups, isFederated, grantMaxDep
   const submit = async (e) => {
     e.preventDefault();
     setError('');
+    if (!isFederated && passwordProblem(password)) { setError(passwordProblem(password)); return; }
     setBusy(true);
     try {
       const role = superAdmin ? 'superadmin' : (makeAdmin && ns ? 'admin' : 'collaborator');
@@ -513,7 +515,7 @@ export function ResetPasswordModal({ user, onClose, onDone }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
-    if (pw.length < 8) { setError('Password must be at least 8 characters.'); return; }
+    if (passwordProblem(pw)) { setError(passwordProblem(pw)); return; }
     if (pw !== pw2) { setError('Passwords do not match.'); return; }
     setLoading(true);
     try { await adminResetPassword(user.id, pw); onDone(); } catch (err) { setError(err.message); } finally { setLoading(false); }
