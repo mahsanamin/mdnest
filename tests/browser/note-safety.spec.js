@@ -182,6 +182,11 @@ test.describe('with version history', () => {
     }, { timeout: 15_000 }).toBe(synced);
   };
   const write = (name, text) => { mkdirSync(dirname(join(root, name)), { recursive: true }); writeFileSync(join(root, name), text); };
+  // Deleted by the backend, as the app does it. A file deleted here on a Mac
+  // stays "there" for the Deleted notes list for up to a second.
+  const remove = async (page, name) => {
+    expect((await api(page, 'DELETE', `/api/note?ns=${ns}&path=${encodeURIComponent(name)}`)).status).toBe(200);
+  };
   const disk = (name) => (existsSync(join(root, name)) ? readFileSync(join(root, name), 'utf8') : null);
   const versions = (name) => git('log', '-p', '--format=', '--', name).toString();
   const confirm = (page) => page.getByTestId('confirm-dialog');
@@ -245,7 +250,7 @@ test.describe('with version history', () => {
     write('Trips/Plan.md', 'the old plan\n');
     write('Trips/Other.md', 'other\n');
     await sync(page);
-    rmSync(join(root, 'Trips/Plan.md'));
+    await remove(page, 'Trips/Plan.md');
     await open(page, 'Trips/Other.md');
     await menu(page, row(page, 'Trips'), 'Deleted notes');
     await expect(page.getByTestId('deleted-notes')).toContainText('the old plan');
@@ -362,7 +367,7 @@ test.describe('with version history', () => {
     write('Other.md', 'other\n');
     await sync(page);
     await open(page, 'Other.md');
-    rmSync(join(root, 'Plan.md'));
+    await remove(page, 'Plan.md');
     await page.setViewportSize(PHONE);
     await page.reload();
     await page.locator('.toolbar-hamburger').click();
