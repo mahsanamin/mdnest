@@ -996,7 +996,7 @@ function ColorPicker({ name, colors, shared, onChoose, onClose }) {
   </dialog>;
 }
 
-function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notesFirst, roomControls, isMobile, quote, onClearQuote, chat, account, serverAlias, agentsEnabled, onOpenNote, onOpenChat, onBack, onActivity, onDialog, onGone, onUnavailable, action }) {
+function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, canSwitchChat, notesFirst, roomControls, isMobile, quote, onClearQuote, chat, account, serverAlias, agentsEnabled, onOpenNote, onOpenChat, onBack, onActivity, onDialog, onGone, onUnavailable, action }) {
   const [agentUI, setAgentUI] = useState(null);
   const [globalAgents, setGlobalAgents] = useState([]);
   const [agentCalls, setAgentCalls] = useState([]);
@@ -1681,7 +1681,7 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
             if (editing.fromComposer && draft === editing.text) setDraft('');
             posted();
           }} onOpenNote={onOpenNote} />
-        : <RoomComposer mentionNames={mentionNames} sessions={agents} workspaceAgents={globalAgents}
+        : <RoomComposer onOpenDen={onOpenDen} mentionNames={mentionNames} sessions={agents} workspaceAgents={globalAgents}
           chat={{ ...chat, title: doc.title }} agentsEnabled={agentsEnabled}
           draft={draft} setDraft={setDraft} onPosted={posted} onEdit={text => edit({ text, fromComposer: true })} />
       ) : (<>
@@ -2050,6 +2050,7 @@ function ChatWorkspace({ listRefresh, currentNote, restoreWork, workSnapshot, ca
           onUnavailable={docked || roomOnly ? () => onSelectChat(null) : null}
           currentNote={currentNote} restoreWork={restoreWork} workSnapshot={workSnapshot}
           canSwitchChat={canSwitchChat} action={roomAction} roomControls={roomControls}
+          onOpenDen={onOpenAgents || null}
           onActivity={roomControls?.refreshChatList || refresh}
           onDialog={(kind, extra) => {
             if (kind === 'delete' && !onDeleteChat) return;

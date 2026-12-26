@@ -101,3 +101,33 @@ test('A draft is called a chat draft and says what it is for (T-086)', async ({ 
     await c.remove();
   }
 });
+
+test('Ask agent with no agents says where one comes from (T-085)', async ({ page }) => {
+  const { config, headers } = await signIn(page);
+  test.skip(!config.agents?.enabled, 'Requires Agent Den');
+  const c = await makeChat(page, headers, 'Ask');
+  let canManage = true;
+  await page.route('**/api/agents/guide?*', route => route.fulfill({ json: { agents: [] } }));
+  await page.route('**/api/agents?*', route => route.fulfill({ json: { agents: [], canManage } }));
+  try {
+    await page.goto(`/?notesFirst=1#!chats/${ns}/${c.path}`);
+    await expect(page.locator('.chat-room-title h2')).toHaveText(c.title, { timeout: 20_000 });
+    const hint = page.locator('.nf-guide-empty');
+
+    // Someone who may create agents gets a way to Agent Den.
+    await page.getByTestId('nf-ask').click();
+    await expect(hint).toContainText('No workspace agents are available');
+    await hint.getByRole('button', { name: 'Agent Den' }).click();
+    await expect(page.locator('.den-intro')).toBeVisible({ timeout: 10_000 });
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.den-intro')).toHaveCount(0);
+
+    // Everyone else is told to ask an admin.
+    canManage = false;
+    await page.getByTestId('nf-ask').click();
+    await expect(hint).toContainText('Ask a workspace admin');
+    await expect(hint.getByRole('button')).toHaveCount(0);
+  } finally {
+    await c.remove();
+  }
+});

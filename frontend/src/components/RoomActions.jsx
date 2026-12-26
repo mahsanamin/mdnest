@@ -110,12 +110,16 @@ function SourcePicker({ chat, paths, setPaths, tree, limit = 16 }) {
 }
 
 // Only the room-authorized catalogue can turn a mention into a model call.
-function GuideMenu({ chat, onPick, onClose, input }) {
+function GuideMenu({ chat, onPick, onClose, input, onOpenDen }) {
   const result = useLoad(() => post(chat, {}), [chat.ns, chat.path]);
   const [index, setIndex] = useState(0);
   const options = result.data?.agents || [];
   const active = options[index] || options[0];
   const menu = useRef(null);
+  // With no agent to offer, say where one comes from: Agent Den for people
+  // who may create one there, an admin for everyone else.
+  const empty = !!result.data && !options.length;
+  const den = useLoad(() => (empty && onOpenDen ? request(`/agents?ns=${encodeURIComponent(chat.ns)}`, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)) : Promise.resolve(null)), [empty, chat.ns]);
   useEffect(() => {
     menu.current?.querySelector('[aria-selected=true]')?.scrollIntoView?.({ block: 'nearest' });
   }, [active]);
@@ -137,7 +141,11 @@ function GuideMenu({ chat, onPick, onClose, input }) {
   return <div className="nf-mentions">
     <header><strong>Workspace agents</strong><button type="button" className="chat-btn" onClick={onClose}>Cancel</button></header>
     <LoadStatus result={result} />
-    {result.data && !options.length && <span>No workspace agents are available in this chat.</span>}
+    {empty && <span className="nf-guide-empty">No workspace agents are available in this chat.{' '}
+      {den.data?.canManage
+        ? <>Create one in <button type="button" className="chat-link-btn" onClick={() => { onClose(); onOpenDen(); }}>Agent Den</button>.</>
+        : den.data || !onOpenDen ? 'Ask a workspace admin to create one in Agent Den.' : null}
+    </span>}
     <div role="listbox" id="nf-guides" aria-label="Workspace agents" ref={menu}>
       {options.map(a => <button type="button" role="option" aria-selected={active === a} key={a.id} onClick={() => onPick(a)}>
         <AgentDenIcon /><span><b>@{a.name}</b><small>{a.scope} · {a.runner} · Read only</small></span>
@@ -161,7 +169,7 @@ export function NoteIcon() {
   </svg>;
 }
 
-export function RoomComposer({ chat, agentsEnabled, mentionNames = [], sessions = {}, workspaceAgents = [], draft, setDraft, onPosted, onEdit }) {
+export function RoomComposer({ chat, onOpenDen, agentsEnabled, mentionNames = [], sessions = {}, workspaceAgents = [], draft, setDraft, onPosted, onEdit }) {
   const [guideOpen, setGuideOpen] = useState(false);
   const [selected, select] = useState(null);
   const [paths, setPaths] = useState([]);
@@ -218,7 +226,7 @@ export function RoomComposer({ chat, agentsEnabled, mentionNames = [], sessions 
       onPosted();
     });
   return <fieldset className="nf-card nf-composer" disabled={busy}>
-    {guideOpen && <GuideMenu chat={chat} input={input} onPick={pick} onClose={cancel} />}
+    {guideOpen && <GuideMenu chat={chat} input={input} onPick={pick} onClose={cancel} onOpenDen={onOpenDen} />}
     {selected && <GuideSources {...{ chat, paths, setPaths, selected }} />}
     {active && <div className="chat-suggest" ref={list} role="listbox" id="nf-names" aria-label="Mention someone">
       {names.map((name, i) => {
