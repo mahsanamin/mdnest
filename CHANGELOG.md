@@ -23,6 +23,14 @@ All notable changes to mdnest are documented here.
 
 ### Fixed
 
+- **git-sync could erase a version that History had already shown** *(optional
+  git-sync service)*. While the push to the remote was failing, each sync
+  rewrote the last sync commit instead of adding one. If you restored an older
+  version of a note in that time, the text you had restored over was gone from
+  the history. Every sync now adds its own commit. An install gets this when
+  you update and restart the git-sync service; text already lost this way does
+  not come back.
+
 - **The chat forgot it was beside the note** *(Notes First, optional
   preview)*. Choosing "Beside note" or "Expand chat" is now kept in the browser
   and used every time a chat opens, also after a workspace switch or in a new
