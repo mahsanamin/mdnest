@@ -179,3 +179,21 @@ test('a file can be dragged out of a folder back to the root', async ({ page }) 
   expect((f?.children || []).map((c) => c.name), 'file is still in the folder')
     .not.toContain(note);
 });
+
+test('a new folder made inside a closed folder shows up', async ({ page }) => {
+  await login(page);
+  const folder = `closed-${Date.now()}`;
+  await create(page, '+ Folder', folder);
+  const row = page.locator(`.tree-row[data-path="${folder}"]`);
+  await expect(row).toBeVisible();
+  // Aim at the folder, and leave it closed.
+  await row.click();
+  const inner = page.locator(`.tree-row[data-path="${folder}/Ideas"]`);
+  await create(page, '+ Folder', 'Ideas');
+  await expect(inner).toBeVisible();
+  await row.click();
+  await expect(inner).toHaveCount(0);
+  await create(page, '+ Folder', 'Later');
+  await expect(page.locator(`.tree-row[data-path="${folder}/Later"]`)).toBeVisible();
+  made = [folder];
+});

@@ -2814,10 +2814,11 @@ function App() {
     try {
       await createFolder(selectedNs, path);
       await refreshTree(undefined, { broadcast: true });
+      revealInTree(path); // a closed parent folder would hide what was just made
     } catch (e) {
       alert('Failed to create folder: ' + e.message);
     }
-  }, [selectedNs, getTargetDir, refreshTree]);
+  }, [selectedNs, getTargetDir, refreshTree, revealInTree]);
 
   useEffect(() => {
     if (!notice || (notice.kind !== 'ok' && notice.kind !== 'info') || notice.action) return undefined;
