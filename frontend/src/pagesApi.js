@@ -2,7 +2,7 @@
 // chunks (components/Pages.jsx, pagesDrop.js), never by the main bundle, so an
 // install with pages off downloads none of this. Calls go through api.js's
 // request(), with its JWT and 401 handling.
-import { request, getToken, clearToken } from './api.js';
+import { request, getToken, signInEnded } from './api.js';
 
 const BASE = '/api';
 
@@ -76,8 +76,7 @@ export function publishPage(ns, path, body, contentType, onProgress) {
       let data = {};
       try { data = JSON.parse(xhr.responseText); } catch { /* not JSON */ }
       if (xhr.status === 401) {
-        clearToken();
-        window.location.reload();
+        signInEnded(xhr.responseText);
         reject(new Error('Unauthorized'));
       } else if (xhr.status >= 200 && xhr.status < 300) {
         resolve(data);

@@ -9,7 +9,7 @@ import { setToken } from '../api.js';
 // here, so a casual visitor never sees it. The whole feature is gated
 // at build/deploy time by the env var; without it the route 404s and
 // the frontend never renders this component.
-export default function LoginDev({ onLogin }) {
+export default function LoginDev({ onLogin, notice }) {
   const [email, setEmail] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -44,6 +44,7 @@ export default function LoginDev({ onLogin }) {
     <div className="login-screen">
       <div className="login-box">
         <h1>mdnest</h1>
+        {notice && <div className="login-notice" role="status">{notice}</div>}
         <div className="dev-login-warning">
           <strong>Dev login backdoor</strong>
           <div>

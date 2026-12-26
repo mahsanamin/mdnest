@@ -73,6 +73,11 @@ export class UnsavedNotes {
     this.onChange();
   }
 
+  // Notes put aside before the page went away (signInEnd.js).
+  restore(notes) {
+    for (const n of notes) this.notes.set(`${n.ns}\n${n.path}`, { ...n, room: false, failed: true, stuck: n.stuck || null });
+  }
+
   // `sent` is on the server now, as part of `saved`.
   settle(ns, path, sent, saved, etag) {
     const note = this.get(ns, path);
@@ -119,8 +124,10 @@ export class UnsavedNotes {
     if (!note) return;
     note.failed = true;
     note.room = false; // the room may not have got it either
-    if (e?.status === 409 || e?.status === 401 || canRetry(e)) this.schedule();
-    else note.stuck = e.status;
+    // 401: the sign-in ended, and the text goes on after the next one
+    // (signInEnd.js).
+    if (e?.status === 409 || canRetry(e)) this.schedule();
+    else if (e.status !== 401) note.stuck = e.status;
     this.onChange();
   }
 

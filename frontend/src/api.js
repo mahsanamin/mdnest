@@ -1,3 +1,5 @@
+import { markExpired } from './signInEnd.js';
+
 const BASE = '/api';
 
 function getToken() {
@@ -10,6 +12,23 @@ function setToken(token) {
 
 function clearToken() {
   localStorage.removeItem('mdnest_token');
+}
+
+// The server no longer accepts this sign-in. Once per page, however many
+// requests are refused at the same time. App's hook puts unsaved text aside
+// first; when it returns false (it could not), the page stays as it is.
+let ended = false;
+let beforeEnd = null;
+export function onSignInEnd(fn) { beforeEnd = fn; }
+export function signInEnded(why = '') {
+  if (ended) return;
+  ended = true;
+  // A wrong password or code (changing the password, two-factor settings)
+  // also answers 401. That is not an expired sign-in, so it is not called one.
+  if (getToken() && !/incorrect|invalid code/i.test(why)) markExpired();
+  if (beforeEnd && beforeEnd() === false) return;
+  clearToken();
+  window.location.reload();
 }
 
 class PermissionError extends Error {
@@ -31,8 +50,7 @@ export async function request(path, options = {}) {
   }
   const res = await fetch(`${BASE}${path}`, { ...options, headers });
   if (res.status === 401) {
-    clearToken();
-    window.location.reload();
+    signInEnded(await res.text().catch(() => ''));
     const err = new Error('Unauthorized');
     err.status = 401;
     throw err;

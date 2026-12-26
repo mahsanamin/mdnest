@@ -108,6 +108,7 @@ import {
   getNote,
   listComments,
   saveNote,
+  onSignInEnd,
   saveNoteOnLeave,
   getTree,
   getNamespaces,
@@ -142,6 +143,7 @@ import {
   isTheme,
 } from './theme.js';
 import { UnsavedNotes, stuckReason } from './unsaved.js';
+import { accountOf, forgetText, keepText, signInNotice, takeText } from './signInEnd.js';
 import './App.css';
 
 // Top-level logout. In Firebase mode we also clear the local Google session
@@ -152,6 +154,7 @@ import './App.css';
 let signingOut = false;
 function logout() {
   signingOut = true;
+  forgetText();
   try { sessionStorage.removeItem('mdnest_room_reload'); } catch { /* private window */ }
   signOutFirebase().finally(apiLogout);
 }
@@ -257,6 +260,12 @@ const PICK_NOTE_NOTICE = 'Pick a note from Files to open it beside this chat.';
 function App() {
   const [ssoError, setSsoError] = useState(() => consumeSSOHashOnLoad());
   const [authenticated, setAuthenticated] = useState(!!getToken());
+  // Whose page this is. Read once: another tab can sign out, or sign someone
+  // else in, while this page still holds this person's text.
+  const [account] = useState(() => accountOf(getToken()));
+  // The sign-in ended and the browser would not put the unsaved text aside:
+  // the page stays, so that the text can be copied.
+  const [signInOver, setSignInOver] = useState(false);
   const [namespaces, setNamespaces] = useState([]);
   // False until the namespace list has answered once: before that, an empty
   // list means "not loaded yet", not "there are none", so the no-namespaces
@@ -331,7 +340,8 @@ function App() {
   // further down, once what they use exists.
   const unsavedHooks = useRef({});
   const [, unsavedChanged] = useReducer((n) => n + 1, 0);
-  const [unsaved] = useState(() => new UnsavedNotes({
+  const [unsaved] = useState(() => {
+    const list = new UnsavedNotes({
     saveNote,
     getNote,
     loadMerge: () => loadWithRetry(() => import('./sharedText.js')).then((m) => m.mergeThreeWay),
@@ -340,7 +350,10 @@ function App() {
     savesDone: () => saveChainRef.current,
     onChange: unsavedChanged,
     onConflict: (note) => unsavedHooks.current.onConflict(note),
-  }));
+    });
+    if (authenticated) list.restore(takeText(account));
+    return list;
+  });
   // The shared room's own report that this tab's typing is not in the file.
   const [roomUnsaved, setRoomUnsaved] = useState(false);
   const flushPendingSave = useCallback(async () => {
@@ -2765,8 +2778,9 @@ function App() {
     };
     // Closing or reloading with text that is not in the file: save it now,
     // and ask. When the person stays, it was saved or is being retried.
+    let kept = false;
     const beforeUnload = (e) => {
-      if (signingOut || !anyUnsaved()) return;
+      if (signingOut || kept || !anyUnsaved()) return;
       flushPendingSave().catch(() => {});
       e.preventDefault();
       e.returnValue = '';
@@ -2774,19 +2788,37 @@ function App() {
     // Some browsers (on phones) never ask, so also try to save on the way
     // out. A shared note's saver does this itself.
     const pageHide = () => {
-      if (signingOut) return;
-      if (editorFlushRef.current) editorFlushRef.current();
+      // The sign-in form reloads too, with the text waiting to be taken.
+      if (signingOut || !authenticated) return;
+      keepText(account, everything());
       for (const n of unsaved.all()) if (!n.stuck) saveNoteOnLeave(n.ns, n.path, n.text, n.etag);
     };
+    // Everything not saved, also what is only in a shared note's room here.
+    const everything = () => {
+      if (editorFlushRef.current) editorFlushRef.current();
+      const s = sharedRef.current;
+      const work = s?.unsavedWork();
+      return work ? [...unsaved.all(), { ns: s.ns, path: s.path, ...work }] : unsaved.all();
+    };
+    onSignInEnd(() => {
+      kept = keepText(account, everything());
+      if (!kept) setSignInOver(true);
+      return kept;
+    });
+    // Back from the browser's page cache: the text is on screen again.
+    const pageShow = (e) => { if (e.persisted) forgetText(); };
+    window.addEventListener('pageshow', pageShow);
     window.addEventListener('online', online);
     window.addEventListener('beforeunload', beforeUnload);
     window.addEventListener('pagehide', pageHide);
     return () => {
+      onSignInEnd(null);
+      window.removeEventListener('pageshow', pageShow);
       window.removeEventListener('online', online);
       window.removeEventListener('beforeunload', beforeUnload);
       window.removeEventListener('pagehide', pageHide);
     };
-  }, [unsaved, flushPendingSave]);
+  }, [unsaved, flushPendingSave, account, authenticated]);
   const handleLogout = useCallback(async () => {
     // Not longer than a moment: with no network the answer is known at once.
     await Promise.race([flushPendingSave().catch(() => {}), new Promise((r) => setTimeout(r, 3000))]);
@@ -3455,6 +3487,7 @@ function App() {
   const openLinkedNoteStable = useCallback((...args) => openLinkedNoteRef.current?.(...args), []);
 
   if (!authenticated) {
+    const notice = signInNotice();
     // Render the Firebase flow only once the backend config has loaded so
     // we know which login component to mount. While appConfig is still
     // null, show a minimal splash to avoid flashing the wrong form.
@@ -3465,16 +3498,16 @@ function App() {
     // default flow below is unchanged (still strict SSO).
     const params = new URLSearchParams(window.location.search);
     if (params.get('login') === 'dev' && appConfig.devLoginEnabled) {
-      return <LoginDev onLogin={() => window.location.reload()} />;
+      return <LoginDev onLogin={() => window.location.reload()} notice={notice} />;
     }
 
     if (appConfig.userProvider === 'firebase') {
-      return <LoginFirebase onLogin={() => window.location.reload()} />;
+      return <LoginFirebase onLogin={() => window.location.reload()} notice={notice} />;
     }
     if (appConfig.userProvider === 'sso') {
-      return <LoginSSO providerLabel={appConfig.ssoProvider} errorCode={ssoError} />;
+      return <LoginSSO providerLabel={appConfig.ssoProvider} errorCode={ssoError} notice={notice} />;
     }
-    return <Login onLogin={() => window.location.reload()} serverAlias={appConfig.serverAlias} />;
+    return <Login onLogin={() => window.location.reload()} serverAlias={appConfig.serverAlias} notice={notice} />;
   }
 
   if (showAdminPanel && isAdmin && isMulti) {
@@ -3490,6 +3523,13 @@ function App() {
   }
 
   const unsavedView = unsaved.view(selectedNs, currentPath, roomUnsaved);
+  // Every note that is not saved, for the one Copy text button.
+  const unsavedText = () => {
+    const s = sharedRef.current;
+    const work = s?.unsavedWork();
+    const notes = work ? [...unsaved.all(), { path: s.path, text: work.text }] : unsaved.all();
+    return notes.length === 1 ? notes[0].text : notes.map((n) => `${n.path}\n\n${n.text}`).join('\n\n');
+  };
   const copyUnsaved = (text) => setNotice(copyPlainText(text)
     ? { kind: 'ok', text: 'Your text is on the clipboard.' }
     : { kind: 'error', text: 'The browser blocked the clipboard.' });
@@ -3757,7 +3797,7 @@ function App() {
             }
           }}
           onRefresh={handleRefresh}
-          saveStatus={unsavedView.label}
+          saveStatus={signInOver ? 'Not saved' : unsavedView.label}
           commentCount={commentsEnabled ? comments.filter(c => !c.parentId && !c.resolved).length : 0}
           panelButtons={panelButtons}
           onOpenAgents={appConfig?.agents?.enabled && selectedNs ? openAgents : null}
@@ -3794,6 +3834,13 @@ function App() {
             >
               {refreshing ? 'Refreshing…' : 'Refresh Now'}
             </button>
+          </div>
+        )}
+        {signInOver && (
+          <div className="conflict-banner" role="alert" data-testid="signin-over-banner">
+            Your sign-in has expired, and this browser could not keep your unsaved text. Copy it before you sign in again.
+            <button onClick={() => copyUnsaved(unsavedText())}>Copy text</button>
+            <button onClick={() => { apiLogout(); }}>Sign in</button>
           </div>
         )}
         {unsavedView.stuck && (

@@ -10,7 +10,7 @@ function useAutoFocus(deps) {
   return ref;
 }
 
-function Login({ onLogin, serverAlias }) {
+function Login({ onLogin, serverAlias, notice }) {
   const [step, setStep] = useState('login'); // login, change_password, totp, totp_setup
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -155,6 +155,7 @@ function Login({ onLogin, serverAlias }) {
           id={`mdnest-login${formSuffix}`}
         >
           <h1>mdnest</h1>
+          {notice && <div className="login-notice" role="status">{notice}</div>}
           {error && <div className="login-error">{error}</div>}
           {serverAlias && (
             <input type="hidden" name="server" value={serverAlias} readOnly />
@@ -166,7 +167,9 @@ function Login({ onLogin, serverAlias }) {
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             autoComplete="username"
-            autoFocus
+            // Not after an expired sign-in: the person may still be typing in
+            // the note, and those keys would land in this field.
+            autoFocus={!notice}
           />
           <input
             type="password"
