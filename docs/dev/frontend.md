@@ -57,13 +57,16 @@ layout (Notes First off) does not use any of this.
 3. A chat picked from the list opens where the choice says. Discussing a
    passage is the one exception: the chat sits beside the passage for that
    once, and the choice is not changed.
-4. Each workspace remembers its last chat, per signed-in account
-   (`mdnest_last_chat:` plus the account and the workspace). After a workspace
-   switch with a chat open, the new workspace's last chat opens in the same
-   place. If there is none, or it was deleted, or this account can no longer
-   read it, nothing opens and no error shows, and the next chat picked opens
-   where the choice says. A chat is never offered to another account on the
-   same browser.
+4. Each workspace comes back the way you left it. If a chat was open there
+   when you left, its last chat opens again in the same place when you come
+   back, whatever you looked at in between; if no chat was open, none opens.
+   A workspace you never left before follows the one you are leaving: with a
+   chat open, its last chat opens. The last chat and whether a chat was open
+   are kept per signed-in account (`mdnest_last_chat:` and
+   `mdnest_chat_open:` plus the account and the workspace). A last chat that
+   was deleted, or that this account can no longer read, opens nothing and
+   shows no error, and the next chat picked opens where the choice says. A
+   chat is never offered to another account on the same browser.
 5. With nothing in the main area, a chat shows full size, because there is
    nothing to sit beside. Opening a note puts it beside again when that is the
    choice. Chats with nothing in the main area shows one line and the "New

@@ -149,8 +149,8 @@ func (f *FeatureSwitches) unavailable(key string, on map[string]bool) string {
 		return "Needs Chats. Turn Chats on first."
 	case key == FeatureMarpThemes && !on[FeatureMarp]:
 		return "Needs Slides. Turn Slides on first."
-	case key == FeatureMarpThemes && !on[key] && !f.configValue(key, "ENABLE_MARP_THEMES") && f.cfg.ThemesKept != nil && !f.cfg.ThemesKept():
-		return "Needs a storage volume for the themes, or the next rebuild would delete them. See the setup guide."
+	case key == FeatureMarpThemes && f.cfg.Role != "app" && !on[key] && !f.configValue(key, "ENABLE_MARP_THEMES") && f.cfg.ThemesKept != nil && !f.cfg.ThemesKept():
+		return "Needs a storage volume, or the next rebuild would delete the themes. On the server, run ./mdnest-server reload. With your own Compose file, add the mdnest-marp-themes volume as the setup guide shows, then run docker compose up -d."
 	}
 	return ""
 }

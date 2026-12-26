@@ -388,6 +388,7 @@ function Toolbar({ onShowFeatures, notesFirst, backToRoom, currentPath, onToggle
             >
               {PANEL_ICONS[b.id]}
               <span className="toolbar-panel-label">{b.label}</span>
+              {b.badge > 0 && <span className="mention-badge" aria-hidden="true">{b.badge}</span>}
             </button>
           ))}
         </div>

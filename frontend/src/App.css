@@ -4304,9 +4304,16 @@ pre:hover .code-copy-btn {
   gap: 0;
   border-bottom: 1px solid var(--border);
   padding: 0 20px;
+  /* On a narrow screen the tabs scroll sideways instead of running off the
+     edge or wrapping their labels. */
+  overflow-x: auto;
+  scrollbar-width: none;
 }
+.admin-tabs::-webkit-scrollbar { display: none; }
 
 .admin-tabs button {
+  flex-shrink: 0;
+  white-space: nowrap;
   background: none;
   border: none;
   color: var(--text-muted);
@@ -6002,6 +6009,31 @@ pre:hover .code-copy-btn {
   padding: 16px 0;
 }
 
+.share-above {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 4px 0 12px;
+}
+.share-above-title {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+.share-above-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 8px;
+  border-radius: var(--radius);
+}
+.share-above-why {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  text-align: right;
+}
+
 .share-hint {
   color: var(--text-dim);
   font-size: 0.75rem;
@@ -6400,7 +6432,7 @@ pre:hover .code-copy-btn {
   border-radius: 6px;
   font-size: 0.85rem;
 }
-.adm-invite-actions { display: flex; justify-content: flex-end; }
+.adm-invite-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .adm-invite-actions button {
   background: var(--accent);
   color: var(--text-inverse);
@@ -6411,7 +6443,58 @@ pre:hover .code-copy-btn {
   font-weight: 600;
 }
 .adm-invite-actions button:disabled { opacity: 0.6; cursor: default; }
+/* The plain button beside the main one (Cancel). */
+.adm-invite-actions button.adm-plain {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  font-weight: 500;
+}
+.adm-invite-actions button.adm-plain:hover:not(:disabled) { background: var(--surface-2); }
+/* Sign-in details to send a person just added (no email is sent). */
+.adm-signin {
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.adm-signin-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.adm-signin-text {
+  margin: 0;
+  padding: 8px 10px;
+  background: var(--surface-2);
+  border-radius: 6px;
+  font-size: 0.82rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.adm-signin .adm-invite-actions { align-items: center; }
+/* The same fields and buttons inside a dialog (Reset password). */
+.adm-form { display: flex; flex-direction: column; gap: 16px; }
+.adm-fields-stack { flex-direction: column; }
+.adm-fields-stack input { flex: 0 0 auto; }
+.adm-modal-lead { margin: 0 0 16px; }
 @media (max-width: 768px) {
+  .admin-tabs { padding: 0 8px; }
+  .admin-tabs button { padding: 10px 12px; }
+  /* Give access: each picker on its own line so it shows what is picked,
+     and the button under them, never cut off. */
+  .grants-add-row.adm-add-row { flex-wrap: wrap; }
+  /* The other add rows in the panel (Groups: create, members, access) wrap
+     too, so their button stays on screen. */
+  .admin-panel .grants-add-row { flex-wrap: wrap; }
+  .admin-panel .grants-add-row > input,
+  .admin-panel .grants-add-row > select,
+  .admin-panel .grants-add-row > .path-picker { flex: 1 1 100%; width: auto; min-width: 0; }
+  .grants-add-row.adm-add-row > * { flex: 1 1 100%; min-width: 0; width: auto; }
+  .grants-add-row.adm-add-row select:first-child { flex: 1 1 100%; }
+  /* Remove admin / Make admin on its own line, away from the x. */
+  .adm-ns-rows { flex-basis: 100%; }
+  .adm-ns-row > .admin-action-btn { margin-top: 8px; }
   .adm-ns-row { flex-wrap: wrap; }
   .adm-ns-who { flex-basis: 100%; }
   .adm-search { width: 140px; }
@@ -8125,4 +8208,21 @@ body.sidebar-resizing iframe {
   .toolbar--nf .toolbar-panel-pages,
   .toolbar--nf .toolbar-panel-stickies { display: none; }
   .toolbar--nf .toolbar-more-menu :is(.more-panel-pages, .more-panel-stickies) { display: flex; }
+}
+
+/* Unread mentions of you on the Chats buttons (T-080). */
+.mention-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  margin-left: 4px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--text-inverse);
+  font-size: 0.66rem;
+  font-weight: 700;
+  line-height: 1;
 }

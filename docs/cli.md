@@ -817,6 +817,14 @@ or with `NO_COLOR` set, they print plain text. `MDNEST_COLOR=never` or
 `MDNEST_COLOR=always` overrides that. Commands that print notes or data
 (`read`, `list`, `search`, `chat`) never add colour.
 
+When the server refuses a request, the CLI prints `Error (CODE):` and the
+server's reason as a sentence, for example `Error (404): note not found.` If
+the refused namespace is not one you can open, it says so and lists the ones
+you have, because a namespace that does not exist is also answered with
+"access denied". Set `MDNEST_RAW_ERRORS=1` to get the server's raw answer
+instead. Exit codes are the same either way. `mdnest append` prints
+`Added to namespace/path.md` in a terminal and the server's JSON in a pipe.
+
 ## Version compatibility
 
 The CLI and the server ship from the same repo at the same version number, so

@@ -14,7 +14,7 @@ export function emptyNamespacesMessage(reason, { isAdmin = false } = {}) {
         title: 'No namespaces you can open yet',
         detail: isAdmin
           ? 'Notes are mounted, but your account has no access to any namespace. Admins do not get access automatically. Give yourself access below, or choose namespaces in Manage users & access.'
-          : 'Notes are mounted, but your account has no access to any namespace yet. Ask an admin to grant you access.',
+          : 'Your account has no access to any namespace yet. Ask an admin to give you access.',
       };
     case 'files-at-root':
       return {

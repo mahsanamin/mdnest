@@ -4,59 +4,17 @@ import { loadWithRetry } from '../lazyWithRetry.js';
 
 const PagesSettings = lazy(() => loadWithRetry(() => import('./Pages.jsx')).then((m) => ({ default: m.PagesSettings })));
 const AgentsSettings = lazy(() => loadWithRetry(() => import('../agents/Agents.jsx')).then((m) => ({ default: m.AgentsSettings })));
+import CodeBlock from './CodeBlock.jsx';
+import { shellQuote } from '../chat.js';
 import { changePassword, listTokens, createToken, revokeToken, restartServer, readBootId, waitForRestart, getWorkspaceStatus, getMyGitBackup, saveMyGitBackup, turnOffMyGitBackup } from '../api.js';
 import { SyncState, RepoFields, repoPayload } from './AdminGit.jsx';
 import { settingsSections, pickSection, stepSection } from '../settingsSections.js';
 import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
+import { passwordProblem } from '../passwordRule.js';
 
 // Derive server URL from current browser location
 function getServerUrl() {
   return window.location.origin;
-}
-
-// A code snippet with a one-click copy button. Uses the async Clipboard API
-// when available (HTTPS / localhost) and falls back to execCommand for
-// non-secure contexts (a LAN install served over plain http), so copy works
-// everywhere mdnest runs.
-function CodeBlock({ code, label }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(code);
-      } else {
-        const ta = document.createElement('textarea');
-        ta.value = code;
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        document.body.removeChild(ta);
-      }
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch { /* clipboard blocked — no-op */ }
-  };
-  return (
-    <div className="settings-code">
-      {label && <div className="code-label">{label}</div>}
-      <button
-        type="button"
-        className={`settings-copy-btn${copied ? ' copied' : ''}`}
-        onClick={copy}
-        title={copied ? 'Copied!' : 'Copy'}
-        aria-label={copied ? 'Copied' : 'Copy to clipboard'}
-      >
-        {copied ? (
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
-        ) : (
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
-        )}
-      </button>
-      <pre>{code}</pre>
-    </div>
-  );
 }
 
 const SECTION_LEADS = {
@@ -96,6 +54,9 @@ function Settings({ notesFirst, onNotesFirst, onClose, userProvider, themePrefer
   // never throws away a half-typed password or token name. Sections are only
   // mounted when first opened, so Agents and Pages fetch nothing until then.
   const [visited, setVisited] = useState(() => new Set());
+  // Bumped when a token is made outside the API Tokens section (the CLI
+  // section's button), so the list there, kept mounted, reads it again.
+  const [tokensVersion, setTokensVersion] = useState(0);
   if (!visited.has(tab)) setVisited((v) => new Set(v).add(tab));
   // On a phone the section list and the open section take turns; this says
   // which one is showing. On a wider screen both show and it is ignored.
@@ -189,8 +150,8 @@ function Settings({ notesFirst, onNotesFirst, onClose, userProvider, themePrefer
                 onChange={onChangeTheme}
               />
             ))}
-            {pane('tokens', <TokensTab />)}
-            {pane('cli', <CliTab />)}
+            {pane('tokens', <TokensTab version={tokensVersion} />)}
+            {pane('cli', <CliTab namespace={namespace} onTokenCreated={() => setTokensVersion((v) => v + 1)} />)}
             {pane('mcp', <McpTab onTokens={() => open('tokens', true)} />)}
             {pane('api', <ApiTab onTokens={() => open('tokens', true)} />)}
             {passwordEnabled && pane('password', <PasswordTab />)}
@@ -268,7 +229,7 @@ function AppearanceTab({ notesFirst, onNotesFirst, preference, resolved, serverD
   );
 }
 
-function TokensTab() {
+function TokensTab({ version = 0 }) {
   const [tokens, setTokens] = useState([]);
   const [name, setName] = useState('');
   const [newToken, setNewToken] = useState(null);
@@ -286,7 +247,7 @@ function TokensTab() {
     }
   }, []);
 
-  useEffect(() => { loadTokens(); }, [loadTokens]);
+  useEffect(() => { loadTokens(); }, [loadTokens, version]);
 
   const handleCreate = async () => {
     if (!name.trim()) return;
@@ -396,7 +357,7 @@ function copyText(text) {
 // Creates an API token for the CLI and copies it, so setting up the CLI never
 // means switching to the API Tokens section and back. The token is shown once, as
 // in that tab, in case the copy was blocked.
-function CliTokenButton() {
+function CliTokenButton({ onCreated }) {
   const [token, setToken] = useState(null);
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -410,6 +371,7 @@ function CliTokenButton() {
       const data = await createToken(`CLI ${day}`);
       setToken(data.token);
       setCopied(copyText(data.token));
+      if (onCreated) onCreated();
     } catch (e) {
       setError(e.message || 'Could not create a token');
     } finally {
@@ -445,7 +407,9 @@ function CliTokenButton() {
 // Three separate jobs, because most people arriving here need only one of
 // them: install the CLI, update one that is already installed, or connect an
 // installed CLI to this server (often as one more server next to others).
-function CliTab() {
+function CliTab({ namespace, onTokenCreated }) {
+  // Examples use the namespace open now, so they work when pasted.
+  const ex = namespace || 'notes';
   const serverUrl = getServerUrl();
   return (
     <div className="settings-content">
@@ -476,14 +440,14 @@ function CliTab() {
         <code>@work</code> before the address.
       </p>
       <CodeBlock code={`mdnest login ${serverUrl}`} />
-      <CliTokenButton />
+      <CliTokenButton onCreated={onTokenCreated} />
 
       <h4 className="settings-section-title">Use it</h4>
       <CodeBlock code={`mdnest servers
 mdnest list
-mdnest read notes/todo.md
-mdnest search notes "query"
-echo "text" | mdnest append notes/log.md -`} />
+mdnest read ${shellQuote(`${ex}/todo.md`)}
+mdnest search ${shellQuote(ex)} "query"
+echo "text" | mdnest append ${shellQuote(`${ex}/log.md`)} -`} />
       <p className="settings-description">
         <code>mdnest help</code> lists every command.
       </p>
@@ -516,29 +480,43 @@ function McpTab({ onTokens }) {
         <code>{serverUrl}</code>
       </div>
 
+      <p className="settings-description">
+        Using Claude Code or Codex? The CLI section is simpler: <code>mdnest agent install</code> sets
+        up your AI tool without downloading anything by hand. The steps below are for other MCP
+        clients, such as Claude Desktop or Cursor.
+      </p>
+
       <div className="settings-steps">
         <div className="settings-step">
           <span className="step-num">1</span>
-          <span>Create an API token. <button type="button" className="settings-link-btn" onClick={onTokens}>Go to API Tokens</button></span>
-        </div>
-        <div className="settings-step">
-          <span className="step-num">2</span>
-          <span>Install dependencies:</span>
+          <span>You need Node.js 18 or newer and git on your computer. Get the mdnest code, which includes the MCP server:</span>
         </div>
       </div>
-      <CodeBlock code="cd mcp-server && npm install" />
+      <CodeBlock code="git clone --depth 1 https://github.com/mahsanamin/mdnest.git" />
+
+      <div className="settings-steps">
+        <div className="settings-step">
+          <span className="step-num">2</span>
+          <span>Install its dependencies. The last line printed is the path you need in step 4:</span>
+        </div>
+      </div>
+      <CodeBlock code={'cd mdnest/mcp-server && npm install && echo "$PWD/index.js"'} />
 
       <div className="settings-steps">
         <div className="settings-step">
           <span className="step-num">3</span>
-          <span>Add to your MCP client config (e.g. Claude Desktop):</span>
+          <span>Create an API token. <button type="button" className="settings-link-btn" onClick={onTokens}>Go to API Tokens</button></span>
+        </div>
+        <div className="settings-step">
+          <span className="step-num">4</span>
+          <span>Add this to your MCP client config (for Claude Desktop, claude_desktop_config.json). Put the path from step 2 in place of /Users/you/mdnest/mcp-server/index.js and your token in place of mdnest_yourtoken:</span>
         </div>
       </div>
       <CodeBlock code={`{
   "mcpServers": {
     "mdnest": {
       "command": "node",
-      "args": ["/path/to/mdnest/mcp-server/index.js"],
+      "args": ["/Users/you/mdnest/mcp-server/index.js"],
       "env": {
         "MDNEST_URL": "${serverUrl}",
         "MDNEST_TOKEN": "mdnest_yourtoken"
@@ -617,7 +595,7 @@ function PasswordTab() {
     if (!currentPassword) { setError('Current password is required'); return; }
     if (!newPassword) { setError('New password is required'); return; }
     if (newPassword !== confirmPassword) { setError('New passwords do not match'); return; }
-    if (newPassword.length < 6) { setError('New password must be at least 6 characters'); return; }
+    if (passwordProblem(newPassword)) { setError(passwordProblem(newPassword)); return; }
 
     setLoading(true);
     try {

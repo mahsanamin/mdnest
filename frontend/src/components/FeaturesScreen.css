@@ -44,7 +44,7 @@
 .features-row {
   display: flex;
   gap: var(--space-3);
-  padding: var(--space-3);
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius);
   background: var(--surface);
@@ -125,7 +125,7 @@
 .features-state--server { color: var(--warning); border-color: var(--warning); background: var(--warning-wash); }
 .features-label { color: var(--text-muted); }
 
-.features-how { margin: var(--space-2) 0 0; color: var(--text-2); font-size: 0.88rem; line-height: 1.45; }
+.features-how { margin: var(--space-1) 0 0; color: var(--text-2); font-size: 0.88rem; line-height: 1.45; }
 .features-note { margin: var(--space-1) 0 0; color: var(--text-muted); font-size: 0.82rem; }
 .features-note--needs { color: var(--warning); }
 
@@ -169,9 +169,18 @@
   user-select: all;
 }
 
+/* Where the value comes from and the guide link share a line, so more rows fit
+   on the screen. They wrap on a phone. */
+.features-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+  margin-top: var(--space-1);
+}
+.features-foot .features-note { margin: 0; }
 .features-guide {
-  display: inline-block;
-  margin-top: var(--space-2);
   font-size: 0.84rem;
   color: var(--accent);
   text-decoration: none;

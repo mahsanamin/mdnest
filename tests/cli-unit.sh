@@ -53,6 +53,34 @@ run_suite() {
   eq "json: serverAlias"            "my-srv"                    "$(printf '%s' "$CONFIG_JSON" | json_top_string serverAlias)"
   eq "json: missing field is empty" ""                          "$(printf '%s' "$CONFIG_JSON" | json_top_string nope)"
   run_browser_link_checks
+  run_error_text_checks
+}
+
+# ── error text (T-102) ──────────────────────────────────────────────────────
+# A server error is printed as a sentence, and a refused namespace that is not
+# in the person's list is named as missing. MDNEST_RAW_ERRORS=1 keeps the raw
+# answer for scripts.
+run_error_text_checks() {
+  local NS='["engineering","marketing"]'
+  eq "error: missing namespace named" \
+     "Error (403): no namespace called notes that you can open. You have: engineering, marketing." \
+     "$(api_error_text 403 '{"error":"access denied"}' notes "$NS")"
+  eq "error: no namespaces at all" \
+     "Error (403): no namespace called notes that you can open. You have none yet; ask an admin for access." \
+     "$(api_error_text 403 '{"error":"access denied"}' notes '[]')"
+  eq "error: namespace exists, real denial" \
+     "Error (403): access denied." \
+     "$(api_error_text 403 '{"error":"access denied"}' marketing "$NS")"
+  eq "error: json message as a sentence" \
+     "Error (404): note not found." \
+     "$(api_error_text 404 '{"error":"note not found"}' marketing "$NS")"
+  eq "error: plain body kept" \
+     "Error (502): bad gateway." \
+     "$(api_error_text 502 'bad gateway' '' '')"
+  eq "error: raw on request" \
+     'Error (403): {"error":"access denied"}' \
+     "$(MDNEST_RAW_ERRORS=1 api_error_text 403 '{"error":"access denied"}' notes "$NS")"
+  eq "append: done line" "Added to engineering/log.md" "$(append_done_text engineering log.md)"
 }
 
 # ── browser links ───────────────────────────────────────────────────────────
