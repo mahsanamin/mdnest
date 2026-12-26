@@ -168,9 +168,11 @@ export default function FeaturesScreen({ config, canSwitch, onSwitched, onClose 
     return list;
   }, [onSwitched]);
 
-  useEffect(() => {
-    if (canSwitch) act(getFeatureSwitches).catch((e) => setLoadError(e.message));
-  }, [canSwitch, act]);
+  const load = useCallback(() => {
+    setLoadError('');
+    act(getFeatureSwitches).catch((e) => setLoadError(e.message));
+  }, [act]);
+  useEffect(() => { if (canSwitch) load(); }, [canSwitch, load]);
 
   useEscapeToClose(onClose);
 
@@ -200,7 +202,8 @@ export default function FeaturesScreen({ config, canSwitch, onSwitched, onClose 
               What's new in mdnest →
             </a>
           </div>
-          {loadError && <p className="features-error" role="alert" data-testid="features-load-error">{loadError}</p>}
+          {loadError && <p className="features-error" role="alert" data-testid="features-load-error">{loadError}{' '}
+            <button type="button" className="features-reset" onClick={load}>Try again</button></p>}
           {GROUPS.map((g) => (
             <section key={g.id} className="features-group" data-testid={`features-group-${g.id}`}>
               <h4>{groupTitle(g, canSwitch)}</h4>

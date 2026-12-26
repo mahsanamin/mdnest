@@ -215,3 +215,27 @@ test('the screen is a dialog like Settings: switches first, labelled close, fits
   await expect(flip(page, 'chat')).toBeInViewport();
   await page.screenshot({ path: testInfo.outputPath('features-switches-phone.png') });
 });
+
+test('T-122: no connection is said in plain words, with a way to try again', async ({ page }) => {
+  await signIn(page, ADMIN, ADMIN_PASS);
+  const cut = (route) => route.abort();
+  await page.route('**/api/admin/features*', cut);
+  await open(page);
+  const failed = page.getByTestId('features-load-error');
+  await expect(failed).toContainText('The switches could not be loaded. Check your connection');
+  await page.unroute('**/api/admin/features*', cut);
+  await failed.getByRole('button', { name: 'Try again' }).click();
+  await expect(failed).toHaveCount(0);
+  await expect(flip(page, 'drawings')).toBeVisible();
+
+  // Turn it on, so there is no question first, and cut only the save.
+  if (await flip(page, 'drawings').getAttribute('aria-checked') === 'true') {
+    await flip(page, 'drawings').click();
+    await page.getByTestId('feature-turn-off').click();
+    await expect(flip(page, 'drawings')).toHaveAttribute('aria-checked', 'false');
+  }
+  await page.route('**/api/admin/features*', cut);
+  await flip(page, 'drawings').click();
+  await expect(row(page, 'drawings').getByTestId('feature-error')).toHaveText('The switch was not saved. Check your connection and try again.');
+  await expect(flip(page, 'drawings')).toHaveAttribute('aria-checked', 'false');
+});
