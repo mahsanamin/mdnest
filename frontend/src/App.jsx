@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { parseRoute, formatRoute, noteLink } from './hashRoute';
-import { chatPathFor, isChatDoc, chatDeleteWarning } from './chat.js';
+import { isChatDoc, chatDeleteWarning } from './chat.js';
 import Login from './components/Login.jsx';
 import LoginFirebase from './components/LoginFirebase.jsx';
 import LoginSSO from './components/LoginSSO.jsx';
@@ -72,6 +72,7 @@ import ShareDialog from './components/ShareDialog.jsx';
 import HistoryModal from './components/HistoryModal.jsx';
 import AttributionModal from './components/AttributionModal.jsx';
 import MoveToModal from './components/MoveToModal.jsx';
+import NameDialog from './components/NameDialog.jsx';
 import NewDeckModal from './components/NewDeckModal.jsx';
 import PasteModal from './components/PasteModal.jsx';
 import { copyPlainText } from './mermaid-text.js';
@@ -88,7 +89,8 @@ import { titleWithCount } from './approvals.js';
 import CollabClient from './collab.js';
 import { normalizeBoard } from './stickies.js';
 import { isMarpDoc, effectiveEditorMode } from './marp.js';
-import { isTaskListPath, isTaskOnlyDoc, taskListName } from './taskList.js';
+import { isTaskListPath, isTaskOnlyDoc } from './taskList.js';
+import { NEW_ITEMS, newItemPath, renamedTo } from './itemNames.js';
 import { isExcalidrawDoc } from './excalidraw.js';
 import { isSharedEligible } from './sharedEligible.js';
 import { TREE_POLL_MS, shouldPollTree } from './tree-refresh.js';
@@ -787,6 +789,9 @@ function App() {
   const [moveModal, setMoveModal] = useState(null);
   // "+ Slides" dialog: {ns, dir} while open.
   const [newDeck, setNewDeck] = useState(null);
+  // The name dialog: { ns, item, dir } for something new, { ns, target } for
+  // a rename.
+  const [nameDialog, setNameDialog] = useState(null);
   // A reference within this tab. The server checks the source again on paste.
   const [copiedItem, setCopiedItem] = useState(null);
   useEffect(() => { setCopiedItem(null); }, [userInfo?.id, userInfo?.username]);
@@ -2742,73 +2747,58 @@ function App() {
     return parts.length > 0 ? parts.join('/') + '/' : '';
   }, [currentPath, pickedFolder]);
 
-  const doCreateNote = useCallback(async (target) => {
+  // + Note, + Drawing, + Tasks, + Folder and "New chat" all ask for a name in
+  // the same dialog, which says where the item goes.
+  const askNewItem = useCallback((item, target) => {
     if (!selectedNs) return;
-    let name = prompt('Note name (e.g. my-note.md):');
-    if (!name) return;
-    if (!name.endsWith('.md')) name += '.md';
-    const dir = getTargetDir(target);
-    const path = dir + name.replace(/^\/+/, '');
-    try {
-      await createNote(selectedNs, path);
-      await refreshTree(undefined, { broadcast: true });
-      openNote(path);
-    } catch (e) {
-      alert('Failed to create note: ' + e.message);
-    }
-  }, [selectedNs, getTargetDir, refreshTree, openNote]);
+    setNameDialog({ item, ns: selectedNs, dir: getTargetDir(target) });
+  }, [selectedNs, getTargetDir]);
 
-  // Create an empty Excalidraw drawing and open it in the drawing editor.
-  const doCreateDrawing = useCallback(async (target) => {
-    if (!selectedNs) return;
-    let name = prompt('Drawing name (e.g. sketch.excalidraw.md):');
-    if (!name) return;
-    if (!isExcalidrawDoc(name)) name += '.excalidraw.md';
-    const dir = getTargetDir(target);
-    const path = dir + name.replace(/^\/+/, '');
-    try {
-      await createNote(selectedNs, path);
-      await refreshTree(undefined, { broadcast: true });
-      openNote(path);
-    } catch (e) {
-      alert('Failed to create drawing: ' + e.message);
-    }
-  }, [selectedNs, getTargetDir, refreshTree, openNote]);
+  // Throwing keeps the dialog open, with the reason next to the box.
+  const createItem = useCallback(async ({ item, ns, dir }, typed) => {
+    const path = newItemPath(item, dir, typed);
+    if (item === 'folder') await createFolder(ns, path);
+    else if (item === 'chat') await convertToChat(ns, path, typed);
+    else await createNote(ns, path);
+    await refreshTree(undefined, { broadcast: true });
+    if (item === 'chat') enterChats({ ns, path });
+    else if (item !== 'folder') await openNote(path);
+    setNameDialog(null);
+  }, [refreshTree, enterChats, openNote]);
 
-  // Create an empty task list (`.tasks.md`); it opens on the board.
-  const doCreateTaskList = useCallback(async (target) => {
-    if (!selectedNs) return;
-    const name = prompt('Task list name (e.g. sprint-12.tasks.md):');
-    if (!name || !name.trim()) return;
-    const path = getTargetDir(target) + taskListName(name);
-    try {
-      await createNote(selectedNs, path);
-      await refreshTree(undefined, { broadcast: true });
-      openNote(path);
-    } catch (e) {
-      alert('Failed to create task list: ' + e.message);
+  const renameItem = useCallback(async ({ ns, target }, typed) => {
+    const oldName = target.path.split('/').pop();
+    const newName = renamedTo(oldName, typed, target.type === 'folder' || target.type === 'directory');
+    if (newName === oldName) { setNameDialog(null); return; }
+    const newPath = target.path.slice(0, target.path.length - oldName.length) + newName;
+    // Write out typing that is still queued: saved after the rename it would
+    // go to the old name.
+    await flushPendingSave();
+    await moveItem(ns, target.path, newPath);
+    if (currentPath === target.path) {
+      setCurrentPath(newPath);
+      setHash(ns, newPath);
+    } else if (currentPath && currentPath.startsWith(target.path + '/')) {
+      const updated = newPath + currentPath.substring(target.path.length);
+      setCurrentPath(updated);
+      setHash(ns, updated);
     }
-  }, [selectedNs, getTargetDir, refreshTree, openNote]);
+    // Update last-path pointer so it follows the rename.
+    const lastForNs = getLastPath(ns);
+    if (lastForNs === target.path) {
+      setLastPath(ns, newPath);
+    } else if (lastForNs && lastForNs.startsWith(target.path + '/')) {
+      setLastPath(ns, newPath + lastForNs.substring(target.path.length));
+    }
+    await refreshTree(undefined, { broadcast: true });
+    setNameDialog(null);
+  }, [currentPath, flushPendingSave, refreshTree, getLastPath, setLastPath]);
 
   // A new Marp deck goes through a dialog (theme, styles, outline, preview).
   const doCreateSlides = useCallback((target) => {
     if (!selectedNs) return;
     setNewDeck({ ns: selectedNs, dir: getTargetDir(target) });
   }, [selectedNs, getTargetDir]);
-
-  const doCreateFolder = useCallback(async (target) => {
-    if (!selectedNs) return;
-    const name = prompt('Folder name:');
-    if (!name) return;
-    const dir = getTargetDir(target);
-    const path = dir + name.replace(/^\/+/, '').replace(/\/+$/, '');
-    try {
-      await createFolder(selectedNs, path);
-      await refreshTree(undefined, { broadcast: true });
-    } catch (e) {
-      alert('Failed to create folder: ' + e.message);
-    }
-  }, [selectedNs, getTargetDir, refreshTree]);
 
   useEffect(() => {
     if (!notice || (notice.kind !== 'ok' && notice.kind !== 'info') || notice.action) return undefined;
@@ -2927,10 +2917,10 @@ function App() {
         setShowComments(true);
         break;
       case 'ask-agent': setQuote(null); setAskSelection(target); break;
-      case 'new-note': await doCreateNote(target); break;
-      case 'new-drawing': await doCreateDrawing(target); break;
+      case 'new-note': askNewItem('note', target); break;
+      case 'new-drawing': askNewItem('drawing', target); break;
       case 'new-slides': doCreateSlides(target); break;
-      case 'new-folder': await doCreateFolder(target); break;
+      case 'new-folder': askNewItem('folder', target); break;
       case 'task-board':
         // The board over this folder (the namespace root: the whole workspace).
         setBoardFolder({ path: target?.path || '', n: Date.now() });
@@ -3029,18 +3019,7 @@ function App() {
         } catch (e) { alert('Failed to delete folder: ' + e.message); }
         break;
       }
-      case 'new-chat': {
-        if (!selectedNs) break;
-        const title = window.prompt('Chat name');
-        if (!title || !title.trim()) break;
-        const path = chatPathFor(title, target?.path || '');
-        try {
-          await convertToChat(selectedNs, path, title.trim());
-          await refreshTree(undefined, { broadcast: true });
-          enterChats({ ns: selectedNs, path });
-        } catch (e) { alert('Failed to create chat: ' + e.message); }
-        break;
-      }
+      case 'new-chat': askNewItem('chat', target || { path: '' }); break;
       case 'copy-link': {
         if (!target?.path || !selectedNs) break;
         const link = noteLink(window.location.origin + window.location.pathname, selectedNs, target.path);
@@ -3062,47 +3041,11 @@ function App() {
       }
       case 'rename': {
         if (!target || !selectedNs) return;
-        const oldName = target.name || target.path.split('/').pop();
-        let newName = prompt('Rename to:', oldName);
-        if (!newName) return;
-        // Preserve the file's extension if the user typed a name without one.
-        // Without this, renaming foo.md to "foo" writes "foo" to disk, and the
-        // tree filter drops files without a recognized text extension — so the
-        // file silently disappears from the sidebar.
-        const isFolder = target.type === 'folder' || target.type === 'directory';
-        if (!isFolder) {
-          const lastDot = oldName.lastIndexOf('.');
-          if (lastDot > 0 && !newName.includes('.')) {
-            newName += oldName.substring(lastDot);
-          }
-        }
-        if (newName === oldName) return;
-        const parts = target.path.split('/');
-        parts.pop();
-        const newPath = parts.length > 0 ? parts.join('/') + '/' + newName : newName;
-        try {
-          await moveItem(selectedNs, target.path, newPath);
-          if (currentPath === target.path) {
-            setCurrentPath(newPath);
-            setHash(selectedNs, newPath);
-          } else if (currentPath && currentPath.startsWith(target.path + '/')) {
-            const updated = newPath + currentPath.substring(target.path.length);
-            setCurrentPath(updated);
-            setHash(selectedNs, updated);
-          }
-          // Update last-path pointer so it follows the rename.
-          const lastForNs = getLastPath(selectedNs);
-          if (lastForNs === target.path) {
-            setLastPath(selectedNs, newPath);
-          } else if (lastForNs && lastForNs.startsWith(target.path + '/')) {
-            setLastPath(selectedNs, newPath + lastForNs.substring(target.path.length));
-          }
-          await refreshTree(undefined, { broadcast: true });
-        } catch (e) { alert('Failed to rename: ' + e.message); }
+        setNameDialog({ ns: selectedNs, target });
         break;
       }
     }
-  }, [selectedNs, currentPath, refreshTree, doCreateNote, doCreateDrawing, doCreateSlides, doCreateFolder, getLastPath, setLastPath, enterChats, flushPendingSave, runDownload, copyFileContents, setBoardActive, copiedItem, canWrite, openNote]);
+  }, [selectedNs, currentPath, refreshTree, askNewItem, doCreateSlides, getLastPath, setLastPath, flushPendingSave, runDownload, copyFileContents, setBoardActive, copiedItem, canWrite, openNote]);
 
   const handleTreeDrop = useCallback(async (fromPath, toFolderPath) => {
     if (!selectedNs) return;
@@ -3487,13 +3430,13 @@ function App() {
         userInfo={userInfo}
         onLogout={logout}
         onAdminPanel={isAdmin && isMulti ? () => setShowAdminPanel(true) : null}
-        onNewNote={canWrite('') ? () => doCreateNote(null) : null}
-        onNewTaskList={taskBoardEnabled && canWrite('') ? () => doCreateTaskList(null) : null}
-        onNewDrawing={excalidrawEnabled && canWrite('') ? () => doCreateDrawing(null) : null}
+        onNewNote={canWrite('') ? () => askNewItem('note', null) : null}
+        onNewTaskList={taskBoardEnabled && canWrite('') ? () => askNewItem('tasks', null) : null}
+        onNewDrawing={excalidrawEnabled && canWrite('') ? () => askNewItem('drawing', null) : null}
         onNewSlides={marpEnabled && canWrite('') ? () => doCreateSlides(null) : null}
         pickedFolder={pickedFolder}
         onPickFolder={pickFolder}
-        onNewFolder={canWrite('') ? () => doCreateFolder(null) : null}
+        onNewFolder={canWrite('') ? () => askNewItem('folder', null) : null}
         onRefreshTree={handleRefresh}
         onBeforeSync={flushPendingSave}
         isAdmin={isAdmin}
@@ -4003,6 +3946,26 @@ function App() {
           }}
         />
       )}
+      {nameDialog && (nameDialog.target ? (
+        <NameDialog
+          title="Rename"
+          where={nameDialog.ns + ':/' + nameDialog.target.path.split('/').slice(0, -1).join('/')}
+          initial={nameDialog.target.path.split('/').pop()}
+          confirmLabel="Rename"
+          onSubmit={(name) => renameItem(nameDialog, name)}
+          onClose={() => setNameDialog(null)}
+        />
+      ) : (
+        <NameDialog
+          title={NEW_ITEMS[nameDialog.item].title}
+          what={NEW_ITEMS[nameDialog.item].what}
+          where={nameDialog.ns + ':/' + nameDialog.dir}
+          placeholder={NEW_ITEMS[nameDialog.item].placeholder}
+          confirmLabel={NEW_ITEMS[nameDialog.item].confirm}
+          onSubmit={(name) => createItem(nameDialog, name)}
+          onClose={() => setNameDialog(null)}
+        />
+      ))}
       {moveModal && (
         <MoveToModal
           mode={moveModal.mode}

@@ -4,6 +4,7 @@
 // the lazy-loaded Live (Crepe) editor, the Basic editor, search, and creating a
 // note via the UI. Each failure is a real user-visible bug.
 import { test, expect } from '@playwright/test';
+import { answerName } from './name-dialog.js';
 
 const USER = process.env.MDNEST_USER || 'e2e';
 const PASS = process.env.MDNEST_PASSWORD || 'e2epass123';
@@ -98,9 +99,8 @@ test('search finds the seeded token', async ({ page }) => {
 test('creating a note via the UI opens it', async ({ page }) => {
   await login(page);
   const name = `e2e-created-${Date.now()}.md`;
-  // doCreateNote uses window.prompt for the filename.
-  page.once('dialog', (d) => d.accept(name));
   await page.click('button:has-text("+ Note")');
+  await answerName(page, name);
   await expect(page.locator('.toolbar-path')).toContainText(name, { timeout: 20_000 });
 });
 
@@ -121,8 +121,8 @@ test('cross-tab: a note created in one tab appears in another without a manual r
   await expect(b.locator('.tree-label', { hasText: SEED_FILE })).toBeVisible({ timeout: 20_000 });
 
   const name = `xtab-${Date.now()}.md`;
-  a.once('dialog', (d) => d.accept(name));
   await a.click('button:has-text("+ Note")');
+  await answerName(a, name);
   await expect(a.locator('.toolbar-path')).toContainText(name, { timeout: 20_000 });
 
   // Tab B must reveal the new note WITHOUT anyone clicking Refresh — purely

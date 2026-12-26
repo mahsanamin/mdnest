@@ -19,6 +19,7 @@ const { CloseButton, useEscapeToClose } = await import('../components/DialogClos
 const { default: Settings } = await import('../components/Settings.jsx');
 const { default: ShareDialog } = await import('../components/ShareDialog.jsx');
 const { default: PasteModal } = await import('../components/PasteModal.jsx');
+const { default: NameDialog } = await import('../components/NameDialog.jsx');
 const { default: MoveToModal } = await import('../components/MoveToModal.jsx');
 const { default: AttributionModal } = await import('../components/AttributionModal.jsx');
 const { default: ApprovalsPanel } = await import('../components/ApprovalsPanel.jsx');
@@ -40,6 +41,7 @@ const DIALOGS = [
   ['Settings', (c) => <Settings onClose={c} />],
   ['Manage access', (c) => <ShareDialog namespace="notes" path="/a" onClose={c} />],
   ['Paste text as note', (c) => <PasteModal namespace="notes" folder="" onClose={c} onPasted={() => {}} />],
+  ['New note', (c) => <NameDialog title="New note" where="notes:/" confirmLabel="Create note" onSubmit={async () => {}} onClose={c} />],
   ['Move to', (c) => <MoveToModal namespace="notes" source={{ path: '/a.md', type: 'file' }} onClose={c} onDone={() => {}} />],
   ['Authors', (c) => <AttributionModal ns="notes" path="/a.md" onClose={c} />],
   ['Agent approvals', (c) => <ApprovalsPanel approvals={[]} notices={[]} onClose={c} />],
