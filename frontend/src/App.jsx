@@ -439,6 +439,9 @@ function App() {
     const last = localStorage.getItem('mdnest_side_panel_tab');
     return last === 'chat' || last === 'pages' || last === 'outline' ? last : 'stickies';
   });
+  // On a phone the outline is a drawer over one note ("ns/path"), closed once
+  // a heading is picked or another note opens. Not remembered.
+  const [phoneOutline, setPhoneOutline] = useState(null);
   // The chat docked in the panel ({ns, path} | null = the chat list), kept
   // apart from openChat (the full-screen one) so expanding and pinning are
   // explicit moves between the two. Chat follows the workspace chosen in the
@@ -2226,9 +2229,10 @@ function App() {
   // The Outline tab: the open note's headings. Only beside a note that shows
   // them, so it steps aside for the board, chats, pages, drawings and decks,
   // and comes back with the note.
-  const outlineAvailable = !isMobile && !!currentPath && !showTaskBoard && !chatsOpen && !pagesViewShown
-    && !pageHandleActive && !excalidrawActive && !marpActive && canDockPages(viewportWidth, sidebarWidth);
-  const outlineDocked = sidePanel === 'outline' && outlineAvailable;
+  // A phone has no room beside the note: there it is a drawer from the ⋯ menu.
+  const outlineAvailable = !!currentPath && !showTaskBoard && !chatsOpen && !pagesViewShown
+    && !pageHandleActive && !excalidrawActive && !marpActive && (isMobile || canDockPages(viewportWidth, sidebarWidth));
+  const outlineDocked = outlineAvailable && (isMobile ? phoneOutline === `${selectedNs}/${currentPath}` : sidePanel === 'outline');
   const panelShown = sidePanel === 'stickies' || chatDocked || sidePanel === 'pages' || outlineDocked;
   const panelTabs = [outlineAvailable && 'outline', chatCanDock && !chatsOpen && 'chat', 'stickies', pagesEnabled && selectedNs && 'pages'].filter(Boolean);
   // Where the narrow Pages list fits beside the note (never on a phone).
@@ -2246,6 +2250,11 @@ function App() {
       title: 'Headings of this note, in the side panel',
       active: outlineDocked,
       onClick: () => {
+        if (isMobile) {
+          openSidePanel('closed');
+          setPhoneOutline(outlineDocked ? null : `${selectedNs}/${currentPath}`);
+          return;
+        }
         if (outlineDocked) { setSidePanel('closed'); return; }
         openSidePanel('outline');
       },
@@ -2793,6 +2802,7 @@ function App() {
       throw e.status === 409 ? new Error(takenMessage(what, typed)) : e;
     }
     await refreshTree(undefined, { broadcast: true });
+    if (item === 'folder') revealInTree(path); // a closed parent folder would hide what was just made
     if (item === 'chat') enterChats({ ns, path });
     const opened = item !== 'chat' && item !== 'folder' && await openNote(path);
     setNameDialog(null);
@@ -2803,7 +2813,7 @@ function App() {
       setViewMode((mode) => (mode === 'preview' ? 'editor' : mode));
       focusNewNote(() => editorWrapperRef.current);
     }
-  }, [refreshTree, enterChats, openNote]);
+  }, [refreshTree, enterChats, openNote, revealInTree]);
 
   const renameItem = useCallback(async ({ ns, target }, typed) => {
     const oldName = target.path.split('/').pop();
@@ -3485,9 +3495,12 @@ function App() {
         }
         onShowReleaseNotes={() => setShowReleaseNotes(true)}
         onShowFeatures={() => setShowFeatures(true)}
+        onSettings={() => setShowChangePassword(true)}
         revealNonce={revealNonce}
         revealPath={revealPath}
-        width={sidebarWidth}
+        // On a phone the stylesheet sizes the drawer; the dragged desktop width
+        // squeezed it and pushed the last header button out of reach.
+        width={isMobile ? undefined : sidebarWidth}
         onResize={setSidebarWidth}
         pageHandles={pagesEnabled}
         onDropFiles={pagesEnabled ? handleDropFiles : null}
@@ -3899,7 +3912,15 @@ function App() {
                   userId={userInfo?.id}
                   onRecheck={recheckNamespaces}
                 />
-              ) : <p>Select a note or create one to get started.</p>}
+              ) : (
+                <div className="empty-start">
+                  <p>{canWrite('') ? 'Select a note or create one to get started.' : 'Select a note to get started.'}</p>
+                  <div className="modal-actions">
+                    {isMobile && <button type="button" className="modal-btn" onClick={() => setSidebarVisible(true)}>Show notes</button>}
+                    {canWrite('') && <button type="button" className="modal-btn-primary" disabled={!selectedNs} onClick={() => askNewItem('note', null)}>New note</button>}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -4152,7 +4173,7 @@ function App() {
         <StickiesPanel
           stickies={stickies}
           onChange={updateStickies}
-          onClose={() => setSidePanel('closed')}
+          onClose={() => { setSidePanel('closed'); setPhoneOutline(null); }}
           onExpand={() => setSidePanel('board')}
           saveState={stickySaveState}
           loadState={stickiesLoad}
@@ -4164,6 +4185,7 @@ function App() {
             <OutlinePanel
               getContainer={getSplitView}
               getScroller={getOutlineScroller}
+              onPick={isMobile ? () => setPhoneOutline(null) : undefined}
               refreshKey={`${selectedNs}/${currentPath}|${viewMode}|${editorModeForNote}`}
             />
           )}

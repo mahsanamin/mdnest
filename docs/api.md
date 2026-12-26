@@ -302,7 +302,7 @@ curl -X POST "http://localhost:8286/api/auth/change-password" \
 | Status | Body | Cause |
 |--------|------|-------|
 | 400 | `{"error":"new password is required"}` | Empty new password |
-| 401 | `{"error":"current password is incorrect"}` | Wrong current password |
+| 403 | `{"error":"current password is incorrect"}` | Wrong current password. The session stays valid |
 
 ---
 
