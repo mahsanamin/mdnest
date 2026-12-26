@@ -849,7 +849,10 @@ function App() {
   // The connection dot: 'connected', or 'down' once the socket has been down
   // for LIVE_DOWN_AFTER_MS. null until the first answer.
   const [liveShown, setLiveShown] = useState(null);
-  const [sharedDisabled, setSharedDisabled] = useState(false);
+  // The note (`ns/path`) whose shared editing ended for good: it is gone, or
+  // this person may no longer write it. Named, so that it never makes the
+  // next note read-only, not even for its first render.
+  const [sharedDisabled, setSharedDisabled] = useState(null);
   const etagRef = useRef(null);
   // Echo gate: recognizes the file-changed echoes of this tab's own saves so
   // they never raise a self-conflict banner. The backend broadcasts BEFORE it
@@ -1326,11 +1329,11 @@ function App() {
         break;
       case 'missing':
       case 'closed':
-        setSharedDisabled(true);
+        setSharedDisabled(`${selectedNsRef.current}/${currentPathRef.current}`);
         setMissingNote({ ns: selectedNsRef.current, path: currentPathRef.current });
         break;
       case 'error': {
-        setSharedDisabled(true);
+        setSharedDisabled(`${selectedNsRef.current}/${currentPathRef.current}`);
         if (ev.error === 'missing') {
           setMissingNote({ ns: selectedNsRef.current, path: currentPathRef.current });
           break;
@@ -1358,7 +1361,7 @@ function App() {
     if (!sharedKey || !collabRef.current || !sharedMod) return undefined;
     sharedBoundRef.current = false;
     setSharedBound(false);
-    setSharedDisabled(false);
+    setSharedDisabled(null);
     const me = userInfo ? (presenceUsersRef.current || []).find((u) => u.id === userInfo.id) : null;
     let session = null;
     session = new sharedMod.SharedSession({
@@ -3830,7 +3833,7 @@ function App() {
                             // Editable at once: before the room is bound the
                             // note saves the normal way. Read-only only
                             // without write permission.
-                            readOnly={!canWriteCurrent || (sharedSession && sharedDisabled)}
+                            readOnly={!canWriteCurrent || (sharedSession && sharedDisabled === `${selectedNs}/${currentPath}`)}
                             ns={selectedNs}
                             currentPath={currentPath}
                             comments={commentsEnabled ? comments : []}

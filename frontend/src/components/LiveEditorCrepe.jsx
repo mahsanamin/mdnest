@@ -301,6 +301,10 @@ export default function LiveEditorCrepe({
   const lastReportedRef = useRef(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  // Read when Crepe has finished loading, which is well after the first
+  // render: the value from that render may be out of date by then.
+  const readOnlyRef = useRef(readOnly);
+  readOnlyRef.current = readOnly;
   const onWikiLinkRef = useRef(onWikiLink);
   onWikiLinkRef.current = onWikiLink;
   const wikiIndexRef = useRef(wikiIndex);
@@ -580,7 +584,9 @@ export default function LiveEditorCrepe({
       // The initial document is in; anything after this is a user edit.
       suppressSaveRef.current = false;
       setInnerEditor(crepe.editor);
-      if (readOnly) crepe.setReadonly(true);
+      // As it is now, not as it was when the editor was created: a note opened
+      // after a deleted one started read-only and stayed that way (T-104).
+      crepe.setReadonly(!!readOnlyRef.current);
     }).catch((err) => {
       // eslint-disable-next-line no-console
       console.error('Crepe init failed:', err);
