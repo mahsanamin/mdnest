@@ -98,7 +98,7 @@ assert_fails "create '-' with no stdin fails" -- m create "$ROOT/nope.md" - </de
 assert_fails "  …and no file was created" -- m read "$ROOT/nope.md"
 
 # ── 4. create with empty content → must fail, no file ───────────────────────
-assert_fails "create empty content fails" -- m create "$ROOT/empty.md" ""
+assert_fails "create empty content fails" -- m create "$ROOT/empty.md" "" </dev/null
 assert_fails "  …and no file was created" -- m read "$ROOT/empty.md"
 
 # ── 5. create duplicate → must fail (create = NEW file only) ────────────────
