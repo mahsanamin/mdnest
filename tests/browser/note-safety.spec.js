@@ -84,6 +84,30 @@ test('renaming the open note keeps its text, typed a moment before', async ({ pa
   expect((await api(page, 'GET', noteUrl(`${dir}/Old.md`))).status).toBe(404);
 });
 
+test('a taken name says so once and keeps what was typed', async ({ page }) => {
+  await folder(page, { 'Trip plan.md': 'the plan\n', 'Other.md': 'other\n' });
+  const dialog = page.getByTestId('name-dialog');
+  const input = dialog.locator('input');
+  const tryName = async (name, message) => {
+    await input.fill(name);
+    await input.press('Enter');
+    await expect(dialog.getByRole('alert')).toHaveText(message);
+    await expect(input).toHaveValue(name);
+    await expect(input).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+  };
+  await page.locator('button.sidebar-action-btn', { hasText: '+ Note' }).click();
+  await tryName('Trip plan', 'A note called Trip plan already exists here.');
+  // The server answers "created" for a folder that is already there.
+  await api(page, 'POST', `/api/folder?ns=${NS}&path=${dir}/Hotels`);
+  await page.locator('button.sidebar-action-btn', { hasText: '+ Folder' }).click();
+  await tryName('Hotels', 'A folder called Hotels already exists here.');
+  await menu(page, row(page, 'Other.md'), 'Rename');
+  await tryName('Trip plan', 'A note called Trip plan already exists here.');
+  expect((await api(page, 'GET', noteUrl(`${dir}/Trip plan.md`))).text).toContain('the plan');
+});
+
 test('the name dialog fits a phone', async ({ page }) => {
   await page.setViewportSize(PHONE);
   await page.reload();

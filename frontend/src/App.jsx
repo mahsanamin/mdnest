@@ -90,7 +90,7 @@ import CollabClient from './collab.js';
 import { normalizeBoard } from './stickies.js';
 import { isMarpDoc, effectiveEditorMode } from './marp.js';
 import { isTaskListPath, isTaskOnlyDoc } from './taskList.js';
-import { NEW_ITEMS, newItemPath, renamedTo } from './itemNames.js';
+import { NEW_ITEMS, newItemPath, renamedTo, nodeAt, takenMessage } from './itemNames.js';
 import { isExcalidrawDoc } from './excalidraw.js';
 import { isSharedEligible } from './sharedEligible.js';
 import { TREE_POLL_MS, shouldPollTree } from './tree-refresh.js';
@@ -2757,9 +2757,19 @@ function App() {
   // Throwing keeps the dialog open, with the reason next to the box.
   const createItem = useCallback(async ({ item, ns, dir }, typed) => {
     const path = newItemPath(item, dir, typed);
-    if (item === 'folder') await createFolder(ns, path);
-    else if (item === 'chat') await convertToChat(ns, path, typed);
-    else await createNote(ns, path);
+    const { what } = NEW_ITEMS[item];
+    // The server refuses a taken note name (409), but answers "created" for a
+    // folder that is there and turns a note that is there into a chat, so
+    // those two are looked up here first.
+    const node = nodeAt((await getTree(ns)).children, path);
+    if (node) throw new Error(takenMessage(what, typed, node));
+    try {
+      if (item === 'folder') await createFolder(ns, path);
+      else if (item === 'chat') await convertToChat(ns, path, typed);
+      else await createNote(ns, path);
+    } catch (e) {
+      throw e.status === 409 ? new Error(takenMessage(what, typed)) : e;
+    }
     await refreshTree(undefined, { broadcast: true });
     if (item === 'chat') enterChats({ ns, path });
     else if (item !== 'folder') await openNote(path);
@@ -2774,7 +2784,12 @@ function App() {
     // Write out typing that is still queued: saved after the rename it would
     // go to the old name.
     await flushPendingSave();
-    await moveItem(ns, target.path, newPath);
+    try {
+      await moveItem(ns, target.path, newPath);
+    } catch (e) {
+      if (e.status !== 409) throw e;
+      throw new Error(takenMessage(nodeAt(tree, target.path)?.type === 'folder' ? 'folder' : 'note', typed, nodeAt(tree, newPath)));
+    }
     if (currentPath === target.path) {
       setCurrentPath(newPath);
       setHash(ns, newPath);
@@ -2792,7 +2807,7 @@ function App() {
     }
     await refreshTree(undefined, { broadcast: true });
     setNameDialog(null);
-  }, [currentPath, flushPendingSave, refreshTree, getLastPath, setLastPath]);
+  }, [currentPath, tree, flushPendingSave, refreshTree, getLastPath, setLastPath]);
 
   // A new Marp deck goes through a dialog (theme, styles, outline, preview).
   const doCreateSlides = useCallback((target) => {

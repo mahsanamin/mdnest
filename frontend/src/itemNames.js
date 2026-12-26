@@ -42,3 +42,13 @@ export function nodeAt(tree, path) {
   }
   return node;
 }
+
+// The one message for a name that is taken, in the words the person typed.
+// `what` is what they are making or renaming; `node` is what has the name, when
+// the tree knows it.
+export function takenMessage(what, typed, node) {
+  const last = typed.trim().replace(/\/+$/, '').split('/').pop();
+  const name = last.replace(/(\.excalidraw|\.tasks)?\.md$/i, '');
+  const kind = node?.type === 'folder' && what !== 'folder' ? 'folder' : what;
+  return `A ${kind} called ${name} already exists ${typed.trim().replace(/^\/+|\/+$/g, '').includes('/') ? 'in that folder' : 'here'}.`;
+}

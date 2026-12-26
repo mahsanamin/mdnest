@@ -3,7 +3,7 @@ import { beforeEach, afterEach, describe, it, expect, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import NameDialog from '../components/NameDialog.jsx';
-import { newItemPath, renamedTo } from '../itemNames.js';
+import { newItemPath, renamedTo, nodeAt, takenMessage } from '../itemNames.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 let host, root;
@@ -68,5 +68,21 @@ describe('the path a typed name becomes', () => {
     expect(renamedTo('a.md', 'b')).toBe('b.md');
     expect(renamedTo('a.md', 'b.txt')).toBe('b.txt');
     expect(renamedTo('Trips', 'Travel', true)).toBe('Travel');
+  });
+});
+
+describe('a taken name', () => {
+  const tree = [{ name: 'Trips', type: 'folder', path: 'Trips', children: [{ name: 'Plan.md', type: 'file', path: 'Trips/Plan.md' }] }];
+  it('is found in the tree', () => {
+    expect(nodeAt(tree, 'Trips/Plan.md').name).toBe('Plan.md');
+    expect(nodeAt(tree, 'Trips/Other.md')).toBeNull();
+    expect(nodeAt(tree, 'Plan.md')).toBeNull();
+  });
+  it('gives one message, in the words that were typed', () => {
+    expect(takenMessage('note', 'Trip plan')).toBe('A note called Trip plan already exists here.');
+    expect(takenMessage('note', 'Trip plan.md')).toBe('A note called Trip plan already exists here.');
+    expect(takenMessage('note', 'Trips/Plan')).toBe('A note called Plan already exists in that folder.');
+    expect(takenMessage('folder', 'Trips/', tree[0])).toBe('A folder called Trips already exists here.');
+    expect(takenMessage('note', 'Trips', tree[0])).toBe('A folder called Trips already exists here.');
   });
 });

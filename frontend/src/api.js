@@ -427,12 +427,19 @@ export async function restoreNote(ns, path, ref, content, ifMatch) {
   return saveNote(ns, path, content, ifMatch, { restoreFrom: ref });
 }
 
+// Why the server said no: its own words, and the status, so the caller can
+// tell a taken name (409) from anything else.
+async function refusal(res, fallback) {
+  const data = await res.json().catch(() => ({}));
+  return Object.assign(new Error(data.error || fallback), { status: res.status });
+}
+
 export async function createNote(ns, path) {
   const res = await request(`/note?ns=${encodeURIComponent(ns)}&path=${encodeURIComponent(path)}`, {
     method: 'POST',
     body: '',
   });
-  if (!res.ok) throw new Error('Failed to create note');
+  if (!res.ok) throw await refusal(res, 'Failed to create note');
   return res.json();
 }
 
@@ -453,7 +460,7 @@ export async function createFolder(ns, path) {
   const res = await request(`/folder?ns=${encodeURIComponent(ns)}&path=${encodeURIComponent(path)}`, {
     method: 'POST',
   });
-  if (!res.ok) throw new Error('Failed to create folder');
+  if (!res.ok) throw await refusal(res, 'Failed to create folder');
   return res.json();
 }
 
@@ -593,7 +600,7 @@ export async function moveItem(ns, fromPath, toPath) {
   const res = await request(`/move?ns=${encodeURIComponent(ns)}&from=${encodeURIComponent(fromPath)}&to=${encodeURIComponent(toPath)}`, {
     method: 'POST',
   });
-  if (!res.ok) throw new Error('Failed to move item');
+  if (!res.ok) throw await refusal(res, 'Failed to move item');
   return res.json();
 }
 
