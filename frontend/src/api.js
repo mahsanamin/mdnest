@@ -617,10 +617,23 @@ export async function saveBoard(ns, board) {
   return res.json();
 }
 
+// Moves this page asked for. The server tells everyone in the note about a
+// move, this page too, and what the person does here is followed here already.
+const ownMoves = new Set();
+export function movedHere(ns, path) {
+  return [...ownMoves].some((m) => m.ns === ns && (path === m.path || path.startsWith(`${m.path}/`)));
+}
+async function asOwnMove(ns, path, run) {
+  const move = { ns, path };
+  ownMoves.add(move);
+  // The message may still be on its way when the answer is here.
+  try { return await run(); } finally { setTimeout(() => ownMoves.delete(move), 3000); }
+}
+
 export async function moveItem(ns, fromPath, toPath) {
-  const res = await request(`/move?ns=${encodeURIComponent(ns)}&from=${encodeURIComponent(fromPath)}&to=${encodeURIComponent(toPath)}`, {
+  const res = await asOwnMove(ns, fromPath, () => request(`/move?ns=${encodeURIComponent(ns)}&from=${encodeURIComponent(fromPath)}&to=${encodeURIComponent(toPath)}`, {
     method: 'POST',
-  });
+  }));
   if (!res.ok) throw new Error('Failed to move item');
   return res.json();
 }
@@ -652,11 +665,12 @@ export async function getNamespacesDetail() {
 // transferItem moves or copies {ns, path} to {ns, path}. With dryRun the
 // server runs every check and writes nothing.
 export async function transferItem(mode, from, to, { dryRun = false } = {}) {
-  return requestStatus(`/transfer${dryRun ? '?dryRun=1' : ''}`, {
+  const send = () => requestStatus(`/transfer${dryRun ? '?dryRun=1' : ''}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ mode, from, to }),
   });
+  return mode === 'move' && !dryRun ? asOwnMove(from.ns, from.path, send) : send();
 }
 
 // downloadItem fetches a file, or a folder as a zip. It resolves to

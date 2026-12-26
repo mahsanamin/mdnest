@@ -266,7 +266,7 @@ test('moving the folder of a shared note closes the room and never re-creates th
   }, { ns: NS, dir });
 
   for (const page of [pageA, pageB]) {
-    await expect(page.locator('[data-testid=missing-note-banner]')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.toolbar-path')).toContainText(`${dir}-moved`, { timeout: 15_000 });
   }
   // Typing now must not write the old path back.
   await pageB.locator('.editor-wrapper .ProseMirror').click().catch(() => {});

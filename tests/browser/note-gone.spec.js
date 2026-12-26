@@ -92,8 +92,13 @@ for (const how of ['deleted', 'renamed']) {
       await alice.waitForTimeout(3000);
       if (how === 'deleted') await remove(bob, file);
       else await rename(bob, file, `${dir}/NewName.md`);
-      await expect(alice.locator('[data-testid=missing-note-banner]')).toBeVisible({ timeout: 15_000 });
-      await expect(alice.locator('.editor-readonly-bar')).toBeVisible();
+      if (how === 'deleted') {
+        await expect(alice.locator('[data-testid=missing-note-banner]')).toBeVisible({ timeout: 15_000 });
+        await expect(alice.locator('.editor-readonly-bar')).toBeVisible();
+      } else {
+        // The screen goes along with a rename (note-renamed.spec.js).
+        await expect(alice.locator('.toolbar-path')).toContainText('NewName.md', { timeout: 15_000 });
+      }
       await alice.waitForTimeout(500);
       await clickInTree(alice, 'next.md');
       await expect(alice.locator(EDITOR)).toContainText('next text', { timeout: 20_000 });

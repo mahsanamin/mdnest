@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/mdnest/mdnest/backend/middleware"
 	"github.com/mdnest/mdnest/backend/storage"
 )
 
@@ -13,12 +14,28 @@ type MoveHandler struct {
 	store       storage.Storage
 	chatMembers chatMembersFollow // nil unless private chats are on
 	askGrants   AskChatGrantStore
+	onMoved     MovedFunc
+}
+
+// MovedFunc is told where a note or folder went, and who moved it ("" in
+// single-user mode), after a move that worked.
+type MovedFunc func(fromNS, from, toNS, to, by string)
+
+// requestUsername is the name behind a request, "" in single-user mode.
+func requestUsername(r *http.Request) string {
+	if u := middleware.UserFromContext(r.Context()); u != nil {
+		return u.Username
+	}
+	return ""
 }
 
 // SetChatMembers makes a move carry private chats' member lists along.
 func (h *MoveHandler) SetChatMembers(m chatMembersFollow) { h.chatMembers = m }
 
 func (h *MoveHandler) SetAskGrantCleanup(grants AskChatGrantStore) { h.askGrants = grants }
+
+// SetOnMoved sets who is told about a move.
+func (h *MoveHandler) SetOnMoved(fn MovedFunc) { h.onMoved = fn }
 
 func NewMoveHandler(store storage.Storage) *MoveHandler {
 	return &MoveHandler{store: store}
@@ -84,6 +101,9 @@ func (h *MoveHandler) HandleMove(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.Error(w, `{"error":"failed to move item"}`, http.StatusInternalServerError)
 		return
+	}
+	if h.onMoved != nil {
+		h.onMoved(ns, fromRel, ns, toRel, requestUsername(r))
 	}
 
 	if h.askGrants != nil {

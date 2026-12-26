@@ -432,6 +432,14 @@ export class SharedSession {
     if (handover && this.client.ns === this.ns && this.client.path === this.path) this.onEvent(handover);
   }
 
+  // The note has another name now, and the app goes with it: take the editor
+  // off this room, hand the app the text as a lost connection does, and hear
+  // nothing more from here.
+  release() {
+    this._socketGone();
+    this.leave();
+  }
+
   // --- Wire ------------------------------------------------------------------
 
   _hello() {

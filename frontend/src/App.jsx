@@ -108,6 +108,7 @@ import {
   getNote,
   listComments,
   saveNote,
+  movedHere,
   onSignInEnd,
   saveNoteOnLeave,
   getTree,
@@ -130,7 +131,7 @@ import {
 import { readLayoutChoice, saveLayoutChoice, readLastChat, saveLastChat } from './chatLayout.js';
 import { buildPathIndex } from './wikilink.js';
 import { fileSizeIn, isLargeSize, isLargeText, largeFileQuestion } from './largeFile.js';
-import { noteOpenError, workspaceLinkError } from './noteErrors.js';
+import { movedText, noteOpenError, workspaceLinkError } from './noteErrors.js';
 import { parseDockedChats, serializeDockedChats, withDockedChat, withoutChat } from './dockedChats.js';
 import { createEchoGate } from './echo-gate.js';
 import { broadcastTabMessage, onTabMessage } from './tab-sync.js';
@@ -855,6 +856,12 @@ function App() {
   }, [currentPath]);
   // A save that found its note gone (moved or deleted elsewhere): {ns, path}.
   const [missingNote, setMissingNote] = useState(null);
+  // What to do when someone else renames or moves the open note.
+  const followMoveRef = useRef(() => {});
+  // The editor's React key. It belongs to the note, not to its name: when the
+  // open note is renamed, the same editor stays, with its caret and undo.
+  // `n` goes up then, so no other note can ever get the key that stayed.
+  const [renamed, setRenamed] = useState({ n: 0, at: null, key: null });
   const [updateAvailable, setUpdateAvailable] = useState(null); // {current, latest}
   // Click feedback for the "Refresh Now" button — without this, clicking
   // can feel like nothing happened because the new bundle download +
@@ -1287,6 +1294,9 @@ function App() {
           contentRef.current = msg.content;
           setContent(msg.content);
           break;
+        case 'note-moved':
+          followMoveRef.current(msg);
+          break;
         case 'tree-changed':
           // Debounce tree refresh — multiple rapid tree-changed events
           // (e.g. bulk file operations) should only trigger one refresh
@@ -1354,6 +1364,16 @@ function App() {
   // collab never downloads it.
   const sharedKey = wantShared ? `${selectedNs}\n${currentPath}` : null;
   const handleSharedEvent = useCallback((ev) => {
+    // What this person typed and the room had not saved: there is no file to
+    // save it to any more, so it is offered to them.
+    const sharedNoteGone = () => {
+      const ns = selectedNsRef.current;
+      const path = currentPathRef.current;
+      const work = sharedRef.current?.unsavedWork();
+      if (!work) return;
+      unsaved.put(ns, path, work);
+      unsaved.failed(ns, path, { status: 404 });
+    };
     switch (ev.type) {
       case 'bound':
         sharedBoundRef.current = true;
@@ -1386,12 +1406,14 @@ function App() {
         break;
       case 'missing':
       case 'closed':
+        sharedNoteGone();
         setSharedDisabled(`${selectedNsRef.current}/${currentPathRef.current}`);
         setMissingNote({ ns: selectedNsRef.current, path: currentPathRef.current });
         break;
       case 'error': {
         setSharedDisabled(`${selectedNsRef.current}/${currentPathRef.current}`);
         if (ev.error === 'missing') {
+          sharedNoteGone();
           setMissingNote({ ns: selectedNsRef.current, path: currentPathRef.current });
           break;
         }
@@ -2724,7 +2746,7 @@ function App() {
         if (e.status === 404) {
           // Moved or deleted elsewhere. The PUT does not re-create the note
           // at its old path; say so, and keep the text on screen to copy.
-          setMissingNote({ ns: selectedNs, path: currentPath });
+          setMissingNote((m) => (m && m.ns === selectedNs && m.path === currentPath ? m : { ns: selectedNs, path: currentPath }));
         } else if (!unsaved.get(selectedNs, currentPath)?.stuck && !pendingSaveRef.current) {
           pendingSaveRef.current = runSave;
         }
@@ -3522,6 +3544,34 @@ function App() {
     />;
   }
 
+  const openNoteKey = `${selectedNs}/${currentPath}`;
+  const editorKey = renamed.at === openNoteKey ? renamed.key : `${openNoteKey}#${renamed.n}`;
+  // Someone renamed or moved the open note, and the server says this person
+  // may open it at the new place (it says nothing otherwise).
+  followMoveRef.current = ({ ns, path, toNs, toPath, username }) => {
+    if (ns !== selectedNsRef.current || path !== currentPathRef.current || movedHere(ns, path)) return;
+    // Everything typed so far, from the editor and from the room.
+    if (editorFlushRef.current) editorFlushRef.current();
+    if (sharedRef.current) {
+      sharedRef.current.release();
+      sharedRef.current = null;
+    }
+    // The old path takes no more saves; the text goes along.
+    if (saveTimerRef.current) { clearTimeout(saveTimerRef.current); saveTimerRef.current = null; }
+    pendingSaveRef.current = null;
+    unsaved.move(ns, path, toNs, toPath);
+    const by = username === userInfo?.username ? '' : username;
+    if (toNs !== ns) {
+      // Another workspace: the person decides whether to go there.
+      setSharedDisabled(`${ns}/${path}`);
+      setMissingNote({ ns, path, to: { ns: toNs, path: toPath }, by });
+      return;
+    }
+    setRenamed((r) => ({ n: r.n + 1, at: `${toNs}/${toPath}`, key: editorKey }));
+    setCurrentPath(toPath);
+    setLastPath(toNs, toPath);
+    setNotice({ kind: 'info', text: movedText(path, toPath, by) });
+  };
   const unsavedView = unsaved.view(selectedNs, currentPath, roomUnsaved);
   // Every note that is not saved, for the one Copy text button.
   const unsavedText = () => {
@@ -3866,8 +3916,12 @@ function App() {
         )}
         {missingNote && missingNote.ns === selectedNs && missingNote.path === currentPath && (
           <div className="conflict-banner" data-testid="missing-note-banner">
-            This note is no longer here: it was moved or deleted. Your latest edits were not saved.
-            <button onClick={() => copyUnsaved(content || '')}>Copy text</button>
+            {missingNote.to
+              ? `This note is now in ${missingNote.to.ns}: ${missingNote.to.path}${missingNote.by ? `, moved by ${missingNote.by}` : ''}.`
+              : 'This note is no longer here: it was moved or deleted.'}
+            {unsaved.get(selectedNs, currentPath) && ' Your latest edits were not saved.'}
+            {missingNote.to && <button onClick={() => { const { ns, path } = missingNote.to; setMissingNote(null); openNoteIn(ns, path); }}>Open it there</button>}
+            <button onClick={() => copyUnsaved(unsaved.get(selectedNs, currentPath)?.text ?? (content || ''))}>Copy text</button>
             <button onClick={() => setMissingNote(null)}>Dismiss</button>
           </div>
         )}
@@ -4035,7 +4089,7 @@ function App() {
                             contains the moment-the-prop-was-empty (because we only
                             mount once content is a real string). */}
                         <LiveEditor
-                            key={wantShared ? `${selectedNs}/${currentPath}#shared` : `${selectedNs}/${currentPath}`}
+                            key={wantShared ? `${editorKey}#shared` : editorKey}
                             content={content}
                             collabPlugin={wantShared && sharedMod ? sharedMod.collabPlugin : null}
                             shared={sharedSession}
@@ -4070,7 +4124,7 @@ function App() {
                   ) : (
                     <Editor
                       basicCaretRef={basicCaretRef}
-                      key={`${selectedNs}/${currentPath}`}
+                      key={editorKey}
                       content={content}
                       onChange={canWriteCurrent ? handleContentChange : null}
                       currentPath={currentPath}

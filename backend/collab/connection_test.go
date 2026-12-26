@@ -2,6 +2,7 @@ package collab
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 )
@@ -231,5 +232,70 @@ func TestConnDropUsersRechecksThroughAuthorize(t *testing.T) {
 	h.DropUsers("ns", "chat.md", func(int) bool { return true })
 	if ms := noteMsgs(a); len(ms) != 1 || ms[0].Type != "note-left" {
 		t.Fatalf("a connection the checker refuses stayed in the note: %+v", ms)
+	}
+}
+
+// movedTo returns the note-moved messages queued for c, as "ns:path by name".
+func movedTo(c *Conn) (out []string) {
+	for _, data := range c.TakeQueued() {
+		var m movedMsg
+		if len(data) > 0 && data[0] == '{' && json.Unmarshal(data, &m) == nil && m.Type == "note-moved" {
+			out = append(out, m.ToNs+":"+m.ToPath+" by "+m.Username)
+		}
+	}
+	return out
+}
+
+// Someone renames or moves a note, or the folder it is in (T-107). The people
+// in it learn the new place, on every instance, but only those who may open
+// the note there: a path can say more than a person is allowed to know.
+func TestNoteMovedNamesTheNewPlaceOnlyToThoseWhoMayOpenIt(t *testing.T) {
+	h1, h2 := sharedHub(), sharedHub()
+	linkHubs(h1, h2)
+	notSecret := func(ns, p string) (string, bool, string) {
+		if ns == "hr" || strings.HasPrefix(p, "secret/") {
+			return "", false, "forbidden"
+		}
+		return p, false, ""
+	}
+	reader := sessionConn(1, "reader", allowAll)
+	remote := sessionConn(2, "remote", allowAll)
+	limited := sessionConn(3, "limited", notSecret)
+	other := sessionConn(4, "other", allowAll)
+	reader.handle(h1, false, joinMsg("ns", "dir/a.md", 1))
+	remote.handle(h2, false, joinMsg("ns", "dir/a.md", 1))
+	limited.handle(h1, false, joinMsg("ns", "dir/a.md", 1))
+	other.handle(h1, false, joinMsg("ns", "dir2/a.md", 1)) // not in dir/
+
+	steps := []struct {
+		name                   string
+		from, toNs, to         string
+		everyone, limitedKnows string
+	}{
+		{"rename", "dir/a.md", "ns", "dir/b.md", "ns:dir/b.md by priya", "ns:dir/b.md by priya"},
+		{"folder", "dir", "ns", "new", "ns:new/a.md by priya", "ns:new/a.md by priya"},
+		{"closed folder", "dir/a.md", "ns", "secret/a.md", "ns:secret/a.md by priya", ""},
+		{"other workspace", "dir", "hr", "dir", "hr:dir/a.md by priya", ""},
+	}
+	for _, s := range steps {
+		for _, c := range []*Conn{reader, remote, limited, other} {
+			c.TakeQueued()
+		}
+		h1.NoteMoved("ns", s.from, s.toNs, s.to, "priya")
+		for name, c := range map[string]*Conn{"same instance": reader, "other instance": remote} {
+			if got := movedTo(c); len(got) != 1 || got[0] != s.everyone {
+				t.Errorf("%s, %s: told %q, want %q", s.name, name, got, s.everyone)
+			}
+		}
+		got := movedTo(limited)
+		if s.limitedKnows == "" && len(got) != 0 {
+			t.Errorf("%s: a person without access there was told %q", s.name, got)
+		}
+		if s.limitedKnows != "" && (len(got) != 1 || got[0] != s.limitedKnows) {
+			t.Errorf("%s: limited told %q, want %q", s.name, got, s.limitedKnows)
+		}
+		if got := movedTo(other); len(got) != 0 {
+			t.Errorf("%s: someone in another note was told %q", s.name, got)
+		}
 	}
 }

@@ -305,6 +305,8 @@ export default function LiveEditorCrepe({
   // render: the value from that render may be out of date by then.
   const readOnlyRef = useRef(readOnly);
   readOnlyRef.current = readOnly;
+  const placeRef = useRef({ ns, currentPath });
+  placeRef.current = { ns, currentPath };
   const onWikiLinkRef = useRef(onWikiLink);
   onWikiLinkRef.current = onWikiLink;
   const wikiIndexRef = useRef(wikiIndex);
@@ -373,7 +375,9 @@ export default function LiveEditorCrepe({
     // bytes hold just the filename (e.g. `![](photo.png)`); the rendered
     // <img src=> is resolved to the absolute `/api/files/<ns>/<dir>/<file>`
     // URL via proxyDomURL below.
+    // Where the note is now: the editor outlives a rename of the note.
     const uploadHandler = async (file) => {
+      const { ns, currentPath } = placeRef.current;
       if (!ns || !currentPath) return '';
       try {
         const data = await uploadImage(ns, currentPath, file);
@@ -387,6 +391,7 @@ export default function LiveEditorCrepe({
     const proxyDomURL = (url) => {
       if (!url) return url;
       if (/^(https?:|data:|blob:|\/)/i.test(url)) return url;
+      const { ns, currentPath } = placeRef.current;
       const dir = currentPath ? currentPath.split('/').slice(0, -1).join('/') : '';
       const prefix = dir ? `${ns}/${dir}` : ns;
       // Append the JWT as a query param so the browser's <img src=> GET
