@@ -8021,6 +8021,13 @@ body.sidebar-resizing iframe {
 .nf-theme svg { width: 18px; height: 18px; }
 .nf-home { position: relative; }
 .nf-home > .nf-theme { position: absolute; top: 10px; right: 14px; }
+/* On a phone the open note's name comes first: theme, Pages and Stickies are
+   in the ⋯ menu, which leaves the name a readable width. */
+.toolbar-more-menu .more-panel { display: none; }
 @media (max-width: 768px) {
   .notes-first .nf-theme { width: 40px; height: 40px; }
+  .notes-first .toolbar .nf-theme,
+  .toolbar--nf .toolbar-panel-pages,
+  .toolbar--nf .toolbar-panel-stickies { display: none; }
+  .toolbar--nf .toolbar-more-menu :is(.more-panel-pages, .more-panel-stickies) { display: flex; }
 }

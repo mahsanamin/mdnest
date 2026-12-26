@@ -47,3 +47,21 @@ test('every button in the drawer header can be tapped', async ({ page }) => {
   await buttons.last().click();
   await expect(buttons.last()).toHaveAttribute('aria-pressed', 'true');
 });
+
+test('the name of the open note is readable, and what made room for it is in the ⋯ menu', async ({ page }) => {
+  await openNote(page, 'Weekend plan.md', '# Weekend plan\n');
+  const name = page.locator('.toolbar-path-base');
+  await expect(name).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => name.evaluate((el) => el.scrollWidth <= el.clientWidth), { message: 'the name is not cut' }).toBe(true);
+  await page.screenshot({ path: test.info().outputPath('bar.png') });
+
+  const menu = page.locator('.toolbar-more-menu');
+  await page.locator('.toolbar-more-btn').click();
+  await expect(menu.getByRole('menuitem', { name: /^(Light|Dark) mode$/ })).toBeVisible();
+  await menu.getByRole('menuitem', { name: 'Stickies' }).click();
+  const board = page.locator('.stickies-board');
+  await expect(board).toBeVisible();
+  await board.locator('.stickies-close').click();
+  await expect(board).toHaveCount(0);
+  await expect(name).toBeVisible();
+});
