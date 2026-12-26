@@ -121,6 +121,7 @@ import {
   createNote,
   createFolder,
   deleteNote,
+  getChat,
   moveItem,
   downloadItem,
   fetchConfig,
