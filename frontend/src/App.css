@@ -6938,10 +6938,6 @@ pre:hover .code-copy-btn {
   align-items: center;
 }
 
-.sticky-delete {
-  font-size: 1.1rem;
-}
-
 .sticky-delete:hover {
   color: var(--danger);
 }

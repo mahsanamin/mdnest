@@ -64,8 +64,7 @@ test('the columns editor dialog still renders at its own size', async ({ page })
   // redefined it and would have shrunk this dialog and lowered its z-index.
   test.setTimeout(120_000);
   await openBoard(page);
-  const cols = page.locator('button', { hasText: 'Columns' }).first();
-  if (!(await cols.count())) test.skip(true, 'columns editor not available');
+  const cols = page.locator('button', { hasText: 'Board settings' }).first();
   await cols.click();
   const modal = page.locator('.tb-modal').first();
   await expect(modal).toBeVisible();

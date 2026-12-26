@@ -2388,15 +2388,7 @@ function App() {
   // page in that folder; anything else is left alone, as before. The drop's
   // entries are read here, synchronously, because a DataTransfer is emptied
   // once the event returns; the rest is in pagesDrop.js, loaded on first use.
-  const handleDropFiles = useCallback((folder, dt) => {
-    if (!pagesEnabled || !selectedNs) return;
-    const entries = [];
-    for (const item of Array.from(dt?.items || [])) {
-      if (item.kind !== 'file') continue;
-      const entry = typeof item.webkitGetAsEntry === 'function' ? item.webkitGetAsEntry() : null;
-      if (entry) entries.push(entry);
-    }
-    const dropped = { entries, files: Array.from(dt?.files || []) };
+  const publishFiles = useCallback((folder, dropped) => {
     const ns = selectedNs;
     loadWithRetry(() => import('./pagesDrop.js'))
       .then((mod) => mod.publishDrop({ ns, folder, dropped, tree, notice: setNotice, limits: { maxMB: appConfig?.pages?.maxMB || 20, maxFiles: appConfig?.pages?.maxFiles || 500 } }))
@@ -2406,7 +2398,25 @@ function App() {
         if (ns === selectedNs) openNote(handle);
       })
       .catch((e) => setNotice({ kind: 'error', text: e.message || 'Publishing failed' }));
-  }, [pagesEnabled, selectedNs, appConfig, tree, refreshTree, openNote]);
+  }, [selectedNs, appConfig, tree, refreshTree, openNote]);
+  const handleDropFiles = useCallback((folder, dt) => {
+    if (!pagesEnabled || !selectedNs) return;
+    const entries = [];
+    for (const item of Array.from(dt?.items || [])) {
+      if (item.kind !== 'file') continue;
+      const entry = typeof item.webkitGetAsEntry === 'function' ? item.webkitGetAsEntry() : null;
+      if (entry) entries.push(entry);
+    }
+    publishFiles(folder, { entries, files: Array.from(dt?.files || []) });
+  }, [pagesEnabled, selectedNs, publishFiles]);
+  // The Upload button of an empty Pages list. The page goes to the top of the
+  // workspace, or next to the open note for people who may write only there.
+  const noteFolder = currentPath?.includes('/') ? currentPath.slice(0, currentPath.lastIndexOf('/')) : '';
+  const uploadFolder = canWrite('') ? '' : canWrite(noteFolder) ? noteFolder : null;
+  const uploadPage = uploadFolder === null ? null : (file) => {
+    if (/\.html?$/i.test(file.name)) publishFiles(uploadFolder, { entries: [], files: [file] });
+    else setNotice({ kind: 'error', text: `${file.name} is not an HTML file. Choose a file that ends in .html.` });
+  };
 
   const setPagesActive = useCallback((on, tab) => {
     setPagesViewTab(tab === 'unlinked' ? 'unlinked' : 'pages');
@@ -4098,6 +4108,7 @@ function App() {
                 backLabel={currentPath ? currentPath.split('/').pop() : 'the editor'}
                 onOpen={(p) => { setPagesViewOpen(false); setPickedFolder(null); openNote(p); }}
                 onReveal={(p) => revealInTree(p)}
+                onUpload={uploadPage}
               />
             </Suspense>
             </ChunkErrorBoundary>
@@ -4630,7 +4641,8 @@ function App() {
             />
           )}
           onExpandTab={(t) => {
-            if (t === 'pages') setPagesActive(true);
+            // The full view shows the same list: the panel would repeat it.
+            if (t === 'pages') { setSidePanel('closed'); setPagesActive(true); }
             else if (dockedChat) expandChat(dockedChat);
             else setChatsActive(true);
           }}
@@ -4646,7 +4658,8 @@ function App() {
                 refreshKey={tree}
                 onOpen={(p) => { setPagesViewOpen(false); setPickedFolder(null); openNote(p); }}
                 onReveal={(p) => revealInTree(p)}
-                onFullView={(t) => setPagesActive(true, t)}
+                onUpload={uploadPage}
+                onFullView={(t) => { setSidePanel('closed'); setPagesActive(true, t); }}
               />
             </Suspense>
             </ChunkErrorBoundary>

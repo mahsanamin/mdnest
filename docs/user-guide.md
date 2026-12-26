@@ -392,7 +392,7 @@ Click **Reply** on any open thread to continue the conversation under the main c
 
 - **Resolve** collapses the thread into the "Resolved" section at the bottom of the sidebar. Resolved threads stop highlighting their text.
 - **Reopen** brings a resolved thread back to active and restores its highlight.
-- **Delete** is available to the comment's author and to admins. Soft-deleted comments are removed from the sidebar and the JSONL file keeps a `deletedAt` timestamp.
+- **Delete** is available to the comment's author and to admins. It asks first: a deleted comment takes its replies with it and cannot be brought back in the app. Soft-deleted comments are removed from the sidebar and the JSONL file keeps a `deletedAt` timestamp.
 
 ### Comments survive file moves
 
@@ -415,7 +415,7 @@ A private scratch pad that follows you rather than the note you have open. Click
 - **+ New sticky** adds an empty card at the top and puts the cursor in its title. The title shares the top row with the card's controls, so an untitled sticky costs no space.
 - Below the title is free text for whatever the note is, and **+ to-do** adds a checklist. A sticky is usually a small list rather than one yes/no thing, so ticking happens per item: Enter opens the next line, Backspace on an empty line removes it, and the card header shows progress like `2/5`. A card whose whole checklist is done fades and strikes its title — it stays where it is rather than jumping to the bottom.
 - A card with no checklist is just a note. It never counts as unfinished and never gets struck through.
-- Each card also has a **colour dot** for one of five colours, and a **×** to delete it.
+- Each card also has a **colour dot** for one of five colours, and a **bin** to delete it. A card with something in it asks first, because there is no undo; an empty one just goes.
 - If the board can’t be loaded (the server restarting, a dropped connection), you get a **Try again** button rather than an empty board. Editing is held until it loads, so a failed read can never overwrite what’s on the server.
 - Everything saves by itself about half a second after you stop typing. The header says **Saving…** while a save is in flight and **Not saved** in red if one failed — nothing is hidden behind a silent autosave here.
 - The toolbar icon carries a badge counting **unfinished to-dos** across every sticky — things left to do, not notes containing something. A blank line does not count until you write in it.
@@ -505,8 +505,8 @@ The task board gathers every task-list item in a namespace and presents it as a 
 
 **Views.**
 
-- **Kanban / List** -- a toggle at the top left. Kanban shows one column per board column (drag a card between columns to change its status — grab it anywhere, and drop anywhere in the target column's lane, including below its last card or on a collapsed column; hold a card at the board's left or right edge to scroll to columns off-screen); List shows tasks grouped by note with quick checkboxes.
-- **Workspace / This note / All workspaces** -- when a note is open, scope the board to the whole namespace, just the current note, or *(v4.2.0+)* every workspace you can access. In the cross-workspace view each card shows which workspace it came from; creating tasks and editing columns are hidden there, since both belong to one specific workspace.
+- **Kanban / List** -- a toggle at the top left. Kanban shows one column per board column (drag a card between columns to change its status — grab it anywhere, and drop anywhere in the target column's lane, including below its last card or on a collapsed column; hold a card at the board's left or right edge to scroll to columns off-screen); List shows tasks grouped by note with quick checkboxes, and each task's due date (marked when overdue), assignee and column on its line.
+- **Workspace / This note / All workspaces** -- when a note is open, scope the board to the whole namespace, just the current note, or *(v4.2.0+)* every workspace you can access. The board shows the tasks of the notes you can open: with access to one folder only, you see that folder's tasks. In the cross-workspace view each card shows which workspace it came from; creating tasks and editing columns are hidden there, since both belong to one specific workspace.
 - **📁 Folder** *(v4.8.15+)* -- with the board open, click a folder in the tree to see the tasks of that folder and its sub-folders, or right-click a folder (or the workspace root) and pick **Task board**. The folder's button stays next to **Workspace** to come back to it. A folder board shows the tasks you can read there, like the workspace board.
 
 **Filtering** *(v4.2.0+).* A filter bar narrows the loaded tasks by title text, tags (click chips to toggle; matching is OR) and assignee (**All / Me / Unassigned / a member**). It applies to every scope and both views, and filters before grouping, so it's instant with no extra round-trip.
@@ -523,11 +523,11 @@ The task board gathers every task-list item in a namespace and presents it as a 
 
 *(v4.8.15+)* Click a task on a milestone page to open it in full on the right of the page: edit it in place and **Save**, or just read it without write access. Milestones follow the board's scope: on a folder or a note only the milestones with tasks there are listed and their progress counts those tasks; over **All workspaces** each workspace's milestones show in their own section, and a card opens the milestone in its workspace.
 
-**Creating a task.** Click **+ New task** to open the editor: title, target note (defaults to the board's default note), column, due date, priority, workload, assignee, milestone, tags, steps and a description. The task is appended to the chosen note (created if it doesn't exist), with who created it and when.
+**Creating a task.** Click **+ New task** to open the editor: title, target note (filled in with the board's default note, or `tasks.md` when none is set), column, due date and assignee. **More** has the rest: priority, workload (any words you like), milestone, tags, links to other tasks, steps and a description. The task is appended to the chosen note (created if it doesn't exist), with who created it and when. Only the title is required. The board then says which note the task was saved in, with a link to it.
 
 **Editing a task.** Click **✎ edit** on any card or list row to open the same editor pre-filled; saving rewrites the whole task in its note.
 
-**Columns & default note.** **Columns…** opens *Board settings*, where you name the columns, set the status value each one writes, mark the *Done* column, and choose the **default note** for new tasks. This is stored per namespace in `.mdnest/board.json`.
+**Columns & default note.** **Board settings** is where you name the columns, set the status word each one writes, mark the *Done* column, and choose the **default note** for new tasks. This is stored per namespace in `.mdnest/board.json`.
 
 See **[Task Model](tasks.md)** for the exact markdown a task compiles to, and the [API Reference](api.md#task-board) for the endpoints.
 

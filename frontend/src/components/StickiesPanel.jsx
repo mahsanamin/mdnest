@@ -1,11 +1,11 @@
 import { useRef, useEffect, useCallback } from 'react';
 import StickyCard from './StickyCard.jsx';
+import { useDeleteSticky } from './useDeleteSticky.jsx';
 import StickiesLoadError from './StickiesLoadError.jsx';
 import {
   newSticky,
   addSticky,
   editSticky,
-  removeSticky,
   isBoardFull,
   MAX_STICKIES,
 } from '../stickies.js';
@@ -116,6 +116,7 @@ function StickiesPanel({
   const shownTab = showChat ? 'chat' : showPages ? 'pages' : showOutline ? 'outline' : 'stickies';
 
   const full = isBoardFull(stickies);
+  const [askDelete, deleteDialog] = useDeleteSticky(stickies, onChange);
 
   const handleAdd = useCallback(() => {
     if (full) return;
@@ -142,7 +143,7 @@ function StickiesPanel({
     onClose();
   };
 
-  return (
+  return (<>
     <div
       className={`stickies-panel${showChat ? ' side-panel-chat' : ''}${showPages ? ' side-panel-pages' : ''}${showOutline ? ' side-panel-outline' : ''}`}
       style={width ? { width } : undefined}
@@ -236,14 +237,15 @@ function StickiesPanel({
                 key={c.id}
                 card={c}
                 onCardChange={(next) => onChange(editSticky(stickies, c.id, next))}
-                onDelete={() => onChange(removeSticky(stickies, c.id))}
+                onDelete={() => askDelete(c)}
               />
             ))}
           </div>
         </>}
       </div>
     </div>
-  );
+    {deleteDialog}
+  </>);
 }
 
 export default StickiesPanel;
