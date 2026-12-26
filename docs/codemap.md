@@ -151,6 +151,7 @@ frontend/
     agents/agentsApi.js      # Agent catalogue and management calls through api.js request(), kept out of the main bundle.
     agents/agents.js         # Pure flat front-matter serialization, scoped one-reply Manual prompt text, and the Knowledge folders picker's rules (folders with note counts from the tree, Move-dialog search, the ` // ` line format, parent/limit rules in step with agents.go agentKnowledgeFolders, and the large-folder warning at KNOWLEDGE_NOTE_WARNING).
     __tests__/chatLayout.test.js # The layout choice defaults to full size and survives failing storage; the last chat is kept per account and per workspace.
+    __tests__/chatWikiLinks.test.js # [[note]] in a chat message renders as a link carrying the page (T-083); code and a bare [[#heading]] stay text.
     __tests__/notes-first-nav.test.jsx # Personal opt-in, Files and Chats navigation, editor selection and mobile Back.
     __tests__/sessionWork.test.js # Outcome rules, references, discarded items and unsafe links.
     __tests__/notes-room.test.jsx # Room state, explicit send, quote preview and decision controls.

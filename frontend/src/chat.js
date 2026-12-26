@@ -5,7 +5,7 @@
 // format); this module only decides how the web UI names, colours, groups and
 // polls it.
 
-import { escapeHtml } from './wikilink.js';
+import { escapeHtml, parseWikiLink } from './wikilink.js';
 
 // isChatDoc mirrors the backend's IsChatNote: leading frontmatter with
 // `mdnest-chat: true`. Same frontmatter grammar as isMarpDoc (marp.js).
@@ -203,6 +203,32 @@ export const chatLinkRenderer = {
     const titleAttr = title ? ` title="${escapeHtml(title)}"` : '';
     return `<a href="${escapeHtml(href)}"${titleAttr} target="_blank" rel="noopener noreferrer">${text}</a>`;
   },
+};
+
+// chatWikiLinks renders [[note]] in a message as a link (T-083). A chat does
+// not hold the workspace's file list, so the link carries the page as typed
+// and the click resolves it with the same rule as a note's wikilinks.
+// [[#heading]] alone has no note to open in a chat and stays text.
+export const chatWikiLinks = {
+  extensions: [{
+    name: 'wikilink',
+    level: 'inline',
+    start(src) {
+      const i = src.indexOf('[[');
+      return i === -1 ? undefined : i;
+    },
+    tokenizer(src) {
+      const m = /^\[\[([^[\]\n]+)\]\]/.exec(src);
+      if (!m) return undefined;
+      const parsed = parseWikiLink(m[1]);
+      if (!parsed.page) return undefined;
+      return { type: 'wikilink', raw: m[0], ...parsed };
+    },
+    renderer(token) {
+      const heading = token.heading ? ` data-heading="${escapeHtml(token.heading)}"` : '';
+      return `<a class="wikilink" href="#" data-wiki="${escapeHtml(token.page)}"${heading}>${escapeHtml(token.display)}</a>`;
+    },
+  }],
 };
 
 // highlightMentions wraps @name in a span before the markdown is rendered.

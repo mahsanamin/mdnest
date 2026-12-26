@@ -131,3 +131,29 @@ test('Ask agent with no agents says where one comes from (T-085)', async ({ page
     await c.remove();
   }
 });
+
+test('A [[note]] link in a chat message opens the note beside the chat (T-083)', async ({ page }) => {
+  const { headers } = await signIn(page);
+  const c = await makeChat(page, headers, 'Links');
+  const page1 = file.replace(/\.md$/, '');
+  try {
+    const q = new URLSearchParams({ ns, path: c.path });
+    const text = `See [[${page1}]] and [[No-such-note-${c.id}]]`;
+    expect((await page.request.post('/api/chat/decision?' + q, { headers, data: { action: 'message', text } })).ok()).toBe(true);
+    await page.goto(`/?notesFirst=1#!chats/${ns}/${c.path}`);
+    await expect(page.locator('.chat-room-title h2')).toHaveText(c.title, { timeout: 20_000 });
+
+    const bubble = page.locator('.chat-bubble').last();
+    await expect(bubble).not.toContainText('[[');
+    const missing = bubble.getByRole('link', { name: `No-such-note-${c.id}` });
+    await missing.click();
+    await expect(missing).toHaveAttribute('title', /Note not found/);
+
+    await bubble.getByRole('link', { name: page1, exact: true }).click();
+    await expect(page.locator('.toolbar-path')).toContainText(file, { timeout: 10_000 });
+    await expect(page.locator('.chat-room-title h2')).toHaveText(c.title);
+    await expect(page.locator('.nf-room')).toHaveClass(/nf-split/);
+  } finally {
+    await c.remove();
+  }
+});

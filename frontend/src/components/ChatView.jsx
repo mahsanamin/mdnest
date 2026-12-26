@@ -1,7 +1,8 @@
 import { createPortal } from 'react-dom';
 import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Marked } from 'marked';
-import { listChats, getChat, postChatMessage, convertToChat, listChatGifs, getToken, fetchPreferencesStrict, savePreferences, getChatMembers, addChatMember, removeChatMember, getNamespaceUsers, saveChatAgentRole, setChatColor } from '../api.js';
+import { listChats, getChat, postChatMessage, convertToChat, listChatGifs, getToken, fetchPreferencesStrict, savePreferences, getChatMembers, addChatMember, removeChatMember, getNamespaceUsers, saveChatAgentRole, setChatColor, getTree } from '../api.js';
+import { buildPathIndex, resolveWikiLink } from '../wikilink.js';
 import { resolveImgSrc } from '../img-src.js';
 import { sanitizeHtml } from '../sanitize.js';
 import { loadWithRetry } from '../lazyWithRetry.js';
@@ -11,7 +12,7 @@ import {
   highlightMentions, mentionsName, mentionsSomeone, participants, mentionQuery, completeMention,
   avatarFor, reactions, gifMarkdown, expandGifRefs, initialOf,
   pinKey, parsePins, togglePin, chatsForTab, MAX_CHAT_PINS_LENGTH,
-  roomSources, roomLink, roleFor, chatDeleteConsequences, loadDraft, saveDraft, rememberScroll, recallScroll, chatLinkRenderer,
+  roomSources, roomLink, roleFor, chatDeleteConsequences, loadDraft, saveDraft, rememberScroll, recallScroll, chatLinkRenderer, chatWikiLinks,
 } from '../chat.js';
 import { copyPlainText } from '../mermaid-text.js';
 import { mdnestUri } from '../mdnestUri.js';
@@ -32,7 +33,7 @@ import { NO_GRAMMAR_ASSIST } from '../noGrammarAssist.js';
 // Updates are polled rather than pushed: live-collab is off by default and
 // multi-mode only, and a chat has to work on every install.
 
-const md = new Marked({ gfm: true, breaks: true }).use({ renderer: chatLinkRenderer });
+const md = new Marked({ gfm: true, breaks: true }).use({ renderer: chatLinkRenderer }, chatWikiLinks);
 // @mentions are wrapped in a span before rendering (highlightMentions skips
 // code); sanitizeHtml keeps the span's class and data-mention by design.
 // Images are namespace-relative (![nod](ChatGifs/nod.svg)), resolved with the
@@ -1470,6 +1471,17 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, canSwitch
       box?.focus();
     });
   }, [doc, chat.ns, chat.path, isMobile]);
+  // [[note]] in a message: resolved against the workspace's notes on click,
+  // then opened like any other note link. A missing note says so in place.
+  const openWikiLink = async (a) => {
+    const page = a.getAttribute('data-wiki');
+    try {
+      const path = resolveWikiLink(page, buildPathIndex(await getTree(chat.ns)), chat.path);
+      if (path && path !== chat.path && onOpenNote) { onOpenNote(chat.ns, path); return; }
+    } catch { /* treated as not found */ }
+    a.classList.add('wikilink-broken');
+    a.title = `Note not found: ${page}`;
+  };
   const openedAgents = useRef(null);
   useEffect(() => {
     if (!chat.openAgents || !doc || openedAgents.current === chat) return;
@@ -1638,6 +1650,12 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, canSwitch
       <div className="chat-messages-wrap">
         <div className="chat-messages" ref={scrollRef} onScroll={onScroll} onClick={(e) => {
           if (copyCodeFrom(e.target)) e.stopPropagation();
+          const wiki = e.target.closest('a[data-wiki]');
+          if (wiki) {
+            e.preventDefault();
+            openWikiLink(wiki);
+            return;
+          }
           if (!notesFirst || e.metaKey || e.ctrlKey || e.shiftKey) return;
           const path = roomLink(e.target.closest('a')?.getAttribute('href'), chat.ns);
           if (path) { e.preventDefault(); onOpenNote(chat.ns, path); }
