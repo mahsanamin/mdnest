@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"net/url"
@@ -191,8 +192,28 @@ func (h *SyncHandler) HandleSync(w http.ResponseWriter, r *http.Request) {
 	// 200 (the commit may have worked), so the app needs this to say so;
 	// before it, a failed manual Sync looked like one that had nothing to do.
 	syncError := ""
+	syncBusy := false
 
 	gitDir := findGitDir(nsDir)
+	if gitDir != "" {
+		// The git-sync service commits to this repository too. Without the
+		// lock the two shared one index file, and one of their commits could
+		// record every note as deleted.
+		ctx, cancel := context.WithTimeout(r.Context(), syncLockWait)
+		unlock, err := gitproc.LockRepo(ctx, gitDir)
+		cancel()
+		if err != nil {
+			log.Printf("sync [%s]: %v", ns, err)
+			gitDir = ""
+			if errors.Is(err, gitproc.ErrRepoBusy) {
+				syncBusy = true
+			} else {
+				syncError = "could not lock the repository: " + firstLine(err.Error())
+			}
+		} else {
+			defer unlock()
+		}
+	}
 	if gitDir != "" {
 		sshEnv := gitSSHEnv(ns)
 
@@ -201,10 +222,18 @@ func (h *SyncHandler) HandleSync(w http.ResponseWriter, r *http.Request) {
 		fixRemoteURL(gitDir, ns)
 
 		// 1. Commit any pending changes
-		gitRunIn(gitDir, nil, "add", "-A")
+		if out, err := gitRunIn(gitDir, nil, "add", "-A"); err != nil {
+			// Without this it looks like there was nothing to commit.
+			log.Printf("git add failed for %s: %s", ns, out)
+			syncError = "commit failed: " + gitReason(out)
+		}
 		if _, err := gitRunIn(gitDir, nil, "diff", "--cached", "--quiet"); err != nil {
 			// There are staged changes — commit them
-			out, _ := gitRunIn(gitDir, nil, "commit", "-m", "mdnest sync")
+			ident := gitproc.CommitEnv(r.Context(), gitDir, "mdnest", "mdnest@localhost")
+			out, err := gitRunIn(gitDir, ident, "commit", "-m", "mdnest sync")
+			if err != nil {
+				syncError = "commit failed: " + gitReason(out)
+			}
 			if out != "" {
 				gitOutput += out + "\n"
 			}
@@ -216,7 +245,9 @@ func (h *SyncHandler) HandleSync(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			log.Printf("git pull failed for %s: %s", ns, pullOut)
 			gitOutput += "pull: " + pullOut + "\n"
-			syncError = "pull failed: " + firstLine(pullOut)
+			if syncError == "" {
+				syncError = "pull failed: " + firstLine(pullOut)
+			}
 		} else {
 			log.Printf("git pull for %s: %s", ns, pullOut)
 			gitOutput += pullOut + "\n"
@@ -237,6 +268,10 @@ func (h *SyncHandler) HandleSync(w http.ResponseWriter, r *http.Request) {
 
 		gitOutput = strings.TrimSpace(gitOutput)
 
+		if err := gitproc.CleanUp(context.Background(), gitDir); err != nil {
+			log.Printf("sync [%s]: %v", ns, err)
+		}
+
 		// Get last commit date
 		if out, err := gitCmd(gitDir, "log", "-1", "--format=%ci"); err == nil {
 			lastCommit = out
@@ -248,13 +283,22 @@ func (h *SyncHandler) HandleSync(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{
+	resp := map[string]string{
 		"status":     "ok",
 		"git":        gitOutput,
 		"lastCommit": lastCommit,
 		"syncError":  syncError,
-	})
+	}
+	if syncBusy {
+		// Nothing is wrong: the service is syncing this workspace right now.
+		resp["syncBusy"] = "true"
+	}
+	json.NewEncoder(w).Encode(resp)
 }
+
+// syncLockWait is how long a press of Sync waits for the git-sync service to
+// finish its round. A var so tests can shorten it.
+var syncLockWait = 20 * time.Second
 
 // firstLine is the first non-empty line of git's output, for a short message.
 func firstLine(s string) string {
@@ -264,6 +308,17 @@ func firstLine(s string) string {
 		}
 	}
 	return "no output"
+}
+
+// gitReason is the line that says why git refused: its "fatal:" line when there
+// is one (advice comes before it), else the first line.
+func gitReason(s string) string {
+	for _, l := range strings.Split(s, "\n") {
+		if l = strings.TrimSpace(l); strings.HasPrefix(l, "fatal:") {
+			return l
+		}
+	}
+	return firstLine(s)
 }
 
 // fixRemoteURL detects SSH host aliases in the remote URL and rewrites them

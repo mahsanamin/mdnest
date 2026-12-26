@@ -208,6 +208,8 @@ type Attributor interface {
 // configured each repo is also mirrored (pushed) to it — one remote repository
 // per namespace — which is the durability layer app replicas clone.
 type intervalCommitter struct {
+	noLock sync.Once // says once that the volume has no file locks
+
 	root        string
 	debounce    time.Duration // commit a namespace after this long with no new write
 	maxWait     time.Duration // force a commit once a namespace has been dirty this long
@@ -280,6 +282,10 @@ const (
 // OS thread waiting on it, forever: one leaked thread per stall, until the
 // writer pod runs out of PIDs. A var so tests can shorten it.
 var gitNetworkTimeout = 2 * time.Minute
+
+// repoLockWait is how long a commit waits for the Sync button to finish with the
+// repository before it leaves the namespace for the next poll. A var for tests.
+var repoLockWait = 20 * time.Second
 
 // errPushPending keeps a namespace queued for a later push without pushing (and
 // logging) now, while it is inside its backoff window.
@@ -645,6 +651,31 @@ func (c *intervalCommitter) commit(ctx context.Context, ns string) error {
 		_ = c.git(ctx, dir, "config", "user.name", c.authorName)
 		_ = c.git(ctx, dir, "config", "user.email", c.authorEmail)
 	}
+	// The Sync button works in this repository too: one round at a time.
+	lockCtx, cancel := context.WithTimeout(ctx, repoLockWait)
+	unlock, err := gitproc.LockRepo(lockCtx, dir)
+	cancel()
+	switch {
+	case err == nil:
+		defer unlock()
+	case errors.Is(err, gitproc.ErrNoLocks):
+		// The button refuses to work on such a volume, so going on is safe, and
+		// stopping would end the history.
+		c.noLock.Do(func() { log.Printf("storage: committing without the lock: %v", err) })
+	default:
+		// Busy, or the lock could not be asked for: stays due, tried again.
+		if !errors.Is(err, gitproc.ErrRepoBusy) {
+			log.Printf("storage: cannot lock %s, trying again later: %v", ns, err)
+		}
+		return fmt.Errorf("git commit %s: %w", ns, err)
+	}
+	// Runs before the unlock above. Only a round that committed or fetched
+	// leaves something to clean up, and git finds out by itself.
+	defer func() {
+		if err := gitproc.CleanUp(ctx, dir); err != nil {
+			log.Printf("storage: %v", err)
+		}
+	}()
 	if err := c.git(ctx, dir, "add", "-A"); err != nil {
 		return fmt.Errorf("git add %s: %w", ns, err)
 	}
@@ -891,8 +922,11 @@ func (c *intervalCommitter) resolvePush(ns string) (pushPlan, bool, error) {
 }
 
 func (c *intervalCommitter) git(ctx context.Context, dir string, args ...string) error {
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := gitproc.Command(ctx, args...)
 	cmd.Dir = dir
+	if args[0] == "commit" || args[0] == "merge" {
+		cmd.Env = gitproc.CommitEnv(ctx, dir, c.authorName, c.authorEmail)
+	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {

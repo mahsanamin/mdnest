@@ -295,11 +295,21 @@ twice ends the session. The web UI never gets a refresh token.
 
 The JWT is **signed**, not encrypted. Anyone with the token can read its claims. `MDNEST_JWT_SECRET` is the HMAC key — keep it secret, rotate it if you suspect compromise (rotating invalidates every active session immediately).
 
+### Wrong tries of the current password
+
+Changing your password, and turning off two-factor sign-in, ask for the current password.
+After 5 wrong tries in a row the server refuses more for that account for 15 minutes (`429`), also with the right password.
+The count is kept in memory: a restart clears it, and with several app replicas each one counts for itself.
+The sign-in endpoint has no such limit, so a password can still be guessed there. On a public hostname, put a limit on `POST /api/auth/login` in the reverse proxy.
+
 ### Unsaved text when a sign-in ends
 
 When a sign-in expires, or the page is reloaded, text that is not saved yet is put in that browser tab's `sessionStorage`: the note's workspace and path, the version it was typed on, the text, and a salted hash that marks the account (not its name, not its token).
 It is removed as soon as it is read, at the next signed-in load in that tab: the same account gets it back, and for any other account it is dropped.
 Signing out removes it, and so does closing the tab.
+
+The sign-in itself is kept per browser, so every tab shares it.
+A tab remembers whose page it is: when another tab signs in as a different account, it sends no more requests, closes its live connection, and offers its unsaved text to copy until it is reloaded.
 
 ### API tokens
 
