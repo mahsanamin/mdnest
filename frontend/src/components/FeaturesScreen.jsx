@@ -26,7 +26,7 @@ function SwitchInfo({ sw, busy, onReset }) {
   if (sw.saved === null) {
     return <p className="features-note" data-testid="feature-source">From the config file (<code>{sw.setting}</code>).</p>;
   }
-  const when = sw.updatedAt ? ` on ${new Date(sw.updatedAt).toLocaleDateString()}` : '';
+  const when = sw.updatedAt ? ` on ${new Date(sw.updatedAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}` : '';
   return (
     <p className="features-note" data-testid="feature-source">
       Turned {word(sw.saved)}{sw.updatedBy ? ` by ${sw.updatedBy}` : ''}{when}. The config file says {word(sw.default)}.{' '}
@@ -103,7 +103,6 @@ function FeatureRow({ row, sw, canSwitch, act }) {
         <p className="features-how">{row.how}</p>
         {row.detailText && <p className="features-note">{row.detailText}</p>}
         {needs && <p className="features-note features-note--needs" data-testid="feature-needs">{needs}</p>}
-        {sw && <SwitchInfo sw={sw} busy={busy} onReset={reset} />}
         {row.key && !canSwitch && (
           <p className="features-note" data-testid="feature-ask">A superadmin can turn this {row.state === 'on' ? 'off' : 'on'} from this screen.</p>
         )}
@@ -133,9 +132,12 @@ function FeatureRow({ row, sw, canSwitch, act }) {
             </div>
           </div>
         )}
-        <a className="features-guide" href={row.url} target="_blank" rel="noopener noreferrer" data-testid="feature-guide">
-          Full guide →
-        </a>
+        <div className="features-foot">
+          {sw && <SwitchInfo sw={sw} busy={busy} onReset={reset} />}
+          <a className="features-guide" href={row.url} target="_blank" rel="noopener noreferrer" data-testid="feature-guide">
+            Full guide →
+          </a>
+        </div>
       </div>
       {sw && (
         <div className="features-row-control">

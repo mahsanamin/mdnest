@@ -256,10 +256,21 @@ someone uses a switch. With several backend copies, each one picks up a change
 within 5 seconds.
 
 Shared slide themes are kept in `.marp-themes` in the notes folder, which needs
-a volume of its own. `setup.sh` always adds it. With your own Compose file, add
-the `mdnest-marp-themes` lines from `deploy/compose/docker-compose.yml`. Without
-the volume the switch stays off and says so, because the next rebuild would
-delete the themes.
+a volume of its own. Without it the switch stays off and says so, because the
+next rebuild would delete the themes. To add it:
+
+- Guided setup: run `./mdnest-server reload`.
+- Your own Compose file: add the volume in both places, as below, then run
+  `docker compose up -d`.
+
+```yaml
+services:
+  backend:
+    volumes:
+      - mdnest-marp-themes:/data/notes/.marp-themes
+volumes:
+  mdnest-marp-themes:
+```
 
 #### Going back without the screen
 
