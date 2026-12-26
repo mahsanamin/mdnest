@@ -1166,8 +1166,10 @@ export { getToken, setToken, clearToken, PermissionError };
 async function chatError(res, fallback) {
   const data = await res.json().catch(() => ({}));
   const err = new Error(data.error || fallback);
-  // 404/403 on an open chat means it was deleted, moved, or you were removed.
+  // 404/403 on an open chat means it was deleted, moved, or you were removed,
+  // unless featureOff says that Chats itself is switched off.
   err.status = res.status;
+  err.featureOff = data.featureOff;
   return err;
 }
 

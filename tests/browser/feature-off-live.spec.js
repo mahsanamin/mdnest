@@ -1,0 +1,79 @@
+// What a person sees when a superadmin turns a feature off while they use it:
+// the truth about it, and nothing they typed or drew is lost (T-114 to T-122).
+//
+// Runs in tests/e2e-browser.sh (single mode). The flip goes through the API,
+// so for the page under test it is somebody else's. The page's clock is ours,
+// so the once-a-minute check of the settings does not take a minute.
+import { test, expect } from '@playwright/test';
+
+const USER = process.env.MDNEST_USER || 'e2e';
+const PASS = process.env.MDNEST_PASSWORD || 'e2epass123';
+const NS = 'testing_workspace';
+const KEYS = ['chat', 'notesFirst', 'taskBoard', 'marp', 'marpThemes', 'excalidraw', 'agentApprovals'];
+
+let admin;
+let dir;
+
+test.beforeEach(async ({ request }, testInfo) => {
+  const r = await request.post('/api/auth/login', { data: { username: USER, password: PASS } });
+  const headers = { Authorization: `Bearer ${(await r.json()).token}` };
+  const url = (path) => `/api/note?ns=${NS}&path=${encodeURIComponent(path)}`;
+  admin = {
+    flip: async (key, on) => expect((await request.put('/api/admin/features', { headers, data: { key, on } })).ok()).toBe(true),
+    reset: (key) => request.delete(`/api/admin/features?key=${key}`, { headers }),
+    create: async (path, text) => expect((await request.post(url(path), { headers, data: text })).ok()).toBe(true),
+    read: async (path) => (await request.get(url(path), { headers })).text(),
+    remove: (path) => request.delete(url(path), { headers }),
+    theme: (name, css) => request.put('/api/marp/themes', { headers, data: { name, css } }),
+    dropTheme: (name) => request.delete(`/api/marp/themes?name=${name}`, { headers }),
+    post: (path, text) => request.post(`/api/chat?ns=${NS}&path=${encodeURIComponent(path)}`, { headers, data: text }),
+  };
+  dir = `feature-off-${testInfo.workerIndex}-${Date.now()}`;
+});
+
+test.afterEach(async () => {
+  for (const key of KEYS) expect((await admin.reset(key)).ok()).toBe(true);
+  await admin.remove(dir);
+});
+
+async function signIn(page, url = '/') {
+  await page.clock.install();
+  await page.goto(url);
+  await page.fill('input[name=username]', USER);
+  await page.fill('input[name=password]', PASS);
+  await page.click('button:has-text("Sign in")');
+  await expect(page.locator('.sidebar-user-row')).toBeAttached({ timeout: 20_000 });
+}
+
+const settingsCheck = (page) => page.clock.runFor(61_000);
+const chatUrl = (path) => `/#chats/${NS}/${path}`;
+
+test('T-114: an open chat says that chats are off, and goes on by itself', async ({ page }) => {
+  await admin.flip('chat', true);
+  await admin.create(`${dir}/room.md`, '---\nmdnest-chat: true\n---\n');
+  await admin.post(`${dir}/room.md`, 'hello there');
+  await signIn(page, chatUrl(`${dir}/room.md`));
+  await expect(page.getByText('hello there')).toBeVisible();
+  const box = page.locator('.chat-composer textarea');
+  await box.fill('half a sentence');
+
+  // A short slip with the switch: this tab has not looked at the settings yet.
+  await admin.flip('chat', false);
+  await page.clock.runFor(8_000);
+  await expect(page.getByTestId('chat-gone')).toContainText('Chats is turned off on this server');
+  await expect(page.getByTestId('chat-gone')).toContainText('Nothing was deleted');
+  await expect(page.getByText('This chat was deleted')).toHaveCount(0);
+  await admin.flip('chat', true);
+  await page.clock.runFor(8_000);
+  await expect(page.getByTestId('chat-gone')).toHaveCount(0);
+  await expect(box).toHaveValue('half a sentence');
+
+  // Off for longer: the tab knows, still says so, and comes back.
+  await admin.flip('chat', false);
+  await settingsCheck(page);
+  await expect(page.getByTestId('chats-off')).toContainText('Nothing was deleted');
+  await admin.flip('chat', true);
+  await settingsCheck(page);
+  await expect(page.getByText('hello there')).toBeVisible();
+  await expect(box).toHaveValue('half a sentence');
+});

@@ -1008,11 +1008,13 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
   const [doc, setDoc] = useState(null); // { title, description, you, owner, canDelete }
   // Set when the chat disappears under you: 'deleted' (404: deleted or
   // moved) or 'removed' (403: taken off a private chat's member list). The
-  // view stops polling and says so, instead of repeating an error.
+  // view stops polling and says so, instead of repeating an error. 'off':
+  // Chats was switched off on this server. The chat is still there, so the
+  // view keeps asking and goes on by itself when Chats is on again.
   const [gone, setGone] = useState(null);
   // mdnest's right-click menu in the room: { x, y, n (message) | null, selection }.
   const [roomMenu, setRoomMenu] = useState(null);
-  const goneFrom = (e) => (e?.status === 404 ? 'deleted' : e?.status === 403 ? 'removed' : null);
+  const goneFrom = (e) => (e?.featureOff ? 'off' : e?.status === 404 ? 'deleted' : e?.status === 403 ? 'removed' : null);
   const [working, setWorking] = useState([]); // who said they are busy, from the server
   const [contexts, setContexts] = useState({}); // each agent's last /context report, by name
   const askAgent = agentsEnabled ? doc?.askAgent || '' : ''; // the one agent of an ask-chat
@@ -1130,6 +1132,7 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
     getChat(chat.ns, chat.path, 0)
       .then((r) => {
         if (cancelled) return;
+        setGone(null);
         setDoc({ title: r.title, description: r.description, you: r.you, owner: r.owner, canDelete: !!r.canDelete, canPost: r.canPost !== false, askPrivate: !!r.askPrivate, crew: (r.room?.max_agent_turns || 0) > 0 && r.room?.crew_status !== 'completed', askAgent: typeof r.askAgent === 'string' ? r.askAgent : '' });
         setMessages(r.messages || []);
         setSharedColors(r.colors || null);
@@ -1143,6 +1146,7 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
       })
       .catch((e) => {
         if (cancelled) return;
+        if (e.featureOff) { setGone('off'); return; }
         // The side panel reopens its chat after a reload. If that chat has
         // since gone, or you were taken off it, it quietly goes back to the
         // list rather than reopening on an error.
@@ -1188,6 +1192,7 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
       const canPost = r.canPost !== false;
       if (typeof r.canDelete === 'boolean') setDoc((d) => (d && (d.canDelete !== r.canDelete || d.crew !== crew || d.canPost !== canPost) ? { ...d, canDelete: r.canDelete, canPost, crew } : d));
       setError('');
+      setGone(null);
     } catch (e) {
       const g = goneFrom(e);
       if (g) setGone(g);
@@ -1196,8 +1201,9 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
   }, [chat.ns, chat.path, onActivity]);
 
   useEffect(() => {
-    if (!doc || !visible || gone) return undefined;
-    const id = setInterval(poll, CHAT_POLL_MS);
+    if (!visible || (gone ? gone !== 'off' : !doc)) return undefined;
+    // Chats was off before the first load: load it again rather than poll.
+    const id = setInterval(doc ? poll : () => setReloadNonce((n) => n + 1), CHAT_POLL_MS);
     return () => clearInterval(id);
   }, [doc, visible, gone, poll]);
 
@@ -1643,14 +1649,14 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
       )}
 
       {gone ? (
-        <div className="chat-gone" role="status" data-testid="chat-gone">
-          <strong>{gone === 'deleted' ? 'This chat was deleted.' : 'You no longer have access to this chat.'}</strong>
+        <div className={`chat-gone${gone === 'off' ? ' chat-off' : ''}`} role="status" data-testid="chat-gone">
+          <strong>{gone === 'off' ? 'Chats is turned off on this server.' : gone === 'deleted' ? 'This chat was deleted.' : 'You no longer have access to this chat.'}</strong>
           <span>
-            {gone === 'deleted'
+            {gone === 'off' ? 'Nothing was deleted: this chat and what you were typing are kept. It goes on by itself when Chats is on again.' : gone === 'deleted'
               ? 'It was deleted or moved, so nothing more can be posted here. Agents waiting in it are told it is gone.'
               : 'You were removed from its members, so nothing more can be posted here.'}
           </span>
-          {onGone && <button className="chat-btn" onClick={onGone}>Back to chats</button>}
+          {onGone && gone !== 'off' && <button className="chat-btn" onClick={onGone}>Back to chats</button>}
         </div>
       ) : notesFirst && (!doc || quote || decisionRoom) ? (
         !doc ? null : !doc.canPost ? <div className="nf-info">This chat is read only.</div>

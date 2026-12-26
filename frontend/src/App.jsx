@@ -1123,12 +1123,12 @@ function App() {
     return () => { clearInterval(interval); clearTimeout(initial); };
   }, []);
 
-  // A feature turned off while its view is open: go back to the note.
+  // A feature turned off while its view is open: go back to the note. Chats
+  // stays where it is and says so (ChatsOff), since the chat is not gone.
   useEffect(() => {
     if (!appConfig) return;
     if (!taskBoardEnabled) setShowTaskBoard(false);
-    if (!chatEnabled) setChatsOpen(false);
-  }, [appConfig, taskBoardEnabled, chatEnabled]);
+  }, [appConfig, taskBoardEnabled]);
 
   // After the Features screen read or flipped the switches: use the answer at
   // once. After a flip, ask for the config again for what comes with a feature
@@ -3716,6 +3716,15 @@ function App() {
               />
             </Suspense>
             </ChunkErrorBoundary>
+          ) : chatsOpen && appConfig && !chatEnabled ? (
+            <div className="feature-off" role="status" data-testid="chats-off">
+              <strong>Chats is turned off on this server.</strong>
+              <span>
+                Nothing was deleted: {openChat ? 'this chat is' : 'your chats are'} kept and will be back here when Chats is on again.
+                {' '}{isMulti ? 'A superadmin' : 'You'} can turn it on from the Features screen.
+              </span>
+              <button className="modal-btn" onClick={leaveChats}>Back to notes</button>
+            </div>
           ) : showTaskBoard && taskBoardEnabled && selectedNs ? (
             <ChunkErrorBoundary
               label="the task board"
