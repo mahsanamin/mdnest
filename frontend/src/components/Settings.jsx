@@ -521,29 +521,43 @@ function McpTab({ onTokens }) {
         <code>{serverUrl}</code>
       </div>
 
+      <p className="settings-description">
+        Using Claude Code or Codex? The CLI section is simpler: <code>mdnest agent install</code> sets
+        up your AI tool without downloading anything by hand. The steps below are for other MCP
+        clients, such as Claude Desktop or Cursor.
+      </p>
+
       <div className="settings-steps">
         <div className="settings-step">
           <span className="step-num">1</span>
-          <span>Create an API token. <button type="button" className="settings-link-btn" onClick={onTokens}>Go to API Tokens</button></span>
-        </div>
-        <div className="settings-step">
-          <span className="step-num">2</span>
-          <span>Install dependencies:</span>
+          <span>You need Node.js 18 or newer and git on your computer. Get the mdnest code, which includes the MCP server:</span>
         </div>
       </div>
-      <CodeBlock code="cd mcp-server && npm install" />
+      <CodeBlock code="git clone --depth 1 https://github.com/mahsanamin/mdnest.git" />
+
+      <div className="settings-steps">
+        <div className="settings-step">
+          <span className="step-num">2</span>
+          <span>Install its dependencies. The last line printed is the path you need in step 4:</span>
+        </div>
+      </div>
+      <CodeBlock code={'cd mdnest/mcp-server && npm install && echo "$PWD/index.js"'} />
 
       <div className="settings-steps">
         <div className="settings-step">
           <span className="step-num">3</span>
-          <span>Add to your MCP client config (e.g. Claude Desktop):</span>
+          <span>Create an API token. <button type="button" className="settings-link-btn" onClick={onTokens}>Go to API Tokens</button></span>
+        </div>
+        <div className="settings-step">
+          <span className="step-num">4</span>
+          <span>Add this to your MCP client config (for Claude Desktop, claude_desktop_config.json). Put the path from step 2 in place of /Users/you/mdnest/mcp-server/index.js and your token in place of mdnest_yourtoken:</span>
         </div>
       </div>
       <CodeBlock code={`{
   "mcpServers": {
     "mdnest": {
       "command": "node",
-      "args": ["/path/to/mdnest/mcp-server/index.js"],
+      "args": ["/Users/you/mdnest/mcp-server/index.js"],
       "env": {
         "MDNEST_URL": "${serverUrl}",
         "MDNEST_TOKEN": "mdnest_yourtoken"

@@ -114,6 +114,19 @@ describe('Settings dialog', () => {
     createToken.mockReset();
   });
 
+  it('the MCP steps start from nothing (T-100)', async () => {
+    await act(async () => { root.render(<Settings onClose={() => {}} />); });
+    await act(async () => { tab('MCP').click(); });
+    const pane = host.querySelector('#settings-pane-mcp');
+    const text = pane.textContent;
+    expect(text).toContain('Node.js');
+    expect(text).toMatch(/git clone (--depth 1 )?https:\/\/github.com\/mahsanamin\/mdnest.git/);
+    expect(text).not.toContain('/path/to/mdnest');
+    expect(text).toMatch(/mdnest agent install/);
+    // the clone comes before the install
+    expect(text.indexOf('git clone')).toBeLessThan(text.indexOf('npm install'));
+  });
+
   it('the MCP section jumps to API Tokens', async () => {
     await act(async () => { root.render(<Settings onClose={() => {}} />); });
     await act(async () => { tab('MCP').click(); });

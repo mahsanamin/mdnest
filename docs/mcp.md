@@ -151,11 +151,17 @@ silently.)
 
 ## 2. stdio transport (local desktop client)
 
-Install dependencies once:
+You need Node.js 18 or newer. Get the mdnest code, which includes the MCP
+server, and install its dependencies once. The last line printed is the path
+to put in your client config:
 
 ```bash
-cd mcp-server && npm install
+git clone --depth 1 https://github.com/mahsanamin/mdnest.git
+cd mdnest/mcp-server && npm install && echo "$PWD/index.js"
 ```
+
+Using Claude Code or Codex? `mdnest agent install` from the [CLI](cli.md) sets
+up your AI tool without this download.
 
 Then point your MCP client at `index.js`. Example for Claude Desktop
 (`claude_desktop_config.json`):
