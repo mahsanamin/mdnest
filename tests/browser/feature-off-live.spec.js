@@ -124,3 +124,29 @@ test('T-117: the last strokes of a drawing are saved when drawings are turned of
   await expect(canvas).toHaveCount(0);
   await expect.poll(() => admin.read(path)).toContain('"type": "rectangle"');
 });
+
+test('T-119: an open deck follows the Shared slide themes switch both ways', async ({ page }) => {
+  await admin.flip('marp', true);
+  await admin.flip('marpThemes', true);
+  expect((await admin.theme('switchtest', '/* @theme switchtest */ section { background: rgb(1, 2, 3); }')).ok()).toBe(true);
+  try {
+    await admin.create(`${dir}/deck.md`, '---\nmarp: true\ntheme: switchtest\n---\n\n# One\n');
+    await signIn(page, `/#${NS}/${dir}/deck.md`);
+    const themed = () => page.evaluate(() => {
+      const css = [...document.querySelectorAll('iframe')].map((f) => f.srcdoc || f.contentDocument?.documentElement.outerHTML || '').join('')
+        + document.documentElement.outerHTML + [...document.querySelectorAll('*')].map((e) => e.shadowRoot?.innerHTML || '').join('');
+      return /rgb\(1, ?2, ?3\)/.test(css);
+    });
+    await page.getByRole('button', { name: 'Preview only' }).or(page.locator('.toolbar-view-preview')).first().click();
+    await expect.poll(themed).toBe(true);
+    await admin.flip('marpThemes', false);
+    await settingsCheck(page);
+    await expect.poll(themed).toBe(false);
+    await admin.flip('marpThemes', true);
+    await settingsCheck(page);
+    await expect.poll(themed).toBe(true);
+  } finally {
+    await admin.flip('marpThemes', true);
+    await admin.dropTheme('switchtest');
+  }
+});

@@ -139,6 +139,7 @@ import { noteOpenError, workspaceLinkError } from './noteErrors.js';
 import { parseDockedChats, serializeDockedChats, withDockedChat, withoutChat } from './dockedChats.js';
 import { createEchoGate } from './echo-gate.js';
 import { broadcastTabMessage, onTabMessage } from './tab-sync.js';
+import { clearMarpThemeCache } from './marpThemes.js';
 import { initFirebase, signOutFirebase } from './firebase-config.js';
 import {
   resolveTheme,
@@ -1117,6 +1118,8 @@ function App() {
       editorFlushRef.current?.();
       next = nextConfig(appConfigRef.current, cfg);
     }
+    // An open deck asks for the shared slide themes again.
+    if (!!appConfigRef.current?.marpThemes !== !!next.marpThemes) clearMarpThemeCache();
     setAppConfig(next);
   }, [flushPendingSave]);
 
