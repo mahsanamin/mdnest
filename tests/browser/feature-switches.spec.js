@@ -175,9 +175,18 @@ test('the screen is a dialog like Settings: switches first, labelled close, fits
   await expect(page.getByRole('dialog', { name: 'Features' })).toBeVisible();
   const [header, intro] = await Promise.all([screen(page).locator('.settings-header').boundingBox(), page.locator('.features-intro').boundingBox()]);
   expect(intro.y - (header.y + header.height)).toBeGreaterThanOrEqual(16);
+  // T-061: the title lines up with the text under it, and the header stays in
+  // place while the list scrolls, as in Settings.
+  const title = await screen(page).locator('h3').boundingBox();
+  expect(Math.abs(title.x - intro.x)).toBeLessThanOrEqual(1);
   await expect(screen(page).locator('h4').first()).toHaveText('Features you can turn on and off');
   await expect(flip(page, 'chat')).toBeInViewport();
-  await screen(page).getByRole('button', { name: 'Close', exact: true }).click();
+  await row(page, 'notes').scrollIntoViewIfNeeded();
+  await expect(page.locator('.features-intro')).not.toBeInViewport();
+  expect(await screen(page).locator('.settings-header').boundingBox()).toEqual(header);
+  const close = screen(page).getByRole('button', { name: 'Close', exact: true });
+  await expect(close.locator('svg')).toBeVisible();
+  await close.click();
   await expect(screen(page)).toHaveCount(0);
 
   await page.setViewportSize({ width: 390, height: 844 });
