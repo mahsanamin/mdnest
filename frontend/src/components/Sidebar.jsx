@@ -466,7 +466,8 @@ function Sidebar({
           </nav>
         )}
         {workspaceNav?.chats && <div className="nf-list">{workspaceNav.list}</div>}
-        {syncInfo && (
+        {/* No git backup set up: nothing to report, so no line at all. */}
+        {syncInfo && (syncInfo.isGitRepo || syncInfo.daemonState === 'error') && (
           <div className={`sync-status-bar ${syncInfo.daemonState === 'error' ? 'disconnected' : (syncInfo.isGitRepo && syncInfo.hasRemote ? 'connected' : 'disconnected')}`}>
             {syncInfo.daemonState === 'error' ? (
               <>
@@ -526,7 +527,7 @@ function Sidebar({
             ) : (
               <>
                 <span className="sync-status-dot disconnected" />
-                <span className="sync-status-text">{syncInfo.isGitRepo ? 'No remote' : 'Not a git repo'}</span>
+                <span className="sync-status-text">No remote</span>
               </>
             )}
           </div>

@@ -86,3 +86,19 @@ test('a note found by its name is listed once, as a note', async ({ page }) => {
   await expect(page.locator('.search-results')).toHaveCount(0);
   await expect(page.getByText('No matches')).toHaveCount(0);
 });
+
+test('the sync line is there for a workspace in git and gone without git', async ({ page }) => {
+  const bar = page.locator('.sync-status-bar');
+  const show = async (status) => {
+    await page.route('**/api/admin/sync-status*', (route) => route.fulfill({ json: status }));
+    const answered = page.waitForResponse('**/api/admin/sync-status*');
+    await page.reload();
+    await answered;
+    await expect(page.locator('.tree-root-row')).toBeVisible();
+  };
+  await show({ isGitRepo: true, hasRemote: false });
+  await expect(bar).toHaveText('No remote');
+  await show({ isGitRepo: false, hasRemote: false });
+  await page.waitForTimeout(500); // the line would be drawn by now
+  await expect(bar).toHaveCount(0);
+});
