@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { parseRoute, formatRoute, noteLink } from './hashRoute';
-import { chatPathFor, isChatDoc, chatDeleteWarning } from './chat.js';
+import { chatPathFor, isChatDoc, chatDeleteWarning, unreadMentions, mentionsLabel, CHAT_LIST_POLL_MS } from './chat.js';
 import Login from './components/Login.jsx';
 import LoginFirebase from './components/LoginFirebase.jsx';
 import LoginSSO from './components/LoginSSO.jsx';
@@ -124,7 +124,7 @@ import {
   fetchStickies,
   saveStickies,
   logout as apiLogout,
-  PermissionError, convertToChat } from './api.js';
+  PermissionError, convertToChat, listChats } from './api.js';
 import { readLayoutChoice, saveLayoutChoice, readLastChat, saveLastChat, readChatOpen, saveChatOpen } from './chatLayout.js';
 import { buildPathIndex } from './wikilink.js';
 import { fileSizeIn, isLargeSize, isLargeText, largeFileQuestion } from './largeFile.js';
@@ -1080,12 +1080,40 @@ function App() {
   // server — same as the static <title> in index.html.
   // Agent approvals (experimental): polled on every view while the server
   // has them on, so the waiting count can sit in the tab title.
+  // Unread mentions of you (T-080): the chats of this workspace polled at the
+  // chat list's pace, whether or not the list is showing, so a mention shows
+  // on the Chats buttons and in the tab title. Only a signed-in account can
+  // be mentioned, so single mode has none.
+  const [mentionChats, setMentionChats] = useState(null);
+  const mentionScope = notesFirst && authenticated && isMulti && appConfig?.chat && selectedNs && userInfo?.username
+    ? JSON.stringify([selectedNs, userInfo.username]) : null;
+  useEffect(() => {
+    setMentionChats(null);
+    if (!mentionScope) return undefined;
+    const [ns] = JSON.parse(mentionScope);
+    let alive = true;
+    // Only chats with a mention are kept, and the state changes only when
+    // they do, so the poll does not re-render the app every time.
+    const load = () => listChats(ns).then(all => {
+      const list = all.filter(c => c.mentionedAt > 0).map(c => ({ ns: c.ns, path: c.path, mentionedAt: c.mentionedAt }));
+      if (alive) setMentionChats(cur => (cur?.scope === mentionScope && JSON.stringify(cur.list) === JSON.stringify(list) ? cur : { scope: mentionScope, list }));
+    }).catch(() => {});
+    load();
+    const id = setInterval(load, CHAT_LIST_POLL_MS);
+    return () => { alive = false; clearInterval(id); };
+  }, [mentionScope]);
+  const mentions = useMemo(() => (mentionChats?.scope === mentionScope
+    ? unreadMentions(mentionChats.list, userInfo?.username || null, room) : 0),
+  // Opening a chat marks it seen in storage: room in the dependencies
+  // recounts when it opens or closes.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [mentionChats, mentionScope, userInfo?.username, room?.ns, room?.path]);
   const approvalsEnabled = !!appConfig?.agentApprovals && authenticated;
   const { approvals, notices, refresh: refreshApprovals, dismiss: dismissNotice, notifyState, enableNotifications } = useApprovals(approvalsEnabled);
   useEffect(() => {
     const alias = appConfig?.serverAlias;
-    document.title = titleWithCount(alias ? `mdnest (${alias})` : 'mdnest', approvals.length + notices.length);
-  }, [appConfig?.serverAlias, approvals.length, notices.length]);
+    document.title = titleWithCount(alias ? `mdnest (${alias})` : 'mdnest', approvals.length + notices.length + mentions);
+  }, [appConfig?.serverAlias, approvals.length, notices.length, mentions]);
 
   // Version check: poll /api/config every 60s, compare server version vs build version.
   // Same poll keeps `appConfig.latestRelease` fresh — without this update,
@@ -2229,7 +2257,8 @@ function App() {
       },
     },
     notesFirst && selectedNs ? {
-      id: 'chats', label: 'Chats', title: 'Open chats',
+      id: 'chats', label: 'Chats', title: mentions > 0 ? `Open chats. ${mentionsLabel(mentions)}` : 'Open chats',
+      badge: mentions,
       active: chatList || roomShown,
       onClick: () => selectWorkspace(true),
     } : chatEnabled && {
@@ -3474,6 +3503,7 @@ function App() {
           select: chats => selectWorkspace(chats, true),
           list: chatList && (!isMobile || sidebarVisible) ? workspaceChat(true) : null,
           agents: appConfig.agents?.enabled ? openAgents : null,
+          mentions,
         } : null}
         tree={tree}
         treeLoading={treeLoading}

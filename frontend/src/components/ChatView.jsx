@@ -12,7 +12,7 @@ import {
   highlightMentions, mentionsName, mentionsSomeone, participants, mentionQuery, completeMention,
   avatarFor, reactions, gifMarkdown, expandGifRefs, initialOf,
   pinKey, parsePins, togglePin, chatsForTab, MAX_CHAT_PINS_LENGTH,
-  roomSources, roomLink, roleFor, chatDeleteConsequences, loadDraft, saveDraft, rememberScroll, recallScroll, chatLinkRenderer, chatWikiLinks,
+  roomSources, roomLink, roleFor, chatDeleteConsequences, loadDraft, saveDraft, rememberScroll, recallScroll, chatLinkRenderer, chatWikiLinks, readSeen, writeSeen,
 } from '../chat.js';
 import { copyPlainText } from '../mermaid-text.js';
 import { mdnestUri } from '../mdnestUri.js';
@@ -113,16 +113,6 @@ const Html = memo(function Html({ className, html }) {
 const sameOr = (next) => (cur) => (JSON.stringify(cur) === JSON.stringify(next) ? cur : next);
 
 const AS_KEY = 'mdnest_chat_as';
-const seenKey = (ns, path, scope) => scope !== undefined
-  ? 'mdnest_room_seen:' + JSON.stringify([scope, ns, path])
-  : `mdnest_chat_seen:${ns}/${path}`;
-
-function readSeen(ns, path, scope) {
-  try { return parseInt(localStorage.getItem(seenKey(ns, path, scope)) || '0', 10) || 0; } catch { return 0; }
-}
-function writeSeen(ns, path, n, scope) {
-  try { localStorage.setItem(seenKey(ns, path, scope), String(n)); } catch { /* storage blocked: unread badges just stay */ }
-}
 
 function useVisible() {
   const [visible, setVisible] = useState(() => document.visibilityState !== 'hidden');

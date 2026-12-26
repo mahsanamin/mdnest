@@ -525,3 +525,28 @@ export function roomLink(href, ns) {
     return /\.md$/i.test(path) && !path.split('/').some(p => !p || p === '.' || p === '..') ? path : null;
   } catch { return null; }
 }
+
+// How many messages of a chat this browser has shown, per person in Notes
+// First (scope: the account, null in single mode) or per chat in the classic
+// layout (scope undefined). The chat list's unread counts and the unread
+// mention count (T-080) both compare against it.
+const seenKey = (ns, path, scope) => scope !== undefined
+  ? 'mdnest_room_seen:' + JSON.stringify([scope, ns, path])
+  : `mdnest_chat_seen:${ns}/${path}`;
+
+export function readSeen(ns, path, scope) {
+  try { return parseInt(localStorage.getItem(seenKey(ns, path, scope)) || '0', 10) || 0; } catch { return 0; }
+}
+export function writeSeen(ns, path, n, scope) {
+  try { localStorage.setItem(seenKey(ns, path, scope), String(n)); } catch { /* storage blocked: unread badges just stay */ }
+}
+
+// unreadMentions: the chats in list with a message addressing you that you
+// have not seen, leaving out the one open in front of you.
+export function unreadMentions(list, scope, open) {
+  return (list || []).filter(c => c.mentionedAt > 0
+    && !(open && open.ns === c.ns && open.path === c.path)
+    && c.mentionedAt > readSeen(c.ns, c.path, scope)).length;
+}
+
+export const mentionsLabel = n => `${n} chat${n === 1 ? '' : 's'} with an unread mention of you`;
