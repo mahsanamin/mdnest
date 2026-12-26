@@ -5,12 +5,15 @@ import {
   adminCreateGrant,
   adminUpdateGrant,
   adminDeleteGrant,
+  adminListNamespaceAdmins,
 } from '../api.js';
+import { shareCandidates } from '../adminDirectory.js';
 import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
 
 function ShareDialog({ namespace, path, onClose }) {
   const [grants, setGrants] = useState([]);
   const [users, setUsers] = useState([]);
+  const [nsAdmins, setNsAdmins] = useState([]);
   const [loading, setLoading] = useState(true);
   const [addUserId, setAddUserId] = useState('');
   const [addPermission, setAddPermission] = useState('write');
@@ -30,9 +33,10 @@ function ShareDialog({ namespace, path, onClose }) {
   useEffect(() => {
     Promise.all([
       adminListUsers().then(setUsers),
+      adminListNamespaceAdmins(namespace).then((a) => setNsAdmins(a || []), () => setNsAdmins([])),
       loadGrants(),
     ]).finally(() => setLoading(false));
-  }, [loadGrants]);
+  }, [loadGrants, namespace]);
 
   const handleAdd = async (e) => {
     e.preventDefault();
@@ -67,9 +71,10 @@ function ShareDialog({ namespace, path, onClose }) {
     }
   };
 
-  // Users who don't already have a grant at this exact path
-  const grantedUserIds = new Set(grants.map((g) => g.user_id));
-  const availableUsers = users.filter((u) => u.role === 'collaborator' && !grantedUserIds.has(u.id));
+  // Everyone who has no grant on this exact path and is not an admin of this
+  // namespace, superadmins and admins of other namespaces included: none of
+  // them can open the folder until given access.
+  const availableUsers = shareCandidates({ users, grants, nsAdmins: { [namespace]: nsAdmins }, namespace, path: displayPath });
 
   useEscapeToClose(onClose);
 
@@ -141,7 +146,7 @@ function ShareDialog({ namespace, path, onClose }) {
               )}
 
               <div className="share-hint">
-                Admins always have full access. Grants here apply to this specific {displayPath === '/' ? 'namespace' : 'directory'} and everything inside it.
+                Access given here covers this {displayPath === '/' ? 'namespace' : 'folder'} and everything inside it. Admins of {namespace} can always open it; anyone else, a superadmin included, needs access given here or above.
               </div>
             </>
           )}

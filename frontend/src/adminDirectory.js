@@ -167,3 +167,23 @@ export function gitBackupFor(ns, workspaces = [], connections = []) {
 export function personalBackupOf(userId, workspaces = []) {
   return workspaces.find((w) => w.is_personal && w.owner_id === userId) || null;
 }
+
+// Manage access on one folder (ShareDialog). `path` is the folder ("/" for the
+// whole namespace); `grants` are every direct grant the caller can see.
+
+// Everyone who can be given their own access to this folder: all accounts
+// except those with a grant on exactly this path and the admins of this
+// namespace (who can open all of it already). A superadmin or an admin of
+// another namespace has no access here until given some, so they are offered.
+export function shareCandidates({ users = [], grants = [], nsAdmins = {}, namespace, path }) {
+  const p = normFolder(path);
+  const admins = new Set((nsAdmins[namespace] || []).map((a) => a.user_id));
+  const here = new Set(grants.filter((g) => g.namespace === namespace && normFolder(g.path) === p).map((g) => g.user_id));
+  return users.filter((u) => !admins.has(u.id) && !here.has(u.id))
+    .sort((a, b) => name(a).localeCompare(name(b)));
+}
+
+function normFolder(path) {
+  const s = '/' + String(path || '').replace(/^\/+|\/+$/g, '');
+  return s;
+}
