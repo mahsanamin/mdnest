@@ -65,6 +65,13 @@ describe('deleting a note', () => {
   it('an HTML page is gone for good', async () => {
     expect(said(await noteDeleteFacts('n', 'r.page.md'))).toContain('for good');
   });
+  it('a chat note while chat is switched off: no promise, it is never in Deleted notes', async () => {
+    const text = '---\nmdnest-chat: true\n---\n\nhi\n';
+    note(text, [text]);
+    const f = await noteDeleteFacts('n', 'c.md');
+    expect(f.lost).toBe(true);
+    expect(said(f)).not.toContain('You can bring it back');
+  });
   it('a chat: the chat warning, and a refusal for someone who may not', async () => {
     api.getChat.mockResolvedValue({ title: 'Room', count: 2, canDelete: true });
     expect((await noteDeleteFacts('n', 'c.md')).title).toBe('Delete the chat "Room" for everyone?');

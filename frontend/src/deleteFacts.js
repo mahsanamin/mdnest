@@ -1,5 +1,5 @@
 import { getChat, getNote, getNoteAtCommit, getNoteHistory, getTree, getUnsaved } from './api.js';
-import { chatDeleteConsequences } from './chat.js';
+import { chatDeleteConsequences, isChatDoc } from './chat.js';
 import { nodeAt } from './itemNames.js';
 
 // What a delete or a restore takes away, found out before the person is
@@ -62,6 +62,10 @@ export async function noteDeleteFacts(ns, path, mine = null) {
     s = await savedState(ns, path);
   } catch {
     return { lost: true, lines: [gone, 'mdnest could not check the version history, so take it that the note cannot be brought back.'] };
+  }
+  // A chat the chat service did not answer for (chat is switched off).
+  if (isChatDoc(s.text)) {
+    return { lost: true, copy: s.text, lines: [gone, 'It is a chat, and a deleted chat cannot be brought back here.'] };
   }
   if (stuckHere(s, mine)) return { lost: true, copy: mine, lines: [gone, STUCK] };
   if (s.state === 'saved') {
