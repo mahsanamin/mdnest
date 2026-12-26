@@ -573,10 +573,11 @@ func passwordTooShort(w http.ResponseWriter, pw string) bool {
 }
 
 func (h *AuthHandler) changePasswordSingle(w http.ResponseWriter, req changePasswordRequest) {
-	// Verify current password
+	// Verify current password. 403, not 401: the session is fine, and the app
+	// signs the person out on every 401.
 	currentUser := h.currentUsername()
 	if !h.checkCredentials(currentUser, req.CurrentPassword) {
-		http.Error(w, `{"error":"current password is incorrect"}`, http.StatusUnauthorized)
+		http.Error(w, `{"error":"current password is incorrect"}`, http.StatusForbidden)
 		return
 	}
 
@@ -616,14 +617,14 @@ func (h *AuthHandler) changePasswordMulti(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	// Verify current password against DB
+	// Verify current password against DB. 403, not 401, as in single mode.
 	user, err := h.userStore.GetUserByID(uc.ID)
 	if err != nil || user == nil {
 		http.Error(w, `{"error":"user not found"}`, http.StatusInternalServerError)
 		return
 	}
 	if !store.CheckPassword(user, req.CurrentPassword) {
-		http.Error(w, `{"error":"current password is incorrect"}`, http.StatusUnauthorized)
+		http.Error(w, `{"error":"current password is incorrect"}`, http.StatusForbidden)
 		return
 	}
 

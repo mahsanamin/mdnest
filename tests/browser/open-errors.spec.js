@@ -79,9 +79,10 @@ test('a large file asks first, then opens as plain text', async ({ page }) => {
   // Over 1 MB, so it also goes through nginx's body limit (1 MB by default).
   expect((await api(page, 'POST', note(big), body)).status).toBe(201);
   await openSmallNote(page);
-  const folder = page.locator('.tree-row', { hasText: base }).first();
-  if ((await folder.locator('.tree-icon-svg.folder-open').count()) === 0) await folder.click();
+  // The app opens the folder of the open note by itself. Wait for that: a click
+  // on the folder here could land just after it and close the folder again.
   const row = page.locator('.tree-row', { hasText: 'big.md' }).first();
+  await expect(row).toBeVisible({ timeout: 20_000 });
 
   // Saying no leaves the open note alone.
   let asked = '';

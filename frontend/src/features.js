@@ -12,10 +12,13 @@
 
 const DOCS = 'https://mdnest.dev/docs';
 
+// What a superadmin can switch comes first, and the long always-on list last,
+// so nobody scrolls past twelve "On" rows to find a switch.
 export const GROUPS = [
-  { id: 'core', title: 'Included in every install' },
-  { id: 'optional', title: 'Optional features' },
+  { id: 'switch', title: 'Features you can turn on and off' },
+  { id: 'optional', title: 'Optional, set up on the server' },
   { id: 'team', title: 'Team features' },
+  { id: 'core', title: 'Included in every install' },
 ];
 
 // label: what WRITING.md calls a feature the basic install does not turn on.
@@ -44,7 +47,7 @@ export const FEATURES = [
   },
   {
     id: 'history', group: 'core', name: 'Note history', status: on,
-    how: 'Right-click a note and choose History to see earlier versions and restore one.',
+    how: 'Right-click a note and choose History to see earlier versions and restore one. The versions come from git backup, so a workspace without it has none.',
     guide: { doc: 'user-guide', heading: 'in-app-history-v370-fastest' },
   },
   {
@@ -90,43 +93,44 @@ export const FEATURES = [
 
   // Optional: a setting turns it on or off.
   {
-    id: 'chat', group: 'optional', name: 'Chats', status: (c) => flag(c.chat),
+    id: 'chat', group: 'switch', key: 'chat', name: 'Chats', status: (c) => flag(c.chat),
     how: 'Any note can be a chat. People write in it from the browser and agents post from the CLI or MCP. Open Chats from the toolbar.',
     guide: { doc: 'chat', heading: '' },
-    enable: ['ENABLE_CHAT=true'],
-    note: 'On by default. It is off here because ENABLE_CHAT=false is set, or the server runs several backend copies (MDNEST_ROLE=app).',
+    offText: (c) => 'Everyone on this server loses the Chats view, and agents can no longer read or post in chats. The chats stay saved as notes.'
+      + (c.notesFirst ? ' Notes First goes off with it, and comes back when Chats is on again.' : ''),
   },
   {
-    id: 'notes-first', group: 'optional', label: OPTIONAL, name: 'Notes First layout', status: (c) => flag(c.notesFirst),
+    id: 'notes-first', group: 'switch', key: 'notesFirst', label: OPTIONAL, name: 'Notes First layout', status: (c) => flag(c.notesFirst),
     how: 'A preview layout that puts each workspace\'s chats beside your notes. Each person can switch back to the classic layout in Settings.',
     guide: { doc: 'chat', heading: 'notes-first-optional-preview' },
-    enable: ['ENABLE_NOTES_FIRST=true'],
     needs: (c) => (c.chat ? '' : 'Needs Chats to be on first.'),
+    offText: () => 'Everyone on this server goes back to the classic layout. Notes, chats and name colors are kept.',
   },
   {
-    id: 'task-board', group: 'optional', label: OPTIONAL, name: 'Task board', status: (c) => flag(c.taskBoard),
+    id: 'task-board', group: 'switch', key: 'taskBoard', label: OPTIONAL, name: 'Task board', status: (c) => flag(c.taskBoard),
     how: 'Shows the - [ ] checkboxes in your notes as cards on a board, one column per status. Open it from the toolbar.',
     guide: { doc: 'user-guide', heading: 'task-board' },
-    enable: ['ENABLE_TASK_BOARD=true'],
+    offText: () => 'Everyone on this server loses the task board. The tasks stay in the notes as checkboxes, and the board columns are kept.',
   },
   {
-    id: 'slides', group: 'optional', label: OPTIONAL, name: 'Slides (Marp)', status: (c) => flag(c.marp),
+    id: 'slides', group: 'switch', key: 'marp', label: OPTIONAL, name: 'Slides (Marp)', status: (c) => flag(c.marp),
     how: 'A note with marp: true at the top shows as a slide deck you can present. Create one with New slides in the sidebar.',
     guide: { doc: 'setup', heading: 'all-settings' },
-    enable: ['ENABLE_MARP=true'],
+    offText: (c) => 'Everyone on this server sees slide decks as plain notes. The notes are kept.'
+      + (c.marpThemes ? ' Shared slide themes go off with it, and come back when Slides is on again.' : ''),
   },
   {
-    id: 'slide-themes', group: 'optional', label: OPTIONAL, name: 'Shared slide themes', status: (c) => flag(c.marpThemes),
+    id: 'slide-themes', group: 'switch', key: 'marpThemes', label: OPTIONAL, name: 'Shared slide themes', status: (c) => flag(c.marpThemes),
     how: 'A superadmin keeps a set of slide themes that every deck can use by name.',
     guide: { doc: 'setup', heading: 'all-settings' },
-    enable: ['ENABLE_MARP=true', 'ENABLE_MARP_THEMES=true'],
     needs: (c) => (c.marp ? '' : 'Needs Slides to be on as well.'),
+    offText: () => 'Slide decks on this server stop using the shared themes. The themes are kept.',
   },
   {
-    id: 'drawings', group: 'optional', label: OPTIONAL, name: 'Drawings (Excalidraw)', status: (c) => flag(c.excalidraw),
+    id: 'drawings', group: 'switch', key: 'excalidraw', label: OPTIONAL, name: 'Drawings (Excalidraw)', status: (c) => flag(c.excalidraw),
     how: 'Create a drawing from the sidebar. It is saved as a .excalidraw.md file and can be shown inside a note.',
     guide: { doc: 'excalidraw', heading: '' },
-    enable: ['ENABLE_EXCALIDRAW=true'],
+    offText: () => 'Everyone on this server sees drawings as plain text. The drawing files are kept.',
   },
   {
     id: 'pages', group: 'optional', label: OPTIONAL, name: 'HTML pages', status: (c) => flag(c.pages?.enabled),
@@ -135,6 +139,7 @@ export const FEATURES = [
     enable: ['ENABLE_PAGES=true'],
     detail: (c) => (c.pages?.enabled ? (c.pages.scripts ? 'Pages run their scripts here (script mode).' : 'Pages show without running scripts here (static mode).') : ''),
     note: 'Not available when the server runs several backend copies (MDNEST_ROLE=app).',
+    restart: 'Pages need their own storage folder, and script mode its own address, which are set up when the server starts.',
   },
   {
     id: 'agents', group: 'optional', label: OPTIONAL, name: 'Workspace agents', status: (c) => flag(c.agents?.enabled),
@@ -142,18 +147,23 @@ export const FEATURES = [
     guide: { doc: 'cli', heading: 'named-workspace-agents-optional-server-enable_agentstrue' },
     enable: ['ENABLE_AGENTS=true'],
     needs: (c) => (c.chat ? '' : 'Asking an agent from a note also needs Chats to be on.'),
+    restart: 'The rule that only workspace admins may change an agent, and the calls agents are working on, are set up when the server starts.',
   },
   {
-    id: 'approvals', group: 'optional', label: 'Optional, experimental', name: 'Agent approvals', status: (c) => flag(c.agentApprovals),
+    id: 'approvals', group: 'switch', key: 'agentApprovals', label: 'Optional, experimental', name: 'Agent approvals', status: (c) => flag(c.agentApprovals),
     how: 'When Claude Code or Codex asks for permission, the question shows as a card in mdnest and you press Allow or Deny. Each machine has to opt in.',
     guide: { doc: 'chat', heading: 'agent-approvals-experimental-off-by-default' },
-    enable: ['ENABLE_AGENT_APPROVALS=true'],
+    offText: (c, waiting) => 'Everyone on this server stops getting agent questions here, and agents ask in their own terminal instead. Notes and chats are kept. '
+      + (waiting === 0 ? 'No requests are waiting now.'
+        : waiting === 1 ? '1 request is waiting now and will be dropped.'
+          : `${waiting} requests are waiting now and will be dropped.`),
   },
   {
     id: 'mcp', group: 'optional', label: OPTIONAL, name: 'MCP server', status: () => 'server',
     how: 'Lets AI clients that speak MCP (Claude Desktop, Claude Code and others) read and write your notes. It runs as its own small service next to mdnest.',
     guide: { doc: 'mcp', heading: '' },
     enable: ['ENABLE_MCP=true'],
+    restart: 'It is a separate service that setup.sh adds next to mdnest.',
   },
   {
     id: 'git-backup', group: 'optional', label: OPTIONAL, name: 'Git backup', status: () => 'server',
@@ -174,6 +184,7 @@ export const FEATURES = [
     guide: { doc: 'user-guide', heading: 'live-collaboration' },
     enable: ['ENABLE_LIVE_COLLAB=true'],
     needs: (c) => (c.authMode === 'multi' ? '' : 'Needs Team accounts first.'),
+    restart: 'Shared notes and their connections are set up when the server starts, and could hold text that is not saved yet.',
   },
   {
     id: 'shared-editing', group: 'team', label: TEAM, name: 'Shared editing', status: (c) => flag(c.sharedEditing),
@@ -197,7 +208,7 @@ export function guideUrl(guide) {
 }
 
 // The prompt a person copies into an AI session that can reach the server, to
-// turn one feature on. It names the exact settings and how to apply them.
+// turn on a feature that has no switch. It names the exact settings and how to apply them.
 export function enablePrompt(feature) {
   const lines = (feature.enable || []).join(' and ');
   return `In my mdnest install, turn on ${feature.name}. `
@@ -219,6 +230,7 @@ export function featureRows(config) {
       needsText: f.needs ? f.needs(c) : '',
       detailText: f.detail ? f.detail(c) : '',
       url: guideUrl(f.guide),
+      restartText: f.restart ? `Set in the config file, needs a restart. ${f.restart}` : '',
       prompt: f.enable && state !== 'on' ? enablePrompt(f) : '',
     };
   });

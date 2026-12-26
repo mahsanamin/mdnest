@@ -10,7 +10,7 @@ vi.mock('../api.js', async (importOriginal) => {
   const real = await importOriginal();
   // Every API call answers with an empty result, so the dialogs render
   // without a server.
-  const stub = (name) => vi.fn(async () => (/^(list|getTree|getNoteHistory|admin|getNamespacesDetail)/.test(name) ? [] : {}));
+  const stub = (name) => vi.fn(async () => (/^(list|getTree|getNoteHistory|getDeletedNotes|admin|getNamespacesDetail)/.test(name) ? [] : {}));
   return Object.fromEntries(Object.entries(real).map(([k, v]) => [k, typeof v === 'function' ? stub(k) : v]));
 });
 vi.mock('../components/ApprovalCard.jsx', () => ({ default: () => null }));
@@ -19,6 +19,9 @@ const { CloseButton, useEscapeToClose } = await import('../components/DialogClos
 const { default: Settings } = await import('../components/Settings.jsx');
 const { default: ShareDialog } = await import('../components/ShareDialog.jsx');
 const { default: PasteModal } = await import('../components/PasteModal.jsx');
+const { default: NameDialog } = await import('../components/NameDialog.jsx');
+const { default: ConfirmDialog } = await import('../components/ConfirmDialog.jsx');
+const { default: DeletedNotesModal } = await import('../components/DeletedNotesModal.jsx');
 const { default: MoveToModal } = await import('../components/MoveToModal.jsx');
 const { default: AttributionModal } = await import('../components/AttributionModal.jsx');
 const { default: ApprovalsPanel } = await import('../components/ApprovalsPanel.jsx');
@@ -27,6 +30,7 @@ const { default: HistoryModal } = await import('../components/HistoryModal.jsx')
 const { default: NewDeckModal } = await import('../components/NewDeckModal.jsx');
 const { default: BoardColumnsEditor } = await import('../components/BoardColumnsEditor.jsx');
 const { default: TaskEditor } = await import('../components/TaskEditor.jsx');
+const { default: FeaturesScreen } = await import('../components/FeaturesScreen.jsx');
 const { ResetPasswordModal } = await import('../components/AdminPeople.jsx');
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -38,8 +42,12 @@ const board = { columns: [{ id: 'todo', title: 'To do', status: 'todo', done: fa
 // [name, render(onClose)]
 const DIALOGS = [
   ['Settings', (c) => <Settings onClose={c} />],
+  ['Features', (c) => <FeaturesScreen config={{}} onSwitched={() => {}} onClose={c} />],
   ['Manage access', (c) => <ShareDialog namespace="notes" path="/a" onClose={c} />],
   ['Paste text as note', (c) => <PasteModal namespace="notes" folder="" onClose={c} onPasted={() => {}} />],
+  ['New note', (c) => <NameDialog title="New note" where="notes:/" confirmLabel="Create note" onSubmit={async () => {}} onClose={c} />],
+  ['Delete this note?', (c) => <ConfirmDialog title="Delete this note?" load={async () => ({ lines: ['x'] })} confirmLabel="Delete" onConfirm={async () => {}} onClose={c} />],
+  ['Deleted notes', (c) => <DeletedNotesModal ns="notes" folder="" canWrite={() => true} onClose={c} onRestored={() => {}} />],
   ['Move to', (c) => <MoveToModal namespace="notes" source={{ path: '/a.md', type: 'file' }} onClose={c} onDone={() => {}} />],
   ['Authors', (c) => <AttributionModal ns="notes" path="/a.md" onClose={c} />],
   ['Agent approvals', (c) => <ApprovalsPanel approvals={[]} notices={[]} onClose={c} />],

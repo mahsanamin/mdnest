@@ -3606,8 +3606,11 @@ f = {
   "agents": bool((c.get("agents") or {}).get("enabled")),
   "agent_modes": (c.get("agents") or {}).get("modes", []) if (c.get("agents") or {}).get("enabled") else [],
   "task_board": bool(c.get("taskBoard")),
+  "notes_first": bool(c.get("notesFirst")),
   "excalidraw": bool(c.get("excalidraw")),
   "marp": bool(c.get("marp")),
+  "marp_themes": bool(c.get("marpThemes")),
+  "agent_approvals": bool(c.get("agentApprovals")),
   "live_collab": bool(c.get("liveCollab")),
 }
 if sys.argv[1] == "1":
@@ -3618,12 +3621,15 @@ rows = [
   ("chat", f["chat"], "chats: mdnest chat"),
   ("agents", f["agents"], "named agents: " + (", ".join(f["agent_modes"]) or "off")),
   ("task_board", f["task_board"], "task board"),
+  ("notes_first", f["notes_first"], "Notes First layout in the web app"),
   ("excalidraw", f["excalidraw"], "Excalidraw drawings"),
   ("marp", f["marp"], "Marp slides"),
+  ("marp_themes", f["marp_themes"], "shared slide themes"),
+  ("agent_approvals", f["agent_approvals"], "answer an agent permission prompt in the browser"),
   ("live_collab", f["live_collab"], "live shared editing and comments: mdnest comment"),
 ]
 for name, on, what in rows:
-  print("  %-12s %-4s %s" % (name, "on" if on else "off", what))
+  print("  %-15s %-4s %s" % (name, "on" if on else "off", what))
 ' "$json" || { echo "Error: couldn't read the server's settings (python3 is needed)." >&2; return 1; }
 }
 

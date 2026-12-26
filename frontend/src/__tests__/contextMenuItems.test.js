@@ -20,6 +20,7 @@ describe('right-click menu groups', () => {
       ['New note', 'New folder', 'New drawing', 'New slides', 'New chat', 'Paste text as note…'],
       ['Rename', 'Move to…', 'Copy', 'Paste here', 'Copy to…'],
       ['Download as zip', 'Copy path for CLI'],
+      ['Deleted notes'],
       ['Manage access'],
       ['Delete folder'],
     ]);
@@ -55,6 +56,7 @@ describe('right-click menu groups', () => {
     expect(labels(contextMenuGroups({ target: folder, hasWrite: false }))).toEqual([
       ['Copy', 'Copy to…'],
       ['Download as zip', 'Copy path for CLI'],
+      ['Deleted notes'],
     ]);
   });
 
@@ -88,6 +90,7 @@ describe('right-click menu groups', () => {
     expect(labels(contextMenuGroups({ target: null, hasWrite: true, isAdmin: true }))).toEqual([
       ['New note', 'New folder', 'Paste text as note…'],
       ['Paste here'],
+      ['Deleted notes'],
       ['Manage access'],
     ]);
   });

@@ -6,7 +6,22 @@ All notable changes to mdnest are documented here.
 
 ## v4.8.21 (in progress)
 
+### Added
+
+- **Deleted notes** *(needs git-sync)*. Right-click a folder, or root, and
+  choose Deleted notes to see what was deleted recently and bring a note back.
+  Nothing new is stored: the list is read from the git history the workspace
+  already has. Chats and HTML pages are not in it.
+
 ### Changed
+
+- **Deleting says what you lose.** The question before a delete is now the
+  app's own dialog. It says how many notes are in a folder and whether they
+  can be brought back. When text is not in the version history yet, it says so
+  and offers to copy it.
+- **Names are asked for in the app, not in a browser popup.** The dialog for a
+  new note, folder, drawing, task list or chat, and for a rename, shows the
+  folder and puts an error next to the box.
 
 - **A cleaner Settings screen.** The sections are now listed down the left in
   groups (your account, connecting apps, the open namespace, and the
@@ -31,6 +46,22 @@ All notable changes to mdnest are documented here.
   already shorter still signs in, and the rule applies when they change it.
 
 ### Fixed
+
+- **Restoring an old version could lose the text you had.** The dialog
+  promised that a restore could always be undone. That was not true for text
+  typed since the last sync. It now checks, and when the text would be lost it
+  says so and offers a copy first.
+- **Typing after creating a note went nowhere.** The cursor is now in the new
+  note.
+- **A taken name gave an unclear message and threw away what you typed.** It
+  now says which name is taken and keeps your text.
+- **git-sync could erase a version that History had already shown** *(optional
+  git-sync service)*. While the push to the remote was failing, each sync
+  rewrote the last sync commit instead of adding one. If you restored an older
+  version of a note in that time, the text you had restored over was gone from
+  the history. Every sync now adds its own commit. An install gets this when
+  you update and restart the git-sync service; text already lost this way does
+  not come back.
 
 - **The chat forgot it was beside the note** *(Notes First, optional
   preview)*. Choosing "Beside note" or "Expand chat" is now kept in the browser

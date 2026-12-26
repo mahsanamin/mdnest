@@ -1,6 +1,14 @@
 /* Features screen (FeaturesScreen.jsx). Loaded with that chunk only. */
 
-.features-screen { width: 720px; }
+/* The frame, header and size are Settings' own (.settings-dialog, App.css).
+   Only the body scrolls, so the title and the close button stay in view. */
+.features-screen:focus { outline: none; }
+.features-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-5);
+}
 
 .features-intro {
   display: flex;
@@ -30,6 +38,7 @@
   color: var(--text-muted);
 }
 
+.features-note code { font-size: 0.78rem; }
 .features-list { list-style: none; margin: 0; padding: 0; }
 
 .features-row {
@@ -42,8 +51,58 @@
   margin-bottom: var(--space-2);
 }
 .features-row-body { flex: 1; min-width: 0; }
-/* Room for the superadmin switch that comes later; empty for now. */
-.features-row-control { flex: 0 0 auto; width: 0; }
+.features-row-control { flex: 0 0 auto; }
+
+.features-switch {
+  width: 40px;
+  height: 22px;
+  padding: 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface-3);
+  cursor: pointer;
+  display: block;
+}
+.features-switch-knob {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  transition: transform 0.12s;
+}
+.features-switch[aria-checked="true"] { background: var(--accent); border-color: var(--accent); }
+.features-switch[aria-checked="true"] .features-switch-knob { transform: translateX(18px); background: var(--text-inverse); }
+.features-switch[aria-busy="true"] { cursor: progress; }
+.features-switch:disabled { opacity: 0.5; cursor: not-allowed; }
+.features-switch:focus-visible,
+.features-reset:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .features-switch-knob { transition: none; } }
+
+.features-reset {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  font-size: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.features-error { margin: var(--space-2) 0 0; color: var(--danger); font-size: 0.84rem; }
+.features-group-note { margin: 0 0 var(--space-2); color: var(--text-muted); font-size: 0.82rem; }
+
+.features-confirm {
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--warning);
+  border-radius: var(--radius);
+  background: var(--warning-wash);
+  color: var(--text);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+.features-confirm p { margin: 0; }
+.features-confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-3); }
 
 .features-row-head {
   display: flex;
@@ -120,6 +179,6 @@
 .features-guide:hover { text-decoration: underline; }
 
 @media (max-width: 768px) {
-  .features-screen { padding: 1rem; max-height: 92vh; }
+  .features-body { padding: var(--space-4); }
   .features-row { padding: var(--space-2); }
 }

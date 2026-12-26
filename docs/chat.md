@@ -11,15 +11,17 @@ the note is the whole marker.
 
 Chat is **on by default**, in single and multi mode alike: agents
 coordinating in a chat are not users, so a single-user install is a fine place
-for it. Turn it off with `ENABLE_CHAT=false` in `mdnest.conf` (or on the
-backend in a plain compose install). The one exception is the multi-replica
+for it. Turn it off from the
+[Features screen](user-guide.md#features-screen), or with `ENABLE_CHAT=false` in
+`mdnest.conf` (or on the backend in a plain compose install). The one exception is the multi-replica
 app role (`MDNEST_ROLE=app`, the HA Helm setup): posts are serialised inside
 one backend process, which cannot stop two replicas appending at once, so
 chat stays off there unless you set `ENABLE_CHAT=true`.
 
 ## Notes First (optional preview)
 
-On a single backend with local files, enable chat and set
+On a single backend with local files, enable chat and turn Notes First on from
+the [Features screen](user-guide.md#features-screen), or set
 `ENABLE_NOTES_FIRST=true`. Run one backend replica. With chat off, with
 `STORAGE_BACKEND=git` or with the multi-replica app role the setting is
 ignored, and the backend log says so at startup. Once it is on, it is the
@@ -482,7 +484,7 @@ mdnest also tells you when an agent is stuck in its terminal or has stopped.
 
 Three things all have to be on, and each is off by default:
 
-1. **The server.** `ENABLE_AGENT_APPROVALS=true` in `mdnest.conf`. Without it
+1. **The server.** Turned on from the Features screen, or `ENABLE_AGENT_APPROVALS=true` in `mdnest.conf`. Without it
    the endpoints do not exist.
 2. **The machine.** The agent's hooks run `mdnest approval ...`, and the
    machine has a policy file at `~/.config/mdnest/approvals.conf`. Without

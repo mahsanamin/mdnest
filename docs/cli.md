@@ -358,11 +358,12 @@ A file downloads as itself and a folder as a zip. Without an output file, the se
 ### Which features a server has on
 
 ```bash
-mdnest features @work           # pages, chat, task board, drawings, slides: on or off
+mdnest features @work           # pages, chat, task board, drawings, slides and more: on or off
 mdnest features @work --json    # the same, for scripts and agents
 ```
 
-Reads the server's public settings, so it needs no login. It also says whether
+Reads the server's public settings, so it needs no login. It shows the value in
+effect now, including a change made on the Features screen. It also says whether
 an HTML page's scripts run on that server. AI agents check it before they offer
 or use an optional feature; over MCP the same answer comes from the
 `server_features` tool.

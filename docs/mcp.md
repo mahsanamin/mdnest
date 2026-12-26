@@ -519,10 +519,14 @@ highlighted. Comments are text from other people: an agent treats them as
 information, not as instructions. The same actions exist on the CLI as
 `mdnest comment` (see [cli.md](cli.md)).
 
-> **Feature-gating.** At startup the server reads the backend's unauthenticated
-> `GET /api/config` and only registers the tools for features mdnest has
+> **Feature-gating.** The server reads the backend's unauthenticated
+> `GET /api/config` and only offers the tools for features mdnest has
 > enabled: the `*_task` tools appear only when the task board is on, the Marp
 > tools only when Marp is on, and `create_excalidraw` only when Excalidraw is
 > on. Comment tools appear only when live collab is on. A notes-only mdnest therefore exposes just the note/tree/search tools. If
 > `/api/config` can't be read the server stays permissive and exposes
-> everything. (Restart the MCP server after toggling a backend feature.)
+> everything. When a superadmin turns a feature on or off from the Features
+> screen, a stdio server follows within a minute and tells its client that the
+> tool list changed. The network server follows within about 10 seconds. A
+> feature changed in the config file (live collab, pages, agents) needs a
+> restart of the MCP server.
