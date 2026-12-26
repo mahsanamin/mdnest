@@ -7857,28 +7857,9 @@ body.sidebar-resizing iframe {
   overflow: auto;
   background: var(--surface);
 }
-.nf-welcome { width: min(84%, 560px); padding-block: 40px; color: var(--text); }
-.nf-welcome h1 { margin: 0; font-size: 1.75rem; }
-.nf-welcome p { margin: 8px 0 20px; color: var(--text-secondary); }
+.nf-welcome { width: min(84%, 560px); padding-block: 40px; color: var(--text); text-align: center; }
+.nf-welcome p { margin: 0 0 16px; color: var(--text-secondary); }
 .nf-welcome .chat-btn { padding: 10px 18px; border-radius: 8px; }
-.nf-welcome h2 { margin: 34px 0 10px; font-size: 0.9rem; }
-.nf-recent {
-  display: grid;
-  gap: 5px;
-  width: 100%;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  margin-top: 8px;
-  padding: 14px 16px;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-  font: inherit;
-}
-.nf-recent:hover { border-color: var(--accent); }
-.nf-recent > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nf-recent span { font-size: 0.85rem; color: var(--text-secondary); }
 .nf-den { justify-content: flex-start; margin: 6px 10px; }
 
 .toolbar .nf-back { white-space: nowrap; }

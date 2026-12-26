@@ -1896,17 +1896,11 @@ function ChatWorkspace({ listRefresh, currentNote, restoreWork, workSnapshot, ca
   return (
     <div className={`chat-panel${docked || listOnly ? ' docked' : ''}${notesFirst ? ' nf-room-view' : ''}`}>
       {chatHome && createPortal(
+        // Only when nothing fills the main area. The chats are in the list
+        // on the left, so this is one line and the way to start a new one.
         <section className="nf-welcome" aria-label="Chats">
-          <h1>Chats</h1>
-          <p>{chats.length ? 'Pick a conversation or start a new one.' : 'Start a conversation in ' + ns + '.'}</p>
+          <p>{chats.length || loading ? 'Pick a chat on the left or start a new one.' : 'No chats in ' + ns + ' yet. Start the first one.'}</p>
           {newChatForm || <button className="chat-btn chat-btn-primary" onClick={() => setCreating(true)}>+ New chat</button>}
-          {chats.length > 0 && <h2>Recent chats</h2>}
-          {chats.slice(0, 5).map(c => (
-            <button className="nf-recent" key={c.path} onClick={() => onSelectChat({ ns: c.ns, path: c.path, private: c.private })}>
-              <strong>{c.title || c.path}</strong>
-              <span>{c.lastText ? plainPreview(c.lastText) : 'No messages yet'}</span>
-            </button>
-          ))}
         </section>, chatHome)}
       {showList && narrow && (
         // Collapsed: a slim strip with the way back out and one initial per

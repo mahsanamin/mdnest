@@ -40,10 +40,12 @@ test('Notes First preserves the file filter and editor when switching tabs', asy
   await page.getByTestId('nf-chats').click();
   await expect(search).toBeHidden();
   await expect(page.locator('.chat-list')).toHaveCount(1);
-  const home = page.getByRole('region', { name: 'Chats' });
-  await home.getByRole('button', { name: '+ New chat' }).click();
-  await expect(home.getByRole('button', { name: 'Create chat' })).toBeVisible();
-  await home.getByRole('button', { name: 'Cancel' }).click();
+  // Chats leaves the note in place: the list is on the left, no screen covers it.
+  await expect(editor).toBeVisible();
+  const list = page.locator('.chat-list');
+  await list.getByRole('button', { name: '+ New', exact: true }).click();
+  await expect(list.getByRole('button', { name: 'Create chat' })).toBeVisible();
+  await list.getByRole('button', { name: 'Cancel' }).click();
   await page.getByTestId('nf-files').click();
   await expect(search).toHaveValue(file);
   expect(await original.evaluate(node => node.isConnected)).toBe(true);
