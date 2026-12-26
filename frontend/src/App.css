@@ -1910,17 +1910,9 @@ pre:hover .code-copy-btn {
   color: var(--text);
 }
 
-.comment-sidebar-close {
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  font-size: 1.2rem;
-  cursor: pointer;
-}
-
-.comment-sidebar-close:hover {
-  color: var(--text);
-}
+/* An open ⋯ menu shows above the panel (the toolbar is at 30), so on a phone,
+   where the panel covers most of the screen, the menu can be used. */
+#root:has(.toolbar-more-menu) .comment-sidebar { z-index: 29; }
 
 .comment-sidebar-add {
   padding: 12px 16px;

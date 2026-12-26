@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { createComment, resolveComment, deleteComment, editComment } from '../api.js';
 import { NO_GRAMMAR_ASSIST } from '../noGrammarAssist.js';
+import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
 
 function CommentSidebar({ comments, ns, currentPath, onRefresh, onClose, userInfo, pendingSelection, onSelectionConsumed, onGoTo, highlightedId, onHighlightConsumed, width, onWidthChange }) {
   const [newComment, setNewComment] = useState('');
@@ -15,6 +16,16 @@ function CommentSidebar({ comments, ns, currentPath, onRefresh, onClose, userInf
   const textareaRef = useRef(null);
   const replyRef = useRef(null);
   const itemRefs = useRef({}); // commentId -> DOM node
+
+  // Escape closes the panel, unless it holds something typed. A menu or a
+  // dialog that is open closes first and leaves the panel, a reply or edit box
+  // closes itself first (below), and Escape while typing in the note belongs
+  // to the editor.
+  useEscapeToClose(onClose, {
+    keep: () => !!newComment.trim() || !!replyingTo || !!editingId
+      || !!document.querySelector('.toolbar-more-menu, .context-menu, .modal-backdrop')
+      || !!document.activeElement?.closest('.editor-wrapper'),
+  });
 
   useEffect(() => {
     if (pendingSelection && textareaRef.current) {
@@ -176,7 +187,7 @@ function CommentSidebar({ comments, ns, currentPath, onRefresh, onClose, userInf
           onChange={(e) => setEditBody(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); handleEdit(c); }
-            if (e.key === 'Escape') { cancelEdit(); }
+            if (e.key === 'Escape') { e.preventDefault(); cancelEdit(); }
           }}
           rows={3}
           autoFocus
@@ -266,7 +277,7 @@ function CommentSidebar({ comments, ns, currentPath, onRefresh, onClose, userInf
             onChange={(e) => setReplyBody(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleReply(c); }
-              if (e.key === 'Escape') { setReplyingTo(null); setReplyBody(''); }
+              if (e.key === 'Escape') { e.preventDefault(); setReplyingTo(null); setReplyBody(''); }
             }}
             rows={2}
           />
@@ -311,7 +322,7 @@ function CommentSidebar({ comments, ns, currentPath, onRefresh, onClose, userInf
       )}
       <div className="comment-sidebar-header">
         <h3>Comments</h3>
-        <button className="comment-sidebar-close" onClick={onClose}>&times;</button>
+        <CloseButton onClick={onClose} />
       </div>
 
       <div className="comment-sidebar-add">
