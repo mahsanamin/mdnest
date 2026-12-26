@@ -2665,6 +2665,14 @@ pre:hover .code-copy-btn {
 
 .token-dismiss { margin-top: var(--space-2); }
 
+/* A plain button that cannot be used yet (Pages with no namespace open)
+   must look it. */
+.settings-main .modal-btn:disabled {
+  color: var(--text-muted);
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
 .settings-content {
   min-height: 0;
 }
