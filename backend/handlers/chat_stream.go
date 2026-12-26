@@ -37,6 +37,19 @@ func (h *ChatHandler) WakeNamespace(ns string) {
 	}
 }
 
+// WakeAll makes every open stream look again now, so they end as soon as chat
+// is turned off.
+func (h *ChatHandler) WakeAll() {
+	h.events.Lock()
+	defer h.events.Unlock()
+	for s := range h.events.subscribers {
+		select {
+		case s.wake <- struct{}{}:
+		default:
+		}
+	}
+}
+
 func (h *ChatHandler) HandleStream(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "GET" {
 		chatJSONError(w, 405, "method not allowed")
@@ -97,6 +110,10 @@ func (h *ChatHandler) HandleStream(w http.ResponseWriter, r *http.Request) {
 	for {
 		// Grants are re-checked on every pass; the token itself is checked
 		// once, when the stream opens, and the 55 s cap bounds the rest.
+		if !h.Enabled() {
+			write("gone", map[string]any{"status": 404})
+			return
+		}
 		if h.canRead == nil || !h.canRead(r, ns, p) {
 			write("gone", map[string]any{"status": 403})
 			return

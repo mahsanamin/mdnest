@@ -9,8 +9,8 @@
 # (compose up --force-recreate) destroys every custom theme.
 #
 # This pins that the generated docker-compose.yml backs the catalog with a
-# declared named volume when ENABLE_MARP_THEMES=true — and does not when the
-# feature is off. Deleting the setup.sh block that emits the volume turns this
+# declared named volume, whether ENABLE_MARP_THEMES is set or not: a superadmin
+# can turn themes on from the Features screen later. Deleting the setup.sh block that emits the volume turns this
 # red.
 #
 # Usage:  tests/setup-marp-themes.sh
@@ -61,13 +61,15 @@ else
 fi
 rm -rf "$sb"
 
-# 2) Disabled: no theme volume at all (the feature stays fully opt-in).
-sb="$(generate_compose 'ENABLE_MARP=true')"
+# 2) Off in the config file: the volume is there all the same, because the
+# themes can be turned on from the Features screen while the server runs.
+sb="$(generate_compose)"
 compose="$sb/docker-compose.yml"
-if [ -f "$compose" ] && ! grep -q 'marp-themes' "$compose"; then
-  ok "no theme volume when the catalog is disabled"
+if grep -q -- '- mdnest-marp-themes:/data/notes/\.marp-themes' "$compose" 2>/dev/null \
+  && awk '/^volumes:/{v=1} v && /^  mdnest-marp-themes:/{found=1} END{exit !found}' "$compose"; then
+  ok "volume is there with themes off, for the live switch"
 else
-  bad "no theme volume when the catalog is disabled" "marp-themes leaked into the compose file with ENABLE_MARP_THEMES unset"
+  bad "volume is there with themes off, for the live switch" "themes turned on from the Features screen would be lost on a rebuild"
 fi
 rm -rf "$sb"
 
