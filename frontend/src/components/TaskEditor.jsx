@@ -128,7 +128,7 @@ export default function TaskEditor({ board, task, defaultNote, defaultColumn, no
       steps: steps.map((s) => ({ text: s.text.trim(), checked: !!s.checked })).filter((s) => s.text),
       notes: notes.replace(/\s+$/, ''),
     };
-    Promise.resolve(onSave(spec, isNew ? note.trim() : task.path)).catch((e) => setErr(e?.message || 'Failed to save task'));
+    Promise.resolve(onSave(spec, isNew ? (note.trim() || defaultNote) : task.path)).catch((e) => setErr(e?.message || 'Failed to save task'));
   };
 
   // As a dialog (not the inline detail panel), Escape closes it unless
@@ -174,7 +174,7 @@ export default function TaskEditor({ board, task, defaultNote, defaultColumn, no
               className="tb-col-title"
               value={note}
               list="tb-editor-notes"
-              placeholder={board?.defaultNote ? `default: ${board.defaultNote}` : 'tasks.md'}
+              placeholder={defaultNote}
               onChange={(e) => setNote(e.target.value)}
             />
             <datalist id="tb-editor-notes">

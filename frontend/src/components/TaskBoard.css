@@ -589,6 +589,7 @@
   padding: 0;
   font: inherit;
 }
+.tb-saved { padding: 10px 16px 0; font-size: 13px; color: var(--text-secondary); overflow-wrap: anywhere; }
 .tb-link-btn:hover { text-decoration: underline; }
 
 /* --- rich task card --------------------------------------------------- */

@@ -24,6 +24,10 @@ import { effectiveScope as scopeIn, scopeTasks, workspaceGroups, sameTask } from
 import './TaskBoard.css';
 import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
 
+// Where a new task goes when the board has no default note set. The form shows
+// it filled in, so a title is all a new task needs.
+const DEFAULT_TASK_NOTE = 'tasks.md';
+
 // Drop target = the column lane under the pointer (see boardLanes.js), so a
 // release below a short column's cards or on the collapsed Done strip still
 // lands. Both inputs are read live: column boxes from the DOM rather than
@@ -334,13 +338,24 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
     }
   }, [ns, reload]);
 
+  // Where the task just created went, with a link to the note: that note can be
+  // new, or outside the folder the board shows.
+  const [savedIn, setSavedIn] = useState(null);
+  useEffect(() => {
+    if (!savedIn) return undefined;
+    const t = setTimeout(() => setSavedIn(null), 10_000);
+    return () => clearTimeout(t);
+  }, [savedIn]);
+  useEffect(() => { setSavedIn(null); }, [ns]);
+
   // Create (append) or replace a whole task from the editor's spec.
   const handleEditorSave = useCallback(async (spec, note) => {
     try {
       if (editorTask) {
         await patchTask(editorTask.namespace || ns, editorTask.path, { line: editorTask.line, raw: editorTask.raw, replace: spec });
       } else {
-        await createTask(ns, { note: note || undefined, ...spec });
+        const made = await createTask(ns, { note: note || undefined, ...spec });
+        setSavedIn({ path: made?.path || note });
       }
       setEditorOpen(false);
       await reload();
@@ -858,6 +873,13 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
       )}
 
       {error && <div className="tb-error">{error}</div>}
+      <div role="status">
+        {savedIn && (
+          <div className="tb-saved">
+            Task saved in <button type="button" className="tb-link-btn" onClick={() => onOpenNote(savedIn.path)}>{savedIn.path}</button>
+          </div>
+        )}
+      </div>
 
       {loading ? (
         <div className="tb-loading">Loading tasks…</div>
@@ -1060,7 +1082,7 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
         <TaskEditor
           board={board}
           task={editorTask}
-          defaultNote={editorTask ? editorTask.path : ((effectiveScope === 'note' && currentPath) || board?.defaultNote || '')}
+          defaultNote={editorTask ? editorTask.path : ((effectiveScope === 'note' && currentPath) || board?.defaultNote || DEFAULT_TASK_NOTE)}
           defaultColumn={editorTask ? editorTask.column : ''}
           notePaths={[...new Set(tasks.map((t) => t.path))]}
           currentUser={currentUser}
