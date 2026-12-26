@@ -45,6 +45,23 @@ All notable changes to mdnest are documented here.
   that error. Existing passwords are not affected: someone whose password is
   already shorter still signs in, and the rule applies when they change it.
 
+- **A new task needs only a title** *(optional task board)*. The note is
+  already filled in: the board's default note, or `tasks.md`. After saving, the
+  board says which note the task went to and links to it.
+- **A shorter task form** *(optional task board)*. It shows the five main
+  fields and keeps the rest under More. Save and Cancel stay in view while the
+  form scrolls.
+- **Clearer board settings** *(optional task board)*. The button is now called
+  Board settings, like the window it opens, and the two boxes of each column
+  are headed Name and Status word.
+- **The board's List view shows more** *(optional task board)*. Each row has
+  the due date, the person and the column. A late task says overdue in red, and
+  the edit and delete buttons are bigger.
+- **Deleting a comment or a sticky asks first.** An empty sticky still goes
+  without a question. The button on a sticky is now a bin instead of an x.
+- **An empty Pages list says what a page is** *(optional HTML pages)*. It has
+  an "Upload an HTML file" button.
+
 ### Fixed
 
 - **Restoring an old version could lose the text you had.** The dialog
@@ -62,6 +79,43 @@ All notable changes to mdnest are documented here.
   the history. Every sync now adds its own commit. An install gets this when
   you update and restart the git-sync service; text already lost this way does
   not come back.
+
+- **The Sync button and the git-sync service could get in each other's way**
+  *(optional git-sync service)*. Both commit to the same git repository. When
+  they did so at the same moment, one of them could fail, and in a stress test
+  one commit recorded every note as deleted. The files on disk were not
+  touched. Now only one of them works on a workspace at a time. If the service
+  is busy for long, the button says "Already syncing, try again soon". Git also
+  cleaned up its own files in the background while the next sync was writing,
+  which now and then left a history that git could not read. That cleanup is now
+  part of the sync. Update
+  and restart the git-sync service together with the backend, which
+  `./mdnest-server rebuild` does.
+
+- **No version history when no git author name was set** *(optional git-sync
+  service, or `STORAGE_BACKEND=git`)*. With `GIT_AUTHOR_NAME` left out of
+  `mdnest.conf`, git refused every commit, so History stayed empty and nothing
+  was pushed, and only the container's log said so. Commits are now made as
+  `mdnest` until you set a name, and a commit that fails for another reason
+  shows as "Git sync broken" in the sidebar, with the reason on hover.
+
+- **With `STORAGE_BACKEND=git`, the backend's own commits could clash with the
+  Sync button.** They now take the same lock as the Sync button and the git-sync
+  service. If the button is still working after 20 seconds, the commit is tried
+  again a little later.
+
+- **The change-password form allowed any number of wrong tries.** After 5 wrong
+  current passwords in a row, the form refuses further tries for 15 minutes and
+  says how long to wait. Turning off two-factor sign-in asks for the same
+  password and shares the count. For API clients: the answer is `429` with
+  `Retry-After`. The sign-in page is unchanged.
+
+- **A tab could save your text under another account.** The sign-in is shared by
+  all tabs of a browser. When another tab signed in as a different person, a
+  tab that was already open kept showing the first person's note and sent its
+  saves as the second. Such a tab now stops: it sends nothing more, says who is
+  signed in, and offers unsaved text to copy. If the first person signs in
+  again and the tab is reloaded, their unsaved text comes back.
 
 - **A wrong current password signed you out.** When you mistyped your current
   password in the change-password form, the app ended your session and sent you
@@ -112,6 +166,14 @@ All notable changes to mdnest are documented here.
   only)*. In multi-user mode the admin panel could not be opened: the whole
   app went blank until the page was reloaded. It was a fault in the web app
   only, so no users, access rules or notes were changed. The panel opens again.
+
+- **The task board refused people with access to one folder** *(optional task
+  board, needs team setup)*. They now see the tasks they may read, and the
+  counts include only those. The board also no longer sends them the name of a
+  default note they may not open.
+- **An empty task board spoke of "task-list items" and a "namespace"**
+  *(optional task board)*. It now says that there are no tasks yet, and how to
+  add one if you can.
 
 ## v4.8.20: Notes First (optional preview), copy and paste in the file tree, and a quieter Live toolbar
 

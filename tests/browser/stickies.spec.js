@@ -686,9 +686,27 @@ test.describe('stickies', () => {
     await page.locator('.sticky-card .sticky-body').fill('temporary');
     await expectSavedCount(page, 1);
 
+    // It asks first (T-091), and Cancel or Escape keeps the sticky.
+    const dialog = page.getByRole('dialog', { name: 'Delete this sticky?' });
     await page.locator('.sticky-delete').click();
+    await expect(dialog).toContainText('temporary');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.locator('.sticky-card')).toHaveCount(1);
+
+    // On the full board too, where Escape closes the question, not the board.
+    await page.locator('.stickies-expand').click();
+    await page.locator('.stickies-board .sticky-delete').click();
+    await expect(dialog.getByRole('button', { name: 'Delete' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(page.locator('.stickies-board .sticky-card')).toHaveCount(1);
+
+    await page.locator('.stickies-board .sticky-delete').click();
+    await dialog.getByRole('button', { name: 'Delete' }).click();
     await expect(page.locator('.sticky-card')).toHaveCount(0);
     await expectSavedCount(page, 0);
+    await page.keyboard.press('Escape'); // back to the side panel
 
     // A delete is a PUT of the array without that card, so this is the check
     // that the whole-board replace really replaces rather than merges.

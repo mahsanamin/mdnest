@@ -2,6 +2,7 @@ import { useState, useCallback, useRef, useEffect } from 'react';
 import { createComment, resolveComment, deleteComment, editComment } from '../api.js';
 import { NO_GRAMMAR_ASSIST } from '../noGrammarAssist.js';
 import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
+import ConfirmDialog from './ConfirmDialog.jsx';
 
 function CommentSidebar({ comments, ns, currentPath, onRefresh, onClose, userInfo, pendingSelection, onSelectionConsumed, onGoTo, highlightedId, onHighlightConsumed, width, onWidthChange }) {
   const [newComment, setNewComment] = useState('');
@@ -12,6 +13,7 @@ function CommentSidebar({ comments, ns, currentPath, onRefresh, onClose, userInf
   const [editingId, setEditingId] = useState(null); // comment id being edited
   const [editBody, setEditBody] = useState('');
   const [editSaving, setEditSaving] = useState(false);
+  const [deleting, setDeleting] = useState(null); // comment being asked about
   const [flashingId, setFlashingId] = useState(null);
   const textareaRef = useRef(null);
   const replyRef = useRef(null);
@@ -109,14 +111,24 @@ function CommentSidebar({ comments, ns, currentPath, onRefresh, onClose, userInf
     }
   }, [ns, currentPath, onRefresh]);
 
-  const handleDelete = useCallback(async (id) => {
-    try {
-      await deleteComment(ns, currentPath, id);
-      if (onRefresh) onRefresh();
-    } catch (e) {
-      console.error('Failed to delete comment:', e);
-    }
-  }, [ns, currentPath, onRefresh]);
+  // Asked first: other people may have read it, and it cannot come back. A
+  // failure throws, so the dialog stays open and shows it.
+  const handleDelete = async () => {
+    await deleteComment(ns, currentPath, deleting.id);
+    setDeleting(null);
+    if (onRefresh) onRefresh();
+  };
+  const deleteFacts = async () => {
+    const replies = (comments || []).filter((c) => c.parentId === deleting.id).length;
+    const text = deleting.body.length > 120 ? `${deleting.body.slice(0, 120).trimEnd()}…` : deleting.body;
+    return {
+      lines: [
+        `${deleting.author}: “${text}”`,
+        ...(replies ? [replies === 1 ? 'The reply to it goes too.' : `The ${replies} replies to it go too.`] : []),
+        'This cannot be undone.',
+      ],
+    };
+  };
 
   const startEdit = useCallback((c) => {
     setReplyingTo(null);
@@ -217,7 +229,7 @@ function CommentSidebar({ comments, ns, currentPath, onRefresh, onClose, userInf
       {editingId !== r.id && (canEdit(r) || canDelete(r)) && (
         <div className="comment-actions">
           {canEdit(r) && <button onClick={() => startEdit(r)}>Edit</button>}
-          {canDelete(r) && <button className="danger" onClick={() => handleDelete(r.id)}>Delete</button>}
+          {canDelete(r) && <button className="danger" onClick={() => setDeleting(r)}>Delete</button>}
         </div>
       )}
     </div>
@@ -262,7 +274,7 @@ function CommentSidebar({ comments, ns, currentPath, onRefresh, onClose, userInf
           <button onClick={() => startEdit(c)}>Edit</button>
         )}
         {canDelete(c) && (
-          <button className="danger" onClick={() => handleDelete(c.id)}>Delete</button>
+          <button className="danger" onClick={() => setDeleting(c)}>Delete</button>
         )}
       </div>
       )}
@@ -292,7 +304,7 @@ function CommentSidebar({ comments, ns, currentPath, onRefresh, onClose, userInf
     </div>
   );
 
-  return (
+  return (<>
     <div className="comment-sidebar" style={width ? { width } : undefined}>
       {onWidthChange && (
         <div
@@ -363,7 +375,19 @@ function CommentSidebar({ comments, ns, currentPath, onRefresh, onClose, userInf
         )}
       </div>
     </div>
-  );
+    {deleting && (
+      <ConfirmDialog
+        key={deleting.id}
+        title={deleting.parentId ? 'Delete this reply?' : 'Delete this comment?'}
+        load={deleteFacts}
+        confirmLabel="Delete"
+        busyLabel="Deleting…"
+        danger
+        onConfirm={handleDelete}
+        onClose={() => setDeleting(null)}
+      />
+    )}
+  </>);
 }
 
 function formatTime(iso) {

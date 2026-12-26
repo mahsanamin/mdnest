@@ -300,6 +300,7 @@ other_lane() {
   suite "^mdnest$|^backend/|^tests/e2e-docker\.sh$|^tests/cli-smoke-test\.sh$|$LIB" e2e-docker.sh "CLI against the backend, host and bare alpine"
   suite "^backend/(middleware|handlers|store|relpath|storage|collab)/|^backend/main\.go$|^tests/e2e-sec-multi\.sh$|$LIB" e2e-sec-multi.sh "multi-mode access"
   suite "^backend/Dockerfile$|^backend/gitproc/|^tests/backend-image-init\.sh$|$LIB" backend-image-init.sh "tini reaps orphans"
+  suite "^git-sync/|^deploy/helm/mdnest/files/sync\.sh$|^backend/gitproc/|^backend/handlers/sync\.go$|^tests/e2e-git-sync\.sh$|$LIB" e2e-git-sync.sh "the sync service and the Sync button on one repository"
   suite "^deploy/helm/|^backend/handlers/pages|^tests/helm-pages\.sh$|$LIB" helm-pages.sh "HTML pages chart storage"
   suite "^deploy/helm/|^tests/helm-restricted\.sh$" helm-restricted.sh "chart under Pod Security restricted"
   suite "^backend/storage/|^deploy/helm/|^backend/main\.go$|^tests/e2e-ha-durability\.sh$|$LIB" e2e-ha-durability.sh "HA writer, queue, leader"

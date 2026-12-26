@@ -9,7 +9,7 @@ import {
 } from '@dnd-kit/core';
 import { getTasks, patchTask, saveBoard, createTask, getNamespaceUsers, getAllTasks, deleteTask } from '../api';
 import { sortTasks, SORT_MODES } from '../task-sort.js';
-import { matchesTaskFilters } from '../taskFilters';
+import { matchesTaskFilters, isOverdue } from '../taskFilters';
 import { buildRelationLookup, resolveTask } from '../relations';
 import { laneAt, edgeScrollStep } from '../boardLanes';
 import { pageGroups, LIST_PAGE } from '../listPage';
@@ -23,6 +23,10 @@ import { milestoneLabel, sortMilestones } from '../milestones';
 import { effectiveScope as scopeIn, scopeTasks, workspaceGroups, sameTask } from '../taskScope';
 import './TaskBoard.css';
 import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
+
+// Where a new task goes when the board has no default note set. The form shows
+// it filled in, so a title is all a new task needs.
+const DEFAULT_TASK_NOTE = 'tasks.md';
 
 // Drop target = the column lane under the pointer (see boardLanes.js), so a
 // release below a short column's cards or on the collapsed Done strip still
@@ -334,13 +338,24 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
     }
   }, [ns, reload]);
 
+  // Where the task just created went, with a link to the note: that note can be
+  // new, or outside the folder the board shows.
+  const [savedIn, setSavedIn] = useState(null);
+  useEffect(() => {
+    if (!savedIn) return undefined;
+    const t = setTimeout(() => setSavedIn(null), 10_000);
+    return () => clearTimeout(t);
+  }, [savedIn]);
+  useEffect(() => { setSavedIn(null); }, [ns]);
+
   // Create (append) or replace a whole task from the editor's spec.
   const handleEditorSave = useCallback(async (spec, note) => {
     try {
       if (editorTask) {
         await patchTask(editorTask.namespace || ns, editorTask.path, { line: editorTask.line, raw: editorTask.raw, replace: spec });
       } else {
-        await createTask(ns, { note: note || undefined, ...spec });
+        const made = await createTask(ns, { note: note || undefined, ...spec });
+        setSavedIn({ path: made?.path || note });
       }
       setEditorOpen(false);
       await reload();
@@ -723,7 +738,7 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
             )}
             <button className="tb-btn" onClick={() => { setActionsOpen(false); reload({ force: true }); }} title="Re-scan every note now">&#8635;<span className="tb-btn-label"> Rescan</span></button>
             {canWrite && !isGlobal && (
-              <button className="tb-btn" onClick={() => { setActionsOpen(false); setEditingColumns(true); }} title="Edit columns">Columns…</button>
+              <button className="tb-btn" onClick={() => { setActionsOpen(false); setEditingColumns(true); }} title="Columns and the default note for new tasks">Board settings</button>
             )}
           </div>
         </div>
@@ -858,9 +873,19 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
       )}
 
       {error && <div className="tb-error">{error}</div>}
+      <div role="status">
+        {savedIn && (
+          <div className="tb-saved">
+            Task saved in <button type="button" className="tb-link-btn" onClick={() => onOpenNote(savedIn.path)}>{savedIn.path}</button>
+          </div>
+        )}
+      </div>
 
       {loading ? (
         <div className="tb-loading">Loading tasks…</div>
+      ) : error && !board ? (
+        // Nothing was loaded, so "no tasks" would be a guess: the error says it.
+        null
       ) : mode === 'milestones' ? (
         <div className={`tb-ms-split${detailTask ? ' with-detail' : ''}`}>
           <MilestonesView
@@ -918,9 +943,11 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
           {canWrite && <> <button type="button" className="tb-link-btn" onClick={openCreate}>Add the first task</button></>}
         </div>
       ) : scopedTasks.length === 0 && effectiveScope === 'folder' ? (
-        <div className="tb-empty">No task-list items in 📁 {folder} or its sub-folders.</div>
+        <div className="tb-empty">No tasks in 📁 {folder} or its sub-folders.</div>
       ) : scopedTasks.length === 0 ? (
-        <div className="tb-empty">No task-list items found in this namespace. Add <code>- [ ] something</code> to a note.</div>
+        <div className="tb-empty">
+          No tasks yet.{canWrite && !isGlobal && <> Press <strong>+ New task</strong>, or type <code>- [ ]</code> in a note.</>}
+        </div>
       ) : filteredTasks.length === 0 ? (
         <div className="tb-empty">No tasks match the current filters. <button type="button" className="tb-link-btn" onClick={clearFilters}>Clear filters</button></div>
       ) : mode === 'board' ? (
@@ -988,12 +1015,17 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
                       />
                       <span className="tb-list-text">{t.text || <em>(empty)</em>}</span>
                     </label>
+                    <span className="tb-list-meta">
+                      {t.due && <span className={`tb-due${isOverdue(t) ? ' overdue' : ''}`} title="Due date">📅 {t.due}{isOverdue(t) ? ' overdue' : ''}</span>}
+                      {t.assignee && <span className="tb-chip" title="Assignee">👤 {t.assignee}</span>}
+                      <span className="tb-chip" title="Column">{columns.find((c) => c.id === t.column)?.title || t.column}</span>
+                    </span>
                     {canWrite && (
-                      <button type="button" className="tb-expand" onClick={() => openEdit(t)} title="Edit task">✎</button>
-                    )}
-                    {canWrite && (
-                      <button type="button" className="tb-card-delete" title="Delete task"
-                        onClick={() => { if (confirm(`Delete task “${t.text || '(empty)'}”? This removes it from ${t.path}.`)) handleDelete(t); }}>🗑</button>
+                      <span className="tb-list-actions">
+                        <button type="button" className="tb-list-btn" onClick={() => openEdit(t)} title="Edit task" aria-label="Edit task">✎</button>
+                        <button type="button" className="tb-list-btn danger" title="Delete task" aria-label="Delete task"
+                          onClick={() => { if (confirm(`Delete task “${t.text || '(empty)'}”? This removes it from ${t.path}.`)) handleDelete(t); }}>🗑</button>
+                      </span>
                     )}
                   </li>
                 ))}
@@ -1057,7 +1089,7 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
         <TaskEditor
           board={board}
           task={editorTask}
-          defaultNote={editorTask ? editorTask.path : ((effectiveScope === 'note' && currentPath) || board?.defaultNote || '')}
+          defaultNote={editorTask ? editorTask.path : ((effectiveScope === 'note' && currentPath) || board?.defaultNote || DEFAULT_TASK_NOTE)}
           defaultColumn={editorTask ? editorTask.column : ''}
           notePaths={[...new Set(tasks.map((t) => t.path))]}
           currentUser={currentUser}

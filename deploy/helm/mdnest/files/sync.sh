@@ -3,11 +3,33 @@
 SYNC_INTERVAL="${GIT_SYNC_INTERVAL:-600}"
 KEYS_DIR="/keys"
 SSH_OPTS="-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/root/.ssh/known_hosts -o LogLevel=QUIET"
+# A dead connection ends after about a minute instead of never: the lock below
+# is held while it lasts. A slow one that still moves is left alone.
+SSH_OPTS="$SSH_OPTS -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4"
+
+# The generated .env sets these to nothing when nobody chose a name, and git
+# refuses to commit with an empty one, whatever the repository's config says.
+export GIT_AUTHOR_NAME="${GIT_AUTHOR_NAME:-mdnest}"
+export GIT_AUTHOR_EMAIL="${GIT_AUTHOR_EMAIL:-mdnest@localhost}"
+export GIT_COMMITTER_NAME="${GIT_COMMITTER_NAME:-$GIT_AUTHOR_NAME}"
+export GIT_COMMITTER_EMAIL="${GIT_COMMITTER_EMAIL:-$GIT_AUTHOR_EMAIL}"
 
 # Trust all mounted directories
 git config --global safe.directory '*'
 
+# git commit, merge and fetch start git's own cleanup in the background by
+# default. It moves and deletes object files after the round gave the lock back,
+# and with the next round writing at that moment, git lost commits. In the
+# foreground it is part of the round.
+git config --global maintenance.autoDetach false
+git config --global gc.autoDetach false
+
 echo "git-sync: starting sync loop (every ${SYNC_INTERVAL}s)"
+
+# The line that says why git refused. Advice can come before it.
+git_reason() {
+  printf '%s\n' "$1" | grep -m1 '^fatal:' || printf '%s\n' "$1" | head -1
+}
 
 # Always a new commit, also when the last one is not pushed yet. Amending an
 # unpushed sync commit dropped the text it held: a note restored to an older
@@ -16,14 +38,25 @@ commit_changes() {
   name="$1"
   TIMESTAMP=$(date -u '+%Y-%m-%d %H:%M:%S UTC')
 
-  git add -A
+  # Nothing added looks the same as nothing to commit, so write_status tells
+  # the app. The round goes on: notes from elsewhere can still arrive.
+  if ! ADD_OUT=$(git add -A 2>&1); then
+    ADD_FAILED=$(git_reason "$ADD_OUT")
+    echo "git-sync [$name]: commit failed: $ADD_FAILED"
+  fi
 
   if git diff --cached --quiet; then
-    echo "git-sync [$name]: nothing to commit at ${TIMESTAMP}"
+    [ -n "$ADD_FAILED" ] || echo "git-sync [$name]: nothing to commit at ${TIMESTAMP}"
     return
   fi
 
-  git commit -m "sync: ${TIMESTAMP}"
+  if ! COMMIT_ERR=$(git commit -q -m "sync: ${TIMESTAMP}" 2>&1); then
+    # The app shows this next to the workspace (write_status).
+    REASON=$(git_reason "$COMMIT_ERR")
+    echo "git-sync [$name]: commit failed: $REASON"
+    write_status "$name" error "commit failed: $REASON"
+    return 1
+  fi
   echo "git-sync [$name]: committed at ${TIMESTAMP}"
 }
 
@@ -162,6 +195,9 @@ fix_remote_url() {
 # read (so the UI can surface "sync broken"). state = ok | error.
 write_status() {
   name="$1"; state="$2"; msg="$3"
+  if [ -n "$ADD_FAILED" ] && [ "$state" != error ]; then
+    state=error; msg="commit failed: $ADD_FAILED"
+  fi
   ahead=$(git rev-list --count "@{u}"..HEAD 2>/dev/null || echo 0)
   behind=$(git rev-list --count HEAD.."@{u}" 2>/dev/null || echo 0)
   esc=$(printf '%s' "$msg" | sed 's/\\/\\\\/g; s/"/\\"/g')
@@ -182,23 +218,45 @@ ensure_excludes() {
   done
 }
 
+# The backend commits to the same repository when somebody presses Sync in the
+# app. Two programs using one git index at once can record every note as
+# deleted, so each takes this lock for its whole round (LockRepo in
+# backend/gitproc/lock.go: the same file, the same flock). It ends with the
+# process, so a crash leaves nothing behind.
+sync_repo_locked() {
+  (
+    lock="$(cd "$1" && git rev-parse --absolute-git-dir)/mdnest-sync.lock"
+    if touch "$lock" 2>/dev/null; then
+      exec 9>>"$lock"
+      # Without file locks on this volume the backend refuses to write, so
+      # this stays the only writer.
+      flock 9 || echo "git-sync [$(basename "$1")]: no file locks here, the Sync button is off for it"
+    fi
+    sync_repo "$1"
+    # By hand: a git process still running in the background has a copy of
+    # the descriptor, and would keep the lock.
+    flock -u 9 2>/dev/null
+  )
+}
+
 sync_repo() {
   dir="$1"
   name="$(basename "$dir")"
 
   cd "$dir" || { echo "git-sync [$name]: cannot cd to $dir, skipping"; return; }
 
-  # Clear SSH command from previous iteration
-  unset GIT_SSH_COMMAND
+  # Clear what the previous iteration left
+  unset GIT_SSH_COMMAND ADD_FAILED
 
   ensure_excludes
 
   # Configure git identity per-repo
-  git config user.name  "${GIT_AUTHOR_NAME:-mdnest}"
-  git config user.email "${GIT_AUTHOR_EMAIL:-mdnest@localhost}"
+  git config user.name  "$GIT_AUTHOR_NAME"
+  git config user.email "$GIT_AUTHOR_EMAIL"
 
-  # Commit local changes
-  commit_changes "$name"
+  # Commit local changes. When that fails, pulling on top of them would only
+  # hide it.
+  commit_changes "$name" || return
 
   # Resolve SSH key: per-namespace key > default key > SSH_KEY_PATH mount > skip
   if [ -f "$KEYS_DIR/$name" ]; then
@@ -210,6 +268,7 @@ sync_repo() {
   else
     echo "git-sync [$name]: no SSH key found — committed locally, skipping push/pull"
     echo "git-sync [$name]: set SSH_KEY_PATH in mdnest.conf or add keys to git-sync/keys/"
+    write_status "$name" local-only ""
     return
   fi
 
@@ -239,7 +298,7 @@ sync_repo() {
 
 while true; do
   for dir in /data/notes/*/; do
-    [ -d "$dir/.git" ] && sync_repo "$dir"
+    [ -d "$dir/.git" ] && sync_repo_locked "$dir"
   done
 
   sleep "${SYNC_INTERVAL}"

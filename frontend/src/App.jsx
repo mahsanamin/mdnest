@@ -117,6 +117,9 @@ import {
   saveNote,
   movedHere,
   onSignInEnd,
+  bindAccount,
+  onAccountChanged,
+  accountChanged,
   saveNoteOnLeave,
   getTree,
   getNamespaces,
@@ -271,7 +274,14 @@ function App() {
   const [authenticated, setAuthenticated] = useState(!!getToken());
   // Whose page this is. Read once: another tab can sign out, or sign someone
   // else in, while this page still holds this person's text.
-  const [account] = useState(() => accountOf(getToken()));
+  const [account] = useState(() => {
+    const who = accountOf(getToken());
+    bindAccount(who);
+    return who;
+  });
+  // Another tab signed in as somebody else: their name. This page has stopped
+  // (api.accountChanged) and only offers its text.
+  const [otherAccount, setOtherAccount] = useState(null);
   // The sign-in ended and the browser would not put the unsaved text aside:
   // the page stays, so that the text can be copied.
   const [signInOver, setSignInOver] = useState(false);
@@ -1176,7 +1186,7 @@ function App() {
       if (!stickySaveTimerRef.current) return;
       clearTimeout(stickySaveTimerRef.current);
       stickySaveTimerRef.current = null;
-      const token = localStorage.getItem('mdnest_token');
+      const token = getToken();
       if (!token) return;
       fetch('/api/stickies', {
         method: 'PUT',
@@ -2388,15 +2398,7 @@ function App() {
   // page in that folder; anything else is left alone, as before. The drop's
   // entries are read here, synchronously, because a DataTransfer is emptied
   // once the event returns; the rest is in pagesDrop.js, loaded on first use.
-  const handleDropFiles = useCallback((folder, dt) => {
-    if (!pagesEnabled || !selectedNs) return;
-    const entries = [];
-    for (const item of Array.from(dt?.items || [])) {
-      if (item.kind !== 'file') continue;
-      const entry = typeof item.webkitGetAsEntry === 'function' ? item.webkitGetAsEntry() : null;
-      if (entry) entries.push(entry);
-    }
-    const dropped = { entries, files: Array.from(dt?.files || []) };
+  const publishFiles = useCallback((folder, dropped) => {
     const ns = selectedNs;
     loadWithRetry(() => import('./pagesDrop.js'))
       .then((mod) => mod.publishDrop({ ns, folder, dropped, tree, notice: setNotice, limits: { maxMB: appConfig?.pages?.maxMB || 20, maxFiles: appConfig?.pages?.maxFiles || 500 } }))
@@ -2406,7 +2408,25 @@ function App() {
         if (ns === selectedNs) openNote(handle);
       })
       .catch((e) => setNotice({ kind: 'error', text: e.message || 'Publishing failed' }));
-  }, [pagesEnabled, selectedNs, appConfig, tree, refreshTree, openNote]);
+  }, [selectedNs, appConfig, tree, refreshTree, openNote]);
+  const handleDropFiles = useCallback((folder, dt) => {
+    if (!pagesEnabled || !selectedNs) return;
+    const entries = [];
+    for (const item of Array.from(dt?.items || [])) {
+      if (item.kind !== 'file') continue;
+      const entry = typeof item.webkitGetAsEntry === 'function' ? item.webkitGetAsEntry() : null;
+      if (entry) entries.push(entry);
+    }
+    publishFiles(folder, { entries, files: Array.from(dt?.files || []) });
+  }, [pagesEnabled, selectedNs, publishFiles]);
+  // The Upload button of an empty Pages list. The page goes to the top of the
+  // workspace, or next to the open note for people who may write only there.
+  const noteFolder = currentPath?.includes('/') ? currentPath.slice(0, currentPath.lastIndexOf('/')) : '';
+  const uploadFolder = canWrite('') ? '' : canWrite(noteFolder) ? noteFolder : null;
+  const uploadPage = uploadFolder === null ? null : (file) => {
+    if (/\.html?$/i.test(file.name)) publishFiles(uploadFolder, { entries: [], files: [file] });
+    else setNotice({ kind: 'error', text: `${file.name} is not an HTML file. Choose a file that ends in .html.` });
+  };
 
   const setPagesActive = useCallback((on, tab) => {
     setPagesViewTab(tab === 'unlinked' ? 'unlinked' : 'pages');
@@ -3024,6 +3044,26 @@ function App() {
       window.removeEventListener('pagehide', pageHide);
     };
   }, [unsaved, flushPendingSave, account, authenticated]);
+  useEffect(() => {
+    if (!authenticated) return undefined;
+    onAccountChanged(() => {
+      // What was typed last is handed over first. Then the live connection
+      // goes, so a shared note's unsaved text comes back to this page too.
+      if (editorFlushRef.current) editorFlushRef.current();
+      if (collabRef.current) collabRef.current.disconnect();
+      setShowAdminPanel(false); // it would cover the banner
+      setOtherAccount(decodeJwtSub(localStorage.getItem('mdnest_token')) || 'someone else');
+    });
+    const check = () => { accountChanged(); };
+    check();
+    window.addEventListener('storage', check);
+    window.addEventListener('focus', check);
+    return () => {
+      onAccountChanged(null);
+      window.removeEventListener('storage', check);
+      window.removeEventListener('focus', check);
+    };
+  }, [authenticated]);
   const handleLogout = useCallback(async () => {
     // Not longer than a moment: with no network the answer is known at once.
     await Promise.race([flushPendingSave().catch(() => {}), new Promise((r) => setTimeout(r, 3000))]);
@@ -3714,6 +3754,7 @@ function App() {
     const notes = work ? [...unsaved.all(), { path: s.path, text: work.text }] : unsaved.all();
     return notes.length === 1 ? notes[0].text : notes.map((n) => `${n.path}\n\n${n.text}`).join('\n\n');
   };
+  const hasUnsaved = unsaved.size > 0 || !!sharedRef.current?.unsavedWork();
   const copyUnsaved = (text) => setNotice(copyPlainText(text)
     ? { kind: 'ok', text: 'Your text is on the clipboard.' }
     : { kind: 'error', text: 'The browser blocked the clipboard.' });
@@ -3987,7 +4028,7 @@ function App() {
             }
           }}
           onRefresh={handleRefresh}
-          saveStatus={signInOver ? 'Not saved' : unsavedView.label}
+          saveStatus={signInOver || (otherAccount && hasUnsaved) ? 'Not saved' : unsavedView.label}
           commentCount={commentsEnabled ? comments.filter(c => !c.parentId && !c.resolved).length : 0}
           panelButtons={panelButtons}
           onOpenAgents={appConfig?.agents?.enabled && selectedNs ? openAgents : null}
@@ -4031,6 +4072,14 @@ function App() {
             Your sign-in has expired, and this browser could not keep your unsaved text. Copy it before you sign in again.
             <button onClick={() => copyUnsaved(unsavedText())}>Copy text</button>
             <button onClick={() => { apiLogout(); }}>Sign in</button>
+          </div>
+        )}
+        {otherAccount && (
+          <div className="conflict-banner" role="alert" data-testid="other-account-banner">
+            This browser is now signed in as {otherAccount}, from another tab. This page has stopped, and nothing you type here is saved.
+            {hasUnsaved && ' Copy your text before you reload.'}
+            {hasUnsaved && <button onClick={() => copyUnsaved(unsavedText())}>Copy text</button>}
+            <button onClick={() => window.location.reload()}>Reload</button>
           </div>
         )}
         {unsavedView.stuck && (
@@ -4098,6 +4147,7 @@ function App() {
                 backLabel={currentPath ? currentPath.split('/').pop() : 'the editor'}
                 onOpen={(p) => { setPagesViewOpen(false); setPickedFolder(null); openNote(p); }}
                 onReveal={(p) => revealInTree(p)}
+                onUpload={uploadPage}
               />
             </Suspense>
             </ChunkErrorBoundary>
@@ -4630,7 +4680,8 @@ function App() {
             />
           )}
           onExpandTab={(t) => {
-            if (t === 'pages') setPagesActive(true);
+            // The full view shows the same list: the panel would repeat it.
+            if (t === 'pages') { setSidePanel('closed'); setPagesActive(true); }
             else if (dockedChat) expandChat(dockedChat);
             else setChatsActive(true);
           }}
@@ -4646,7 +4697,8 @@ function App() {
                 refreshKey={tree}
                 onOpen={(p) => { setPagesViewOpen(false); setPickedFolder(null); openNote(p); }}
                 onReveal={(p) => revealInTree(p)}
-                onFullView={(t) => setPagesActive(true, t)}
+                onUpload={uploadPage}
+                onFullView={(t) => { setSidePanel('closed'); setPagesActive(true, t); }}
               />
             </Suspense>
             </ChunkErrorBoundary>

@@ -164,8 +164,8 @@ On first run, `setup.sh` copies `mdnest.conf.sample` to `mdnest.conf` and exits,
 | `BACKEND_PORT` | `8286` | Host port mapped to the backend container (port 8080 internally) |
 | `FRONTEND_PORT` | `3236` | Host port mapped to the frontend container (port 80 internally) |
 | `BIND_ADDRESS` | `127.0.0.1` | Host IP(s) to bind the published ports to. To reach mdnest over Tailscale, a VPN or the LAN, keep `127.0.0.1` and put a reverse proxy in front (Caddy, nginx, or `tailscale serve`). A comma-separated list (e.g. `127.0.0.1,100.73.118.115`) also works, but Docker only publishes a port if that IP exists when the container starts, so an address that comes up after Docker (a reboot, a Docker restart) leaves mdnest running with no port published, or, if the address is missing at the moment Docker starts the container, not started at all (Docker does not retry it). `setup.sh` warns about such an address, and `./mdnest-server status` reports both cases. |
-| `GIT_AUTHOR_NAME` | *(none)* | Name used for git commits when git-sync is enabled |
-| `GIT_AUTHOR_EMAIL` | *(none)* | Email used for git commits when git-sync is enabled |
+| `GIT_AUTHOR_NAME` | `mdnest` | Name used for git commits when git-sync is enabled |
+| `GIT_AUTHOR_EMAIL` | `mdnest@localhost` | Email used for git commits when git-sync is enabled |
 | `AUTH_MODE` | `single` | Auth mode: `single` (file-based, no DB) or `multi` (Postgres-backed users & permissions) |
 | `POSTGRES_HOST` | `postgres` | PostgreSQL host (only when `AUTH_MODE=multi`). Use `postgres` for the built-in container. |
 | `POSTGRES_PORT` | `5432` | PostgreSQL port (only when `AUTH_MODE=multi`) |
