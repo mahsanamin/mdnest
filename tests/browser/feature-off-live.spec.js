@@ -168,3 +168,16 @@ test('T-118: a line says that a feature in use went off, and nothing for one tha
   await page.clock.runFor(8_000);
   await expect(line).toHaveCount(0);
 });
+
+test('T-120: a link to a chat says that chats are off', async ({ page }) => {
+  await admin.create(`${dir}/room.md`, '---\nmdnest-chat: true\n---\n');
+  await admin.flip('chat', false);
+  await signIn(page, chatUrl(`${dir}/room.md`));
+  const off = page.getByTestId('chats-off');
+  await expect(off).toContainText('Chats is turned off on this server');
+  await expect(off).toContainText('this chat is kept');
+  await expect(off).toContainText('from the Features screen');
+  expect(page.url()).toContain(`#chats/${NS}/`);
+  await off.getByRole('button', { name: 'Back to notes' }).click();
+  await expect(off).toHaveCount(0);
+});

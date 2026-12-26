@@ -1804,8 +1804,9 @@ function App() {
       setHash(null, null, true);
       return;
     }
-    // Same rule as the board: until config loads, keep a chats deep link.
-    if (chatsOpen && (!appConfig || chatEnabled)) {
+    // Kept while Chats is off too: the screen says so, and the link still
+    // names the chat when it is on again.
+    if (chatsOpen) {
       writeRoute(formatRoute({ chats: true, chat: openChat }));
       return;
     }
@@ -1814,7 +1815,7 @@ function App() {
       // enabled; keep the board route rather than rewriting a deep link away.
       setHash(selectedNs, currentPath, false, showTaskBoard && (!appConfig || taskBoardEnabled), showTaskBoard ? boardMilestone : null);
     }
-  }, [selectedNs, currentPath, sidePanel, showTaskBoard, boardMilestone, appConfig, taskBoardEnabled, chatsOpen, openChat, chatEnabled]);
+  }, [selectedNs, currentPath, sidePanel, showTaskBoard, boardMilestone, appConfig, taskBoardEnabled, chatsOpen, openChat]);
 
   // Handle browser back/forward
   useEffect(() => {
