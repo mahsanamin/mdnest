@@ -60,6 +60,38 @@ All notable changes to mdnest are documented here.
   For API clients: `POST /api/auth/change-password` answers `403` instead of
   `401` in this case.
 
+- **Delete could be out of reach in the file tree's menu.** On a small screen
+  the last entries of the right-click menu were cut off. The menu now stays
+  inside the window and scrolls when the window is low.
+- **A new folder inside a closed folder did not show.** The tree now opens to
+  it.
+- **A failed search said "No matches".** It now says the search did not work
+  and offers to try again.
+- **A note found by its name was listed twice.** Content matches now lists only
+  text inside notes. The tree shows the names.
+- **The menu under your name did not work with the keyboard.** Tab reaches its
+  entries, Escape closes it, and Settings is in it beside Sign Out.
+- **Escape did not close the Comments panel.** It does now, unless a comment
+  you typed is still in the box. On a phone the panel no longer covers the
+  ⋯ menu.
+- **"No file selected" had nothing to press.** The empty screen now has a New
+  note button, and on a phone a button that opens the list of notes.
+- **On a phone, the sidebar's last header button was cut off.** The sidebar now
+  uses the width of the screen.
+- **On a phone, the name of the open note was cut to a few letters** *(Notes
+  First, optional preview)*. Pages, Stickies and light or dark mode moved to
+  the ⋯ menu there, so the name has room.
+- **Outline could not be opened on a phone.** It is in the ⋯ menu and closes
+  when you pick a heading.
+- **The hint above a small Mermaid diagram was cut off** in the Live editor.
+- **Version history had plain browser buttons.** They now look like the buttons
+  in every other dialog.
+- **History showed an error on an install without git backup.** It now says
+  that the workspace keeps no earlier versions yet and links to how to turn
+  the optional git backup on.
+- **The sidebar said "Not a git repo" on an install without git.** That line is
+  gone where there is no git backup to report on.
+
 - **The chat forgot it was beside the note** *(Notes First, optional
   preview)*. Choosing "Beside note" or "Expand chat" is now kept in the browser
   and used every time a chat opens, also after a workspace switch or in a new
