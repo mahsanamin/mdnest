@@ -893,6 +893,9 @@ func (c *intervalCommitter) resolvePush(ns string) (pushPlan, bool, error) {
 func (c *intervalCommitter) git(ctx context.Context, dir string, args ...string) error {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
+	if args[0] == "commit" || args[0] == "merge" {
+		cmd.Env = gitproc.CommitEnv(ctx, dir, c.authorName, c.authorEmail)
+	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {

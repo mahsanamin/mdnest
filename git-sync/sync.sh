@@ -7,10 +7,22 @@ SSH_OPTS="-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/root/.ssh/k
 # is held while it lasts. A slow one that still moves is left alone.
 SSH_OPTS="$SSH_OPTS -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4"
 
+# The generated .env sets these to nothing when nobody chose a name, and git
+# refuses to commit with an empty one, whatever the repository's config says.
+export GIT_AUTHOR_NAME="${GIT_AUTHOR_NAME:-mdnest}"
+export GIT_AUTHOR_EMAIL="${GIT_AUTHOR_EMAIL:-mdnest@localhost}"
+export GIT_COMMITTER_NAME="${GIT_COMMITTER_NAME:-$GIT_AUTHOR_NAME}"
+export GIT_COMMITTER_EMAIL="${GIT_COMMITTER_EMAIL:-$GIT_AUTHOR_EMAIL}"
+
 # Trust all mounted directories
 git config --global safe.directory '*'
 
 echo "git-sync: starting sync loop (every ${SYNC_INTERVAL}s)"
+
+# The line that says why git refused. Advice can come before it.
+git_reason() {
+  printf '%s\n' "$1" | grep -m1 '^fatal:' || printf '%s\n' "$1" | head -1
+}
 
 # Always a new commit, also when the last one is not pushed yet. Amending an
 # unpushed sync commit dropped the text it held: a note restored to an older
@@ -19,14 +31,25 @@ commit_changes() {
   name="$1"
   TIMESTAMP=$(date -u '+%Y-%m-%d %H:%M:%S UTC')
 
-  git add -A
+  # Nothing added looks the same as nothing to commit, so write_status tells
+  # the app. The round goes on: notes from elsewhere can still arrive.
+  if ! ADD_OUT=$(git add -A 2>&1); then
+    ADD_FAILED=$(git_reason "$ADD_OUT")
+    echo "git-sync [$name]: commit failed: $ADD_FAILED"
+  fi
 
   if git diff --cached --quiet; then
-    echo "git-sync [$name]: nothing to commit at ${TIMESTAMP}"
+    [ -n "$ADD_FAILED" ] || echo "git-sync [$name]: nothing to commit at ${TIMESTAMP}"
     return
   fi
 
-  git commit -m "sync: ${TIMESTAMP}"
+  if ! COMMIT_ERR=$(git commit -q -m "sync: ${TIMESTAMP}" 2>&1); then
+    # The app shows this next to the workspace (write_status).
+    REASON=$(git_reason "$COMMIT_ERR")
+    echo "git-sync [$name]: commit failed: $REASON"
+    write_status "$name" error "commit failed: $REASON"
+    return 1
+  fi
   echo "git-sync [$name]: committed at ${TIMESTAMP}"
 }
 
@@ -165,6 +188,9 @@ fix_remote_url() {
 # read (so the UI can surface "sync broken"). state = ok | error.
 write_status() {
   name="$1"; state="$2"; msg="$3"
+  if [ -n "$ADD_FAILED" ] && [ "$state" != error ]; then
+    state=error; msg="commit failed: $ADD_FAILED"
+  fi
   ahead=$(git rev-list --count "@{u}"..HEAD 2>/dev/null || echo 0)
   behind=$(git rev-list --count HEAD.."@{u}" 2>/dev/null || echo 0)
   esc=$(printf '%s' "$msg" | sed 's/\\/\\\\/g; s/"/\\"/g')
@@ -212,17 +238,18 @@ sync_repo() {
 
   cd "$dir" || { echo "git-sync [$name]: cannot cd to $dir, skipping"; return; }
 
-  # Clear SSH command from previous iteration
-  unset GIT_SSH_COMMAND
+  # Clear what the previous iteration left
+  unset GIT_SSH_COMMAND ADD_FAILED
 
   ensure_excludes
 
   # Configure git identity per-repo
-  git config user.name  "${GIT_AUTHOR_NAME:-mdnest}"
-  git config user.email "${GIT_AUTHOR_EMAIL:-mdnest@localhost}"
+  git config user.name  "$GIT_AUTHOR_NAME"
+  git config user.email "$GIT_AUTHOR_EMAIL"
 
-  # Commit local changes
-  commit_changes "$name"
+  # Commit local changes. When that fails, pulling on top of them would only
+  # hide it.
+  commit_changes "$name" || return
 
   # Resolve SSH key: per-namespace key > default key > SSH_KEY_PATH mount > skip
   if [ -f "$KEYS_DIR/$name" ]; then
@@ -234,6 +261,7 @@ sync_repo() {
   else
     echo "git-sync [$name]: no SSH key found — committed locally, skipping push/pull"
     echo "git-sync [$name]: set SSH_KEY_PATH in mdnest.conf or add keys to git-sync/keys/"
+    write_status "$name" local-only ""
     return
   fi
 

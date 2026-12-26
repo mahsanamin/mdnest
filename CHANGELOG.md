@@ -72,6 +72,13 @@ All notable changes to mdnest are documented here.
   and restart the git-sync service together with the backend, which
   `./mdnest-server rebuild` does.
 
+- **No version history when no git author name was set** *(optional git-sync
+  service, or `STORAGE_BACKEND=git`)*. With `GIT_AUTHOR_NAME` left out of
+  `mdnest.conf`, git refused every commit, so History stayed empty and nothing
+  was pushed, and only the container's log said so. Commits are now made as
+  `mdnest` until you set a name, and a commit that fails for another reason
+  shows as "Git sync broken" in the sidebar, with the reason on hover.
+
 - **A wrong current password signed you out.** When you mistyped your current
   password in the change-password form, the app ended your session and sent you
   to the sign-in page. The form now stays open and says the password is wrong.

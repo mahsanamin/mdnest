@@ -222,10 +222,18 @@ func (h *SyncHandler) HandleSync(w http.ResponseWriter, r *http.Request) {
 		fixRemoteURL(gitDir, ns)
 
 		// 1. Commit any pending changes
-		gitRunIn(gitDir, nil, "add", "-A")
+		if out, err := gitRunIn(gitDir, nil, "add", "-A"); err != nil {
+			// Without this it looks like there was nothing to commit.
+			log.Printf("git add failed for %s: %s", ns, out)
+			syncError = "commit failed: " + gitReason(out)
+		}
 		if _, err := gitRunIn(gitDir, nil, "diff", "--cached", "--quiet"); err != nil {
 			// There are staged changes — commit them
-			out, _ := gitRunIn(gitDir, nil, "commit", "-m", "mdnest sync")
+			ident := gitproc.CommitEnv(r.Context(), gitDir, "mdnest", "mdnest@localhost")
+			out, err := gitRunIn(gitDir, ident, "commit", "-m", "mdnest sync")
+			if err != nil {
+				syncError = "commit failed: " + gitReason(out)
+			}
 			if out != "" {
 				gitOutput += out + "\n"
 			}
@@ -237,7 +245,9 @@ func (h *SyncHandler) HandleSync(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			log.Printf("git pull failed for %s: %s", ns, pullOut)
 			gitOutput += "pull: " + pullOut + "\n"
-			syncError = "pull failed: " + firstLine(pullOut)
+			if syncError == "" {
+				syncError = "pull failed: " + firstLine(pullOut)
+			}
 		} else {
 			log.Printf("git pull for %s: %s", ns, pullOut)
 			gitOutput += pullOut + "\n"
@@ -294,6 +304,17 @@ func firstLine(s string) string {
 		}
 	}
 	return "no output"
+}
+
+// gitReason is the line that says why git refused: its "fatal:" line when there
+// is one (advice comes before it), else the first line.
+func gitReason(s string) string {
+	for _, l := range strings.Split(s, "\n") {
+		if l = strings.TrimSpace(l); strings.HasPrefix(l, "fatal:") {
+			return l
+		}
+	}
+	return firstLine(s)
 }
 
 // fixRemoteURL detects SSH host aliases in the remote URL and rewrites them

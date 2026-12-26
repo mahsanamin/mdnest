@@ -10,10 +10,15 @@
 # deleted, no press may be refused because git was busy, and in the end the
 # disk, the history and the remote hold the same notes.
 #
+# No git author name is set anywhere, which is what setup.sh writes by
+# default, so it also checks that such an install makes its commits.
+#
 # Usage:   tests/e2e-git-sync.sh
 #          SYNC_STRESS_SECONDS=120  how long the stress part runs (default 40)
 #          SYNC_PRESS_EVERY=0.2     seconds between presses of Sync
 #          SYNC_SERVICE_EVERY=0.2   seconds between rounds of the service
+#          SYNC_AUTHOR=name         set an author name everywhere (an older
+#                                   version's button cannot commit without)
 #          MDNEST_BUILD_ROOT=DIR    test another checkout (an older version)
 # Exit:    0 pass, 1 fail, 2 docker missing.
 set -uo pipefail
@@ -27,6 +32,7 @@ SECS="${SYNC_STRESS_SECONDS:-40}"
 PRESS="${SYNC_PRESS_EVERY:-0.2}"
 EVERY="${SYNC_SERVICE_EVERY:-0.2}"
 NOTES=60
+AUTHOR="${SYNC_AUTHOR:-}"; MAIL="${AUTHOR:+$AUTHOR@example.com}"
 
 LOGS="$(mktemp -d "${TMPDIR:-/tmp}/mdnest-git-sync.XXXXXX")"
 WORK="$(e2e_notes_dir "$REPO_ROOT")"
@@ -66,13 +72,14 @@ docker run --rm -v "$WORK/notes:/data/notes" --entrypoint sh alpine/git:latest -
   cd /data/notes/work && git init -q -b main && git remote add origin git@github.com:work.git
   for i in $(seq 1 '"$NOTES"'); do printf "# Note %s\n\nStart.\n" "$i" > "note-$i.md"; done' || exit 1
 
+# An empty name and email, exactly as the generated .env has them.
 docker run -d --name "$ID-sync" --network "$ID" \
-  -e GIT_AUTHOR_NAME=sync -e GIT_AUTHOR_EMAIL=sync@example.com \
+  -e GIT_AUTHOR_NAME="$AUTHOR" -e GIT_AUTHOR_EMAIL="$MAIL" -e GIT_COMMITTER_NAME="$AUTHOR" -e GIT_COMMITTER_EMAIL="$MAIL" \
   -e GIT_SYNC_INTERVAL="$EVERY" -v "$WORK/notes:/data/notes" -v "$WORK/keys:/keys:ro" \
   -v "$ROOT/git-sync/sync.sh:/sync.sh:ro" -w /data/notes --entrypoint /bin/sh alpine/git:latest /sync.sh >/dev/null
 docker run -d --name "$ID-be" --network "$ID" -p 127.0.0.1:0:8080 \
   -e AUTH_MODE=single -e MDNEST_USER=e2e -e MDNEST_PASSWORD=e2epass123 -e MDNEST_JWT_SECRET=e2e-test-secret \
-  -e NOTES_DIR=/data/notes \
+  -e GIT_AUTHOR_NAME="$AUTHOR" -e GIT_AUTHOR_EMAIL="$MAIL" -e NOTES_DIR=/data/notes \
   -v "$WORK/notes:/data/notes" -v "$WORK/keys:/keys:ro" "$IMAGE" >/dev/null
 BASE="http://127.0.0.1:$(docker port "$ID-be" 8080/tcp | head -1 | sed 's/.*://')/api"
 for _ in $(seq 1 30); do curl -fsS "$BASE/config" >/dev/null 2>&1 && break; sleep 1; done
@@ -83,8 +90,44 @@ g() { docker exec "$ID-be" git -C /data/notes/work "$@"; }
 save()  { curl -sS -o /dev/null -w '%{http_code}\n' -X PUT -H "Authorization: Bearer $TOKEN" --data-binary "$2" "$BASE/note?ns=work&path=$1"; }
 press() { curl -sS -X POST -H "Authorization: Bearer $TOKEN" "$BASE/admin/sync?ns=work"; echo; }
 
+# ── No author name ───────────────────────────────────────────────────────────
 for _ in $(seq 1 20); do g rev-parse -q --verify origin/main >/dev/null 2>&1 && break; sleep 1; done
-g rev-parse -q --verify origin/main >/dev/null 2>&1 || { echo "FAIL: the service never pushed"; docker logs "$ID-sync"; exit 1; }
+if g rev-parse -q --verify HEAD >/dev/null 2>&1; then
+  ok "the service makes its first commit with no author name set ($(g log -1 --format='%an <%ae>'))"
+else
+  bad "the service makes its first commit with no author name set" "$(docker logs "$ID-sync" 2>&1 | grep -v 'nothing to' | tail -3 | tr '\n' ' ')"
+  # Go on with a name, so the rest still says something.
+  docker rm -f "$ID-sync" >/dev/null
+  docker run -d --name "$ID-sync" --network "$ID" -e GIT_SYNC_INTERVAL="$EVERY" \
+    -v "$WORK/notes:/data/notes" -v "$WORK/keys:/keys:ro" -v "$ROOT/git-sync/sync.sh:/sync.sh:ro" \
+    -w /data/notes --entrypoint /bin/sh alpine/git:latest /sync.sh >/dev/null
+  for _ in $(seq 1 20); do g rev-parse -q --verify origin/main >/dev/null 2>&1 && break; sleep 1; done
+fi
+docker stop -t 1 "$ID-sync" >/dev/null
+# The service does not hear the stop and is killed, now and then in the middle
+# of a git command. Nothing else runs yet, so a lock file here is left over.
+docker exec "$ID-be" rm -f /data/notes/work/.git/index.lock
+save note-1.md "# Pressed" >/dev/null
+answer="$(press)"
+if g log -1 --format=%s -- note-1.md | grep -q '^mdnest sync$'; then
+  ok "the Sync button commits with no author name set ($(g log -1 --format='%an <%ae>'))"
+else
+  bad "the Sync button commits with no author name set" "$answer"
+fi
+docker start "$ID-sync" >/dev/null
+
+# A commit git refuses is said in the app, not only in the service's log.
+docker exec "$ID-be" sh -c 'cd /data/notes/work/.git/hooks && printf "#!/bin/sh\necho fatal: refused by the test\nexit 1\n" > pre-commit && chmod +x pre-commit'
+save note-2.md "# Refused" >/dev/null
+for _ in $(seq 1 10); do
+  status="$(curl -sS -H "Authorization: Bearer $TOKEN" "$BASE/admin/sync-status?ns=work")"
+  case "$status" in *'commit failed: fatal: refused by the test'*) break ;; esac; sleep 1
+done
+docker exec "$ID-be" rm /data/notes/work/.git/hooks/pre-commit
+case "$status" in
+  *'"daemonState":"error"'*'commit failed: fatal: refused by the test'*) ok "a commit the service cannot make is reported to the app" ;;
+  *) bad "a commit the service cannot make is reported to the app" "$status" ;;
+esac
 
 # ── The two at the same time ─────────────────────────────────────────────────
 start="$(g rev-parse HEAD)"
