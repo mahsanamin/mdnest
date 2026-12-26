@@ -7,6 +7,7 @@ import { mascots, mascotStates } from './mascots/index.js';
 import { JOB_PRESETS, applyJob, jobById } from '../chatRoles.js';
 import { sanitizeSvg } from '../sanitize.js';
 import AgentDenIcon from '../components/AgentDenIcon.jsx';
+import CodeBlock from '../components/CodeBlock.jsx';
 import './Agents.css';
 
 export { listAgents, askAgent };
@@ -164,15 +165,38 @@ export function AgentsSettings({ ns, serverAlias }) {
     return () => { active = false; clearInterval(timer); };
   }, [ns]);
   if (!ns) return <p className="settings-description">Select a workspace to see its runner.</p>;
-  const commands = ['serve', 'install-service'].map((verb) => serveCommand(ns, serverAlias, data?.runner?.trusted === true, verb));
+  const [serve, install] = ['serve', 'install-service'].map((verb) => serveCommand(ns, serverAlias, data?.runner?.trusted === true, verb));
+  const connected = !!data?.runner?.connected;
+  const ready = connected && data.runner.clis?.length > 0;
+  const status = !data ? 'Checking runner...'
+    : ready ? `Connected. Ready: ${data.runner.clis.join(', ')}.`
+    : connected ? 'Connected, but no signed-in supported CLI is ready.'
+    : 'No runner connected for this workspace.';
+  if (data && !data.canManage) {
+    // A normal user only needs to know whether agents can answer here.
+    return <section className="agents-runner-settings">
+      <h3>Agents in this workspace</h3>
+      <p role="status">{ready ? 'Agents can answer in this workspace.' : 'Agents cannot answer in this workspace yet.'}</p>
+      {!ready && <p className="settings-description">A workspace admin connects the runner that lets agents answer. Ask them if you need it.</p>}
+      <TrustedRunner runner={data.runner} />
+      {error && <p role="alert">{error}</p>}
+    </section>;
+  }
   return <section className="agents-runner-settings">
     <h3>Login runner</h3>
     <ForwardedCredentials runner={data?.runner} /><TrustedRunner runner={data?.runner} />
-    <p role="status">{data ? data.runner?.connected ? data.runner.clis?.length ? `Connected. Ready: ${data.runner.clis.join(', ')}.` : 'Connected, but no signed-in supported CLI is ready.' : 'No runner connected for this workspace.' : 'Checking runner...'}</p>
+    <p role="status">{status}</p>
     {error && <p role="alert">{error}</p>}
-    <p>An admin runs the host runner on a machine with Node 22 or newer and a signed-in Claude CLI. The runner account needs read access to the chat and its knowledge notes. Invite that account to private chats.</p>
-    {commands.map((command) => <CommandLine key={command} command={command} />)}
-    <p>The first command stays in your terminal. The second installs a macOS launchd or Linux systemd user service. Every call starts in a fresh working folder and has a five-minute limit. By default Claude uses a temporary HOME and can only search and read a temporary copy of the notes. Codex is unavailable without an explicitly trusted runner. Trusted mode uses the operator's real HOME, normal sign-in, tools, sandbox and approvals.</p>
+    <div className="settings-steps">
+      <div className="settings-step"><span className="step-num">1</span><span>On the machine that will run agents, install Node 22 or newer and sign in to the Claude CLI. The account the runner uses needs read access to the chat and its knowledge notes; invite it to private chats.</span></div>
+      <div className="settings-step"><span className="step-num">2</span><span>Try it in your terminal. It runs until you stop it:</span></div>
+    </div>
+    <CodeBlock code={serve} />
+    <div className="settings-steps">
+      <div className="settings-step"><span className="step-num">3</span><span>To keep it running, install it as a service (macOS launchd or Linux systemd, for your user):</span></div>
+    </div>
+    <CodeBlock code={install} />
+    <p className="settings-description">Every call starts in a fresh working folder and has a five-minute limit. By default Claude uses a temporary HOME and can only search and read a temporary copy of the notes. Codex is unavailable without an explicitly trusted runner. Trusted mode uses the operator's real HOME, normal sign-in, tools, sandbox and approvals.</p>
   </section>;
 }
 
