@@ -8,6 +8,13 @@ All notable changes to mdnest are documented here.
 
 ### Fixed
 
+- **The chat forgot it was beside the note** *(Notes First, optional
+  preview)*. Choosing "Beside note" or "Expand chat" is now kept in the browser
+  and used every time a chat opens, also after a workspace switch or in a new
+  tab. Each workspace remembers its last chat for the signed-in account, and a
+  workspace switch with a chat open opens that workspace's last chat in the
+  same place.
+
 - **"Manage users & access" opened a blank page** *(needs team setup; v4.8.20
   only)*. In multi-user mode the admin panel could not be opened: the whole
   app went blank until the page was reloaded. It was a fault in the web app

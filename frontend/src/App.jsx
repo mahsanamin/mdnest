@@ -123,6 +123,7 @@ import {
   saveStickies,
   logout as apiLogout,
   PermissionError, convertToChat } from './api.js';
+import { readLayoutChoice, saveLayoutChoice, readLastChat, saveLastChat } from './chatLayout.js';
 import { buildPathIndex } from './wikilink.js';
 import { fileSizeIn, isLargeSize, isLargeText, largeFileQuestion } from './largeFile.js';
 import { noteOpenError, workspaceLinkError } from './noteErrors.js';
@@ -589,16 +590,38 @@ function App() {
   const roomShown = !!room && sidePanel === 'discussion';
   // A room opened directly owns the workspace. Discuss keeps the source
   // beside it. Expanding keeps the room and the chat list mounted.
-  const [besideNote, setBesideNote] = useState(false);
+  // The layout is one choice, kept in this browser (chatLayout.js). besideNote
+  // is what shows now: the choice, or beside for a passage being discussed.
+  const layoutChoice = useRef(readLayoutChoice());
+  const [besideNote, setBesideNote] = useState(layoutChoice.current);
+  const chooseLayout = useCallback((beside) => {
+    layoutChoice.current = beside;
+    saveLayoutChoice(beside);
+    setBesideNote(beside);
+  }, []);
   const [chatHome, setChatHome] = useState(null);
   const sessionSpace = viewportWidth - sidebarWidth;
   const onePane = isMobile || sessionSpace < 720;
+  // A workspace switch with a chat open opens the new workspace's last chat
+  // in the same place. roomWasShown holds the last render's roomShown: the
+  // render that switches already has no room, as the room is per workspace.
+  const roomWasShown = useRef(false);
+  const lastScope = useRef(null);
+  const reopenChat = useRef(null);
   useEffect(() => {
+    const scope = { notesFirst, preferenceKey, selectedNs, authenticated };
+    const before = lastScope.current;
+    lastScope.current = scope;
+    const switched = !!before && notesFirst && authenticated && before.notesFirst && before.authenticated &&
+      before.preferenceKey === preferenceKey && before.selectedNs !== selectedNs;
     setDiscussion(null);
     setChatList(false);
     setReturnRoom(null);
     setAskSelection(null);
     setSidePanel(tab => tab === 'discussion' ? 'closed' : tab);
+    setBesideNote(layoutChoice.current);
+    const path = switched && roomWasShown.current ? readLastChat(preferenceKey, selectedNs) : null;
+    if (path) reopenChat.current?.(selectedNs, path, preferenceKey);
   }, [notesFirst, preferenceKey, selectedNs, authenticated]);
   useEffect(() => {
     setQuote(null);
@@ -2252,8 +2275,11 @@ function App() {
     setChatPanelWidth(width);
     localStorage.setItem('mdnest_chat_panel_width', String(width));
   };
-  const showDiscussion = useCallback((chat, split = false, restoreWork = null) => {
+  // split: undefined opens the chat where the layout choice says; true puts
+  // it beside for this once (a passage being discussed).
+  const showDiscussion = useCallback((chat, split, restoreWork = null) => {
     if (chat && chat.ns !== selectedNsRef.current) return;
+    split = split ?? layoutChoice.current;
     setBesideNote(split);
     // Changing a docked chat should leave Files in the sidebar when it
     // was chosen there or in the right pane's switcher.
@@ -2289,8 +2315,22 @@ function App() {
     // sits in front of it, and the address still names the board.
     if (priorRoom?.key !== preferenceKey || priorRoom.ns !== selectedNs ||
         priorRoom.hash !== location.hash || chatsOpen || pagesViewShown) return;
-    showDiscussion({ ns: selectedNs, path: priorRoom.path }, priorRoom.split && canSplit, priorRoom.work);
-  }, [initialized, notesFirst, selectedNs, preferenceKey, priorRoom, chatsOpen, pagesViewShown, canSplit, showDiscussion]);
+    showDiscussion({ ns: selectedNs, path: priorRoom.path }, undefined, priorRoom.work);
+  }, [initialized, notesFirst, selectedNs, preferenceKey, priorRoom, chatsOpen, pagesViewShown, showDiscussion]);
+
+  useEffect(() => { roomWasShown.current = roomShown; });
+  // Each workspace remembers its last chat, for this account only.
+  useEffect(() => {
+    if (room?.path) saveLastChat(preferenceKey, room.ns, room.path);
+  }, [preferenceKey, room?.ns, room?.path]);
+  // Opened only when this account can still read it: a chat that is gone or
+  // no longer readable opens nothing and says nothing.
+  reopenChat.current = (ns, path, key) => {
+    getChat(ns, path, Number.MAX_SAFE_INTEGER).then(() => {
+      if (selectedNsRef.current !== ns || lastScope.current?.preferenceKey !== key) return;
+      showDiscussion({ ns, path });
+    }, () => saveLastChat(key, ns, null));
+  };
 
   useEffect(() => {
     if (!roomShown || quote) return;
@@ -2349,7 +2389,7 @@ function App() {
     if (!chatEnabled || !isChatDoc(text)) return;
     const back = from && !(from.ns === ns && from.path === path) ? from : 'none';
     if (notesFirst) {
-      showDiscussion({ ns, path }, splitRoom && keepNote);
+      showDiscussion({ ns, path }, splitRoom && keepNote ? true : undefined);
       if (!keepNote) {
         setCurrentPath(null);
         setContent(null);
@@ -3300,11 +3340,14 @@ function App() {
     setChatList(backToList);
     setSidebarVisible(backToList);
   };
-  function selectWorkspace(chats) {
+  // fromTab: the sidebar's Files | Chats tabs. The toolbar's Chats button
+  // brings the chat back the same way and leaves the sidebar as it is.
+  function selectWorkspace(chats, fromTab = false) {
     // The chat sat beside the note until Stickies, Outline or Pages took the
-    // panel. Chats brings it back beside the note, with Files still on the left.
+    // panel, or was closed. Chats brings it back beside the note.
     if (chats && !isMobile && room && !roomShown && !quote && besideNote && canSplit) {
       showDiscussion({ ns: room.ns, path: room.path }, true, discussion?.restoreWork ?? null);
+      if (fromTab) setChatList(true);
       return;
     }
     setChatList(chats);
@@ -3315,7 +3358,7 @@ function App() {
       else if (!quote) openSidePanel('closed');
     } else {
       setQuote(null);
-      if (roomShown && canChooseLayout) setBesideNote(true);
+      if (roomShown && canChooseLayout) chooseLayout(true);
       else if (roomShown) setSidePanel('closed');
     }
   }
@@ -3340,7 +3383,7 @@ function App() {
     if (!roomShown) setChatList(false);
     else if (!onePane) {
       setChatList(false);
-      setBesideNote(true);
+      chooseLayout(true);
     } else returnToNote();
   };
   openLinkedNoteRef.current = openLinkedNote;
@@ -3354,7 +3397,7 @@ function App() {
           isMobile={isMobile} openChat={roomShown ? room : null}
           canSwitchChat={!list && splitRoom}
           currentNote={splitRoom && besideWhat === 'note' ? currentPath : null} restoreWork={discussion?.restoreWork} workSnapshot={workSnapshot}
-          onSelectChat={chat => showDiscussion(chat, !!chat && (splitRoom || !!quote))}
+          onSelectChat={chat => showDiscussion(chat, chat && quote ? true : undefined)}
           chatHome={list && homeShown ? chatHome : null}
           listRefresh={list ? chatListRefresh : null}
           roomControls={!list && {
@@ -3371,7 +3414,7 @@ function App() {
                   : currentPath ? 'Show chat beside ' + currentPath : 'Pick a note to place the chat beside it'}
                 onClick={() => {
                   setChatList(splitRoom);
-                  setBesideNote(!splitRoom);
+                  chooseLayout(!splitRoom);
                   if (!canSplit) {
                     setSidebarVisible(true);
                     setNotice({ kind: 'ok', text: PICK_NOTE_NOTICE });
@@ -3417,7 +3460,7 @@ function App() {
       <Sidebar
         workspaceNav={notesFirst && selectedNs ? {
           chats: chatList,
-          select: selectWorkspace,
+          select: chats => selectWorkspace(chats, true),
           list: chatList && (!isMobile || sidebarVisible) ? workspaceChat(true) : null,
           agents: appConfig.agents?.enabled ? openAgents : null,
         } : null}
@@ -3479,7 +3522,7 @@ function App() {
         }
       >
         <Toolbar
-          backToRoom={notesFirst && returnRoom && room && !roomShown && <button className="nf-back" data-testid="nf-back" onClick={() => showDiscussion({ ...room, openAgents: false }, false, returnRoom.work)}><span aria-hidden="true">←</span><span>Back to {returnRoom.work ? 'Work' : 'chat'}</span></button>}
+          backToRoom={notesFirst && returnRoom && room && !roomShown && <button className="nf-back" data-testid="nf-back" onClick={() => showDiscussion({ ...room, openAgents: false }, undefined, returnRoom.work)}><span aria-hidden="true">←</span><span>Back to {returnRoom.work ? 'Work' : 'chat'}</span></button>}
           notesFirst={notesFirst}
           // A page has its own bar (title, author, date): the toolbar stops
           // naming the note underneath it and offers nothing that acts on it.

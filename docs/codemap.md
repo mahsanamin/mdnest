@@ -150,6 +150,7 @@ frontend/
     agents/Agents.css        # Token-only responsive agent forms, catalogue cards, mascots and manual-call cards.
     agents/agentsApi.js      # Agent catalogue and management calls through api.js request(), kept out of the main bundle.
     agents/agents.js         # Pure flat front-matter serialization, scoped one-reply Manual prompt text, and the Knowledge folders picker's rules (folders with note counts from the tree, Move-dialog search, the ` // ` line format, parent/limit rules in step with agents.go agentKnowledgeFolders, and the large-folder warning at KNOWLEDGE_NOTE_WARNING).
+    __tests__/chatLayout.test.js # The layout choice defaults to full size and survives failing storage; the last chat is kept per account and per workspace.
     __tests__/notes-first-nav.test.jsx # Personal opt-in, Files and Chats navigation, editor selection and mobile Back.
     __tests__/sessionWork.test.js # Outcome rules, references, discarded items and unsafe links.
     __tests__/notes-room.test.jsx # Room state, explicit send, quote preview and decision controls.
@@ -229,6 +230,7 @@ frontend/
     sharedEligible.js        # v4.8.10+: which notes are shared (plain .md, not drawings/chats/Marp). Separate file so App can ask without pulling diff-match-patch into the entry.
     largeFile.js             # v4.8.15+: the 1 MB line above which opening a file asks first (sizes come from the tree) and a loaded note is plain text only: Basic editor, no preview, no shared editing.
     noteErrors.js            # v4.8.15+: the words for a note or link that did not open (no access, not found, too large). getNote keeps the HTTP status on its error for this.
+    chatLayout.js            # v4.8.21+: where a Notes First chat sits, kept in the browser. The layout choice (beside or full size) is one value for the browser (mdnest_chat_layout); the last chat of each workspace is kept under mdnest_last_chat:[Notes First preference key, ns], and that key names the signed-in account, so one person's chat is never offered to another on a shared browser. App checks a remembered chat with getChat before opening it and forgets it when that fails, with no error shown.
     dockedChats.js           # v4.8.15+: the pinned chat, one per workspace, in localStorage mdnest_docked_chat; reads the older single {ns, path} value. Chat always shows the workspace in the main dropdown.
     taskScope.js             # v4.8.15+, pure: the task board's scope (workspace, folder, note, all workspaces). Folder scope is cut from the workspace's tasks on the client, which the server already filtered by access, so it never shows more than the workspace view. Milestones in scope, grouping by workspace, and sameTask (namespace + path + line).
     tree-refresh.js          # v4.1.3+ — pure module: when the sidebar tree re-reads itself (TREE_POLL_MS + shouldPollTree). The live-collab websocket is deliberately NOT an input — `tree-changed` only fires for API writes, so gating the poll on it left git-sync/filesystem writes invisible until a manual Refresh.
