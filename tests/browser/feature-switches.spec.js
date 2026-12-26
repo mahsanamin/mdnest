@@ -91,7 +91,7 @@ test('a superadmin turns the task board on, uses it, and turns it off again', as
   await open(page);
   await flip(page, 'task-board').click();
   const ask = row(page, 'task-board').getByTestId('feature-confirm');
-  await expect(ask).toContainText('Everyone on this server loses the task board');
+  await expect(ask).toContainText(ADMIN === USER ? 'You lose the task board' : 'Everyone on this server loses the task board');
   await expect(ask).toContainText('kept');
   await screen(page).screenshot({ path: testInfo.outputPath('features-confirm.png') });
   // Escape answers the question, not the whole screen, and changes nothing.
@@ -157,6 +157,7 @@ test('a normal user sees no switch and the server refuses them', async ({ page, 
   await signIn(page, USER, PASS);
   await open(page);
   await expect(row(page, 'task-board')).toBeVisible();
+  await expect(screen(page).locator('h4').first()).toHaveText('Features a superadmin can turn on and off'); // T-121
   await expect(page.getByTestId('feature-switch')).toHaveCount(0);
   await expect(page.getByTestId('feature-reset')).toHaveCount(0);
   await expect(row(page, 'task-board').getByTestId('feature-ask')).toContainText('A superadmin can turn this');
@@ -213,4 +214,28 @@ test('the screen is a dialog like Settings: switches first, labelled close, fits
   expect(box).toMatchObject({ x: 0, width: 390 });
   await expect(flip(page, 'chat')).toBeInViewport();
   await page.screenshot({ path: testInfo.outputPath('features-switches-phone.png') });
+});
+
+test('T-122: no connection is said in plain words, with a way to try again', async ({ page }) => {
+  await signIn(page, ADMIN, ADMIN_PASS);
+  const cut = (route) => route.abort();
+  await page.route('**/api/admin/features*', cut);
+  await open(page);
+  const failed = page.getByTestId('features-load-error');
+  await expect(failed).toContainText('The switches could not be loaded. Check your connection');
+  await page.unroute('**/api/admin/features*', cut);
+  await failed.getByRole('button', { name: 'Try again' }).click();
+  await expect(failed).toHaveCount(0);
+  await expect(flip(page, 'drawings')).toBeVisible();
+
+  // Turn it on, so there is no question first, and cut only the save.
+  if (await flip(page, 'drawings').getAttribute('aria-checked') === 'true') {
+    await flip(page, 'drawings').click();
+    await page.getByTestId('feature-turn-off').click();
+    await expect(flip(page, 'drawings')).toHaveAttribute('aria-checked', 'false');
+  }
+  await page.route('**/api/admin/features*', cut);
+  await flip(page, 'drawings').click();
+  await expect(row(page, 'drawings').getByTestId('feature-error')).toHaveText('The switch was not saved. Check your connection and try again.');
+  await expect(flip(page, 'drawings')).toHaveAttribute('aria-checked', 'false');
 });

@@ -65,11 +65,12 @@ func TestFeatures_OffRefusesEveryRoute(t *testing.T) {
 		t.Run(fmt.Sprintf("multi=%t", multi), func(t *testing.T) {
 			ts := newTestServer(t, multi, withAgents, withSwitches(t.TempDir(), multi))
 			root := jwtFor(t, 9, "superadmin", nil)
-			// missing says whether a route answers as one that does not exist.
+			// missing says whether a route answers that its feature is off: a
+			// 404 that names the feature, so nobody reads it as a deleted chat.
 			missing := func(route string) bool {
 				method, path, _ := strings.Cut(route, " ")
 				code, body := ts.do(root, method, path, nil, "")
-				return code == 404 && body == "404 page not found\n"
+				return code == 404 && strings.Contains(body, `"featureOff":"`) && strings.Contains(body, "turned off on this server")
 			}
 			for _, f := range featureRoutes {
 				if f.needs != "" {
