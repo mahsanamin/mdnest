@@ -584,18 +584,45 @@ test('the Pages tab in the side panel: open two pages in a row, reveal one, pane
   await expect(treeRow).toHaveClass(/reveal-flash/);
   await expect(frameText()).toHaveText(`SECOND-${run}`);
 
-  // The full view (the panel's ⤢) does not close the panel, and a row clicked
-  // while it shows opens the page, like Open on a card.
+  // The full view (the panel's ⤢) takes the panel's place: both show the same
+  // list (T-092). Open on a card opens the page.
   await panel.getByTestId('side-panel-expand').click();
-  await expect(page.locator('[data-testid=pages-view]')).toBeVisible();
-  await expect(panel).toBeVisible();
-  await first.locator('.pages-panel-open').click();
-  await expect(page.locator('[data-testid=pages-view]')).toHaveCount(0);
+  const view = page.locator('[data-testid=pages-view]');
+  await expect(view).toBeVisible();
+  await expect(panel).toHaveCount(0);
+  await page.getByTestId(`page-card-${DIR}/panel/first.page.md`).getByRole('button', { name: 'Open' }).click();
+  await expect(view).toHaveCount(0);
   await expect(frameText()).toHaveText(`FIRST-${run}`, { timeout: 15_000 });
+  await page.locator('[data-testid=toolbar-pages]').click();
   await expect(panel).toBeVisible();
   // "Open full view" in the panel goes to the toolbar's view.
   await panel.getByTestId('pages-panel-full').click();
-  await expect(page.locator('[data-testid=pages-view]')).toBeVisible();
+  await expect(view).toBeVisible();
+  await expect(panel).toHaveCount(0);
+});
+
+test('an empty Pages panel says what a page is and uploads the first one (T-092)', async ({ page }) => {
+  test.skip(MODE !== 'static', 'the same in both modes');
+  await login(page);
+  // A workspace without pages: this one's list, seen as empty until the upload.
+  let published = false;
+  await page.route(/\/api\/pages\/?\?/, async (route) => {
+    if (route.request().method() === 'PUT') { published = true; return route.continue(); }
+    if (route.request().method() !== 'GET' || published) return route.continue();
+    return route.fulfill({ json: { pages: [] } });
+  });
+  await page.goto(`/#${NS}/${OTHER}`);
+  await panelButtonsReady(page);
+  await page.locator('[data-testid=toolbar-pages]').click();
+  const empty = page.getByTestId('side-panel').getByTestId('pages-empty');
+  await expect(empty).toContainText('A page is an HTML file');
+  const chooser = page.waitForEvent('filechooser');
+  await empty.getByRole('button', { name: 'Upload an HTML file' }).click();
+  await (await chooser).setFiles({ name: `first-${run}.html`, mimeType: 'text/html', buffer: Buffer.from(`<p id="b">UPLOADED-${run}</p>`) });
+  await expect(page.frameLocator('[data-testid=page-frame]').locator('#b')).toHaveText(`UPLOADED-${run}`, { timeout: 15_000 });
+  await expect(page.getByTestId(`pages-panel-row-first-${run}.page.md`)).toBeVisible();
+  await page.evaluate(async (u) => fetch(u, { method: 'DELETE', headers: { Authorization: 'Bearer ' + localStorage.getItem('mdnest_token') } }),
+    `/api/note?ns=${NS}&path=first-${run}.page.md`);
 });
 
 // The Chats | Pages | Stickies group at phone, tablet and small-laptop sizes,

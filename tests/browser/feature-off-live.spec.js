@@ -88,6 +88,7 @@ test('T-116: a task form with typed text stays when the board is turned off', as
   await page.getByRole('button', { name: '+ New task' }).click();
   const form = page.getByRole('dialog', { name: 'New task' });
   await form.getByLabel('Title', { exact: true }).fill('Order the cake');
+  await form.locator('summary').click();
   await form.getByLabel('Notes').fill('chocolate, for twelve');
   await admin.flip('taskBoard', false);
   await form.getByRole('button', { name: 'Create' }).click();

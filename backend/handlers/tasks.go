@@ -239,6 +239,15 @@ func (h *TaskHandler) loadBoard(ctx context.Context, ns string) BoardConfig {
 	return b
 }
 
+// boardFor is the board as one reader may see it: the default note is a note
+// name, so it is left out for someone who may not read that note.
+func boardFor(b BoardConfig, canRead func(relPath string) bool) BoardConfig {
+	if b.DefaultNote != "" && !canRead(b.DefaultNote) {
+		b.DefaultNote = ""
+	}
+	return b
+}
+
 func (h *TaskHandler) saveBoard(ctx context.Context, ns string, b BoardConfig) error {
 	data, err := json.MarshalIndent(b, "", "  ")
 	if err != nil {
@@ -401,6 +410,7 @@ func (h *TaskHandler) aggregate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	board := h.loadBoard(ctx, ns)
+	canRead := middleware.ReadFilterFor(r, ns)
 
 	var files []string
 	if p := strings.TrimSpace(r.URL.Query().Get("path")); p != "" {
@@ -416,10 +426,9 @@ func (h *TaskHandler) aggregate(w http.ResponseWriter, r *http.Request) {
 
 	var tasks []Task
 	if files == nil {
-		// Whole namespace: cacheable. The route checked read on the root,
-		// which covers every note except a private chat the caller is not
-		// on (issue #127), so each task is still checked by its note.
-		canRead := middleware.ReadFilterFor(r, ns)
+		// Whole namespace: cacheable. The route only checked that the caller
+		// has some grant here, and that grant can be one folder (or miss a
+		// private chat, issue #127), so each task is checked by its note.
 		for _, t := range h.namespaceTasks(ctx, ns, board, r.URL.Query().Get("refresh") == "1") {
 			if canRead(t.Path) {
 				tasks = append(tasks, t)
@@ -437,7 +446,7 @@ func (h *TaskHandler) aggregate(w http.ResponseWriter, r *http.Request) {
 	})
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(TasksResponse{Board: board, Tasks: tasks})
+	json.NewEncoder(w).Encode(TasksResponse{Board: boardFor(board, canRead), Tasks: tasks})
 }
 
 // namespaceTasks returns every task in a namespace, using the cache when the
@@ -568,6 +577,7 @@ func (h *TaskHandler) HandleGlobalTasks(w http.ResponseWriter, r *http.Request) 
 					ts = append(ts, t)
 				}
 			}
+			board = boardFor(board, canRead)
 			mu.Lock()
 			allTasks = append(allTasks, ts...)
 			boards = append(boards, board)
@@ -803,7 +813,7 @@ func (h *TaskHandler) HandleBoard(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(h.loadBoard(ctx, ns))
+		json.NewEncoder(w).Encode(boardFor(h.loadBoard(ctx, ns), middleware.ReadFilterFor(r, ns)))
 	case http.MethodPut:
 		var raw map[string]json.RawMessage
 		var b BoardConfig

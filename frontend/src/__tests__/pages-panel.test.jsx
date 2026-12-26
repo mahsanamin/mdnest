@@ -64,6 +64,23 @@ describe('side panel views', () => {
 });
 
 describe('PagesPanel', () => {
+  it('with no pages yet: says what a page is, and uploads one where the person may write (T-092)', async () => {
+    list.value = { pages: [] };
+    const onUpload = vi.fn();
+    await renderPanel({ onUpload });
+    expect(host.textContent).toContain('A page is an HTML file');
+    const input = host.querySelector('input[type=file]');
+    const file = new File(['<p>hi</p>'], 'report.html');
+    Object.defineProperty(input, 'files', { configurable: true, value: [file] });
+    await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); });
+    expect(onUpload).toHaveBeenCalledWith(file);
+
+    await renderPanel({ onUpload: null });
+    expect(host.textContent).toContain('A page is an HTML file');
+    expect(host.textContent).not.toContain('Upload');
+    expect(host.textContent).not.toContain('drop');
+  });
+
   it('one row per page: title and folder, newest first, the open page highlighted', async () => {
     list.value = { pages };
     await renderPanel({ currentPath: 'ProjA/q3.page.md' });

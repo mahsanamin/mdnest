@@ -63,7 +63,7 @@ export default function BoardColumnsEditor({ board, onCancel, onSave, boardOff =
       };
     });
     if (normalized.length === 0) { setErr('At least one column is required'); return; }
-    if (normalized.some((c) => !c.title)) { setErr('Every column needs a title'); return; }
+    if (normalized.some((c) => !c.title)) { setErr('Every column needs a name'); return; }
     onSave({ version: board?.version || 1, columns: normalized, defaultNote: defaultNote.trim() });
   };
 
@@ -81,24 +81,27 @@ export default function BoardColumnsEditor({ board, onCancel, onSave, boardOff =
           />
         </label>
         <p className="tb-modal-hint">
-          The <strong>status</strong> is written into a task's
-          <code>status:</code> field when you drop it here. Mark one column
-          <strong>Done</strong> to hold checked items.
+          When you drop a task in a column, the column's <strong>status word</strong> is
+          written in the task's <code>status:</code> line in its note. Tick{' '}
+          <strong>Done</strong> on the column for finished tasks.
         </p>
         {err && <div className="tb-error">{err}</div>}
         <div className="tb-col-editor">
+          <div className="tb-col-row tb-col-head" aria-hidden="true"><span>Name</span><span>Status word</span></div>
           {columns.map((c, i) => (
             <div className="tb-col-row" key={i}>
               <input
                 className="tb-col-title"
                 value={c.title}
-                placeholder="Title"
+                placeholder="Name"
+                aria-label={`Name of column ${i + 1}`}
                 onChange={(e) => update(i, { title: e.target.value })}
               />
               <input
                 className="tb-col-tag"
                 value={c.status ?? c.tag ?? ''}
                 placeholder="status"
+                aria-label={`Status word of column ${i + 1}`}
                 onChange={(e) => update(i, { status: e.target.value })}
               />
               <label className="tb-col-done" title="Holds checked items">

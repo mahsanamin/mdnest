@@ -54,6 +54,31 @@ test('Escape closes the panel, but not while it holds a typed comment', async ({
   await expect(panel).toHaveCount(0);
 });
 
+test('deleting a comment asks first, and says that its replies go too (T-091)', async ({ page }) => {
+  const panel = page.locator('.comment-sidebar');
+  await page.locator('.toolbar-comments').click();
+  await panel.getByPlaceholder('Add a general comment...').fill('Is the venue booked?');
+  await panel.getByRole('button', { name: 'Comment', exact: true }).click();
+  await panel.getByRole('button', { name: 'Reply' }).click();
+  await panel.getByPlaceholder('Reply...').fill('Yes, since Monday');
+  await panel.getByRole('button', { name: 'Send' }).click();
+  await expect(panel.locator('.comment-body')).toHaveCount(2);
+
+  const remove = panel.locator('.comment-item > .comment-actions').getByRole('button', { name: 'Delete' });
+  const dialog = page.getByRole('dialog', { name: 'Delete this comment?' });
+  await remove.click();
+  await expect(dialog).toContainText('Is the venue booked?');
+  await expect(dialog).toContainText('The reply to it goes too.');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(panel.locator('.comment-body')).toHaveCount(2);
+
+  await remove.click();
+  await dialog.getByRole('button', { name: 'Delete' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(panel.locator('.comment-body')).toHaveCount(0);
+});
+
 test('on a phone the ⋯ menu opens above the panel', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('.toolbar-comments').click();

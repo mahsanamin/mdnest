@@ -39,6 +39,9 @@ export function matchesTaskFilters(task, { search = '', tags = [], assignee = ''
   return true;
 }
 
+// isOverdue: open, with a due date before today.
+export const isOverdue = (task, today = isoToday()) => !!task.due && !task.checked && task.due < today;
+
 // isoToday returns today's date as YYYY-MM-DD (local).
 export function isoToday() {
   return new Date().toISOString().slice(0, 10);
