@@ -68,7 +68,10 @@ All notable changes to mdnest are documented here.
   they did so at the same moment, one of them could fail, and in a stress test
   one commit recorded every note as deleted. The files on disk were not
   touched. Now only one of them works on a workspace at a time. If the service
-  is busy for long, the button says "Already syncing, try again soon". Update
+  is busy for long, the button says "Already syncing, try again soon". Git also
+  cleaned up its own files in the background while the next sync was writing,
+  which now and then left a history that git could not read. That cleanup is now
+  part of the sync. Update
   and restart the git-sync service together with the backend, which
   `./mdnest-server rebuild` does.
 

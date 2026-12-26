@@ -268,6 +268,10 @@ func (h *SyncHandler) HandleSync(w http.ResponseWriter, r *http.Request) {
 
 		gitOutput = strings.TrimSpace(gitOutput)
 
+		if err := gitproc.CleanUp(context.Background(), gitDir); err != nil {
+			log.Printf("sync [%s]: %v", ns, err)
+		}
+
 		// Get last commit date
 		if out, err := gitCmd(gitDir, "log", "-1", "--format=%ci"); err == nil {
 			lastCommit = out

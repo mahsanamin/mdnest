@@ -669,6 +669,13 @@ func (c *intervalCommitter) commit(ctx context.Context, ns string) error {
 		}
 		return fmt.Errorf("git commit %s: %w", ns, err)
 	}
+	// Runs before the unlock above. Only a round that committed or fetched
+	// leaves something to clean up, and git finds out by itself.
+	defer func() {
+		if err := gitproc.CleanUp(ctx, dir); err != nil {
+			log.Printf("storage: %v", err)
+		}
+	}()
 	if err := c.git(ctx, dir, "add", "-A"); err != nil {
 		return fmt.Errorf("git add %s: %w", ns, err)
 	}
@@ -915,7 +922,7 @@ func (c *intervalCommitter) resolvePush(ns string) (pushPlan, bool, error) {
 }
 
 func (c *intervalCommitter) git(ctx context.Context, dir string, args ...string) error {
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := gitproc.Command(ctx, args...)
 	cmd.Dir = dir
 	if args[0] == "commit" || args[0] == "merge" {
 		cmd.Env = gitproc.CommitEnv(ctx, dir, c.authorName, c.authorEmail)

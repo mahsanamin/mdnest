@@ -19,6 +19,8 @@
 #          SYNC_SERVICE_EVERY=0.2   seconds between rounds of the service
 #          SYNC_AUTHOR=name         set an author name everywhere (an older
 #                                   version's button cannot commit without)
+#          SYNC_NOTES_ON=volume     keep the notes on a Docker volume, not in a
+#                                   folder of this machine
 #          MDNEST_BUILD_ROOT=DIR    test another checkout (an older version)
 # Exit:    0 pass, 1 fail, 2 docker missing.
 set -uo pipefail
@@ -36,7 +38,9 @@ AUTHOR="${SYNC_AUTHOR:-}"; MAIL="${AUTHOR:+$AUTHOR@example.com}"
 
 LOGS="$(mktemp -d "${TMPDIR:-/tmp}/mdnest-git-sync.XXXXXX")"
 WORK="$(e2e_notes_dir "$REPO_ROOT")"
+NOTES_AT="$WORK/notes"
 ID="mdnest-gitsync-$$"
+[ "${SYNC_NOTES_ON:-folder}" = volume ] && NOTES_AT="$ID-notes"
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "  PASS $1"; }
 bad() { FAIL=$((FAIL+1)); echo "  FAIL $1: $2"; }
@@ -44,6 +48,7 @@ cleanup() {
   touch "$LOGS/stop"
   docker rm -f -v "$ID-be" "$ID-sync" "$ID-git" "$ID-other" >/dev/null 2>&1
   docker network rm "$ID" >/dev/null 2>&1
+  docker volume rm "$ID-notes" >/dev/null 2>&1
   e2e_rm_dirs "$WORK"
   [ "${KEEP_LOGS:-0}" = 1 ] && echo "logs: $LOGS" || rm -rf "$LOGS"
 }
@@ -68,19 +73,19 @@ docker run -d --name "$ID-git" --network "$ID" --network-alias github.com \
 for _ in $(seq 1 60); do docker exec "$ID-git" test -e /ready 2>/dev/null && break; sleep 1; done
 sleep 1
 
-docker run --rm -v "$WORK/notes:/data/notes" --entrypoint sh alpine/git:latest -c '
-  cd /data/notes/work && git init -q -b main && git remote add origin git@github.com:work.git
+docker run --rm -v "$NOTES_AT:/data/notes" --entrypoint sh alpine/git:latest -c '
+  mkdir -p /data/notes/work && cd /data/notes/work && git init -q -b main && git remote add origin git@github.com:work.git
   for i in $(seq 1 '"$NOTES"'); do printf "# Note %s\n\nStart.\n" "$i" > "note-$i.md"; done' || exit 1
 
 # An empty name and email, exactly as the generated .env has them.
 docker run -d --name "$ID-sync" --network "$ID" \
   -e GIT_AUTHOR_NAME="$AUTHOR" -e GIT_AUTHOR_EMAIL="$MAIL" -e GIT_COMMITTER_NAME="$AUTHOR" -e GIT_COMMITTER_EMAIL="$MAIL" \
-  -e GIT_SYNC_INTERVAL="$EVERY" -v "$WORK/notes:/data/notes" -v "$WORK/keys:/keys:ro" \
+  -e GIT_TRACE=/tmp/git-trace -e GIT_SYNC_INTERVAL="$EVERY" -v "$NOTES_AT:/data/notes" -v "$WORK/keys:/keys:ro" \
   -v "$ROOT/git-sync/sync.sh:/sync.sh:ro" -w /data/notes --entrypoint /bin/sh alpine/git:latest /sync.sh >/dev/null
 docker run -d --name "$ID-be" --network "$ID" -p 127.0.0.1:0:8080 \
   -e AUTH_MODE=single -e MDNEST_USER=e2e -e MDNEST_PASSWORD=e2epass123 -e MDNEST_JWT_SECRET=e2e-test-secret \
   -e GIT_AUTHOR_NAME="$AUTHOR" -e GIT_AUTHOR_EMAIL="$MAIL" -e NOTES_DIR=/data/notes \
-  -v "$WORK/notes:/data/notes" -v "$WORK/keys:/keys:ro" "$IMAGE" >/dev/null
+  -v "$NOTES_AT:/data/notes" -v "$WORK/keys:/keys:ro" "$IMAGE" >/dev/null
 BASE="http://127.0.0.1:$(docker port "$ID-be" 8080/tcp | head -1 | sed 's/.*://')/api"
 for _ in $(seq 1 30); do curl -fsS "$BASE/config" >/dev/null 2>&1 && break; sleep 1; done
 TOKEN="$(curl -fsS -X POST "$BASE/auth/login" -H 'Content-Type: application/json' \
@@ -98,8 +103,8 @@ else
   bad "the service makes its first commit with no author name set" "$(docker logs "$ID-sync" 2>&1 | grep -v 'nothing to' | tail -3 | tr '\n' ' ')"
   # Go on with a name, so the rest still says something.
   docker rm -f "$ID-sync" >/dev/null
-  docker run -d --name "$ID-sync" --network "$ID" -e GIT_SYNC_INTERVAL="$EVERY" \
-    -v "$WORK/notes:/data/notes" -v "$WORK/keys:/keys:ro" -v "$ROOT/git-sync/sync.sh:/sync.sh:ro" \
+  docker run -d --name "$ID-sync" --network "$ID" -e GIT_TRACE=/tmp/git-trace -e GIT_SYNC_INTERVAL="$EVERY" \
+    -v "$NOTES_AT:/data/notes" -v "$WORK/keys:/keys:ro" -v "$ROOT/git-sync/sync.sh:/sync.sh:ro" \
     -w /data/notes --entrypoint /bin/sh alpine/git:latest /sync.sh >/dev/null
   for _ in $(seq 1 20); do g rev-parse -q --verify origin/main >/dev/null 2>&1 && break; sleep 1; done
 fi
@@ -147,6 +152,7 @@ docker rm -f "$ID-other" >/dev/null
 sleep 3; press >"$LOGS/last"; sleep 3
 docker stop -t 5 "$ID-sync" >/dev/null 2>&1
 docker logs "$ID-sync" >"$LOGS/service" 2>&1
+docker cp -q "$ID-sync:/tmp/git-trace" "$LOGS/trace" >/dev/null
 
 commits="$(g rev-list --count "$start..HEAD")"
 presses="$(grep -c . "$LOGS/presses")"
@@ -163,14 +169,25 @@ empty="$(for c in $(g rev-list "$start..HEAD"); do echo "$c"; done | docker exec
 [ "$deleting" = 0 ] && [ "$empty" = 0 ] && ok "no commit deletes a note" \
   || bad "no commit deletes a note" "$deleting commits delete notes, $empty commits hold no files at all"
 
-busy="$(grep -cE 'index\.lock|cannot lock ref|unable to (write|create)|Another git process' "$LOGS/presses")"
+# "remote: error: cannot lock ref" is the server turning down a push because the
+# other machine pushed at that moment. That is not a clash here.
+clashes() { sed 's/remote: error: cannot lock ref//g' "$1" | grep -cE 'index\.lock|cannot lock ref|unable to (write|create)|Another git process'; }
+busy="$(clashes "$LOGS/presses")"
 [ "$busy" = 0 ] && ok "no press of Sync ran into the service" || bad "no press of Sync ran into the service" "$busy of $presses presses"
-busy="$(grep -cE 'index\.lock|cannot lock ref|unable to (write|create)|Another git process' "$LOGS/service")"
+busy="$(clashes "$LOGS/service")"
 [ "$busy" = 0 ] && ok "no round of the service ran into the button" || bad "no round of the service ran into the button" "$busy lines in its log"
+
+# git's own cleanup in the background would go on after the round gave the lock
+# back, and damages the history once in a while. The damage is rare, this is not.
+if grep -q 'maintenance run --auto' "$LOGS/trace" && ! grep -q -- '--detach' "$LOGS/trace"; then
+  ok "the service leaves no git cleanup running behind it"
+else
+  bad "the service leaves no git cleanup running behind it" "$(grep -m1 'maintenance run' "$LOGS/trace")"
+fi
 
 left="$(g status --porcelain | grep -v 'sync-status' | head -5)"
 [ -z "$left" ] && ok "everything on disk is committed" || bad "everything on disk is committed" "$left"
-g fsck --connectivity-only >"$LOGS/fsck" 2>&1 && ok "the repository is sound" || bad "the repository is sound" "$(head -3 "$LOGS/fsck")"
+g fsck --connectivity-only >"$LOGS/fsck" 2>&1 && ok "the repository is sound" || bad "the repository is sound" "$(head -3 "$LOGS/fsck"; h="$(g rev-parse HEAD)"; docker exec "$ID-be" ls -la "/data/notes/work/.git/objects/${h:0:2}" 2>&1)"
 remote="$(docker exec "$ID-git" git --git-dir=/home/git/work.git -c safe.directory='*' rev-parse main)"
 [ "$remote" = "$(g rev-parse HEAD)" ] && ok "the remote holds the same history" || bad "the remote holds the same history" "remote $remote, here $(g rev-parse HEAD), last press: $(cat "$LOGS/last")"
 

@@ -17,6 +17,13 @@ export GIT_COMMITTER_EMAIL="${GIT_COMMITTER_EMAIL:-$GIT_AUTHOR_EMAIL}"
 # Trust all mounted directories
 git config --global safe.directory '*'
 
+# git commit, merge and fetch start git's own cleanup in the background by
+# default. It moves and deletes object files after the round gave the lock back,
+# and with the next round writing at that moment, git lost commits. In the
+# foreground it is part of the round.
+git config --global maintenance.autoDetach false
+git config --global gc.autoDetach false
+
 echo "git-sync: starting sync loop (every ${SYNC_INTERVAL}s)"
 
 # The line that says why git refused. Advice can come before it.
