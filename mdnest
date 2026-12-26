@@ -439,6 +439,13 @@ api() {
         break
       done
     fi
+    # A feature a superadmin switched off (Features screen): a plain sentence,
+    # and its own status for a caller that waits for it to come back.
+    case "$resp_body" in
+      *'"featureOff":"'*)
+        resp_body=$(printf '%s' "$resp_body" | json_top_string error) || resp_body="This feature is turned off on this server."
+        fail_rc="${API_FEATUREOFF_RC:-1}" ;;
+    esac
     echo "Error ($http_code): $resp_body" >&2
     case "$http_code" in 502|503|504) fail_rc="${API_TEMPFAIL_RC:-1}" ;; esac
     return "$fail_rc"
@@ -2976,10 +2983,32 @@ cmd_chat() {
       if [ -z "$after" ] && [ -n "$cursor_file" ] && [ -f "$cursor_file" ]; then
         after=$(tr -dc '0-9' < "$cursor_file") || after=""
       fi
-      if [ -z "$after" ]; then
-        chat_fetch 0 "&exclude=$(urlencode "${as:-~}")&mention=$(urlencode "${as:-~}")" || { printf '%s\n' "$chat_error" >&2; exit 1; }
+      local waited=0 fetch_rc backoff="$poll" down=0 chats_off=0
+      local API_FEATUREOFF_RC=76
+      # chat_wait_off: a superadmin switched chats off. The chat is still
+      # there, so the agent stays: wait for the switch, and past --timeout
+      # exit 2 like any quiet wait, so its loop calls wait again.
+      chat_wait_off() {
+        if [ "$chats_off" = "0" ]; then
+          echo "Chats is turned off on this server. This chat is kept. Waiting until chats are on again." >&2
+        fi
+        chats_off=1
+        if [ "$waited" -ge "$timeout" ]; then
+          echo "Chats is still turned off after ${timeout}s. You are still in the chat: run the same wait again." >&2
+          exit 2
+        fi
+        sleep "$backoff"
+        waited=$((waited + backoff))
+        backoff=$((backoff * 2)); [ "$backoff" -le 30 ] || backoff=30
+        return 0
+      }
+      while [ -z "$after" ]; do
+        fetch_rc=0
+        chat_fetch 0 "&exclude=$(urlencode "${as:-~}")&mention=$(urlencode "${as:-~}")" || fetch_rc=$?
+        if [ "$fetch_rc" = "76" ]; then chat_wait_off; continue; fi
+        if [ "$fetch_rc" != "0" ]; then printf '%s\n' "$chat_error" >&2; exit 1; fi
         after="$count"
-      fi
+      done
       # Plain polling on purpose: it works through every proxy and needs no
       # websocket support in bash.
       #
@@ -2988,7 +3017,6 @@ cmd_chat() {
       # seconds. A temporary failure is retried with a growing pause until
       # --timeout; only a real error (401, 404, bad host) or a server that
       # stays down past --timeout exits 1.
-      local waited=0 fetch_rc backoff="$poll" down=0
       local API_TEMPFAIL_RC=75
       while :; do
         fetch_rc=0
@@ -3004,6 +3032,7 @@ cmd_chat() {
           backoff=$((backoff * 2)); [ "$backoff" -le 30 ] || backoff=30
           continue
         fi
+        if [ "$fetch_rc" = "76" ]; then chat_wait_off; continue; fi
         if [ "$fetch_rc" != "0" ]; then
           # The chat was deleted (or moved, or this account was removed from
           # it) while the agent waited. Say so plainly and exit 3, so the
@@ -3021,7 +3050,8 @@ cmd_chat() {
           exit 1
         fi
         if [ "$down" = "1" ]; then echo "Warning: server is reachable again." >&2; fi
-        down=0; backoff="$poll"
+        if [ "$chats_off" = "1" ]; then echo "Chats is on again." >&2; fi
+        down=0; chats_off=0; backoff="$poll"
         if [ -n "$out" ]; then
           printf '%s\n' "$out"
           chat_save_cursor "$count"

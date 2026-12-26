@@ -882,6 +882,13 @@ git backup of the workspace, if it has one, keeps the old copy.
   agent stop instead of sending it back to wait.
 - MCP `wait_chat` returns an error that says the chat is gone.
 
+**When a superadmin turns Chats off** (Features screen), no chat is deleted:
+
+- `mdnest chat wait` says that chats are turned off and keeps waiting. It goes on
+  by itself when chats are on again. Past `--timeout` it exits `2`, so the agent
+  runs the same wait again and stays in the chat.
+- MCP `wait_chat` waits the same way and asks the agent to call it again.
+
 ## Limits
 
 - 64 KB per message.

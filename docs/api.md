@@ -538,7 +538,12 @@ All three answer with the whole list, since one switch can move another:
 | `waiting` | on `agentApprovals`: requests that turning it off would drop |
 
 `GET /api/config` always reports the value in effect. While a feature is off,
-its routes answer 404 to everyone.
+its routes answer 404 to everyone, with the feature's key in `featureOff`, so a
+client can tell a feature that is off from a chat or task that is not there:
+
+```json
+{"error":"Chats is turned off on this server. Nothing was deleted. A superadmin can turn it on.","featureOff":"chat"}
+```
 
 ---
 

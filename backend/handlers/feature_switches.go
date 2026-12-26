@@ -23,6 +23,30 @@ import (
 // the config file. A feature that is off refuses its routes: main.go registers
 // them all and routes.go checks On for each request.
 
+// FeatureOff answers a request for a feature that is switched off. The status
+// stays 404, as before there were switches, so older clients see no change.
+// featureOff names the feature: without it a client could not tell chats that
+// are off from one deleted chat, and an agent left its chat for good.
+func FeatureOff(w http.ResponseWriter, key string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusNotFound)
+	json.NewEncoder(w).Encode(map[string]string{
+		"error":      featureNames[key] + " is turned off on this server. Nothing was deleted. A superadmin can turn it on.",
+		"featureOff": key,
+	})
+}
+
+// featureNames as the Features screen writes them.
+var featureNames = map[string]string{
+	FeatureChat:       "Chats",
+	FeatureNotesFirst: "Notes First",
+	FeatureTaskBoard:  "Task board",
+	FeatureMarp:       "Slides",
+	FeatureMarpThemes: "Shared slide themes",
+	FeatureExcalidraw: "Drawings",
+	FeatureApprovals:  "Agent approvals",
+}
+
 // Feature keys, the same names /api/config uses.
 const (
 	FeatureChat       = "chat"
