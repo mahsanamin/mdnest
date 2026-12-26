@@ -1208,8 +1208,10 @@ export { getToken, setToken, clearToken, PermissionError };
 async function chatError(res, fallback) {
   const data = await res.json().catch(() => ({}));
   const err = new Error(data.error || fallback);
-  // 404/403 on an open chat means it was deleted, moved, or you were removed.
+  // 404/403 on an open chat means it was deleted, moved, or you were removed,
+  // unless featureOff says that Chats itself is switched off.
   err.status = res.status;
+  err.featureOff = data.featureOff;
   return err;
 }
 
@@ -1316,7 +1318,14 @@ export async function removeChatMember(ns, path, userId) {
 // Each call resolves to the list of switches: [{key, setting, on, default,
 // saved, updatedBy, updatedAt, reason, waiting}]. See docs/api.md.
 async function featureSwitches(path = '', options) {
-  const res = await request(`/admin/features${path}`, options);
+  let res;
+  try {
+    res = await request(`/admin/features${path}`, options);
+  } catch (e) {
+    if (e.status) throw e;
+    // No answer at all: the browser only says "Failed to fetch".
+    throw new Error(options ? 'The switch was not saved. Check your connection and try again.' : 'The switches could not be loaded. Check your connection and try again.');
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.features) throw new Error(data.error || 'The feature switches could not be reached');
   return data.features;

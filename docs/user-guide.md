@@ -779,6 +779,9 @@ on each of those rows. Nobody else can change them.
   are waiting: those are dropped, and the agents ask in their own terminal.
 - Tabs that are already open follow by themselves within about a minute. No
   reload is needed.
+- If somebody is using a feature when it goes off, their tab says so. A drawing
+  is saved first, a task form keeps its text so it can be copied, and an open
+  chat waits and goes on when Chats is on again.
 - A saved switch wins over the config file. The row shows who changed it and
   what the config file says, and **Reset** goes back to the config file.
 - A switch that cannot be used says why. Notes First needs Chats, and Shared

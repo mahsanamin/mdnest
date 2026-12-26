@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FEATURES, GROUPS, featureRows, enablePrompt } from '../features.js';
+import { FEATURES, GROUPS, featureRows, enablePrompt, groupTitle } from '../features.js';
 import { LIVE_FEATURES } from '../featureFlags.js';
 import { whatsNewPageUrl } from '../whatsNew.js';
 
@@ -138,6 +138,14 @@ describe('Features screen list', () => {
     for (const f of FEATURES.filter((x) => x.group !== 'switch')) expect(f.key, f.id).toBeUndefined();
     // A switch beats mdnest.conf, so a row with one must not send people there.
     for (const f of live) expect(f.enable, f.id).toBeUndefined();
+  });
+
+  it('a single-user install says you, and only a superadmin is told "you can" (T-121)', () => {
+    for (const f of FEATURES.filter((x) => x.offText)) expect(f.offText({ authMode: 'single' }, 0), f.id).not.toMatch(/everyone/i);
+    const g = GROUPS.find((x) => x.id === 'switch');
+    expect(groupTitle(g, true)).toBe('Features you can turn on and off');
+    expect(groupTitle(g, false)).toBe('Features a superadmin can turn on and off');
+    expect(groupTitle(GROUPS[1], false)).toBe(GROUPS[1].title);
   });
 
   it('says before a feature goes off what everyone loses and that the data is kept', () => {
