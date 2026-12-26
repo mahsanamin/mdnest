@@ -4086,8 +4086,11 @@ pre:hover .code-copy-btn {
   max-width: 100%;
 }
 
-.mermaid-live-toolbar {
+/* Two classes: the Live editor resets the padding of everything inside it,
+   which put the hint right at the frame's edge. */
+.mermaid-live-block .mermaid-live-toolbar {
   display: flex;
+  flex-wrap: wrap; /* the hint takes its own line beside a small diagram */
   gap: 2px;
   padding: 4px 8px;
   background: var(--bg-deep);
@@ -4214,6 +4217,8 @@ pre:hover .code-copy-btn {
 
 .mermaid-live-hint {
   margin-left: auto;
+  align-self: center;
+  white-space: nowrap;
   color: var(--text-dim);
   font-size: 0.65rem;
   font-style: italic;
