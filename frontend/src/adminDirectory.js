@@ -187,3 +187,60 @@ function normFolder(path) {
   const s = '/' + String(path || '').replace(/^\/+|\/+$/g, '');
   return s;
 }
+
+function covers(outer, inner) {
+  return outer === '/' || inner === outer || inner.startsWith(outer + '/');
+}
+
+// Everyone who can already open this folder without a grant on exactly this
+// path: the namespace's admins, and people with access to the namespace or a
+// parent folder, directly or through a group. One line per person, with the
+// strongest reason (admin first, then edit before view, then the widest path).
+export function reachesFromAbove({ users = [], grants = [], nsAdmins = {}, groups = [], groupMembers = {}, groupGrants = {}, namespace, path }) {
+  const p = normFolder(path);
+  const admins = new Set((nsAdmins[namespace] || []).map((a) => a.user_id));
+  const reasons = new Map();
+  const groupRows = [];
+  const add = (userId, r) => { if (!reasons.has(userId)) reasons.set(userId, []); reasons.get(userId).push(r); };
+  for (const g of grants) {
+    if (g.namespace !== namespace) continue;
+    const gp = normFolder(g.path);
+    if (gp !== p && covers(gp, p)) add(g.user_id, { permission: g.permission, path: gp });
+  }
+  for (const grp of groups) {
+    const rows = (groupGrants[grp.id] || []).filter((g) => g.namespace === namespace && covers(normFolder(g.path), p));
+    if (!rows.length) continue;
+    for (const m of groupMembers[grp.id] || []) {
+      if (m.user_id == null) continue;
+      for (const g of rows) add(m.user_id, { permission: g.permission, path: normFolder(g.path), group: grp.name });
+    }
+    // Members who come in through a company sign-in group have no account
+    // here until they sign in, so the group itself is listed.
+    const idp = (groupMembers[grp.id] || []).filter((m) => m.oidc_group).map((m) => m.oidc_group);
+    if (idp.length) groupRows.push({ group: grp, idp, ...describeBest(rows.map((g) => ({ permission: g.permission, path: normFolder(g.path) })), namespace, p) });
+  }
+  const out = [];
+  for (const u of users) {
+    let label = null;
+    if (admins.has(u.id)) {
+      label = `Admin of ${namespace}`;
+    } else if (reasons.has(u.id)) {
+      const { label: l, best } = describeBest(reasons.get(u.id), namespace, p);
+      label = `${l}${best.group ? `, through the group ${best.group}` : ''}`;
+    }
+    if (label) out.push({ user: u, label, admin: admins.has(u.id) });
+  }
+  out.sort((a, b) => (b.admin - a.admin) || name(a.user).localeCompare(name(b.user)));
+  // Callers that only need people read the array; groups ride along.
+  out.groups = groupRows.map((g) => ({ name: g.group.name, idp: g.idp, label: g.label }));
+  return out;
+}
+
+// The strongest of several reasons, as "Can edit everything in marketing".
+function describeBest(reasons, namespace, p) {
+  const best = reasons.slice().sort((a, b) =>
+    (RANK[b.permission] - RANK[a.permission]) || (a.path.length - b.path.length) || (a.group ? 1 : 0) - (b.group ? 1 : 0))[0];
+  const verb = best.permission === 'write' ? 'Can edit' : 'Can view';
+  const where = best.path === '/' ? `everything in ${namespace}` : best.path === p ? 'this folder' : namespace + best.path;
+  return { label: `${verb} ${where}`, best };
+}

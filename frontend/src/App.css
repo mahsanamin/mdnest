@@ -5917,6 +5917,31 @@ pre:hover .code-copy-btn {
   padding: 16px 0;
 }
 
+.share-above {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 4px 0 12px;
+}
+.share-above-title {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+.share-above-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 8px;
+  border-radius: var(--radius);
+}
+.share-above-why {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  text-align: right;
+}
+
 .share-hint {
   color: var(--text-dim);
   font-size: 0.75rem;

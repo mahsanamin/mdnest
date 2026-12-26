@@ -3960,6 +3960,7 @@ function App() {
         <ShareDialog
           namespace={shareTarget.namespace}
           path={shareTarget.path}
+          isSuperAdmin={isSuperAdmin}
           onClose={() => setShareTarget(null)}
         />
       )}
