@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import './TaskBoard.css';
+import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
 
 function slugify(s) {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
@@ -15,6 +16,9 @@ export default function BoardColumnsEditor({ board, onCancel, onSave }) {
   );
   const [defaultNote, setDefaultNote] = useState(board?.defaultNote || '');
   const [err, setErr] = useState(null);
+  // Escape keeps the dialog open once anything was changed.
+  const [initial] = useState(() => JSON.stringify([columns, defaultNote]));
+  useEscapeToClose(onCancel, { keep: () => JSON.stringify([columns, defaultNote]) !== initial });
 
   const update = (idx, patch) => {
     setColumns((cur) => cur.map((c, i) => (i === idx ? { ...c, ...patch } : c)));
@@ -62,7 +66,8 @@ export default function BoardColumnsEditor({ board, onCancel, onSave }) {
 
   return (
     <div className="tb-modal-backdrop" onClick={onCancel}>
-      <div className="tb-modal" onClick={(e) => e.stopPropagation()}>
+      <div className="tb-modal" role="dialog" aria-modal="true" aria-label="Board settings" onClick={(e) => e.stopPropagation()}>
+        <CloseButton corner onClick={onCancel} />
         <h3>Board settings</h3>
         <label className="tb-modal-field">Default note for new tasks
           <input

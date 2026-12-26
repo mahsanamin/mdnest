@@ -7,6 +7,7 @@ const AgentsSettings = lazy(() => loadWithRetry(() => import('../agents/Agents.j
 import { changePassword, listTokens, createToken, revokeToken, restartServer, readBootId, waitForRestart, getWorkspaceStatus, getMyGitBackup, saveMyGitBackup, turnOffMyGitBackup } from '../api.js';
 import { SyncState, RepoFields, repoPayload } from './AdminGit.jsx';
 import { settingsSections, pickSection, stepSection } from '../settingsSections.js';
+import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
 
 // Derive server URL from current browser location
 function getServerUrl() {
@@ -118,9 +119,16 @@ function Settings({ notesFirst, onNotesFirst, onClose, userProvider, themePrefer
     // Only on open: focus the list, and give focus back on close.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const keyDown = (e) => {
-    if (e.key === 'Escape') { e.stopPropagation(); onClose(); }
-  };
+  // Escape closes, except while something typed would be lost: a token name,
+  // the password form, or the Git backup form being filled in.
+  useEscapeToClose(onClose, {
+    keep: () => {
+      const el = dialogRef.current;
+      if (!el) return false;
+      if (el.querySelector('.adm-git-form')) return true;
+      return [...el.querySelectorAll('.token-create-row input, .settings-pane form input')].some((i) => i.value !== '');
+    },
+  });
 
   const label = groups.flatMap((g) => g.items).find((i) => i.id === tab)?.label;
   const show = (id) => visited.has(id) || id === tab;
@@ -133,15 +141,13 @@ function Settings({ notesFirst, onNotesFirst, onClose, userProvider, themePrefer
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className={`modal modal-wide settings-dialog${paneOpen ? ' pane-open' : ''}`} role="dialog" aria-modal="true" aria-labelledby="settings-title" ref={dialogRef}
-        onClick={(e) => e.stopPropagation()} onKeyDown={keyDown}>
+        onClick={(e) => e.stopPropagation()}>
         <div className="settings-header">
           <button type="button" className="settings-back" onClick={() => setPaneOpen(false)} aria-label="Back to all settings">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6" /></svg>
           </button>
           <h3 id="settings-title">Settings</h3>
-          <button type="button" className="modal-close-btn settings-close" onClick={onClose} aria-label="Close settings" title="Close (Esc)">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
-          </button>
+          <CloseButton onClick={onClose} />
         </div>
         <div className={`settings-shell${paneOpen ? ' pane-open' : ''}`}>
           <nav className="settings-nav" aria-label="Settings sections">

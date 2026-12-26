@@ -22,6 +22,7 @@ import MilestonesView from './MilestonesView';
 import { milestoneLabel, sortMilestones } from '../milestones';
 import { effectiveScope as scopeIn, scopeTasks, workspaceGroups, sameTask } from '../taskScope';
 import './TaskBoard.css';
+import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
 
 // Drop target = the column lane under the pointer (see boardLanes.js), so a
 // release below a short column's cards or on the collapsed Done strip still
@@ -237,6 +238,7 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
   // before doing it rather than appearing to hang — but let people who know
   // what it costs turn the warning off for good.
   const [confirmGlobal, setConfirmGlobal] = useState(false);
+  useEscapeToClose(() => setConfirmGlobal(false), { enabled: confirmGlobal });
   const [dontWarnAgain, setDontWarnAgain] = useState(false);
   const GLOBAL_WARN_KEY = 'mdnest_taskboard_skip_global_warning';
   const chooseGlobalScope = useCallback(() => {
@@ -1006,6 +1008,7 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
       {confirmGlobal && (
         <div className="tb-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="tb-global-title">
           <div className="tb-modal">
+            <CloseButton corner onClick={() => setConfirmGlobal(false)} />
             <h3 id="tb-global-title">Search every workspace?</h3>
             <p className="tb-modal-body">
               This reads every note in every workspace you have access to. On a

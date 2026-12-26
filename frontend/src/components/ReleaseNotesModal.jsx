@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { Marked } from 'marked';
 import { sanitizeHtml } from '../sanitize.js';
 import { whatsNewUrl } from '../whatsNew.js';
+import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
 
 // ReleaseNotesModal — surfaces what's new in the latest GitHub release of
 // mdnest. The backend's updates checker fetches the release JSON once per
@@ -17,6 +18,7 @@ import { whatsNewUrl } from '../whatsNew.js';
 // shows the same releases with screenshots and how to turn each feature on.
 // Nothing is requested from that site until the person clicks the link.
 export default function ReleaseNotesModal({ release, runningVersion, onClose, onDismiss }) {
+  useEscapeToClose(onClose, { enabled: !!release });
   const html = useMemo(() => {
     if (!release || !release.notes) return '';
     try {
@@ -34,7 +36,8 @@ export default function ReleaseNotesModal({ release, runningVersion, onClose, on
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal release-notes-modal" onClick={(e) => e.stopPropagation()}>
+      <div className="modal release-notes-modal" role="dialog" aria-modal="true" aria-label="What's new" onClick={(e) => e.stopPropagation()}>
+        <CloseButton corner onClick={onClose} />
         <h3>What's new in {title}</h3>
         <div className="release-notes-meta">
           <span>You're on <strong>v{runningVersion}</strong></span>
@@ -58,7 +61,7 @@ export default function ReleaseNotesModal({ release, runningVersion, onClose, on
             Don't remind me about this version
           </button>
           <div className="release-notes-actions">
-            <button type="button" onClick={onClose}>Close</button>
+            <button type="button" onClick={onClose}>Done</button>
             {release.url && (
               <a className={whatsNew ? 'release-notes-link secondary' : 'release-notes-link'} href={release.url} target="_blank" rel="noopener noreferrer">
                 View on GitHub →
