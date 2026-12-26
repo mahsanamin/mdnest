@@ -1116,10 +1116,12 @@ function App() {
     if (!chatEnabled) setChatsOpen(false);
   }, [appConfig, taskBoardEnabled, chatEnabled]);
 
-  // After a switch is flipped here: use the answer at once, then ask for the
-  // config again for what comes with a feature (the drawing libraries).
-  const applySwitches = useCallback((features) => {
-    setAppConfig((prev) => withSwitches(prev, features));
+  // After the Features screen read or flipped the switches: use the answer at
+  // once. After a flip, ask for the config again for what comes with a feature
+  // (the drawing libraries).
+  const applySwitches = useCallback((features, flipped) => {
+    setAppConfig((prev) => nextConfig(prev, withSwitches(prev, features)));
+    if (!flipped) return;
     fetchConfig().then((cfg) => {
       if (cfg?.version) setAppConfig(withSwitches(cfg, features));
     }).catch(() => {});

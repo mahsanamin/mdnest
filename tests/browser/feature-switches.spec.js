@@ -177,7 +177,7 @@ test('the screen is a dialog like Settings: switches first, labelled close, fits
   expect(intro.y - (header.y + header.height)).toBeGreaterThanOrEqual(16);
   await expect(screen(page).locator('h4').first()).toHaveText('Features you can turn on and off');
   await expect(flip(page, 'chat')).toBeInViewport();
-  await page.getByRole('button', { name: 'Close features' }).click();
+  await screen(page).getByRole('button', { name: 'Close', exact: true }).click();
   await expect(screen(page)).toHaveCount(0);
 
   await page.setViewportSize({ width: 390, height: 844 });

@@ -3,6 +3,7 @@ import { GROUPS, featureRows } from '../features.js';
 import { getFeatureSwitches, setFeatureSwitch, resetFeatureSwitch } from '../api.js';
 import { whatsNewPageUrl } from '../whatsNew.js';
 import { copyPlainText } from '../mermaid-text.js';
+import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
 import './FeaturesScreen.css';
 
 // FeaturesScreen: every mdnest feature, whether it is on for this install and
@@ -41,7 +42,7 @@ function ConfirmOff({ text, onConfirm, onCancel }) {
   useEffect(() => { keepRef.current?.focus(); }, []);
   return (
     <div className="features-confirm" role="group" aria-label="Turn it off?" data-testid="feature-confirm"
-      onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onCancel(); } }}>
+      onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); onCancel(); } }}>
       <p>{text}</p>
       <div className="features-confirm-actions">
         <button type="button" className="modal-btn" ref={keepRef} onClick={onCancel} data-testid="feature-keep">Keep it on</button>
@@ -161,7 +162,7 @@ export default function FeaturesScreen({ config, canSwitch, onSwitched, onClose 
   const act = useCallback(async (fn) => {
     const list = await fn();
     setSwitches(Object.fromEntries(list.map((f) => [f.key, f])));
-    onSwitched(list);
+    onSwitched(list, fn !== getFeatureSwitches);
     return list;
   }, [onSwitched]);
 
@@ -169,11 +170,7 @@ export default function FeaturesScreen({ config, canSwitch, onSwitched, onClose 
     if (canSwitch) act(getFeatureSwitches).catch((e) => setLoadError(e.message));
   }, [canSwitch, act]);
 
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  useEscapeToClose(onClose);
 
   // Focus goes into the dialog, and back where it was on close.
   useEffect(() => {
@@ -188,9 +185,7 @@ export default function FeaturesScreen({ config, canSwitch, onSwitched, onClose 
         tabIndex={-1} ref={dialogRef} data-testid="features-screen" onClick={(e) => e.stopPropagation()}>
         <div className="settings-header">
           <h3 id="features-title">Features</h3>
-          <button type="button" className="modal-close-btn settings-close" onClick={onClose} aria-label="Close features" title="Close (Esc)">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
-          </button>
+          <CloseButton onClick={onClose} />
         </div>
         <div className="features-body">
           <div className="features-intro">
