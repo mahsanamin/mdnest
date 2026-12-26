@@ -382,7 +382,9 @@ function Sidebar({
     if (longPressTimer.current) { clearTimeout(longPressTimer.current); longPressTimer.current = null; }
   }, []);
 
-  const showContentResults = contentResults && contentResults.length > 0 && searchQuery.trim().length >= 2;
+  // Line 0 is a match on the name, which the tree below already lists.
+  const contentMatches = (contentResults || []).filter((r) => r.line > 0);
+  const showContentResults = contentMatches.length > 0 && searchQuery.trim().length >= 2;
 
   const [rootDragOver, setRootDragOver] = useState(false);
 
@@ -565,9 +567,9 @@ function Sidebar({
         {showContentResults && (
           <div className="search-results">
             <div className="search-results-header">
-              Content matches ({contentResults.length})
+              Content matches ({contentMatches.length})
             </div>
-            {contentResults.map((r, i) => (
+            {contentMatches.map((r, i) => (
               <div
                 key={`${r.path}-${r.line}-${i}`}
                 className={`search-result-item${currentPath === r.path ? ' active' : ''}`}

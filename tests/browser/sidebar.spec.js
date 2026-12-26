@@ -69,3 +69,20 @@ test('the menu under your name works with the keyboard', async ({ page }) => {
   await page.keyboard.press('Enter');
   await expect(page.locator('input[name=username]')).toBeVisible();
 });
+
+test('a note found by its name is listed once, as a note', async ({ page }) => {
+  const word = `weekend${Date.now()}`;
+  file = `${word} plan.md`;
+  await note(page, 'POST', '');
+  await note(page, 'PUT', '# Plan\n\nBuy bread.\n');
+  await page.reload();
+  const inTree = page.locator(`.tree-row[data-path="${file}"]`);
+  await expect(inTree).toBeVisible();
+  const answered = page.waitForResponse('**/api/search*');
+  await page.locator('.search-input').fill(word);
+  expect((await (await answered).json()).map((r) => r.line)).toEqual([0]);
+  await expect(page.getByText('Searching...')).toHaveCount(0);
+  await expect(inTree).toBeVisible();
+  await expect(page.locator('.search-results')).toHaveCount(0);
+  await expect(page.getByText('No matches')).toHaveCount(0);
+});
