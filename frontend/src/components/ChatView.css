@@ -741,6 +741,7 @@
 }
 .chat-suggest-item.first { border-color: var(--accent); color: var(--accent); }
 .chat-suggest-hint { color: var(--text-faint); font-size: 0.72rem; margin-left: 4px; }
+.chat-suggest-note { display: block; color: var(--text-muted); font-size: 0.74rem; padding: 4px 6px 2px; }
 .chat-agent pre { white-space: pre-wrap; user-select: text; }
 
 /* Chat images: reactions in messages, avatars beside names, the picker. */

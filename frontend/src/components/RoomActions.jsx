@@ -169,7 +169,7 @@ export function NoteIcon() {
   </svg>;
 }
 
-export function RoomComposer({ chat, onOpenDen, agentsEnabled, mentionNames = [], sessions = {}, workspaceAgents = [], draft, setDraft, onPosted, onEdit }) {
+export function RoomComposer({ chat, onOpenDen, writers = [], readersOpen = false, agentsEnabled, mentionNames = [], sessions = {}, workspaceAgents = [], draft, setDraft, onPosted, onEdit }) {
   const [guideOpen, setGuideOpen] = useState(false);
   const [selected, select] = useState(null);
   const [paths, setPaths] = useState([]);
@@ -231,13 +231,16 @@ export function RoomComposer({ chat, onOpenDen, agentsEnabled, mentionNames = []
     {active && <div className="chat-suggest" ref={list} role="listbox" id="nf-names" aria-label="Mention someone">
       {names.map((name, i) => {
         const kind = Object.hasOwn(sessions, name) ? 'Session'
-          : workspaceAgents.some(a => a.handle === name) ? 'Workspace' : name === 'all' ? 'Everyone' : 'In chat';
+          : workspaceAgents.some(a => a.handle === name) ? 'Workspace' : name === 'all' ? 'Everyone'
+          : writers.includes(name) ? 'In chat' : readersOpen ? 'In workspace' : 'Member';
         return <button type="button" tabIndex={-1} key={name} id={'nf-name-' + i} role="option"
           className="chat-suggest-item" aria-selected={name === active}
           onMouseDown={e => e.preventDefault()} onClick={() => complete(name)}>
           @{name} <small>{kind}</small>
         </button>;
       })}
+      {readersOpen && names.some(n => !writers.includes(n) && !Object.hasOwn(sessions, n) && n !== 'all' && !workspaceAgents.some(a => a.handle === n))
+        && <span className="chat-suggest-note">Someone without access to this chat will not see the mention.</span>}
       <span className="chat-suggest-hint">Tab to complete</span>
     </div>}
     <textarea {...NO_GRAMMAR_ASSIST} ref={input} rows={1} aria-label="Message" value={draft}

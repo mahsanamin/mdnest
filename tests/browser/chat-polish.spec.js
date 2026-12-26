@@ -157,3 +157,38 @@ test('A [[note]] link in a chat message opens the note beside the chat (T-083)',
     await c.remove();
   }
 });
+
+test('@ offers everyone who can read the chat, not only who wrote (T-081)', async ({ page }) => {
+  const { headers } = await signIn(page);
+  const c = await makeChat(page, headers, 'Mention');
+  // A private chat: its members are offered, and nobody else.
+  let members = { private: true, members: [{ id: 1, username: 'e2e' }, { id: 7, username: 'priya' }] };
+  await page.route('**/api/chat/members?*', route => route.fulfill({ json: members }));
+  await page.route('**/api/namespace/users?*', route => route.fulfill({
+    json: [{ id: 1, username: 'e2e' }, { id: 7, username: 'priya' }, { id: 8, username: 'olivia' }, { id: 9, username: 'outsider' }],
+  }));
+  try {
+    await page.goto(`/?notesFirst=1#!chats/${ns}/${c.path}`);
+    await expect(page.locator('.chat-room-title h2')).toHaveText(c.title, { timeout: 20_000 });
+    const box = page.getByRole('textbox', { name: 'Message' });
+    const options = page.getByRole('listbox', { name: 'Mention someone' }).getByRole('option');
+    await box.fill('Hi @pri');
+    await expect(options.filter({ hasText: 'priya' })).toHaveCount(1, { timeout: 5_000 });
+    await expect(options.filter({ hasText: 'priya' })).toContainText('Member');
+    await expect(page.locator('.chat-suggest-note')).toHaveCount(0);
+    await box.fill('Hi @out');
+    await expect(options).toHaveCount(0);
+
+    // An open chat: everyone in the workspace.
+    members = { private: false, members: [] };
+    await box.fill('');
+    await box.fill('Hi @oli');
+    await expect(options.filter({ hasText: 'olivia' })).toHaveCount(1, { timeout: 5_000 });
+    // The server cannot say who else can read an open chat, so the list says
+    // what happens to someone who cannot (T-081, option C).
+    await expect(options.filter({ hasText: 'olivia' })).toContainText('In workspace');
+    await expect(page.locator('.chat-suggest-note')).toHaveText('Someone without access to this chat will not see the mention.');
+  } finally {
+    await c.remove();
+  }
+});

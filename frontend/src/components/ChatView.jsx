@@ -1431,14 +1431,37 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, canSwitch
   ), [colors, doc, error, messages.length, grouped, gifs, chat.ns, chat.path, account, effectiveAs, contexts, latestGroupOf, agents, agentUI, globalAgents, agentCalls, serverAlias, notesFirst, decisionRoom, quote, onOpenNote]);
   // @-completion: while the word at the caret starts with @, offer the
   // people in this chat (plus @all), most recent first.
+  // More than the people who wrote (T-081): a private chat's members, or for
+  // an open chat the workspace's people (the list the invite picker shows),
+  // after the people who wrote. The server cannot say whether someone else
+  // can read an open chat, so the list says that someone without access will
+  // not see the mention (readersOpen). Loaded when an @ is typed, and again
+  // the next time, so people invited meanwhile are offered. Single mode has
+  // neither list, and offers the people who wrote, as before.
+  const wantsPeople = draft.includes('@');
+  const [readers, setReaders] = useState([]);
+  const [readersOpen, setReadersOpen] = useState(false);
+  useEffect(() => {
+    if (!wantsPeople) return undefined;
+    let alive = true;
+    (async () => {
+      const members = await getChatMembers(chat.ns, chat.path).catch(() => null);
+      const people = members?.private ? members.members : await getNamespaceUsers(chat.ns).catch(() => []);
+      if (!alive) return;
+      setReaders(sameOr((people || []).map(u => u.username).filter(Boolean)));
+      setReadersOpen(!members?.private && (people || []).length > 0);
+    })();
+    return () => { alive = false; };
+  }, [wantsPeople, chat.ns, chat.path]);
+  const writers = useMemo(() => participants(messages, agents), [messages, agents]);
   const mentionNames = useMemo(() => {
     const others = new Set(globalAgents.map(a => a.handle.toLowerCase()).concat('system'));
     const names = askAgent
       ? [askAgent, ...participants(messages).filter(n => !others.has(String(n).toLowerCase()))]
-      : notesFirst ? [...participants(messages, agents), ...globalAgents.map(a => a.handle), 'all']
-      : [...globalAgents.map(a => a.handle), ...participants(messages, agents), 'all'];
-    return [...new Set(names)].filter(n => n && n !== effectiveAs);
-  }, [messages, agents, effectiveAs, globalAgents, askAgent, notesFirst]);
+      : notesFirst ? [...participants(messages, agents), ...readers, ...globalAgents.map(a => a.handle), 'all']
+      : [...globalAgents.map(a => a.handle), ...participants(messages, agents), ...readers, 'all'];
+    return [...new Set(names)].filter(n => n && n !== effectiveAs && n !== account);
+  }, [messages, agents, effectiveAs, account, globalAgents, askAgent, notesFirst, readers]);
   const query = mentionQuery(draft, caret);
   const suggestions = query === null ? [] : mentionNames.filter(n => n.toLowerCase().startsWith(query.toLowerCase())).slice(0, 6);
   // The Agents panel's "Mention": puts @handle at the start of the message
@@ -1699,7 +1722,7 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, canSwitch
             if (editing.fromComposer && draft === editing.text) setDraft('');
             posted();
           }} onOpenNote={onOpenNote} />
-        : <RoomComposer onOpenDen={onOpenDen} mentionNames={mentionNames} sessions={agents} workspaceAgents={globalAgents}
+        : <RoomComposer onOpenDen={onOpenDen} mentionNames={mentionNames} writers={writers} readersOpen={readersOpen} sessions={agents} workspaceAgents={globalAgents}
           chat={{ ...chat, title: doc.title }} agentsEnabled={agentsEnabled}
           draft={draft} setDraft={setDraft} onPosted={posted} onEdit={text => edit({ text, fromComposer: true })} />
       ) : (<>
