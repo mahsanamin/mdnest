@@ -2602,9 +2602,14 @@ pre:hover .code-copy-btn {
   text-overflow: ellipsis;
 }
 
-.settings-tabs button:hover {
-  background: var(--surface-2);
-  color: var(--text);
+/* Only where a pointer can hover: a phone keeps the hover look on the row
+   under the finger after a tap (the row where the Settings menu item was),
+   so two rows looked selected. */
+@media (hover: hover) {
+  .settings-tabs button:hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
 }
 
 .settings-tabs button.active {
