@@ -375,6 +375,48 @@ parse_path() {
 
 # ─── API helpers ────────────────────────────────────────────────────────────
 
+# api_error_text <http_code> <body> [namespace] [namespaces_json]
+# The line printed for a server error: "Error (CODE): " and then the
+# server's message as a sentence. The prefix stays as it was, because scripts
+# and specs look for "Error (409)". When the server refused a namespace that is not
+# in the caller's namespace list, it says so and lists theirs, because a
+# missing namespace answers "access denied" too. namespaces_json empty means
+# the list could not be read, so no claim is made about it. MDNEST_RAW_ERRORS=1
+# prints the raw answer as before, for a script that reads it. Only the text
+# changes; the exit status is decided by the caller.
+api_error_text() {
+  local code="$1" body="$2" ns="$3" ns_json="$4" msg names
+  if [ "${MDNEST_RAW_ERRORS:-}" = "1" ]; then
+    printf 'Error (%s): %s' "$code" "$body"
+    return 0
+  fi
+  if [ "$code" = "403" ] && [ -n "$ns" ] && [ -n "$ns_json" ]; then
+    names=$(format_namespaces "$ns_json" 2>/dev/null) || names=""
+    if ! printf '%s\n' "$names" | grep -Fxq -- "$ns"; then
+      if [ -n "$names" ]; then
+        printf 'Error (%s): no namespace called %s that you can open. You have: %s.' "$code" "$ns" "$(printf '%s\n' "$names" | paste -sd, - | sed 's/,/, /g')"
+      else
+        printf 'Error (%s): no namespace called %s that you can open. You have none yet; ask an admin for access.' "$code" "$ns"
+      fi
+      return 0
+    fi
+  fi
+  msg=""
+  case "$body" in
+    \{*) msg=$(printf '%s' "$body" | json_top_string error 2>/dev/null) || msg="" ;;
+  esac
+  [ -n "$msg" ] || msg="$body"
+  msg="${msg%.}"
+  [ -n "$msg" ] || msg="the server gave no reason"
+  printf 'Error (%s): %s.' "$code" "$msg"
+}
+
+# append_done_text <namespace> <path>: what append says when it worked and the
+# output is a terminal. Piped output keeps the server's JSON for scripts.
+append_done_text() {
+  printf 'Added to %s/%s' "$1" "${2#/}"
+}
+
 # api <method> <path> [body] [extra_header] [header_dump_file]
 #   extra_header      one additional request header, e.g. "If-Match: \"abc\"".
 #   header_dump_file  when non-empty, curl writes the RESPONSE headers here, so
@@ -439,7 +481,16 @@ api() {
         break
       done
     fi
-    echo "Error ($http_code): $resp_body" >&2
+    # The namespace this call was about, read from the ns= query value, so a
+    # refusal can be checked against the caller's namespace list.
+    local err_ns="" err_ns_json=""
+    if [ "$http_code" = "403" ] && [[ "$path" =~ [?\&]ns=([^\&]*) ]]; then
+      err_ns=$(urldecode "${BASH_REMATCH[1]}") || err_ns=""
+      if [ -n "$err_ns" ] && [ "${MDNEST_RAW_ERRORS:-}" != "1" ]; then
+        err_ns_json=$(curl -sf --connect-timeout "${MDNEST_TIMEOUT:-10}" -H "Authorization: Bearer $MDNEST_TOKEN" "${MDNEST_URL}/api/namespaces" 2>/dev/null) || err_ns_json=""
+      fi
+    fi
+    echo "$(api_error_text "$http_code" "$resp_body" "$err_ns" "$err_ns_json")" >&2
     case "$http_code" in 502|503|504) fail_rc="${API_TEMPFAIL_RC:-1}" ;; esac
     return "$fail_rc"
   fi
@@ -1747,7 +1798,8 @@ cmd_append() {
   [ -z "$PARSED_NS" ] || [ -z "$PARSED_PATH" ] && { echo "Usage: mdnest append @alias/namespace/path.md <content|->" >&2; exit 1; }
   local content; content=$(read_content "$2") || exit 1
   require_content "$content"
-  api PATCH "/note?ns=$(urlencode "$PARSED_NS")&path=$(urlencode "$PARSED_PATH")&position=bottom" "$content"
+  local out; out=$(api PATCH "/note?ns=$(urlencode "$PARSED_NS")&path=$(urlencode "$PARSED_PATH")&position=bottom" "$content") || exit $?
+  if [ -t 1 ]; then append_done_text "$PARSED_NS" "$PARSED_PATH"; echo; else printf '%s\n' "$out"; fi
 }
 
 # ─── chat ───────────────────────────────────────────────────────────────────

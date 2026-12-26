@@ -896,6 +896,42 @@ function App() {
     return remoteLiveRef.current === null || cur !== remoteLiveRef.current.trim();
   }, []);
   const pollPathRef = useRef(null); // tracks current file for stale poll detection
+
+  // Access taken away while a note is open (T-074). The note closes with one
+  // line saying so, and from then on nothing typed in it is sent: no save, no
+  // live text. accessLostRef holds the note ("ns\npath"); accessCheckRef is
+  // the check in flight, which a queued save waits for before it writes.
+  const accessLostRef = useRef(null);
+  const accessCheckRef = useRef(null);
+  const loseAccess = useCallback((ns, path) => {
+    if (selectedNsRef.current !== ns || currentPathRef.current !== path) return;
+    accessLostRef.current = `${ns}\n${path}`;
+    if (saveTimerRef.current) { clearTimeout(saveTimerRef.current); saveTimerRef.current = null; }
+    pendingSaveRef.current = null;
+    saveSeqRef.current += 1; // a save already queued finds itself outdated and stops
+    contentRef.current = null;
+    setCurrentPath(null); setContent(null); setSavedContent('');
+    setHash(ns, null);
+    setLastPath(ns, null);
+    setNotice({ kind: 'error', text: `You no longer have access to ${ns}/${path}. An admin removed it, so the note was closed.` });
+  }, [setLastPath]);
+  // Ask the server whether the open note can still be read. A 403 closes it.
+  const checkOpenNoteAccess = useCallback(() => {
+    const ns = selectedNsRef.current;
+    const path = currentPathRef.current;
+    if (!ns || !path) return Promise.resolve(true);
+    const check = getNote(ns, path).then(() => true, (e) => {
+      if (e?.status !== 403) return true;
+      loseAccess(ns, path);
+      return false;
+    }).finally(() => { if (accessCheckRef.current === check) accessCheckRef.current = null; });
+    accessCheckRef.current = check;
+    return check;
+  }, [loseAccess]);
+  // Another note (or the same one, after access came back) starts clean.
+  useEffect(() => {
+    if (currentPath && accessLostRef.current !== `${selectedNs}\n${currentPath}`) accessLostRef.current = null;
+  }, [selectedNs, currentPath]);
   const treeRefreshTimer = useRef(null); // debounce for tree-changed events
 
   // Determine write access for current namespace/path
@@ -1303,12 +1339,24 @@ function App() {
           }, 1000);
           break;
         case 'access-changed':
+          // The open note first, at once: a save queued meanwhile waits for
+          // this answer instead of sending text the person may no longer
+          // be allowed to see.
+          checkOpenNoteAccess();
           // Debounce — multiple grant changes in quick succession
           if (treeRefreshTimer.current) clearTimeout(treeRefreshTimer.current);
-          treeRefreshTimer.current = setTimeout(() => {
-            loadNamespaces();
+          treeRefreshTimer.current = setTimeout(async () => {
             fetchMe().then(setUserInfo).catch(() => {});
-            if (selectedNsRef.current) refreshTree(selectedNsRef.current);
+            const list = await loadNamespaces();
+            const open = selectedNsRef.current;
+            if (open && Array.isArray(list) && !list.includes(open)) {
+              // The open namespace is gone from this person's list: its file
+              // list goes too, to the next namespace they can open, or none.
+              if (list.length && handleSelectNsRef.current) handleSelectNsRef.current(list[0]);
+              else { setSelectedNs(null); setTree([]); setHash(null, null); }
+              return;
+            }
+            if (open) refreshTree(open);
           }, 1000);
           break;
         case 'file-changed':
@@ -1701,7 +1749,9 @@ function App() {
         // here used to be the end of it: the person's next saves were all
         // refused and their typing was lost on reload.
       } catch (e) {
-        // Transient errors — skip silently
+        // Refused: access was taken away (without live collaboration this
+        // check is how the page learns it). Anything else is transient.
+        if (e?.status === 403 && pollPathRef.current === myPollKey) checkOpenNoteAccess();
       }
     }, NOTE_POLL_MS);
     return () => clearInterval(interval);
@@ -2604,7 +2654,9 @@ function App() {
     // Mark local user as typing — blocks remote content from overwriting
     localTypingUntil.current = Date.now() + 1500;
 
-    // Broadcast content to other users via WebSocket (live typing)
+    // Broadcast content to other users via WebSocket (live typing), never
+    // for a note this person lost access to.
+    if (accessLostRef.current === `${selectedNs}\n${currentPath}`) return;
     if (collabRef.current) collabRef.current.sendContent(newContent);
 
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
@@ -2616,6 +2668,11 @@ function App() {
     // still writes to the right file.
     const doSave = async (seq) => {
       if (seq !== saveSeqRef.current) return; // a newer save will write all of this
+      // Access to the note is being checked, or is gone: wait, and write
+      // nothing if it is gone.
+      if (accessCheckRef.current && !(await accessCheckRef.current)) return;
+      if (seq !== saveSeqRef.current) return;
+      if (accessLostRef.current === `${selectedNs}\n${currentPath}`) return;
       // The note joined its room meanwhile: the room's saver writes it.
       if (sharedBoundRef.current) return;
       // This edit was made on `madeOn`. If the saved text moved since (an
@@ -2703,6 +2760,7 @@ function App() {
           setMissingNote({ ns: selectedNs, path: currentPath });
         } else if (e.name === 'PermissionError') {
           console.error('Save blocked: no write permission');
+          checkOpenNoteAccess();
         } else {
           console.error('Auto-save failed:', e);
         }
@@ -3991,6 +4049,7 @@ function App() {
         <ShareDialog
           namespace={shareTarget.namespace}
           path={shareTarget.path}
+          isSuperAdmin={isSuperAdmin}
           onClose={() => setShareTarget(null)}
         />
       )}

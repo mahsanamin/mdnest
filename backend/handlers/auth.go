@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
 
@@ -455,6 +456,9 @@ func (h *AuthHandler) HandleForcedPasswordChange(w http.ResponseWriter, r *http.
 		http.Error(w, `{"error":"new password is required"}`, http.StatusBadRequest)
 		return
 	}
+	if passwordTooShort(w, req.NewPassword) {
+		return
+	}
 
 	claims, err := parseTempToken(req.TempToken, h.secret, "change_password")
 	if err != nil {
@@ -541,12 +545,31 @@ func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"new password is required"}`, http.StatusBadRequest)
 		return
 	}
+	if passwordTooShort(w, req.NewPassword) {
+		return
+	}
 
 	if h.IsMultiMode() {
 		h.changePasswordMulti(w, r, req)
 	} else {
 		h.changePasswordSingle(w, req)
 	}
+}
+
+// MinPasswordLength is the shortest password mdnest accepts: one a person
+// chooses for themselves and one an admin types for them (a new person's
+// temporary password, a reset). The forms check it too; the server is the
+// rule.
+const MinPasswordLength = 6
+
+// passwordTooShort writes the 400 for a password under MinPasswordLength and
+// reports whether it did.
+func passwordTooShort(w http.ResponseWriter, pw string) bool {
+	if len([]rune(pw)) >= MinPasswordLength {
+		return false
+	}
+	http.Error(w, `{"error":"Password must be at least `+strconv.Itoa(MinPasswordLength)+` characters"}`, http.StatusBadRequest)
+	return true
 }
 
 func (h *AuthHandler) changePasswordSingle(w http.ResponseWriter, req changePasswordRequest) {

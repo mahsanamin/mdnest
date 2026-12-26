@@ -166,6 +166,9 @@ func (h *AdminHandler) HandleInvite(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"username and password are required"}`, http.StatusBadRequest)
 		return
 	}
+	if passwordTooShort(w, req.Password) {
+		return
+	}
 
 	if req.Role == "" {
 		req.Role = "collaborator"
@@ -408,6 +411,9 @@ func (h *AdminHandler) HandleResetPassword(w http.ResponseWriter, r *http.Reques
 	}
 	if req.UserID == 0 || req.NewPassword == "" {
 		http.Error(w, `{"error":"user_id and new_password are required"}`, http.StatusBadRequest)
+		return
+	}
+	if passwordTooShort(w, req.NewPassword) {
 		return
 	}
 
