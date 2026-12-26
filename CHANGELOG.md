@@ -45,6 +45,23 @@ All notable changes to mdnest are documented here.
   that error. Existing passwords are not affected: someone whose password is
   already shorter still signs in, and the rule applies when they change it.
 
+- **A new task needs only a title** *(optional task board)*. The note is
+  already filled in: the board's default note, or `tasks.md`. After saving, the
+  board says which note the task went to and links to it.
+- **A shorter task form** *(optional task board)*. It shows the five main
+  fields and keeps the rest under More. Save and Cancel stay in view while the
+  form scrolls.
+- **Clearer board settings** *(optional task board)*. The button is now called
+  Board settings, like the window it opens, and the two boxes of each column
+  are headed Name and Status word.
+- **The board's List view shows more** *(optional task board)*. Each row has
+  the due date, the person and the column. A late task says overdue in red, and
+  the edit and delete buttons are bigger.
+- **Deleting a comment or a sticky asks first.** An empty sticky still goes
+  without a question. The button on a sticky is now a bin instead of an x.
+- **An empty Pages list says what a page is** *(optional HTML pages)*. It has
+  an "Upload an HTML file" button.
+
 ### Fixed
 
 - **Restoring an old version could lose the text you had.** The dialog
@@ -112,6 +129,14 @@ All notable changes to mdnest are documented here.
   only)*. In multi-user mode the admin panel could not be opened: the whole
   app went blank until the page was reloaded. It was a fault in the web app
   only, so no users, access rules or notes were changed. The panel opens again.
+
+- **The task board refused people with access to one folder** *(optional task
+  board, needs team setup)*. They now see the tasks they may read, and the
+  counts include only those. The board also no longer sends them the name of a
+  default note they may not open.
+- **An empty task board spoke of "task-list items" and a "namespace"**
+  *(optional task board)*. It now says that there are no tasks yet, and how to
+  add one if you can.
 
 ## v4.8.20: Notes First (optional preview), copy and paste in the file tree, and a quieter Live toolbar
 
