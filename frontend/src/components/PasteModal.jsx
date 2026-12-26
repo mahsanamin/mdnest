@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createNoteWithContent } from '../api.js';
 import { parsePastedNote, suggestCopyName, joinPath, localLinks, formatBytes, CLIPBOARD_MAX_BYTES } from '../transfer.js';
+import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
 
 // PasteModal — "Paste text as note": a new note from what is on the clipboard,
 // usually a note copied with "Copy file contents", possibly on a different
@@ -75,9 +76,14 @@ export default function PasteModal({ namespace, folder, onClose, onPasted }) {
     setBusy(false);
   };
 
+  // Escape keeps the dialog open once something was pasted, so the text and
+  // its name are not thrown away.
+  useEscapeToClose(onClose, { enabled: !busy, keep: () => !!note });
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal moveto-modal" onClick={(e) => e.stopPropagation()} data-testid="paste-modal">
+      <div className="modal moveto-modal" role="dialog" aria-modal="true" aria-label="Paste text as note" onClick={(e) => e.stopPropagation()} data-testid="paste-modal">
+        <CloseButton corner onClick={onClose} disabled={busy} />
         <h3>Paste text as note</h3>
         <div className="moveto-source">
           Into: <code>{namespace}:{folder ? folder.replace(/^\/+/, '') : '/'}</code>

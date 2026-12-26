@@ -55,7 +55,7 @@ test('laptop: every section is listed in its group, and the dialog keeps one siz
   const main = page.locator('.settings-main');
   expect(await main.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
   await main.evaluate((el) => { el.scrollTop = el.scrollHeight; });
-  await expect(page.getByRole('button', { name: 'Close settings' })).toBeInViewport();
+  await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeInViewport();
   await expect(page.getByRole('tab', { name: 'Appearance' })).toBeInViewport();
 });
 
@@ -116,4 +116,20 @@ test('keyboard: arrows move through the sections, Escape closes', async ({ page 
   await expect(page.getByRole('tab').last()).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
+});
+
+test('phone: only the selected section row is highlighted', async ({ browser, baseURL }) => {
+  // A touch phone: no hover, so the row left under the finger after the tap
+  // that opened Settings must not look selected.
+  const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'dark' });
+  const page = await context.newPage();
+  await openSettings(page);
+  // Put the pointer on a row that is not selected.
+  const other = page.getByRole('tab', { name: 'API Tokens' });
+  const b = await other.boundingBox();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  const backgrounds = await page.getByRole('tab').evaluateAll((els) => els.map((e) => getComputedStyle(e).backgroundColor));
+  const lit = backgrounds.filter((c) => c !== 'rgba(0, 0, 0, 0)' && c !== 'transparent');
+  expect(lit).toHaveLength(1);
+  await context.close();
 });
