@@ -7214,6 +7214,10 @@ pre:hover .code-copy-btn {
   right: 0;
   min-width: 220px;
   max-width: calc(100vw - 20px);
+  /* A low screen scrolls the menu instead of losing its last entries. */
+  max-height: calc(100dvh - 70px);
+  overflow-y: auto;
+  box-sizing: border-box;
   padding: 6px;
   background: var(--surface);
   border: 1px solid var(--border-strong);
@@ -7222,6 +7226,7 @@ pre:hover .code-copy-btn {
   display: flex;
   flex-direction: column;
 }
+.toolbar-more-menu > * { flex-shrink: 0; }
 .toolbar-more-menu > button {
   display: flex;
   align-items: center;

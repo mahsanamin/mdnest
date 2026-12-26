@@ -100,3 +100,13 @@ test('with no note open, the screen can create one and open the list, and ☰ is
   await start.getByRole('button', { name: 'New note' }).click();
   await expect(page.locator('.toolbar-path-base')).toHaveText(dir);
 });
+
+test('on a low screen the ⋯ menu scrolls to its last entry', async ({ page }) => {
+  await openNote(page, 'Low.md', '# Low\n');
+  await page.setViewportSize({ width: 390, height: 560 });
+  await page.locator('.toolbar-more-btn').click();
+  const menu = page.locator('.toolbar-more-menu');
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  await menu.locator('.toolbar-more-features').click();
+  await expect(page.getByRole('dialog', { name: /Features/ })).toBeVisible();
+});
