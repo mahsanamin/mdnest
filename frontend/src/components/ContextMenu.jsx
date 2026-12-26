@@ -92,17 +92,22 @@ function ContextMenu({ visible, trigger, x, y, target, copiedItem, onAction, onC
   useEffect(() => {
     if (!visible || !menuRef.current) return;
     const menu = menuRef.current;
-    const rect = menu.getBoundingClientRect();
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
+    // The layout size, not getBoundingClientRect: the menu opens with a
+    // scale(0.95) animation, so its box is 5% small at this moment and a menu
+    // clamped by it ran a few pixels past the window's edge.
+    const width = menu.offsetWidth;
+    const height = menu.offsetHeight;
+    const vw = document.documentElement.clientWidth || window.innerWidth;
+    const vh = document.documentElement.clientHeight || window.innerHeight;
+    const gap = 8;
 
     let adjX = x;
     let adjY = y;
 
-    if (rect.right > vw) adjX = vw - rect.width - 8;
-    if (rect.bottom > vh) adjY = vh - rect.height - 8;
-    if (adjX < 0) adjX = 8;
-    if (adjY < 0) adjY = 8;
+    if (x + width > vw - gap) adjX = vw - width - gap;
+    if (y + height > vh - gap) adjY = vh - height - gap;
+    if (adjX < gap) adjX = gap;
+    if (adjY < gap) adjY = gap;
 
     menu.style.left = `${adjX}px`;
     menu.style.top = `${adjY}px`;
