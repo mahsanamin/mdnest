@@ -12,8 +12,10 @@ async function api(page, method, path, body) {
 }
 
 for (const [name, width, height] of [['desktop', 1280, 800], ['phone', 390, 844]]) {
-  test(`Notes First shows what an agent is doing (${name})`, async ({ page }) => {
+  test(`Notes First shows what an agent is doing (${name})`, async ({ page, request }) => {
     test.setTimeout(90_000);
+    const config = await (await request.get('/api/config')).json();
+    test.skip(!config.notesFirst || !config.chat, 'Requires Notes First and chat');
     await page.setViewportSize({ width, height });
     await page.goto('/?notesFirst=1');
     await page.fill('input[name=username]', process.env.MDNEST_USER || 'e2e');
