@@ -21,6 +21,16 @@ export const GROUPS = [
   { id: 'core', title: 'Included in every install' },
 ];
 
+// groupTitle: only a superadmin has the switches, so nobody else is told
+// "you can".
+export function groupTitle(group, canSwitch) {
+  return group.id === 'switch' && !canSwitch ? 'Features a superadmin can turn on and off' : group.title;
+}
+
+// everyone picks the wording before a feature goes off: on a single-user
+// install there is no "everyone".
+const everyone = (c, many, solo) => (c.authMode === 'single' ? solo : many);
+
 // label: what WRITING.md calls a feature the basic install does not turn on.
 const OPTIONAL = 'Optional';
 const TEAM = 'Needs team setup';
@@ -96,7 +106,7 @@ export const FEATURES = [
     id: 'chat', group: 'switch', key: 'chat', name: 'Chats', status: (c) => flag(c.chat),
     how: 'Any note can be a chat. People write in it from the browser and agents post from the CLI or MCP. Open Chats from the toolbar.',
     guide: { doc: 'chat', heading: '' },
-    offText: (c) => 'Everyone on this server loses the Chats view, and agents can no longer read or post in chats. The chats stay saved as notes.'
+    offText: (c) => everyone(c, 'Everyone on this server loses', 'You lose') + ' the Chats view, and agents can no longer read or post in chats. The chats stay saved as notes.'
       + (c.notesFirst ? ' Notes First goes off with it, and comes back when Chats is on again.' : ''),
   },
   {
@@ -104,19 +114,19 @@ export const FEATURES = [
     how: 'A preview layout that puts each workspace\'s chats beside your notes. Each person can switch back to the classic layout in Settings.',
     guide: { doc: 'chat', heading: 'notes-first-optional-preview' },
     needs: (c) => (c.chat ? '' : 'Needs Chats to be on first.'),
-    offText: () => 'Everyone on this server goes back to the classic layout. Notes, chats and name colors are kept.',
+    offText: (c) => everyone(c, 'Everyone on this server goes', 'You go') + ' back to the classic layout. Notes, chats and name colors are kept.',
   },
   {
     id: 'task-board', group: 'switch', key: 'taskBoard', label: OPTIONAL, name: 'Task board', status: (c) => flag(c.taskBoard),
     how: 'Shows the - [ ] checkboxes in your notes as cards on a board, one column per status. Open it from the toolbar.',
     guide: { doc: 'user-guide', heading: 'task-board' },
-    offText: () => 'Everyone on this server loses the task board. The tasks stay in the notes as checkboxes, and the board columns are kept.',
+    offText: (c) => everyone(c, 'Everyone on this server loses', 'You lose') + ' the task board. The tasks stay in the notes as checkboxes, and the board columns are kept.',
   },
   {
     id: 'slides', group: 'switch', key: 'marp', label: OPTIONAL, name: 'Slides (Marp)', status: (c) => flag(c.marp),
     how: 'A note with marp: true at the top shows as a slide deck you can present. Create one with New slides in the sidebar.',
     guide: { doc: 'setup', heading: 'all-settings' },
-    offText: (c) => 'Everyone on this server sees slide decks as plain notes. The notes are kept.'
+    offText: (c) => everyone(c, 'Everyone on this server sees', 'You see') + ' slide decks as plain notes. The notes are kept.'
       + (c.marpThemes ? ' Shared slide themes go off with it, and come back when Slides is on again.' : ''),
   },
   {
@@ -130,7 +140,7 @@ export const FEATURES = [
     id: 'drawings', group: 'switch', key: 'excalidraw', label: OPTIONAL, name: 'Drawings (Excalidraw)', status: (c) => flag(c.excalidraw),
     how: 'Create a drawing from the sidebar. It is saved as a .excalidraw.md file and can be shown inside a note.',
     guide: { doc: 'excalidraw', heading: '' },
-    offText: () => 'Everyone on this server sees drawings as plain text. The drawing files are kept.',
+    offText: (c) => everyone(c, 'Everyone on this server sees', 'You see') + ' drawings as plain text. The drawing files are kept.',
   },
   {
     id: 'pages', group: 'optional', label: OPTIONAL, name: 'HTML pages', status: (c) => flag(c.pages?.enabled),
@@ -153,7 +163,7 @@ export const FEATURES = [
     id: 'approvals', group: 'switch', key: 'agentApprovals', label: 'Optional, experimental', name: 'Agent approvals', status: (c) => flag(c.agentApprovals),
     how: 'When Claude Code or Codex asks for permission, the question shows as a card in mdnest and you press Allow or Deny. Each machine has to opt in.',
     guide: { doc: 'chat', heading: 'agent-approvals-experimental-off-by-default' },
-    offText: (c, waiting) => 'Everyone on this server stops getting agent questions here, and agents ask in their own terminal instead. Notes and chats are kept. '
+    offText: (c, waiting) => everyone(c, 'Everyone on this server stops', 'You stop') + ' getting agent questions here, and agents ask in their own terminal instead. Notes and chats are kept. '
       + (waiting === 0 ? 'No requests are waiting now.'
         : waiting === 1 ? '1 request is waiting now and will be dropped.'
           : `${waiting} requests are waiting now and will be dropped.`),

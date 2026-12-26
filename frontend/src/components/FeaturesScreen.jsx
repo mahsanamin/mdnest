@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { GROUPS, featureRows } from '../features.js';
+import { GROUPS, featureRows, groupTitle } from '../features.js';
 import { getFeatureSwitches, setFeatureSwitch, resetFeatureSwitch } from '../api.js';
 import { whatsNewPageUrl } from '../whatsNew.js';
 import { copyPlainText } from '../mermaid-text.js';
@@ -37,7 +37,7 @@ function SwitchInfo({ sw, busy, onReset }) {
 }
 
 // One plain line before a feature goes off for everyone.
-function ConfirmOff({ text, onConfirm, onCancel }) {
+function ConfirmOff({ text, solo, onConfirm, onCancel }) {
   const keepRef = useRef(null);
   useEffect(() => { keepRef.current?.focus(); }, []);
   return (
@@ -46,7 +46,7 @@ function ConfirmOff({ text, onConfirm, onCancel }) {
       <p>{text}</p>
       <div className="features-confirm-actions">
         <button type="button" className="modal-btn" ref={keepRef} onClick={onCancel} data-testid="feature-keep">Keep it on</button>
-        <button type="button" className="modal-btn-primary" onClick={onConfirm} data-testid="feature-turn-off">Turn off for everyone</button>
+        <button type="button" className="modal-btn-primary" onClick={onConfirm} data-testid="feature-turn-off">{solo ? 'Turn off' : 'Turn off for everyone'}</button>
       </div>
     </div>
   );
@@ -106,7 +106,7 @@ function FeatureRow({ row, sw, canSwitch, act }) {
         {row.key && !canSwitch && (
           <p className="features-note" data-testid="feature-ask">A superadmin can turn this {row.state === 'on' ? 'off' : 'on'} from this screen.</p>
         )}
-        {confirm && <ConfirmOff text={confirm.text} onCancel={closeConfirm}
+        {confirm && <ConfirmOff text={confirm.text} solo={row.config.authMode === 'single'} onCancel={closeConfirm}
           onConfirm={() => { closeConfirm(); run(confirm.fn); }} />}
         {error && <p className="features-error" role="alert" data-testid="feature-error">{error}</p>}
         {row.restartText && <p className="features-note" data-testid="feature-restart">{row.restartText}</p>}
@@ -203,9 +203,9 @@ export default function FeaturesScreen({ config, canSwitch, onSwitched, onClose 
           {loadError && <p className="features-error" role="alert" data-testid="features-load-error">{loadError}</p>}
           {GROUPS.map((g) => (
             <section key={g.id} className="features-group" data-testid={`features-group-${g.id}`}>
-              <h4>{g.title}</h4>
+              <h4>{groupTitle(g, canSwitch)}</h4>
               {g.id === 'switch' && canSwitch && (
-                <p className="features-group-note">A switch changes the feature for everyone on this server, without a restart. Other open tabs follow within about a minute.</p>
+                <p className="features-group-note">A switch changes the feature{config?.authMode === 'single' ? '' : ' for everyone on this server'}, without a restart. Other open tabs follow within about a minute.</p>
               )}
               <ul className="features-list">
                 {rows.filter((r) => r.group === g.id).map((r) => (

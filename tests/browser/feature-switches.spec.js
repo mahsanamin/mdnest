@@ -91,7 +91,7 @@ test('a superadmin turns the task board on, uses it, and turns it off again', as
   await open(page);
   await flip(page, 'task-board').click();
   const ask = row(page, 'task-board').getByTestId('feature-confirm');
-  await expect(ask).toContainText('Everyone on this server loses the task board');
+  await expect(ask).toContainText(ADMIN === USER ? 'You lose the task board' : 'Everyone on this server loses the task board');
   await expect(ask).toContainText('kept');
   await screen(page).screenshot({ path: testInfo.outputPath('features-confirm.png') });
   // Escape answers the question, not the whole screen, and changes nothing.
@@ -157,6 +157,7 @@ test('a normal user sees no switch and the server refuses them', async ({ page, 
   await signIn(page, USER, PASS);
   await open(page);
   await expect(row(page, 'task-board')).toBeVisible();
+  await expect(screen(page).locator('h4').first()).toHaveText('Features a superadmin can turn on and off'); // T-121
   await expect(page.getByTestId('feature-switch')).toHaveCount(0);
   await expect(page.getByTestId('feature-reset')).toHaveCount(0);
   await expect(row(page, 'task-board').getByTestId('feature-ask')).toContainText('A superadmin can turn this');
