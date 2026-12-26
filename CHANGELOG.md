@@ -16,8 +16,19 @@ All notable changes to mdnest are documented here.
   section opens with a Back button. Escape closes it and the arrow keys move
   through the list. Text you have typed is kept when you switch sections.
   Every setting is still there and works as before.
+- **Chats no longer covers the note** *(Notes First, optional preview)*.
+  Clicking Chats shows the chat list on the left and leaves the note, the task
+  board or Pages in place. The "Recent chats" screen is gone: with nothing open
+  in the main area, Chats shows one line and a "New chat" button.
 
 ### Fixed
+
+- **The chat forgot it was beside the note** *(Notes First, optional
+  preview)*. Choosing "Beside note" or "Expand chat" is now kept in the browser
+  and used every time a chat opens, also after a workspace switch or in a new
+  tab. Each workspace remembers its last chat for the signed-in account, and a
+  workspace switch with a chat open opens that workspace's last chat in the
+  same place.
 
 - **"Manage users & access" opened a blank page** *(needs team setup; v4.8.20
   only)*. In multi-user mode the admin panel could not be opened: the whole

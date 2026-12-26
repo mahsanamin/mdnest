@@ -37,6 +37,8 @@ code it names. Per-file traps are in `docs/codemap.md`.
   and never overflows.
 - **Imperatively drawn surfaces** (mermaid, Excalidraw) must list the theme in
   their effect dependencies (`useTheme()`).
+- **A change to the Notes First chat layout** is checked against "Where a chat
+  sits in Notes First" in `docs/dev/frontend.md` and walked by hand in a browser.
 
 ## Live editing and shared editing
 
