@@ -21,7 +21,9 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.afterEach(async ({ page }) => {
-  if (dir) await api(page, 'DELETE', 'note', dir);
+  if (!dir) return;
+  await page.goto('/'); // leave the note first: an open one can be saved again
+  await api(page, 'DELETE', 'note', dir);
 });
 
 async function openNote(page, name, body) {

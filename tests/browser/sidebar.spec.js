@@ -43,3 +43,29 @@ test('a search that gets no answer says so and can be tried again', async ({ pag
   await page.locator('.search-input').fill(`nothing-${word}`);
   await expect(page.getByText('No matches')).toBeVisible();
 });
+
+test('the menu under your name works with the keyboard', async ({ page }) => {
+  const name = page.locator('.sidebar-footer').getByRole('button', { expanded: false });
+  await name.focus();
+  await page.keyboard.press('Enter');
+  const menu = page.locator('.sidebar-footer').getByRole('menu');
+  await expect(menu.getByRole('menuitem', { name: 'Sign Out' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(name).toBeFocused();
+
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(menu.getByRole('menuitem').first()).toBeFocused();
+  await menu.getByRole('menuitem', { name: 'Settings' }).focus();
+  await page.screenshot({ path: test.info().outputPath('usermenu.png') });
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await name.focus();
+  await page.keyboard.press('Enter');
+  await menu.getByRole('menuitem', { name: 'Sign Out' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('input[name=username]')).toBeVisible();
+});

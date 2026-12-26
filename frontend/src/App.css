@@ -3353,6 +3353,12 @@ pre:hover .code-copy-btn {
 }
 
 .sidebar-user-row {
+  width: 100%;
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -3426,7 +3432,14 @@ pre:hover .code-copy-btn {
   z-index: 100;
 }
 
+.sidebar-user-arrow { margin-left: auto; flex-shrink: 0; color: var(--text-muted); }
+
 .user-menu-item {
+  width: 100%;
+  background: none;
+  border: none;
+  font: inherit;
+  text-align: left;
   padding: 8px 14px;
   cursor: pointer;
   font-size: 0.85rem;
@@ -3437,7 +3450,7 @@ pre:hover .code-copy-btn {
   transition: background 0.1s;
 }
 
-.user-menu-item:hover {
+.user-menu-item:is(:hover, :focus-visible) {
   background: var(--surface-3);
 }
 

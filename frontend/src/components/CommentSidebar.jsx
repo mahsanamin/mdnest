@@ -23,7 +23,7 @@ function CommentSidebar({ comments, ns, currentPath, onRefresh, onClose, userInf
   // to the editor.
   useEscapeToClose(onClose, {
     keep: () => !!newComment.trim() || !!replyingTo || !!editingId
-      || !!document.querySelector('.toolbar-more-menu, .context-menu, .modal-backdrop')
+      || !!document.querySelector('.toolbar-more-menu, .context-menu, .user-menu, .modal-backdrop')
       || !!document.activeElement?.closest('.editor-wrapper'),
   });
 

@@ -3519,6 +3519,7 @@ function App() {
         }
         onShowReleaseNotes={() => setShowReleaseNotes(true)}
         onShowFeatures={() => setShowFeatures(true)}
+        onSettings={() => setShowChangePassword(true)}
         revealNonce={revealNonce}
         revealPath={revealPath}
         // On a phone the stylesheet sizes the drawer; the dragged desktop width
