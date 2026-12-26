@@ -6399,6 +6399,12 @@ pre:hover .code-copy-btn {
   /* Give access: each picker on its own line so it shows what is picked,
      and the button under them, never cut off. */
   .grants-add-row.adm-add-row { flex-wrap: wrap; }
+  /* The other add rows in the panel (Groups: create, members, access) wrap
+     too, so their button stays on screen. */
+  .admin-panel .grants-add-row { flex-wrap: wrap; }
+  .admin-panel .grants-add-row > input,
+  .admin-panel .grants-add-row > select,
+  .admin-panel .grants-add-row > .path-picker { flex: 1 1 100%; width: auto; min-width: 0; }
   .grants-add-row.adm-add-row > * { flex: 1 1 100%; min-width: 0; width: auto; }
   .grants-add-row.adm-add-row select:first-child { flex: 1 1 100%; }
   /* Remove admin / Make admin on its own line, away from the x. */

@@ -103,6 +103,12 @@ test('the admin panel fits a phone', async ({ browser, baseURL, request }) => {
       || remove.x >= x.x + x.width + 16 || x.x >= remove.x + remove.width + 16;
     expect(apart, 'Remove admin is apart from the remove x').toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+
+    // Groups: the create row's button is not cut off either.
+    await page.locator('.admin-tabs button', { hasText: 'Groups' }).click();
+    const create = page.getByRole('button', { name: '+ Create' });
+    await expect(create).toBeVisible();
+    expect(await inView(create), '+ Create in view').toBe(true);
   } finally {
     await context.close();
   }
