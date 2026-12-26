@@ -192,3 +192,29 @@ test('@ offers everyone who can read the chat, not only who wrote (T-081)', asyn
     await c.remove();
   }
 });
+
+test('The draft action beside a message says what it does (T-113)', async ({ page }) => {
+  const { headers } = await signIn(page);
+  const c = await makeChat(page, headers, 'Pencil');
+  try {
+    const q = new URLSearchParams({ ns, path: c.path });
+    expect((await page.request.post('/api/chat/decision?' + q, { headers, data: { action: 'message', text: 'Pizza on Friday?' } })).ok()).toBe(true);
+    for (const [width, height] of [[1440, 900], [390, 844]]) {
+      await page.setViewportSize({ width, height });
+      await page.goto(`/?notesFirst=1&w=${width}#!chats/${ns}/${c.path}`);
+      await expect(page.locator('.chat-room-title h2')).toHaveText(c.title, { timeout: 20_000 });
+      const message = page.locator('.chat-msg').filter({ hasText: 'Pizza on Friday?' }).last();
+      await message.hover();
+      const action = message.getByTestId('nf-edit');
+      await expect(action).toHaveAccessibleName('Make a draft from this');
+      // Words on screen, on a phone too, and no pencil.
+      await expect(action.locator('span')).toBeVisible();
+      await expect(action).toContainText('Make a draft from this');
+      await expect(action.locator('path[d^="m15 5"]')).toHaveCount(0);
+      await action.click();
+      await expect(page.locator('.nf-decision h3')).toHaveText('Chat draft');
+    }
+  } finally {
+    await c.remove();
+  }
+});

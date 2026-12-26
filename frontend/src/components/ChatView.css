@@ -971,9 +971,9 @@
 .nf-room-view .chat-msg-meta .nf-edit { padding-block: 0; }
 .nf-room-view .nf-edit svg { display: none; }
 @media (max-width: 768px), (hover: none) {
-  .nf-room-view .nf-edit span { display: none; }
-  .nf-room-view .nf-edit svg { display: block; }
-  .nf-room-view .chat-msg .nf-edit { color: var(--text-secondary); padding: 9px; margin: -7px 0 -7px auto; }
+  .nf-room-view .nf-edit { display: inline-flex; align-items: center; gap: 4px; }
+  .nf-room-view .nf-edit svg { display: block; width: 14px; height: 14px; }
+  .nf-room-view .chat-msg .nf-edit { color: var(--text-secondary); padding: 6px 4px; margin: -5px 0 -5px auto; }
   .nf-room-view .chat-msg-meta { align-self: stretch; }
 }
 @media (min-width: 769px) and (hover: hover) and (pointer: fine) {

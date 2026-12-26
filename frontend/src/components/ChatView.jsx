@@ -1353,11 +1353,14 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, canSwitch
           const Author = notesFirst && canRecolor(m.author) ? 'button' : 'span';
           const forMe = !own && mentionsName(m.text, effectiveAs);
           const draftAction = decisionRoom && !quote && doc?.canPost && !approvalIdIn(m.text) && (
-            <button className="nf-edit" aria-label={m.meta?.decisionDraft ? 'Revise draft' : 'Edit as draft'} data-testid="nf-edit" onClick={() => edit(m)}>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                <path d="m15 5 4 4M4 20l4-1L21 6l-4-4L4 15z" strokeLinejoin="round" />
-              </svg>
-              <span>{m.meta?.decisionDraft ? 'Revise draft' : 'Edit as draft'}</span>
+            // Says what it does, with a note icon and words on every screen:
+            // a pencil alone read as "edit this message", even someone
+            // else's (T-113). The message itself never changes.
+            <button className="nf-edit" aria-label={m.meta?.decisionDraft ? 'Revise draft' : 'Make a draft from this'}
+              title={m.meta?.decisionDraft ? 'Write a new version of this draft' : 'Start a chat draft from this message. The message stays as it is.'}
+              data-testid="nf-edit" onClick={() => edit(m)}>
+              <NoteIcon />
+              <span>{m.meta?.decisionDraft ? 'Revise draft' : 'Make a draft from this'}</span>
             </button>
           );
           return (
