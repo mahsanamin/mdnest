@@ -131,7 +131,10 @@ export function PeopleTab({ isSuperAdmin, namespaces, isFederated, userProvider,
           {dir.people.length > 6 && (
             <input className="adm-search" placeholder="Find a person or group" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Find a person" />
           )}
-          <button onClick={() => setInviting((v) => !v)} data-testid="adm-invite-toggle">{inviting ? 'Cancel' : '+ Add person'}</button>
+          {/* While the form is open its own buttons (Add person, Cancel)
+              are the only ones, so pressing this spot twice cannot throw
+              the form away. */}
+          {!inviting && <button onClick={() => setInviting(true)} data-testid="adm-invite-toggle">+ Add person</button>}
         </div>
       </div>
       <p className="admin-hint adm-intro">
@@ -147,6 +150,7 @@ export function PeopleTab({ isSuperAdmin, namespaces, isFederated, userProvider,
           isFederated={isFederated}
           grantMaxDepth={grantMaxDepth}
           onDone={async (userId) => { setInviting(false); await reload(); if (userId) setOpen(userId); }}
+          onCancel={() => setInviting(false)}
         />
       )}
       {resetTarget && (
@@ -374,7 +378,7 @@ function AddAccessRow({ namespaces, grantMaxDepth, onAdd, label, lockedNs, subje
 // Add a person. Nothing beyond the account itself is required from a
 // super-admin: groups and namespace access are both optional, so a team run
 // entirely through groups never has to pick a namespace here.
-export function InviteForm({ isSuperAdmin, namespaces, groups, isFederated, grantMaxDepth, onDone }) {
+export function InviteForm({ isSuperAdmin, namespaces, groups, isFederated, grantMaxDepth, onDone, onCancel }) {
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -495,6 +499,7 @@ export function InviteForm({ isSuperAdmin, namespaces, groups, isFederated, gran
       </div>
 
       <div className="adm-invite-actions">
+        {onCancel && <button type="button" className="adm-plain" onClick={onCancel} disabled={busy}>Cancel</button>}
         <button type="submit" disabled={busy}>{busy ? 'Adding…' : 'Add person'}</button>
       </div>
     </form>

@@ -10,7 +10,7 @@ vi.mock('../api.js', async (importOriginal) => {
   const real = await importOriginal();
   return Object.fromEntries(Object.entries(real).map(([k, v]) => [k, typeof v === 'function' ? vi.fn(async () => []) : v]));
 });
-const { ResetPasswordModal } = await import('../components/AdminPeople.jsx');
+const { ResetPasswordModal, InviteForm } = await import('../components/AdminPeople.jsx');
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 let host, root;
@@ -28,5 +28,16 @@ describe('Reset password', () => {
     const buttons = [...form.querySelectorAll('.adm-invite-actions button')];
     expect(buttons.map((b) => [b.textContent, b.className])).toEqual([['Cancel', 'adm-plain'], ['Reset password', '']]);
     expect(host.querySelector('[style]')).toBeNull();
+  });
+});
+
+describe('Add person', () => {
+  it('has one main Add person button with a plain Cancel beside it', async () => {
+    const onCancel = vi.fn();
+    await act(async () => { root.render(<InviteForm isSuperAdmin namespaces={[]} groups={[]} onDone={() => {}} onCancel={onCancel} />); });
+    const buttons = [...host.querySelectorAll('.adm-invite-actions button')];
+    expect(buttons.map((b) => [b.textContent, b.className])).toEqual([['Cancel', 'adm-plain'], ['Add person', '']]);
+    await act(async () => { buttons[0].click(); });
+    expect(onCancel).toHaveBeenCalledTimes(1);
   });
 });
