@@ -891,12 +891,31 @@ When a namespace mirrors to its own repository (Admin → Namespaces → Git bac
 | `SSO_CLIENT_SECRET` | `mdnest.conf` | If the IdP-issued secret leaks. Generate a new one in the IdP's admin console, swap in `mdnest.conf`, `./mdnest-server reload`. |
 | Git deploy keys | `git-sync/keys/` | If a key leaks; rotation also requires updating the key in the git provider. |
 
+### Feature switches
+
+A superadmin can turn seven optional features on and off from the Features
+screen (see [setup.md](setup.md#settings-you-can-also-change-from-the-web-app)).
+
+- The check is in the handler of `/api/admin/features`, not only in the screen.
+  A workspace admin or a collaborator gets 403, and so does their API token. A
+  superadmin's API token can switch, like the rest of the admin API.
+- A feature that is off is off on the server: its routes answer 404 before
+  sign-in is even looked at, open chat streams end, and an agent cannot post
+  into a chat.
+- Each change is logged with the feature, the new value and who made it.
+- Agent approvals is one of the seven, so read
+  [its added risk](#agent-approvals-experimental-off-by-default) before turning
+  it on. Each machine still has to opt in with its own policy file.
+- Named agents, live collaboration, HTML pages and the MCP server have no
+  switch. They stay in the config file.
+
 ### What gets logged
 
 The backend logs to stdout (captured by Docker):
 
 - Every login (`local login: ahsan (id=2)`, `sso login: chooza (id=4)`).
 - Every admin action (invite, role change, grant create/delete, namespace_admin promote/demote, 2FA reset, git sync).
+- Every feature switch change (`feature switch: taskBoard set to true by "sam"`).
 - Every `INSECURE_DEV_LOGIN` token mint (with the email).
 - Migrations on startup.
 - Failed login attempts (no rate limit; rely on the network boundary).

@@ -88,6 +88,7 @@ import { titleWithCount } from './approvals.js';
 import CollabClient from './collab.js';
 import { normalizeBoard } from './stickies.js';
 import { isMarpDoc, effectiveEditorMode } from './marp.js';
+import { nextConfig, withSwitches } from './featureFlags.js';
 import { isTaskListPath, isTaskOnlyDoc, taskListName } from './taskList.js';
 import { isExcalidrawDoc } from './excalidraw.js';
 import { isSharedEligible } from './sharedEligible.js';
@@ -567,8 +568,9 @@ function App() {
   // see new/resolved comments without a manual refresh), so gate on liveCollab
   // — which itself is only true when multi mode is on.
   const commentsEnabled = !!appConfig?.liveCollab;
-  // ENABLE_TASK_BOARD on the backend. When off, /api/tasks and /api/board are
-  // not registered at all, so the button must not be offered.
+  // The task board. When off, /api/tasks and /api/board answer 404, so the
+  // button must not be offered. A superadmin can switch it, and the features
+  // below, while this tab is open.
   const taskBoardEnabled = !!appConfig?.taskBoard;
   const chatEnabled = !!appConfig?.chat;
   const preferenceKey = chatEnabled && appConfig?.notesFirst && (!isMulti || userInfo?.username)
@@ -1085,13 +1087,10 @@ function App() {
   }, [appConfig?.serverAlias, approvals.length, notices.length]);
 
   // Version check: poll /api/config every 60s, compare server version vs build version.
-  // Same poll keeps `appConfig.latestRelease` fresh — without this update,
-  // long-running tabs would never see the "new GitHub release available"
-  // banner (the backend's poller refreshes its cache every hour, but the
-  // frontend only ever fetched appConfig once on mount). To avoid useless
-  // re-renders we only call setAppConfig when latestRelease.version
-  // actually changed; the other fields (authMode, liveCollab, …) are
-  // immutable at runtime.
+  // The same poll is how an open tab learns about a newer GitHub release and
+  // about a feature a superadmin switched (Features screen): nextConfig keeps
+  // the old object unless one of those changed, so an ordinary poll renders
+  // nothing. The rest of the config cannot change while the server runs.
   useEffect(() => {
     const buildVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : null;
     if (!buildVersion) return;
@@ -1101,16 +1100,29 @@ function App() {
         if (cfg.version && cfg.version !== buildVersion) {
           setUpdateAvailable({ current: buildVersion, latest: cfg.version });
         }
-        setAppConfig((prev) => {
-          if (prev?.latestRelease?.version === cfg?.latestRelease?.version) return prev;
-          return cfg;
-        });
+        setAppConfig((prev) => nextConfig(prev, cfg));
       } catch {}
     };
     const interval = setInterval(check, 60000);
     // Also check once after 5s (catches updates during active sessions)
     const initial = setTimeout(check, 5000);
     return () => { clearInterval(interval); clearTimeout(initial); };
+  }, []);
+
+  // A feature turned off while its view is open: go back to the note.
+  useEffect(() => {
+    if (!appConfig) return;
+    if (!taskBoardEnabled) setShowTaskBoard(false);
+    if (!chatEnabled) setChatsOpen(false);
+  }, [appConfig, taskBoardEnabled, chatEnabled]);
+
+  // After a switch is flipped here: use the answer at once, then ask for the
+  // config again for what comes with a feature (the drawing libraries).
+  const applySwitches = useCallback((features) => {
+    setAppConfig((prev) => withSwitches(prev, features));
+    fetchConfig().then((cfg) => {
+      if (cfg?.version) setAppConfig(withSwitches(cfg, features));
+    }).catch(() => {});
   }, []);
 
   // Handle a file-changed broadcast. Extracted from the collab switch so the
@@ -4098,7 +4110,7 @@ function App() {
       {showFeatures && (
         <ChunkErrorBoundary label="the Features screen" onDismiss={() => setShowFeatures(false)}>
           <Suspense fallback={null}>
-            <FeaturesScreen config={appConfig} onClose={() => setShowFeatures(false)} />
+            <FeaturesScreen config={appConfig} canSwitch={isSuperAdmin} onSwitched={applySwitches} onClose={() => setShowFeatures(false)} />
           </Suspense>
         </ChunkErrorBoundary>
       )}
