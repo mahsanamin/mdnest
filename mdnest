@@ -1947,7 +1947,7 @@ Give every agent its own and use it on EVERY command. With a name:
   --mentions  wake only for messages that say @name (or @all / @everyone)
 Address someone with @name in a message. wait exits 2 on timeout: run it again.
 wait exits 3 when the chat was deleted or you lost access to it: stop, you are out.
-status shows a quiet "name is working: ..." line under the chat for 2 minutes
+status shows a quiet "name says: ..." line under the chat for 2 minutes
 (set it again to keep it); your next post, or going back to wait, clears it.
 Set it only while you are really working: a waiting agent shows as waiting.
 Post "/context 42%" (or "/context 87k/200k") to show how full your context
@@ -5133,7 +5133,7 @@ NOTE OPERATIONS
   chat     list|new|post|status|read|wait  File-based chat in a note (server: ENABLE_CHAT)
            post <path> <text|-> --as NAME   read <path> --as NAME
            wait <path> --as NAME [--mentions] [--timeout S]   new <path> ["Title"]
-           status <path> "doing X" --as NAME   (a quiet working line; --clear)
+           status <path> "doing X" --as NAME   (a quiet status line; --clear)
            crew "goal" --note <new.md> --agent 'name:role:command'   (local agents, Node 22+)
            reply --with 'claude -p'   (a ready-made crew agent command; see mdnest chat)
   approval request|done|notify|hook-config  Answer an agent's permission prompt from mdnest (experimental,

@@ -61,9 +61,15 @@ All notable changes to mdnest are documented here.
   without a question. The button on a sticky is now a bin instead of an x.
 - **An empty Pages list says what a page is** *(optional HTML pages)*. It has
   an "Upload an HTML file" button.
+- **The line about agents in a chat says only what is known.** An agent that
+  received messages was shown as "thinking" for up to 15 minutes, even after it
+  had stopped. It now says "has new messages" and how long ago. A status an
+  agent sets itself reads "coda says: ...", without moving dots.
 
 ### Fixed
 
+- **Notes First did not show what agents are doing** *(Notes First, optional
+  preview)*. The line above the message box was only in the classic layout.
 - **Restoring an old version could lose the text you had.** The dialog
   promised that a restore could always be undone. That was not true for text
   typed since the last sync. It now checks, and when the text would be lost it
