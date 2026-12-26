@@ -1,9 +1,32 @@
-import { markExpired } from './signInEnd.js';
+import { accountOf, markExpired } from './signInEnd.js';
 
 const BASE = '/api';
 
+const storedToken = () => localStorage.getItem('mdnest_token');
+
+// The sign-in is kept per browser, not per tab. So when another tab signs in
+// as somebody else, this page still shows the first person's notes, and what
+// it sends would go out as the second person. App names the page's account
+// once (bindAccount). From the moment the stored sign-in is another account's,
+// this page sends nothing more, until it is loaded again.
+let pageAccount = null;
+let otherAccount = false;
+let onOther = null;
+export function bindAccount(account) { pageAccount = account; }
+export function onAccountChanged(fn) { onOther = fn; }
+export function accountChanged() {
+  if (otherAccount || pageAccount === null) return otherAccount;
+  const now = accountOf(storedToken());
+  if (now === null || now === pageAccount) return false;
+  otherAccount = true;
+  // Later, not now: getToken() is also called while React renders.
+  queueMicrotask(() => { if (onOther) onOther(); });
+  return true;
+}
+
+// The sign-in to send, or null when there is none of this page's account.
 function getToken() {
-  return localStorage.getItem('mdnest_token');
+  return accountChanged() ? null : storedToken();
 }
 
 function setToken(token) {
@@ -21,7 +44,8 @@ let ended = false;
 let beforeEnd = null;
 export function onSignInEnd(fn) { beforeEnd = fn; }
 export function signInEnded(why = '') {
-  if (ended) return;
+  // The refused one was this page's; the stored one is somebody else's.
+  if (ended || accountChanged()) return;
   ended = true;
   // A wrong password or code (changing the password, two-factor settings)
   // also answers 401. That is not an expired sign-in, so it is not called one.
@@ -44,6 +68,11 @@ class PermissionError extends Error {
 
 export async function request(path, options = {}) {
   const token = getToken();
+  if (accountChanged()) {
+    const err = new Error('Another account is signed in now');
+    err.status = 401;
+    throw err;
+  }
   const headers = { ...options.headers };
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
@@ -145,7 +174,7 @@ export async function forcedPasswordChange(tempToken, newPassword, rememberMe) {
 }
 
 export function logout() {
-  clearToken();
+  if (!accountChanged()) clearToken(); // never sign somebody else out
   window.location.reload();
 }
 
@@ -391,6 +420,7 @@ export async function saveNote(ns, path, content, ifMatch, opts = {}) {
 export function saveNoteOnLeave(ns, path, content, ifMatch) {
   const headers = {};
   const token = getToken();
+  if (accountChanged()) return;
   if (token) headers['Authorization'] = `Bearer ${token}`;
   if (ifMatch) headers['If-Match'] = ifMatch;
   const keepalive = new Blob([content]).size < 60 * 1024;

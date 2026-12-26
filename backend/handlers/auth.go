@@ -36,6 +36,7 @@ type AuthHandler struct {
 
 	// Shared
 	secret []byte
+	tries  *passwordTries // wrong tries of the current password
 
 	// Multi mode fields (nil in single mode)
 	userStore  store.UserStore
@@ -109,6 +110,7 @@ func NewAuthHandler(username, password, jwtSecret, secretsDir string) *AuthHandl
 		defaultPassword: password,
 		secret:          []byte(jwtSecret),
 		secretsPath:     filepath.Join(secretsDir, "auth.json"),
+		tries:           currentPasswordTries,
 	}
 
 	// Ensure secrets directory exists
@@ -127,6 +129,7 @@ func NewMultiAuthHandler(jwtSecret string, userStore store.UserStore, totpStore 
 		userStore:  userStore,
 		totpStore:  totpStore,
 		require2FA: require2FA,
+		tries:      currentPasswordTries,
 	}
 }
 
@@ -572,14 +575,22 @@ func passwordTooShort(w http.ResponseWriter, pw string) bool {
 	return true
 }
 
+// singleAccount stands for the one account of single mode, whatever it is
+// called: its name can be changed on the same form.
+const singleAccount = "single"
+
 func (h *AuthHandler) changePasswordSingle(w http.ResponseWriter, req changePasswordRequest) {
 	// Verify current password. 403, not 401: the session is fine, and the app
 	// signs the person out on every 401.
 	currentUser := h.currentUsername()
+	if !h.tries.start(w, singleAccount) {
+		return
+	}
 	if !h.checkCredentials(currentUser, req.CurrentPassword) {
 		http.Error(w, `{"error":"current password is incorrect"}`, http.StatusForbidden)
 		return
 	}
+	h.tries.right(singleAccount)
 
 	// Hash new password
 	hash, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
@@ -623,10 +634,14 @@ func (h *AuthHandler) changePasswordMulti(w http.ResponseWriter, r *http.Request
 		http.Error(w, `{"error":"user not found"}`, http.StatusInternalServerError)
 		return
 	}
+	if !h.tries.start(w, strconv.Itoa(uc.ID)) {
+		return
+	}
 	if !store.CheckPassword(user, req.CurrentPassword) {
 		http.Error(w, `{"error":"current password is incorrect"}`, http.StatusForbidden)
 		return
 	}
+	h.tries.right(strconv.Itoa(uc.ID))
 
 	// Update password in DB
 	if err := h.userStore.UpdatePassword(uc.ID, req.NewPassword); err != nil {

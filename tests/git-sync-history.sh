@@ -53,6 +53,23 @@ for script in git-sync/sync.sh deploy/helm/mdnest/files/sync.sh; do
   else
     bad "$script keeps the text that was restored over while the push fails" "history holds: $(printf '%s' "$versions" | tr '\n' ',')"
   fi
+
+  # A git killed in the middle leaves index.lock behind: every later "git add"
+  # fails, and the app must hear it. One whole round, with no SSH key.
+  status="$(
+    export GIT_CONFIG_GLOBAL="$work/gitconfig" GIT_CONFIG_SYSTEM=/dev/null
+    sed '/^while true; do/,$d' "$REPO_ROOT/$script" > "$work/round.sh"
+    # shellcheck disable=SC1091
+    . "$work/round.sh" >/dev/null
+    cd "$work/ns" || exit 1
+    printf 'version three\n' > Trip.md; touch .git/index.lock
+    (sync_repo "$work/ns") >/dev/null 2>&1
+    cat .mdnest-sync-status.json
+  )"
+  case "$status" in
+    *'"state":"error"'*'commit failed: fatal: Unable to create'*) ok "$script tells the app when it cannot add the notes" ;;
+    *) bad "$script tells the app when it cannot add the notes" "$status" ;;
+  esac
 done
 
 echo "=== $PASS passed, $FAIL failed ==="
