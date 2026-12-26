@@ -2113,7 +2113,7 @@ stored separately — they are GFM checkboxes inside notes — so these endpoint
 read and rewrite the underlying markdown. The on‑disk format is specified in the
 [Task Model](tasks.md).
 
-All routes require read access to the namespace (write for mutations). Mutations
+All routes require read access to the note they name (write for mutations). Mutations
 are optimistically concurrent: send the `line`/`raw` you last saw and the server
 replies `409 Conflict` if that source line has changed.
 
@@ -2127,6 +2127,10 @@ Aggregate the tasks of a namespace (or of a single note).
 |-----------|-------------|
 | `ns`   | Namespace name (required) |
 | `path` | Optional. Restrict aggregation to this one note ("this note" view). |
+
+Without `path`, any grant in the namespace is enough, and only the tasks of
+notes the caller may read are returned. The board's `defaultNote` is left out
+for a caller who may not read that note.
 
 **Response:** `{ "board": <BoardConfig>, "tasks": [<Task>, ...] }`, where a
 `Task` carries `id, path, line, raw, text, checked, column` and, when present,

@@ -350,14 +350,6 @@ func TestPrivateChat_NonMemberIsRefusedEverywhere(t *testing.T) {
 			{"/api/tasks/all", ""},
 		} {
 			code, body := cs.get(tok, c.path)
-			if name == "folder grant" && c.path == "/api/tasks?ns=alpha" {
-				// The whole-namespace board needs read on the root, which a
-				// folder grant does not have; refused before chats matter.
-				if code != http.StatusForbidden {
-					t.Errorf("%s %s: %d", name, c.path, code)
-				}
-				continue
-			}
 			if code != http.StatusOK || strings.Contains(body, "secret.md") || strings.Contains(body, "SECRET") {
 				t.Errorf("%s %s leaked the private chat: %d %s", name, c.path, code, body)
 			}

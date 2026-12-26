@@ -2,8 +2,7 @@ import { memo, useState } from 'react';
 import { useDraggable } from '@dnd-kit/core';
 import { cardKey } from './cardKey';
 import { formatCreated } from '../milestones';
-
-const today = () => new Date().toISOString().slice(0, 10);
+import { isOverdue } from '../taskFilters';
 
 // Relation types and their card icons. Values are lists of referenced task
 // refs (stable, comma-free ids); each is resolved back to the live task so the
@@ -24,7 +23,7 @@ function TaskCard({ task, canWrite, onOpen, onToggleStep, onEdit, resolve, miles
   const steps = task.steps || [];
   const done = steps.filter((s) => s.checked).length;
   const hasDetail = steps.length > 0 || !!task.notes;
-  const overdue = task.due && !task.checked && task.due < today();
+  const overdue = isOverdue(task);
   const noSwallow = (e) => e.stopPropagation();
 
   // Relations (depends-on / blocked-by / related-to) and derived blocked state:

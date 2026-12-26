@@ -1,0 +1,133 @@
+// @vitest-environment jsdom
+// The task board for somebody who has never seen it (T-090, T-093 to T-096).
+import { beforeEach, afterEach, describe, it, expect, vi } from 'vitest';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+
+const api = vi.hoisted(() => ({ getTasks: vi.fn(), createTask: vi.fn() }));
+vi.mock('../api', () => ({
+  getTasks: api.getTasks, createTask: api.createTask, getAllTasks: vi.fn(), patchTask: vi.fn(),
+  saveBoard: vi.fn(), deleteTask: vi.fn(), getNamespaceUsers: vi.fn(async () => []),
+}));
+const { default: TaskBoard } = await import('../components/TaskBoard.jsx');
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const columns = [{ id: 'todo', title: 'To Do' }, { id: 'doing', title: 'Doing' }, { id: 'done', title: 'Done', done: true }];
+let host, root;
+beforeEach(() => {
+  host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host);
+  localStorage.clear();
+  api.getTasks.mockReset().mockResolvedValue({ board: { columns }, tasks: [] });
+  api.createTask.mockReset().mockImplementation(async (ns, body) => ({ path: body.note, text: body.title }));
+});
+afterEach(() => { act(() => root.unmount()); host.remove(); });
+
+const show = (props = {}) => act(async () => {
+  root.render(<TaskBoard ns="alpha" canWrite currentPath={null} currentUser="mia" onOpenNote={() => {}} {...props} />);
+});
+const button = (text) => [...host.querySelectorAll('button')].find((b) => b.textContent.trim() === text);
+const click = (el) => act(async () => { el.click(); });
+const type = (el, value) => act(async () => {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, value);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+});
+const field = (label) => [...host.querySelectorAll('.tb-editor label')].find((l) => l.textContent.startsWith(label))?.querySelector('input, select, textarea');
+
+describe('a new task (T-090)', () => {
+  const create = async (props, before) => {
+    await show(props);
+    await click(button('+ New task'));
+    if (before) await before();
+    await type(field('Title'), 'Buy paper');
+    await click(button('Create'));
+  };
+  it('needs only a title: the note is filled in, and the board says where the task went', async () => {
+    const onOpenNote = vi.fn();
+    await create({ onOpenNote }, () => { expect(field('Note').value).toBe('tasks.md'); });
+    expect(api.createTask).toHaveBeenCalledWith('alpha', expect.objectContaining({ title: 'Buy paper', note: 'tasks.md' }));
+    expect(host.querySelector('.tb-editor')).toBeNull();
+    expect(host.querySelector('[role=status]').textContent).toBe('Task saved in tasks.md');
+    await click(button('tasks.md'));
+    expect(onOpenNote).toHaveBeenCalledWith('tasks.md');
+  });
+  it('goes to the default note of the board, also when the field is emptied', async () => {
+    api.getTasks.mockResolvedValue({ board: { columns, defaultNote: 'Plans/todo.md' }, tasks: [] });
+    await create({}, () => type(field('Note'), ''));
+    expect(api.createTask).toHaveBeenCalledWith('alpha', expect.objectContaining({ note: 'Plans/todo.md' }));
+  });
+});
+
+describe('the task form (T-093)', () => {
+  const tasks = [
+    { path: 'a.md', line: 3, raw: '- [ ] Plain', text: 'Plain', column: 'todo', steps: [], tags: [], due: '2020-01-02', assignee: 'noah' },
+    { path: 'a.md', line: 5, raw: '- [ ] Rich', text: 'Rich', column: 'todo', steps: [], tags: ['ui'], priority: 'high' },
+  ];
+  const edit = async (name) => {
+    api.getTasks.mockResolvedValue({ board: { columns }, tasks });
+    await show();
+    await click([...host.querySelectorAll('.tb-card')].find((c) => c.textContent.includes(name)).querySelector('.tb-expand'));
+  };
+  const folded = (label) => !!field(label).closest('details:not([open])');
+  it('starts with title, note, column, due and assignee; the rest is under More', async () => {
+    await show();
+    await click(button('+ New task'));
+    for (const label of ['Title', 'Note', 'Column', 'Due', 'Assignee']) expect(field(label).closest('details'), label).toBeNull();
+    for (const label of ['Priority', 'Workload', 'Tags']) expect(folded(label), label).toBe(true);
+    expect(host.querySelector('.tb-editor').textContent).not.toContain('Expanded by default');
+  });
+  it('opens More for a task that uses something in it, and not for another', async () => {
+    await edit('Rich');
+    expect(folded('Priority')).toBe(false);
+    await click(button('Cancel'));
+    await edit('Plain');
+    expect(folded('Priority')).toBe(true);
+  });
+});
+
+describe('Board settings (T-094)', () => {
+  it('opens from a button of the same name, and its boxes have names', async () => {
+    await show();
+    await click(button('Board settings'));
+    const dialog = host.querySelector('[role=dialog][aria-label="Board settings"]');
+    expect([...dialog.querySelectorAll('.tb-col-head span')].map((e) => e.textContent)).toEqual(['Name', 'Status word']);
+    expect(dialog.querySelector('[aria-label="Name of column 2"]').value).toBe('Doing');
+    expect(dialog.querySelector('[aria-label="Status word of column 2"]')).not.toBeNull();
+    // No words run together around the bold and code parts.
+    expect(dialog.querySelector('.tb-modal-hint').textContent).toMatch(/status word is written in the task's status: line in its note\. Tick Done on the column/);
+  });
+});
+
+describe('the List view (T-095)', () => {
+  it('shows due date, person and column, and marks what is overdue', async () => {
+    localStorage.setItem('mdnest_taskboard_mode', 'list');
+    api.getTasks.mockResolvedValue({ board: { columns }, tasks: [
+      { path: 'a.md', line: 3, raw: '- [ ] Late', text: 'Late', column: 'doing', due: '2020-01-02', assignee: 'noah' },
+      { path: 'a.md', line: 9, raw: '- [ ] Later', text: 'Later on', column: 'todo', due: '2999-01-02' },
+    ] });
+    await show();
+    const [late, later] = host.querySelectorAll('.tb-list-items li');
+    expect(late.querySelector('.tb-due.overdue').textContent).toBe('📅 2020-01-02 overdue');
+    expect([...late.querySelectorAll('.tb-chip')].map((e) => e.textContent)).toEqual(['👤 noah', 'Doing']);
+    expect(later.querySelector('.tb-due.overdue')).toBeNull();
+    expect(later.textContent).toContain('2999-01-02');
+    expect(late.querySelector('[aria-label="Edit task"]')).not.toBeNull();
+  });
+});
+
+describe('an empty board (T-096)', () => {
+  const empty = () => host.querySelector('.tb-empty').textContent.trim();
+  it('says in plain words how to add the first task', async () => {
+    await show();
+    expect(empty()).toBe('No tasks yet. Press + New task, or type - [ ] in a note.');
+  });
+  it('does not point a person who can only read at a button they do not have', async () => {
+    await show({ canWrite: false });
+    expect(empty()).toBe('No tasks yet.');
+  });
+  it('that failed to load says so, and not that there are no tasks (T-089)', async () => {
+    api.getTasks.mockRejectedValue(new Error('access denied'));
+    await show();
+    expect(host.querySelector('.tb-error').textContent).toBe('access denied');
+    expect(host.querySelector('.tb-empty')).toBeNull();
+  });
+});

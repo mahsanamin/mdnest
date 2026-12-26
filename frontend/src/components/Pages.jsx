@@ -46,6 +46,23 @@ const LOCATE_ICON = (
 const STORAGE_NOTE = 'Pages are for casual sharing. Their HTML, scripts and images are kept apart from your notes, so git sync does not save them and they do not move with your notes to another server. Keep your own copy of any page you need.';
 const GIT_STORAGE_NOTE = 'New pages are saved with your notes in git. Older pages stay in their separate pages folder until you publish them again.';
 
+// What an empty Pages list says: what a page is and, for people who may add
+// one here, how. onUpload(file) publishes it; without it there is no button.
+function NoPages({ onUpload }) {
+  const picker = useRef(null);
+  return (
+    <div className="pages-view-empty" data-testid="pages-empty">
+      <p>No pages yet. A page is an HTML file, such as a report or a small website, that people open here next to the notes.</p>
+      {onUpload && <>
+        <button type="button" className="modal-btn-primary" onClick={() => picker.current?.click()}>Upload an HTML file</button>
+        <input ref={picker} type="file" accept=".html,.htm,text/html" aria-label="HTML file" hidden
+          onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) onUpload(file); }} />
+        <p>You can also drop one on a folder in the file list.</p>
+      </>}
+    </div>
+  );
+}
+
 // Kept in the pages chunk so an install with pages off loads none of this.
 export function PagesSettings({ ns, inGit, canManage, onRestored }) {
   const picker = useRef(null);
@@ -108,7 +125,7 @@ export function PagesSettings({ ns, inGit, canManage, onRestored }) {
 // namespace the user can read. No live previews on purpose: opening this
 // view never runs a page's scripts. Writers of the namespace root also get an
 // Unlinked tab, for pages whose handle was removed outside mdnest.
-export function PagesView({ ns, inGit = false, refreshKey, onOpen, onReveal, initialTab = 'pages', onClose, backLabel }) {
+export function PagesView({ ns, inGit = false, refreshKey, onOpen, onReveal, onUpload, initialTab = 'pages', onClose, backLabel }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
@@ -179,7 +196,7 @@ export function PagesView({ ns, inGit = false, refreshKey, onOpen, onReveal, ini
       {error && <div className="pages-view-empty">{error}</div>}
       {data === null && <div className="pages-view-empty">Loading...</div>}
       {!showUnlinked && data && !error && pages.length === 0 && (
-        <div className="pages-view-empty">{query ? 'No pages match.' : 'No pages yet. Drop an .html file on a folder, or use mdnest page publish.'}</div>
+        query ? <div className="pages-view-empty">No pages match.</div> : <NoPages onUpload={onUpload} />
       )}
       {!showUnlinked && (
         <div className="pages-grid">
@@ -225,7 +242,7 @@ export function PagesView({ ns, inGit = false, refreshKey, onOpen, onReveal, ini
 // notes. Clicking a row opens the HTML page in the main area and leaves the
 // panel open, so pages can be flipped through quickly. No delete here; the
 // unlinked pages are only a link into the full view (root writers only).
-export function PagesPanel({ ns, inGit = false, currentPath, refreshKey, onOpen, onReveal, onFullView }) {
+export function PagesPanel({ ns, inGit = false, currentPath, refreshKey, onOpen, onReveal, onUpload, onFullView }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
@@ -253,7 +270,9 @@ export function PagesPanel({ ns, inGit = false, currentPath, refreshKey, onOpen,
       <div className="pages-panel-list">
         {data === null && <div className="pages-view-empty">Loading...</div>}
         {error && <div className="pages-view-empty">{error}</div>}
-        {data && !error && pages.length === 0 && <div className="pages-view-empty">{query ? 'No pages match.' : 'No pages yet.'}</div>}
+        {data && !error && pages.length === 0 && (
+          query ? <div className="pages-view-empty">No pages match.</div> : <NoPages onUpload={onUpload} />
+        )}
         {pages.map((p) => (
           <div key={p.path} className={`pages-panel-row${p.path === currentPath ? ' active' : ''}`} data-testid={`pages-panel-row-${p.path}`}>
             <button type="button" className="pages-panel-open" onClick={() => onOpen(p.path)} title={`${p.title || handleName(p.path)}\n${p.path}`}>
