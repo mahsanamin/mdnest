@@ -1,5 +1,8 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import AgentDenIcon from './AgentDenIcon.jsx';
+import ChatsIcon from './ChatsIcon.jsx';
+import NoteBar from './NoteBar.jsx';
+import { useDismiss } from '../useDismiss.js';
 
 // The three panel buttons' icons, 16px, in the toolbar's stroke style. Chats
 // keeps its two round bubbles and Stickies its yellow note (theme tokens), so
@@ -12,13 +15,7 @@ const PANEL_ICONS = {
       <line x1="8" y1="18" x2="20" y2="18"/>
     </svg>
   ),
-  chats: (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <defs><mask id="panel-chats-dots"><rect width="24" height="24" fill="#fff"/><circle cx="6.3" cy="14" r="1.2" fill="#000"/><circle cx="9.6" cy="14" r="1.2" fill="#000"/><circle cx="12.9" cy="14" r="1.2" fill="#000"/></mask></defs>
-      <path d="M9.2 5.6A7 7 0 0 1 21.3 12.9l.9 3.6-3.6-.9a7 7 0 0 1-1.8.9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-      <path d="M9.6 7.4a6.6 6.6 0 1 1-3.4 12.3L2.3 20.8l1.1-3.7A6.6 6.6 0 0 1 9.6 7.4z" fill="currentColor" mask="url(#panel-chats-dots)"/>
-    </svg>
-  ),
+  chats: <ChatsIcon />,
   pages: (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <rect x="2.5" y="4" width="19" height="16" rx="2"/>
@@ -51,7 +48,18 @@ export function ThemeSwitch({ theme, onToggle }) {
   </button>;
 }
 
-function Toolbar({ notesFirst, backToRoom, currentPath, onToggleSidebar, onRevealInTree, onChangePassword, onManageUsers, onRename, onDelete, viewMode, onViewModeChange, editorMode, onEditorModeChange, onRefresh, wsStatus, commentCount, onToggleComments, onSetBoardActive, boardActive, onSetChatsActive, chatsActive, chatsBackLabel, marpLocked, liveLockReason, basicLockReason, mobileView, onMobileViewChange, drawingDoc, drawingSource, onDrawingSourceChange, theme, onToggleTheme, presence, approvalCount = 0, onShowApprovals, pageActive = false, pagesActive = false, panelButtons, onOpenAgents, agentsNamespace }) {
+// One quiet dot (v4.8.13): 'connected' is Live; 'down' (the socket has been
+// down for a couple of seconds) is Not live. Nothing else is said, because
+// nothing waits for the connection: changes save either way.
+function liveStatus(wsStatus) {
+  const statusLabel = wsStatus === 'connected' ? 'Live' : 'Not live';
+  const statusTitle = wsStatus === 'connected'
+    ? 'Live: others in this note see your changes as you type.'
+    : "Not live. Changes save normally; others won't see your typing until it reconnects.";
+  return { statusLabel, statusTitle };
+}
+
+function ClassicToolbar({ onShowFeatures, currentPath, onToggleSidebar, onRevealInTree, onChangePassword, onManageUsers, onRename, onDelete, viewMode, onViewModeChange, editorMode, onEditorModeChange, onRefresh, wsStatus, commentCount, onToggleComments, onSetBoardActive, boardActive, onSetChatsActive, chatsActive, chatsBackLabel, marpLocked, liveLockReason, basicLockReason, mobileView, onMobileViewChange, drawingDoc, drawingSource, onDrawingSourceChange, theme, onToggleTheme, presence, approvalCount = 0, onShowApprovals, pageActive = false, pagesActive = false, panelButtons, onOpenAgents, agentsNamespace, saveStatus }) {
   const [refreshing, setRefreshing] = useState(false);
   // Phone overflow menu. On a phone the bar keeps only what is used per note
   // (sidebar, filename, comments, the mode switch); every other control lives
@@ -63,22 +71,9 @@ function Toolbar({ notesFirst, backToRoom, currentPath, onToggleSidebar, onRevea
   // Agent Den renders only with Agents on and a workspace selected (App).
   const showAgentDen = !!onOpenAgents && !!agentsNamespace;
   const agentDenTitle = showAgentDen ? `Agents in ${agentsNamespace}` : '';
-  useEffect(() => {
-    if (!moreOpen) return undefined;
-    const onDown = (e) => { if (moreRef.current && !moreRef.current.contains(e.target)) setMoreOpen(false); };
-    const onKey = (e) => { if (e.key === 'Escape') setMoreOpen(false); };
-    document.addEventListener('pointerdown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey); };
-  }, [moreOpen]);
+  useDismiss(moreOpen, moreRef, () => setMoreOpen(false));
   const runMore = (fn) => () => { setMoreOpen(false); fn?.(); };
-  // One quiet dot (v4.8.13): 'connected' is Live; 'down' (the socket has been
-  // down for a couple of seconds) is Not live. Nothing else is said, because
-  // nothing waits for the connection: changes save either way.
-  const statusLabel = wsStatus === 'connected' ? 'Live' : 'Not live';
-  const statusTitle = wsStatus === 'connected'
-    ? 'Live: others in this note see your changes as you type.'
-    : "Not live. Changes save normally; others won't see your typing until it reconnects.";
+  const { statusLabel, statusTitle } = liveStatus(wsStatus);
   const handleRefresh = useCallback(() => {
     if (refreshing || !onRefresh) return;
     setRefreshing(true);
@@ -103,7 +98,7 @@ function Toolbar({ notesFirst, backToRoom, currentPath, onToggleSidebar, onRevea
   const mobilePreview = !!onMobileViewChange && mobileView === 'preview';
 
   return (
-    <div className={`toolbar${notesFirst ? ' toolbar--nf' : ''}${boardActive || chatsActive || pageActive || pagesActive ? ' toolbar--view' : ''}${chatsActive ? ' toolbar--chats' : ''}`}>
+    <div className={`toolbar${boardActive || chatsActive || pageActive || pagesActive ? ' toolbar--view' : ''}${chatsActive ? ' toolbar--chats' : ''}`}>
       {/* Groups, not a flat row. Every control used to sit the same 0.5rem
           from its neighbour, so "Rename / Delete" read as no more related to
           each other than to the file path beside them, and the trailing icons
@@ -167,14 +162,14 @@ function Toolbar({ notesFirst, backToRoom, currentPath, onToggleSidebar, onRevea
           className="approvals-badge"
           data-testid="approvals-badge"
           onClick={onShowApprovals}
-          title={`${approvalCount} agent request${approvalCount === 1 ? '' : 's'} waiting for you`}
+          title={`${approvalCount} agent request${approvalCount === 1 ? '' : 's'} waiting for your approval`}
         >
-          {approvalCount} waiting
+          {approvalCount} approval{approvalCount === 1 ? '' : 's'}
         </button>
       )}
       </div>
 
-      {showEditorToggle && (!notesFirst || drawingDoc) && (
+      {showEditorToggle && (
         <div className="editor-mode-toggle">
           {/* A drawing is still a markdown file, so the toggle offers its two
               real views: the canvas, or the source behind it. Live is not one
@@ -283,24 +278,7 @@ function Toolbar({ notesFirst, backToRoom, currentPath, onToggleSidebar, onRevea
           never get trapped in a mode that crashed on the previous file. The
           buttons just mutate the persisted preference; they take effect
           when the next file is opened. */}
-      {notesFirst && !drawingDoc && !boardActive && !chatsActive && onEditorModeChange && (
-        <div className="editor-mode-toggle nf-modes" role="group" aria-label="Note mode" data-testid="nf-mode">
-          {['live', 'basic', 'preview'].map(mode => {
-            const preview = mobilePreview || (!onMobileViewChange && viewMode === 'preview');
-            const active = mode === (preview ? 'preview' : editorMode);
-            const reason = mode === 'basic' ? basicLockReason : mode === 'live' && marpLocked
-              ? liveLockReason || 'Live editing is unavailable for slides' : null;
-            return <button type="button" key={mode} className={active ? 'active' : ''} aria-pressed={active}
-              disabled={!!reason} title={reason || undefined} onClick={() => {
-                const view = mode === 'preview' ? 'preview' : 'editor';
-                if (onMobileViewChange) onMobileViewChange(view);
-                else if (view !== viewMode) onViewModeChange?.(view);
-                if (view === 'editor') onEditorModeChange(mode);
-              }}>{mode[0].toUpperCase() + mode.slice(1)}</button>;
-          })}
-        </div>
-      )}
-      {!notesFirst && onViewModeChange && (
+      {onViewModeChange && (
         <div className="toolbar-view-toggle">
           <button
             className={viewMode === 'editor' ? 'active' : ''}
@@ -331,6 +309,8 @@ function Toolbar({ notesFirst, backToRoom, currentPath, onToggleSidebar, onRevea
       {/* Who else has this note open. It lives in the toolbar, in the flow:
           floated over the content it covered the editor's own toolbar. */}
       {currentPath && presence}
+      {/* Only when text is not saved: a note that is saved says nothing. */}
+      {saveStatus && <span className="save-status" role="status" data-testid="save-status">{saveStatus}</span>}
       {wsStatus && currentPath && (
         <span className={`ws-status ${wsStatus}`} title={statusTitle}>
           <span className={`ws-status-dot ${wsStatus}`} />
@@ -370,7 +350,6 @@ function Toolbar({ notesFirst, backToRoom, currentPath, onToggleSidebar, onRevea
           <span className="toolbar-den-label">Agent Den</span>
         </button>
       )}
-      {backToRoom}
       {panelButtons && panelButtons.length > 0 && (
         <div className="toolbar-panel-group" role="group" aria-label="Side panel">
           {panelButtons.map((b) => (
@@ -386,11 +365,11 @@ function Toolbar({ notesFirst, backToRoom, currentPath, onToggleSidebar, onRevea
             >
               {PANEL_ICONS[b.id]}
               <span className="toolbar-panel-label">{b.label}</span>
+              {b.badge > 0 && <span className="mention-badge" aria-hidden="true">{b.badge}</span>}
             </button>
           ))}
         </div>
       )}
-      {notesFirst && onToggleTheme && <ThemeSwitch theme={theme} onToggle={onToggleTheme} />}
       {/* Settings and Manage users live in the ⋯ menu on every
           screen size: rarely used, and the menu pins one control to the
           top-right corner whatever else the bar is showing. */}
@@ -421,12 +400,8 @@ function Toolbar({ notesFirst, backToRoom, currentPath, onToggleSidebar, onRevea
             )}
             {onSetChatsActive && (
               <button role="menuitem" className="more-phone" onClick={runMore(() => onSetChatsActive(!chatsActive))}>
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                  <defs><mask id="chats-menu-dots"><rect width="24" height="24" fill="#fff"/><circle cx="6.3" cy="14" r="1.2" fill="#000"/><circle cx="9.6" cy="14" r="1.2" fill="#000"/><circle cx="12.9" cy="14" r="1.2" fill="#000"/></mask></defs>
-                  <path d="M9.2 5.6A7 7 0 0 1 21.3 12.9l.9 3.6-3.6-.9a7 7 0 0 1-1.8.9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-                  <path d="M9.6 7.4a6.6 6.6 0 1 1-3.4 12.3L2.3 20.8l1.1-3.7A6.6 6.6 0 0 1 9.6 7.4z" fill="currentColor" mask="url(#chats-menu-dots)"/>
-                </svg>
-                {chatsActive && !notesFirst ? 'Close chats' : 'Chats'}
+                <ChatsIcon size={15} />
+                {chatsActive ? 'Close chats' : 'Chats'}
               </button>
             )}
             {/* The same Agent Den entry, for a bar with no room for it. Focus
@@ -445,6 +420,14 @@ function Toolbar({ notesFirst, backToRoom, currentPath, onToggleSidebar, onRevea
                 Agent Den
               </button>
             )}
+            {/* The side panel buttons a phone's bar has no room for (CSS picks
+                which): the note's name needs the space more. */}
+            {(panelButtons || []).filter((b) => b.id !== 'chats').map((b) => (
+              <button key={b.id} role="menuitem" className={`more-panel more-panel-${b.id}`} title={b.title} onClick={runMore(b.onClick)} data-testid={`more-${b.id}`}>
+                {PANEL_ICONS[b.id]}
+                {b.active ? `Close ${b.label.toLowerCase()}` : b.label}
+              </button>
+            ))}
             {/* In chat mode the note underneath is not on screen, so its file
                 actions are not offered: Delete would act on a note you cannot
                 see. */}
@@ -506,6 +489,14 @@ function Toolbar({ notesFirst, backToRoom, currentPath, onToggleSidebar, onRevea
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
               Settings
             </button>
+            {/* Also in the sidebar's account menu; here too because on a phone
+                the sidebar (and that menu) is hidden until opened. */}
+            {onShowFeatures && (
+              <button role="menuitem" className="toolbar-more-features" data-testid="more-features" onClick={runMore(onShowFeatures)}>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+                Features
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -514,4 +505,9 @@ function Toolbar({ notesFirst, backToRoom, currentPath, onToggleSidebar, onRevea
   );
 }
 
-export default Toolbar;
+// Notes First has its own bar; the classic layout keeps the one it had.
+export default function Toolbar({ notesFirst, ...props }) {
+  return notesFirst
+    ? <NoteBar {...props} {...liveStatus(props.wsStatus)} panelIcons={PANEL_ICONS} themeIcon={<ThemeIcon theme={props.theme} />} />
+    : <ClassicToolbar {...props} />;
+}

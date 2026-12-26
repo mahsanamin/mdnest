@@ -37,10 +37,81 @@ The long form of the rules in `frontend/AGENTS.md`. Read the section for the cod
 - Crepe nodeView composition: when overriding a node view that Crepe registers (e.g. `code_block` for mermaid, `table` for the click-to-cursor fix), the pattern is to wait for `SchemaReady`, read the existing entry from `nodeViewCtx`, then append a new entry with the same node-type id. `Object.fromEntries(nodeViewCtx)` keeps the last entry for duplicate keys, so ours wins; we keep a reference to the original factory and delegate to it for cases we don't want to override.
 - Both editor implementations share the same onChange/content props — Crepe is now the only Live editor, but `App.jsx` keeps its lazy import named `LiveEditor` so the JSX call site stays editor-agnostic.
 
+## Where a chat sits in Notes First
+
+These rules decide the chat layout in Notes First. A change to this layout is
+checked against them and walked by hand in a browser at a wide and a narrow
+width; `tests/browser/chat-layout.spec.js` walks every move below. The classic
+layout (Notes First off) does not use any of this.
+
+1. Where a chat sits, beside the main area or full size, is one choice, kept
+   in this browser (`mdnest_chat_layout`, see `chatLayout.js`). The layout you
+   last had is the layout you get next. It changes only when you change the
+   layout yourself: the "Beside note" and "Expand chat" button, Files while a
+   chat is full size, or opening a note from a link in the chat. Switching
+   workspace, picking another chat, closing the chat, a reload or a new tab
+   does not reset it.
+2. Chats (the sidebar tab, and on a phone the Chats button in the bar, which
+   does the same) never covers the main area. It shows the chat list on the
+   left and leaves the note, the task board or Pages where they are.
+3. A chat picked from the list opens where the choice says. Discussing a
+   passage is the one exception: the chat sits beside the passage for that
+   once, and the choice is not changed.
+4. Each workspace comes back the way you left it. If a chat was open there
+   when you left, its last chat opens again in the same place when you come
+   back, whatever you looked at in between; if no chat was open, none opens.
+   A workspace you never left before follows the one you are leaving: with a
+   chat open, its last chat opens. The last chat and whether a chat was open
+   are kept per signed-in account (`mdnest_last_chat:` and
+   `mdnest_chat_open:` plus the account and the workspace). A last chat that
+   was deleted, or that this account can no longer read, opens nothing and
+   shows no error, and the next chat picked opens where the choice says. A
+   chat is never offered to another account on the same browser.
+5. With nothing in the main area, a chat shows full size, because there is
+   nothing to sit beside. Opening a note puts it beside again when that is the
+   choice. Chats with nothing in the main area shows one line and the "New
+   chat" button, never a second list of chats.
+6. A phone or a narrow window (`onePane`) shows one pane. The choice is kept
+   and applies again when the window is wide.
+7. Stickies, Outline and Pages share the right side with the chat. When they
+   close, or Chats is clicked, the chat comes back where it was.
+
+## The top bar in Notes First
+
+The sidebar header, the bar above the note (`NoteBar.jsx`), the chat header and
+the side panel's header read as one bar. `tests/browser/top-bar.spec.js` checks
+the rules below. The classic layout keeps its own toolbar (`ClassicToolbar` in
+`Toolbar.jsx`).
+
+- **One height, one row.** Every header is `--bar-height` tall at every width,
+  never wraps, and has one line under it. Controls are `--bar-control` tall, or
+  40px on a phone. Something that explains the chat (the private chat line) goes
+  under the header, not in it.
+- **The name has room first.** `useBarFit` tries three steps, widest first:
+  words and icons, icons only, then the mode switch as a drop-down. It stops at
+  the first step where the last folder and the file name fit whole. It measures
+  because names differ in length, so a fixed width cannot decide. It runs when
+  the bar's width or its contents change, never on typing: add anything that
+  changes the bar's width to its `contents` string.
+- **Nothing twice.** A control is in the bar or in the ⋯ menu, not both, and
+  Chats is only the sidebar tab, except on a phone, where the sidebar is hidden.
+  What is used less goes in the menu. Preview's own actions reach it through
+  `actionsRef`.
+- **Every control has a `title`.** Chats is two speech bubbles (`ChatsIcon.jsx`)
+  and Comments is lines of text with a remark, so the two never look alike.
+- **A menu group with no entries is not drawn**, so a feature that is off leaves
+  no line behind.
+- `BOARD_IN_BAR` in `NoteBar.jsx` moves the task board from the menu to an icon
+  in the bar.
+
 ## Live editing, shared editing and outside changes
 
 Read all of this before touching `App.jsx` save paths, `LiveEditorCrepe.jsx`, `sharedDoc.js`, `sharedText.js`, `collab.js` or the note poll.
 
 - **An outside change to an open, non-shared note is merged, never a banner** (v4.8.13). With live collaboration off nothing pushes a CLI or agent change, so App checks the open note every `NOTE_POLL_MS` (5 s) with `If-None-Match`. An idle tab takes the new text; a tab with unsaved typing keeps its OLD etag, so its autosave is refused (409) and `mergeAndSave` three-way merges (`sharedText.mergeThreeWay`, lazy-imported to keep diff-match-patch out of the entry) and saves again. The Live editor merges through `registerOutsideMerge`, against its own document at that moment: `markdownUpdated` reaches App late, and merging App's copy dropped keystrokes. Worse, Milkdown's listener serializes the document of the last USER transaction (it skips `addToHistory: false`, which our outside merges use), so a report 200 ms after a keystroke could carry the text from before a merge that landed meanwhile; the handler therefore ignores the listener's markdown and serializes `crepe.getMarkdown()` (`live-outside-merge-debounce.spec.js` holds the note poll to land a merge inside that window); and it inserts only the changed blocks, because re-serializing the paragraph being typed in drops a trailing space and swept the caret to the end. The Basic textarea keeps its caret with `caret.mapCaret`. `cli-default-install.spec.js` pins all of it in `tests/e2e-browser.sh` (single mode, where live collaboration is always off: the backend enables it only in multi mode, so that harness's `ENABLE_LIVE_COLLAB=true` does nothing). `shared-unavailable.spec.js` breaks the websocket with `page.routeWebSocket` and runs in `tests/e2e-collab-multi.sh`.
+- **The Live editor reads `readOnly` when Crepe has loaded, not when it was created** (T-104). Crepe loads after the first render, and an effect that runs before that finds no editor to change. A note opened after a deleted one was created read-only and stayed that way, with no label. `sharedDisabled` holds the `ns/path` it is about, never a bare flag, so it cannot reach the next note (`note-gone.spec.js`).
+- **Text that is not in its file is held in `unsaved.js`, per note** (T-103). Every edit on the normal path is recorded with the version it was made on, and forgotten when the server has it. That list, not the queued timer, is what decides whether something is unsaved. A failed save is tried again only when the failure can pass (no answer, 408, 429, 5xx), 2 s later and then up to every 30 s, and at once on the browser's `online` event. A refused save (403, 404) is never sent again: the note is `stuck` and the app offers its text. PUT does not create a missing note, so a retry cannot bring a deleted one back. A 409 goes through the same three-way merge as the open note. Every way of loading a note goes through `loadNote`, which puts unsaved text back into what the server sent; a new loader that calls `getNote` directly loses it. `savedContentRef` and `etagRef` describe the OPEN note, so `doSave` checks that first and leaves a note that was left to the list. A shared note's session reports the same thing itself (`unsavedWork`, the `unsaved` event); on leaving, App takes that text in a layout cleanup, because the editor is gone by the time ordinary cleanups run. Code that learns the person lost access calls `unsaved.refuse(ns, path)`, and nothing more is sent for that note (`save-safety.spec.js`).
+- **A rename by someone else keeps the editor mounted** (T-107). `note-moved` arrives before the old room closes; `followMoveRef` in App lets the shared session go (`release()`, the same handover as a lost connection), moves the unsaved text to the new path (`unsaved.move`), and only then changes `currentPath`. `editorKey` stays the same, so the caret and undo stay; anything in an editor that uses the path must read it live (`placeRef`), never from the closure it was created in. The tab that asked for the move ignores the message (`movedHere` in `api.js`). The server names the new place only to a person who may open it (`collab.Hub.NoteMoved`); never send the path in a broadcast instead (`note-renamed.spec.js`).
+- **A refused sign-in ends the page through `api.signInEnded()`, once** (T-105). Never clear the token and reload yourself: App's hook (`onSignInEnd`) first puts the unsaved list in `sessionStorage` (`signInEnd.js`, what and how long is in `docs/security.md`), and when the browser refuses to store it the page stays open with a Copy text button instead of reloading. The account is read once per page load, because another tab can change the token in `localStorage`. The sign-in form has no autofocus after an expiry: the person is still typing. A 401 for a wrong password or code is not called an expiry (`sign-in-expired.spec.js`).
 - **A Live note never waits for the room, and never shows the connection beyond one dot** (v4.8.13, LIVE-1). The editor mounts once per note (key without the session), with the collab plugin registered at creation (`sharedMod`, the sharedDoc chunk preloaded when the server says shared editing is on) and holding the BODY only (front matter in the editor's `fmRef`, put back in front of every change it reports). Until `SharedSession.bound` the note is on the normal path (autosave, 409 merge, `registerOutsideMerge`); the session binds to the editor AS IT IS when the room is ready: an empty room is seeded from the editor's own ProseMirror doc (`prosemirrorToYXmlFragment` of `seedDoc()`, heading ids stripped), so the screen and the caret do not change; a room with text is joined at once only if this tab has nothing of its own (clean against the app's saved text in the editor's normalized form, `normalize()`, and still on the base the session started from, `startBase`); otherwise the tab keeps saving the normal way and binds once the room's serialized text EQUALS the editor's (`_waitForRoom`, checked every 400 ms). Do not three-way merge at bind: when the room had not yet taken in the tab's last normal save, the same line differed on both sides and diff3 kept it twice (`live-never-blocks.spec.js` (f), under `MDNEST_E2E_CPU=4`). Binding re-renders the whole document, which drops keyboard focus: `getSelection`/`setSelection` carry the caret AND focus across bind and unbind, or the rest of a word typed at that moment goes nowhere. `.editor-wrapper[data-shared=bound|apart]` says which, for specs. A tab that is apart AND the room's saver (everyone left, it came back first: the server gives the role to the first writer) would wait forever, since nobody else merges the file: `_saverJoin` saves its text the normal way (`saveNow`), and at the first moment it is all saved, GETs the file, three-way merges room and file, writes the result into the Y fragment WITHOUT the editor (`updateYFragment`; the editor's own doc when the merge equals the screen) and only then binds, so nothing on screen goes away (spec (h) samples every 50 ms). `mergeThreeWay` takes the longer side of a conflicting hunk only when BOTH sides are the base plus insertions and the longer contains the shorter (deleted whitespace does not count: the editor reports a trailing space mid-typing and drops it on write-back): the same typing reaches the file through the room and through a dropped tab's handover save, and diff3 kept the shared words twice. Never loosen it to "one side contains the other": that brings back a line the other side deleted. `handleFileChanged` merges an idle tab's reload through `showOutside` like the poll: a plain `setContent` dropped keystrokes typed just after a save, since "no local edits" is judged from App's late copy. "Clean" is decided by the editor against `savedContentRef`, never by App's `contentRef`, which lags (`markdownUpdated` is debounced). On bind App drops its queued autosave; `doSave` and its 409 merge stop when bound (the room saver merges the file, merging twice duplicates). When the socket goes, the session unbinds (`collabService.disconnect()`, ProseMirror history put back), hands App `{base, etag, text}` from the room's meta, and starts the next join from a FRESH Y.Doc: reusing the old one replays ops the saver has meanwhile merged from the file, which duplicates text (`live-never-blocks.spec.js` (f) checks every word once). Every awaited step of the session (the saver's file check, the room save's bookkeeping after its PUT, the saver's join) records `gen` before the await and stops if it moved (`_socketGone` bumps it), and `_applyFull` writes only into a bound editor: a file check that returned after the socket dropped applied the old file over the person's typing, and every later merge then kept a line twice (spec (i) holds that GET with `page.route`; either guard alone passes it, neither fails it). A session sends document updates only while bound or binding, and the saver confirms `yjs-saved` before unbinding or leaving, or a quick open-and-leave leaves the server holding "unsaved updates" (spec (g)). Room errors (full, too big) go back to the normal path with a console warning; only a lost write permission is read-only. `whyUnbound()` is logged to the console after 5 s, nothing more.
 - **One websocket per visit** (v4.8.13). `/api/ws?token=` serves the whole visit; `collab.js` sends `{type:"join", ns, path, seq}` per note and drops every note message until the `joined` for the latest seq (server sends it before the note's presence), so nothing from the left note leaks in. The server (`collab/connection.go`) runs EVERY join through `Conn.Authorize`, the same check as the handshake (`WSHandler.authorize`); a refused join also leaves the old note; joins are rate limited (burst 20, 20/s); a join after the session token's expiry is refused and the socket closes at expiry. Losing access while in a note (`DropUsers`, or `access-changed` → `RecheckAccess`, also from the Redis backplane) takes a visit socket out of that note only (`note-left`, the client asks again); `DropUsers` then rechecks through `Authorize` under each conn's lock, so a join checked against the old list cannot stay. The per-note URL (`?ns=&path=`) still works for tabs from before, and a per-note socket that loses access is still CLOSED, since that client only rechecks by reconnecting. Client fallback for an older backend: no `joined` ever confirmed when the socket closes, or none within 2 s of a join, means per-note mode for the visit. The toolbar dot is "Live" only once the server answers (a proxy can open a socket and pass nothing) and "Not live" after `LIVE_DOWN_AFTER_MS` (2 s) down; no dot with live collaboration off.

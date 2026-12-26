@@ -91,7 +91,7 @@ test.describe('agent approvals', () => {
     await expect(card).toContainText('e2e-box');
 
     // The badge and the tab title count it while it waits.
-    await expect(page.getByTestId('approvals-badge')).toHaveText('1 waiting', { timeout: 10_000 });
+    await expect(page.getByTestId('approvals-badge')).toHaveText('1 approval', { timeout: 10_000 });
     await expect(page).toHaveTitle(/^\(1\) /);
 
     await card.getByRole('button', { name: 'Allow', exact: true }).click();
@@ -161,7 +161,7 @@ test.describe('agent approvals', () => {
     await ask(page, { command: 'terraform apply' });
     await page.goto('/');
     const badge = page.getByTestId('approvals-badge');
-    await expect(badge).toHaveText('1 waiting', { timeout: 10_000 });
+    await expect(badge).toHaveText('1 approval', { timeout: 10_000 });
     // It sits with the Chats button in the toolbar, not in the sidebar footer.
     await expect(page.locator('.toolbar [data-testid="approvals-badge"]')).toHaveCount(1);
     await expect(page.locator('.sidebar [data-testid="approvals-badge"]')).toHaveCount(0);
@@ -261,7 +261,7 @@ test.describe('agent approvals', () => {
     expect(r.status).toBe(201);
     await page.goto('/');
     const badge = page.getByTestId('approvals-badge');
-    await expect(badge).toHaveText('1 waiting', { timeout: 10_000 });
+    await expect(badge).toHaveText('1 approval', { timeout: 10_000 });
     await expect(page).toHaveTitle(/^\(1\) /);
     await badge.click();
     const notice = page.getByTestId('approval-notice');

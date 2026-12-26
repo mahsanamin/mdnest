@@ -13,7 +13,7 @@ with no login needed. Its installer gets the CLI from that server:
 curl -fsSL https://notes.example.com/cli/install.sh | bash -s -- https://notes.example.com
 ```
 
-Settings, then the CLI tab, shows this command with your server's address
+Settings, then the CLI section, shows this command with your server's address
 filled in, next to separate commands to update an installed CLI and to connect
 it to the server. Use it when the server runs a develop build, an older release or a
 fork: the CLI you get matches the server, which the GitHub copy may not. If the
@@ -358,11 +358,12 @@ A file downloads as itself and a folder as a zip. Without an output file, the se
 ### Which features a server has on
 
 ```bash
-mdnest features @work           # pages, chat, task board, drawings, slides: on or off
+mdnest features @work           # pages, chat, task board, drawings, slides and more: on or off
 mdnest features @work --json    # the same, for scripts and agents
 ```
 
-Reads the server's public settings, so it needs no login. It also says whether
+Reads the server's public settings, so it needs no login. It shows the value in
+effect now, including a change made on the Features screen. It also says whether
 an HTML page's scripts run on that server. AI agents check it before they offer
 or use an optional feature; over MCP the same answer comes from the
 `server_features` tool.
@@ -816,6 +817,14 @@ or with `NO_COLOR` set, they print plain text. `MDNEST_COLOR=never` or
 `MDNEST_COLOR=always` overrides that. Commands that print notes or data
 (`read`, `list`, `search`, `chat`) never add colour.
 
+When the server refuses a request, the CLI prints `Error (CODE):` and the
+server's reason as a sentence, for example `Error (404): note not found.` If
+the refused namespace is not one you can open, it says so and lists the ones
+you have, because a namespace that does not exist is also answered with
+"access denied". Set `MDNEST_RAW_ERRORS=1` to get the server's raw answer
+instead. Exit codes are the same either way. `mdnest append` prints
+`Added to namespace/path.md` in a terminal and the server's JSON in a pipe.
+
 ## Version compatibility
 
 The CLI and the server ship from the same repo at the same version number, so
@@ -856,9 +865,9 @@ Two things it does not do, on purpose:
 
 ### Updating
 
-The app shows this too: **Settings → CLI → Keeping it up to date** names the
-version your server is running, so you have something concrete to compare
-`mdnest version` against.
+The app shows this too: **Settings → CLI** names the version your server is
+running at the top, so you have something concrete to compare `mdnest version`
+against, and its **Update** part gives the command to update.
 
 ```bash
 mdnest update                 # self-update from main

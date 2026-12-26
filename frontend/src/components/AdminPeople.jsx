@@ -25,6 +25,9 @@ import {
 import PathPicker from './PathPicker.jsx';
 import { GitBackup, AddNamespace, GitConnections, SyncState } from './AdminGit.jsx';
 import { buildDirectory, name, pathLabel, viaLabel, accessSummary, matchesPerson, pickerChoices, pickerLabel, personalBackupOf } from '../adminDirectory.js';
+import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
+import { passwordProblem } from '../passwordRule.js';
+import { copyPlainText } from '../mermaid-text.js';
 
 // People and Namespaces: the two ways an admin looks at access. Both read the
 // same directory (users, their grants, groups, namespace admins), so a change
@@ -108,6 +111,30 @@ function PickToAdd({ placeholder, options, onPick, testId }) {
   );
 }
 
+// After adding a person: mdnest sends no invitation, so the admin gets the
+// message to send. The temporary password is the one this admin just typed;
+// it lives only in this box and is gone once the box is closed.
+export function SignInDetails({ address, username, email, password, federated = false, onCopy = copyPlainText, onClose }) {
+  const [copied, setCopied] = useState(false);
+  const text = federated
+    ? `Sign in to mdnest at ${address} with your company account (${email}).`
+    : `Sign in to mdnest at ${address}\nUsername: ${username}\nTemporary password: ${password}\nYou choose your own password when you first sign in.`;
+  return (
+    <div className="adm-signin" data-testid="adm-signin-details" role="status">
+      <div className="adm-signin-head">
+        <strong>No email is sent. Send them this:</strong>
+        <CloseButton onClick={onClose} />
+      </div>
+      <pre className="adm-signin-text">{text}</pre>
+      <div className="adm-invite-actions">
+        {copied && <span className="admin-hint">Copied</span>}
+        <button type="button" onClick={() => setCopied(!!onCopy(text))}>Copy</button>
+      </div>
+      {!federated && <p className="admin-hint">Send the password over a channel only they can read.</p>}
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------- People
 
 export function PeopleTab({ isSuperAdmin, namespaces, isFederated, userProvider, grantMaxDepth, directory, git }) {
@@ -117,6 +144,7 @@ export function PeopleTab({ isSuperAdmin, namespaces, isFederated, userProvider,
   const [query, setQuery] = useState('');
   const [inviting, setInviting] = useState(false);
   const [resetTarget, setResetTarget] = useState(null);
+  const [added, setAdded] = useState(null); // sign-in details of the person just added
 
   if (!dir) return <div className="admin-section">{loadError || 'Loading…'}</div>;
   const people = dir.people.filter((p) => matchesPerson(p, query));
@@ -129,12 +157,16 @@ export function PeopleTab({ isSuperAdmin, namespaces, isFederated, userProvider,
           {dir.people.length > 6 && (
             <input className="adm-search" placeholder="Find a person or group" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Find a person" />
           )}
-          <button onClick={() => setInviting((v) => !v)} data-testid="adm-invite-toggle">{inviting ? 'Cancel' : '+ Add person'}</button>
+          {/* While the form is open its own buttons (Add person, Cancel)
+              are the only ones, so pressing this spot twice cannot throw
+              the form away. */}
+          {!inviting && <button onClick={() => setInviting(true)} data-testid="adm-invite-toggle">+ Add person</button>}
         </div>
       </div>
       <p className="admin-hint adm-intro">
-        Click a person to see everything they can reach and change it in one place. Give access
-        through a group when several people need the same thing.
+        Click a person to see everything they can reach and change it in one place.
+        {/* Groups are superadmin-only on the server, so only they get the advice. */}
+        {isSuperAdmin && ' Give access through a group when several people need the same thing.'}
       </p>
 
       {inviting && (
@@ -144,8 +176,12 @@ export function PeopleTab({ isSuperAdmin, namespaces, isFederated, userProvider,
           groups={dir.groups}
           isFederated={isFederated}
           grantMaxDepth={grantMaxDepth}
-          onDone={async (userId) => { setInviting(false); await reload(); if (userId) setOpen(userId); }}
+          onDone={async (userId, details) => { setInviting(false); if (details) setAdded(details); await reload(); if (userId) setOpen(userId); }}
+          onCancel={() => setInviting(false)}
         />
+      )}
+      {added && (
+        <SignInDetails address={window.location.origin} {...added} federated={isFederated} onClose={() => setAdded(null)} />
       )}
       {resetTarget && (
         <ResetPasswordModal user={resetTarget} onClose={() => setResetTarget(null)} onDone={() => setResetTarget(null)} />
@@ -372,7 +408,7 @@ function AddAccessRow({ namespaces, grantMaxDepth, onAdd, label, lockedNs, subje
 // Add a person. Nothing beyond the account itself is required from a
 // super-admin: groups and namespace access are both optional, so a team run
 // entirely through groups never has to pick a namespace here.
-function InviteForm({ isSuperAdmin, namespaces, groups, isFederated, grantMaxDepth, onDone }) {
+export function InviteForm({ isSuperAdmin, namespaces, groups, isFederated, grantMaxDepth, onDone, onCancel }) {
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -388,6 +424,7 @@ function InviteForm({ isSuperAdmin, namespaces, groups, isFederated, grantMaxDep
   const submit = async (e) => {
     e.preventDefault();
     setError('');
+    if (!isFederated && passwordProblem(password)) { setError(passwordProblem(password)); return; }
     setBusy(true);
     try {
       const role = superAdmin ? 'superadmin' : (makeAdmin && ns ? 'admin' : 'collaborator');
@@ -421,7 +458,7 @@ function InviteForm({ isSuperAdmin, namespaces, groups, isFederated, grantMaxDep
         setBusy(false);
         return;
       }
-      onDone(user.id);
+      onDone(user.id, { username: user.username || username, email, password: isFederated ? '' : password });
     } catch (err) {
       setError(err.message);
     }
@@ -492,13 +529,14 @@ function InviteForm({ isSuperAdmin, namespaces, groups, isFederated, grantMaxDep
       </div>
 
       <div className="adm-invite-actions">
+        {onCancel && <button type="button" className="adm-plain" onClick={onCancel} disabled={busy}>Cancel</button>}
         <button type="submit" disabled={busy}>{busy ? 'Adding…' : 'Add person'}</button>
       </div>
     </form>
   );
 }
 
-function ResetPasswordModal({ user, onClose, onDone }) {
+export function ResetPasswordModal({ user, onClose, onDone }) {
   const [pw, setPw] = useState('');
   const [pw2, setPw2] = useState('');
   const [error, setError] = useState('');
@@ -506,10 +544,13 @@ function ResetPasswordModal({ user, onClose, onDone }) {
   const inputRef = useRef(null);
   useEffect(() => { inputRef.current?.focus(); }, []);
 
+  // Escape keeps the dialog open once a password was typed.
+  useEscapeToClose(onClose, { enabled: !loading, keep: () => pw !== '' || pw2 !== '' });
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
-    if (pw.length < 8) { setError('Password must be at least 8 characters.'); return; }
+    if (passwordProblem(pw)) { setError(passwordProblem(pw)); return; }
     if (pw !== pw2) { setError('Passwords do not match.'); return; }
     setLoading(true);
     try { await adminResetPassword(user.id, pw); onDone(); } catch (err) { setError(err.message); } finally { setLoading(false); }
@@ -517,22 +558,21 @@ function ResetPasswordModal({ user, onClose, onDone }) {
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label="Reset password" onClick={(e) => e.stopPropagation()}>
+        <CloseButton corner onClick={onClose} disabled={loading} />
         <h3>Reset password: {name(user)}</h3>
-        <p className="admin-hint" style={{ marginTop: 0 }}>
+        <p className="admin-hint adm-modal-lead">
           They will be forced to choose a new password on their next login.
           Send the temporary password over a secure channel.
         </p>
-        <form onSubmit={handleSubmit}>
-          {error && <div className="admin-error">{error}</div>}
-          <div className="admin-form-row">
-            <input ref={inputRef} type="password" placeholder="New temporary password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" required />
+        <form className="adm-form" onSubmit={handleSubmit}>
+          {error && <div className="admin-error" role="alert">{error}</div>}
+          <div className="adm-fields adm-fields-stack">
+            <input ref={inputRef} type="password" aria-label="New temporary password" placeholder="New temporary password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" required />
+            <input type="password" aria-label="Confirm password" placeholder="Confirm password" value={pw2} onChange={(e) => setPw2(e.target.value)} autoComplete="new-password" required />
           </div>
-          <div className="admin-form-row">
-            <input type="password" placeholder="Confirm password" value={pw2} onChange={(e) => setPw2(e.target.value)} autoComplete="new-password" required />
-          </div>
-          <div className="admin-form-row" style={{ justifyContent: 'flex-end', gap: 8 }}>
-            <button type="button" onClick={onClose} disabled={loading}>Cancel</button>
+          <div className="adm-invite-actions">
+            <button type="button" className="adm-plain" onClick={onClose} disabled={loading}>Cancel</button>
             <button type="submit" disabled={loading}>{loading ? 'Resetting…' : 'Reset password'}</button>
           </div>
         </form>

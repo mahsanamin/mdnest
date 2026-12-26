@@ -188,6 +188,34 @@ func ApprovalsEnabled(setting, role string) bool {
 	return false
 }
 
+// Waiting counts the requests, of every account, that still need an answer.
+func (h *ApprovalHandler) Waiting() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n := 0
+	for _, a := range h.items {
+		if h.stateLocked(a) == ApprovalPending {
+			n++
+		}
+	}
+	return n
+}
+
+// Reset drops every request and notice, as a restart does. Each waiting agent
+// is answered "gone" and asks in its own terminal instead.
+func (h *ApprovalHandler) Reset() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for id, a := range h.items {
+		if h.stateLocked(a) == ApprovalPending {
+			a.state = ApprovalExpired
+			close(a.changed)
+		}
+		delete(h.items, id)
+	}
+	clear(h.notices)
+}
+
 func approvalJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")

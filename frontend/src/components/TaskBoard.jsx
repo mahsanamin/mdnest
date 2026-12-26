@@ -22,6 +22,7 @@ import MilestonesView from './MilestonesView';
 import { milestoneLabel, sortMilestones } from '../milestones';
 import { effectiveScope as scopeIn, scopeTasks, workspaceGroups, sameTask } from '../taskScope';
 import './TaskBoard.css';
+import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
 
 // Drop target = the column lane under the pointer (see boardLanes.js), so a
 // release below a short column's cards or on the collapsed Done strip still
@@ -49,7 +50,7 @@ function makeLaneCollision(livePointer) {
 // data — the notes themselves — so a change in one is reflected in the other.
 // focusFolder ({ path, n }) comes from the tree: a folder path shows that
 // folder's tasks, '' the whole workspace; `n` makes a repeated pick count.
-export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPath, currentUser, refreshSignal, focusNote = null, focusFolder = null, milestoneRoute = null, onMilestoneRoute, onOpenWorkspaceMilestone }) {
+export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPath, currentUser, refreshSignal, focusNote = null, focusFolder = null, milestoneRoute = null, onMilestoneRoute, onOpenWorkspaceMilestone, boardOff = false, onUnsaved }) {
   const [board, setBoard] = useState(null);
   // Each workspace's own board, on the all-workspaces view (milestones by workspace).
   const [boards, setBoards] = useState(null);
@@ -237,6 +238,7 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
   // before doing it rather than appearing to hang — but let people who know
   // what it costs turn the warning off for good.
   const [confirmGlobal, setConfirmGlobal] = useState(false);
+  useEscapeToClose(() => setConfirmGlobal(false), { enabled: confirmGlobal });
   const [dontWarnAgain, setDontWarnAgain] = useState(false);
   const GLOBAL_WARN_KEY = 'mdnest_taskboard_skip_global_warning';
   const chooseGlobalScope = useCallback(() => {
@@ -882,6 +884,8 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
             scopeHint={effectiveScope === 'folder' ? `Counting the tasks in 📁 ${folder}` : effectiveScope === 'note' ? `Counting the tasks in ${currentPath}` : ''}
             groups={isGlobal ? workspaceGroups(boards, tasks) : null}
             onOpenWorkspaceMilestone={openWorkspaceMilestone}
+            boardOff={boardOff}
+            onUnsaved={onUnsaved}
           />
           {detailTask && (
             <div className="tb-ms-detail">
@@ -902,6 +906,8 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
                 onSave={handleDetailSave}
                 onCancel={() => setDetailAt(null)}
                 onOpenNote={onOpenNote}
+                boardOff={boardOff}
+                onUnsaved={onUnsaved}
               />
             </div>
           )}
@@ -1006,6 +1012,7 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
       {confirmGlobal && (
         <div className="tb-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="tb-global-title">
           <div className="tb-modal">
+            <CloseButton corner onClick={() => setConfirmGlobal(false)} />
             <h3 id="tb-global-title">Search every workspace?</h3>
             <p className="tb-modal-body">
               This reads every note in every workspace you have access to. On a
@@ -1031,6 +1038,8 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
       {editingColumns && (
         <BoardColumnsEditor
           board={board}
+          boardOff={boardOff}
+          onUnsaved={onUnsaved}
           onCancel={() => setEditingColumns(false)}
           onSave={async (next) => {
             try {
@@ -1057,6 +1066,8 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
           taskTitles={taskTitles}
           taskRefs={taskRefs}
           onSave={handleEditorSave}
+          boardOff={boardOff}
+          onUnsaved={onUnsaved}
           onCancel={() => setEditorOpen(false)}
         />
       )}

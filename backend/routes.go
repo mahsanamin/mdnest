@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/mdnest/mdnest/backend/handlers"
@@ -27,16 +28,18 @@ type contentRoutes struct {
 	download    *handlers.DownloadHandler // GET /api/download (issue #114)
 	transfer    *handlers.TransferHandler // POST /api/transfer (issue #114)
 	search      *handlers.SearchHandler
-	tasks       *handlers.TaskHandler // nil unless the task board is on
-	team        http.Handler          // nil unless multi mode with Postgres grants
-	notesFirst  bool
-	chat        *handlers.ChatHandler // nil unless chat is on
+	tasks       *handlers.TaskHandler
+	team        http.Handler // nil unless multi mode with Postgres grants
+	notesFirst  bool         // whether Notes First can be on here at all
+	chat        *handlers.ChatHandler
+	marpThemes  *handlers.MarpThemeHandler
+	features    *handlers.FeatureSwitches // nil = every feature given here is on
 	sync        *handlers.SyncHandler
 	ws          *handlers.WSHandler // nil unless live collab is on
 	restart     *handlers.RestartHandler
-	approvals   *handlers.ApprovalHandler // nil unless ENABLE_AGENT_APPROVALS
-	pages       *handlers.PagesHandler    // nil unless ENABLE_PAGES
-	agents      *handlers.AgentsHandler   // nil unless ENABLE_AGENTS
+	approvals   *handlers.ApprovalHandler
+	pages       *handlers.PagesHandler  // nil unless ENABLE_PAGES
+	agents      *handlers.AgentsHandler // nil unless ENABLE_AGENTS
 }
 
 func registerContentRoutes(mux *http.ServeMux, c contentRoutes) {
@@ -48,6 +51,24 @@ func registerContentRoutes(mux *http.ServeMux, c contentRoutes) {
 		// namespace can filter per item (middleware.ReadFilterFor). Without it
 		// a multi-mode listing serves nothing.
 		auth = func(next http.Handler) http.Handler { return c.auth(perms.Attach(next)) }
+	}
+
+	// when answers 404, naming the feature that is off (handlers.FeatureOff),
+	// while none of the named features is on. It is asked on every request, and before
+	// auth, so a feature that is off has no surface at all.
+	when := func(next http.Handler, keys ...string) http.Handler {
+		if c.features == nil {
+			return next
+		}
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			for _, key := range keys {
+				if c.features.On(key) {
+					next.ServeHTTP(w, r)
+					return
+				}
+			}
+			handlers.FeatureOff(w, keys[0])
+		})
 	}
 
 	if c.agents != nil {
@@ -75,13 +96,13 @@ func registerContentRoutes(mux *http.ServeMux, c contentRoutes) {
 			if perms != nil {
 				next = perms.RequireWrite(next)
 			}
-			mux.Handle("POST "+pattern, auth(next))
+			mux.Handle("POST "+pattern, when(auth(next), handlers.FeatureNotesFirst))
 		}
 		register("/api/chat/decision", c.chat.HandleDecision)
 		if c.agents != nil {
 			register("/api/agents/guide", c.agents.HandleGuide)
 			// Selecting a passage only needs read permission on its source.
-			mux.Handle("POST /api/agents/selection-audience", auth(http.HandlerFunc(c.agents.HandleSelection)))
+			mux.Handle("POST /api/agents/selection-audience", when(auth(http.HandlerFunc(c.agents.HandleSelection)), handlers.FeatureNotesFirst))
 		}
 	}
 
@@ -103,6 +124,16 @@ func registerContentRoutes(mux *http.ServeMux, c contentRoutes) {
 		}
 	}
 
+	// Feature switches: superadmin-only. The handler checks it too, so the
+	// rule does not depend on this wiring.
+	if c.features != nil {
+		mux.Handle("/api/admin/features", auth(middleware.RequireSuperAdmin(http.HandlerFunc(c.features.Handle))))
+	}
+	// Shared slide themes. Everyone reads, the handler lets superadmins write.
+	if c.marpThemes != nil {
+		mux.Handle("/api/marp/themes", when(c.auth(http.HandlerFunc(c.marpThemes.Handle)), handlers.FeatureMarpThemes))
+	}
+
 	if perms != nil {
 		mux.Handle("/api/namespaces", auth(http.HandlerFunc(c.ns.ListNamespaces)))
 		mux.Handle("/api/tree", auth(perms.RequireNsAccess(http.HandlerFunc(c.tree.GetTree))))
@@ -113,6 +144,10 @@ func registerContentRoutes(mux *http.ServeMux, c contentRoutes) {
 		// content at any commit, and comments may write the note's ID marker.
 		mux.Handle("/api/note/history", auth(perms.RequireRead(http.HandlerFunc(c.history.HandleHistory))))
 		mux.Handle("/api/note/at", auth(perms.RequireRead(http.HandlerFunc(c.history.HandleNoteAt))))
+		mux.Handle("/api/note/unsaved", auth(perms.RequireRead(http.HandlerFunc(c.history.HandleUnsaved))))
+		// Deleted notes: across the namespace, each name filtered like a
+		// note the caller would read (middleware.ReadFilterFor).
+		mux.Handle("/api/note/deleted", auth(perms.RequireNsAccess(http.HandlerFunc(c.history.HandleDeleted))))
 		if c.attribution != nil {
 			mux.Handle("/api/note/attribution", auth(perms.RequireRead(http.HandlerFunc(c.attribution.HandleAttribution))))
 		}
@@ -136,50 +171,50 @@ func registerContentRoutes(mux *http.ServeMux, c contentRoutes) {
 		// so route by method (read vs write) and invalidate the search cache on
 		// mutation just like /api/note.
 		if c.tasks != nil {
-			mux.Handle("/api/tasks", auth(perms.ReadWriteRouter(invalidateSearch(http.HandlerFunc(c.tasks.HandleTasks)))))
+			mux.Handle("/api/tasks", when(auth(perms.ReadWriteRouter(invalidateSearch(http.HandlerFunc(c.tasks.HandleTasks)))), handlers.FeatureTaskBoard))
 			// The column layout belongs to the whole namespace: reading it
 			// follows ?path= like the board view, changing it needs write on
 			// the namespace whatever ?path= names.
-			mux.Handle("/api/board", auth(perms.ReadWriteRouter(requireNamespaceWriteToChange(perms, http.HandlerFunc(c.tasks.HandleBoard)))))
+			mux.Handle("/api/board", when(auth(perms.ReadWriteRouter(requireNamespaceWriteToChange(perms, http.HandlerFunc(c.tasks.HandleBoard)))), handlers.FeatureTaskBoard))
 			// Cross-namespace view: aggregates the caller's accessible namespaces.
 			// Auth-only here — the handler self-filters via the namespace filter
 			// and then each task by its note (ReadFilterFor), so it must not be
 			// wrapped in the single-namespace RequireNsAccess.
-			mux.Handle("/api/tasks/all", auth(http.HandlerFunc(c.tasks.HandleGlobalTasks)))
+			mux.Handle("/api/tasks/all", when(auth(http.HandlerFunc(c.tasks.HandleGlobalTasks)), handlers.FeatureTaskBoard))
 		}
 		// Namespace members for the task assignee picker and the private chat
 		// member picker. Read-access gated: anyone who can see the namespace
 		// may list who else is on it.
 		if c.team != nil {
-			mux.Handle("/api/namespace/users", auth(perms.RequireNsAccess(c.team)))
+			mux.Handle("/api/namespace/users", when(auth(perms.RequireNsAccess(c.team)), handlers.FeatureTaskBoard, handlers.FeatureChat))
 		}
 		if c.chat != nil {
 			// Read a chat = read the note; post or convert = write it.
-			mux.Handle("/api/chat", auth(agentManualReplyRoute(c.agents, perms.ReadWriteRouter(invalidateSearch(http.HandlerFunc(c.chat.Handle))), invalidateSearch)))
-			mux.Handle("/api/chat/convert", auth(perms.RequireWrite(invalidateSearch(http.HandlerFunc(c.chat.HandleConvert)))))
+			mux.Handle("/api/chat", when(auth(agentManualReplyRoute(c.agents, perms.ReadWriteRouter(invalidateSearch(http.HandlerFunc(c.chat.Handle))), invalidateSearch)), handlers.FeatureChat))
+			mux.Handle("/api/chat/convert", when(auth(perms.RequireWrite(invalidateSearch(http.HandlerFunc(c.chat.HandleConvert)))), handlers.FeatureChat))
 			// A status is presence, not content: same right as posting, and
 			// nothing is written, so no search invalidation.
-			mux.Handle("/api/chat/status", auth(perms.RequireWrite(http.HandlerFunc(c.chat.HandleStatus))))
-			mux.Handle("/api/chat/agents", auth(perms.RequireWrite(http.HandlerFunc(c.chat.HandleAgents))))
-			mux.Handle("/api/chat/stream", auth(perms.RequireRead(http.HandlerFunc(c.chat.HandleStream))))
+			mux.Handle("/api/chat/status", when(auth(perms.RequireWrite(http.HandlerFunc(c.chat.HandleStatus))), handlers.FeatureChat))
+			mux.Handle("/api/chat/agents", when(auth(perms.RequireWrite(http.HandlerFunc(c.chat.HandleAgents))), handlers.FeatureChat))
+			mux.Handle("/api/chat/stream", when(auth(perms.RequireRead(http.HandlerFunc(c.chat.HandleStream))), handlers.FeatureChat))
 			// A name's color is display state, not note content: reading the
 			// chat is enough, and the handler checks who owns the name.
-			mux.Handle("/api/chat/colors", auth(perms.RequireRead(http.HandlerFunc(c.chat.HandleColors))))
-			mux.Handle("/api/chat/claim", auth(perms.RequireWrite(invalidateSearch(http.HandlerFunc(c.chat.HandleClaim)))))
-			mux.Handle("/api/chat/ack", auth(perms.RequireWrite(invalidateSearch(http.HandlerFunc(c.chat.HandleAck)))))
-			mux.Handle("/api/chat/stop", auth(perms.RequireWrite(invalidateSearch(http.HandlerFunc(c.chat.HandleStop)))))
-			mux.Handle("/api/chat/room", auth(perms.ReadWriteRouter(invalidateSearch(http.HandlerFunc(c.chat.HandleRoom)))))
+			mux.Handle("/api/chat/colors", when(auth(perms.RequireRead(http.HandlerFunc(c.chat.HandleColors))), handlers.FeatureChat))
+			mux.Handle("/api/chat/claim", when(auth(perms.RequireWrite(invalidateSearch(http.HandlerFunc(c.chat.HandleClaim)))), handlers.FeatureChat))
+			mux.Handle("/api/chat/ack", when(auth(perms.RequireWrite(invalidateSearch(http.HandlerFunc(c.chat.HandleAck)))), handlers.FeatureChat))
+			mux.Handle("/api/chat/stop", when(auth(perms.RequireWrite(invalidateSearch(http.HandlerFunc(c.chat.HandleStop)))), handlers.FeatureChat))
+			mux.Handle("/api/chat/room", when(auth(perms.ReadWriteRouter(invalidateSearch(http.HandlerFunc(c.chat.HandleRoom)))), handlers.FeatureChat))
 			// Cross-namespace: self-filters, like /api/tasks/all.
-			mux.Handle("/api/chats", auth(http.HandlerFunc(c.chat.HandleList)))
+			mux.Handle("/api/chats", when(auth(http.HandlerFunc(c.chat.HandleList)), handlers.FeatureChat))
 			// The chat image library: any access to the namespace may list it,
 			// filtered to the images the user may read; /api/files checks again.
-			mux.Handle("/api/chat/gifs", auth(perms.RequireNsAccess(http.HandlerFunc(c.chat.HandleGifs))))
-			mux.HandleFunc(handlers.BuiltinGifRoute, handlers.HandleBuiltinGif)
+			mux.Handle("/api/chat/gifs", when(auth(perms.RequireNsAccess(http.HandlerFunc(c.chat.HandleGifs))), handlers.FeatureChat))
+			mux.Handle(handlers.BuiltinGifRoute, when(http.HandlerFunc(handlers.HandleBuiltinGif), handlers.FeatureChat))
 			// Private chat members (issue #127). Seeing the list is a reader's
 			// right, changing it a writer's; the checker already refuses a
 			// non-member of a private chat both.
 			if c.chat.MembersEnabled() {
-				mux.Handle("/api/chat/members", auth(perms.ReadWriteRouter(http.HandlerFunc(c.chat.HandleMembers))))
+				mux.Handle("/api/chat/members", when(auth(perms.ReadWriteRouter(http.HandlerFunc(c.chat.HandleMembers))), handlers.FeatureChat))
 			}
 		}
 		mux.Handle("/api/files/", auth(http.HandlerFunc(c.upload.HandleServeFile))) // files endpoint extracts ns from URL, handled differently
@@ -191,6 +226,8 @@ func registerContentRoutes(mux *http.ServeMux, c contentRoutes) {
 		// orthogonally to AUTH_MODE.
 		mux.Handle("/api/note/history", auth(http.HandlerFunc(c.history.HandleHistory)))
 		mux.Handle("/api/note/at", auth(http.HandlerFunc(c.history.HandleNoteAt)))
+		mux.Handle("/api/note/unsaved", auth(http.HandlerFunc(c.history.HandleUnsaved)))
+		mux.Handle("/api/note/deleted", auth(http.HandlerFunc(c.history.HandleDeleted)))
 		// /api/comments intentionally unregistered in single mode.
 		mux.Handle("/api/folder", auth(invalidateSearch(http.HandlerFunc(c.upload.HandleFolder))))
 		mux.Handle("/api/upload", auth(invalidateSearch(http.HandlerFunc(c.upload.HandleUpload))))
@@ -199,26 +236,26 @@ func registerContentRoutes(mux *http.ServeMux, c contentRoutes) {
 		mux.Handle("/api/transfer", auth(http.HandlerFunc(c.transfer.HandleTransfer)))
 		mux.Handle("/api/search", auth(http.HandlerFunc(c.search.HandleSearch)))
 		if c.tasks != nil {
-			mux.Handle("/api/tasks", auth(invalidateSearch(http.HandlerFunc(c.tasks.HandleTasks))))
-			mux.Handle("/api/board", auth(http.HandlerFunc(c.tasks.HandleBoard)))
+			mux.Handle("/api/tasks", when(auth(invalidateSearch(http.HandlerFunc(c.tasks.HandleTasks))), handlers.FeatureTaskBoard))
+			mux.Handle("/api/board", when(auth(http.HandlerFunc(c.tasks.HandleBoard)), handlers.FeatureTaskBoard))
 			// Single mode: one user owns every namespace, so the global view
 			// aggregates them all (nil namespace filter).
-			mux.Handle("/api/tasks/all", auth(http.HandlerFunc(c.tasks.HandleGlobalTasks)))
+			mux.Handle("/api/tasks/all", when(auth(http.HandlerFunc(c.tasks.HandleGlobalTasks)), handlers.FeatureTaskBoard))
 		}
 		if c.chat != nil {
-			mux.Handle("/api/chat", auth(agentManualReplyRoute(c.agents, invalidateSearch(http.HandlerFunc(c.chat.Handle)), invalidateSearch)))
-			mux.Handle("/api/chat/convert", auth(invalidateSearch(http.HandlerFunc(c.chat.HandleConvert))))
-			mux.Handle("/api/chat/status", auth(http.HandlerFunc(c.chat.HandleStatus)))
-			mux.Handle("/api/chat/agents", auth(http.HandlerFunc(c.chat.HandleAgents)))
-			mux.Handle("/api/chat/stream", auth(http.HandlerFunc(c.chat.HandleStream)))
-			mux.Handle("/api/chat/colors", auth(http.HandlerFunc(c.chat.HandleColors)))
-			mux.Handle("/api/chat/claim", auth(invalidateSearch(http.HandlerFunc(c.chat.HandleClaim))))
-			mux.Handle("/api/chat/ack", auth(invalidateSearch(http.HandlerFunc(c.chat.HandleAck))))
-			mux.Handle("/api/chat/stop", auth(invalidateSearch(http.HandlerFunc(c.chat.HandleStop))))
-			mux.Handle("/api/chat/room", auth(invalidateSearch(http.HandlerFunc(c.chat.HandleRoom))))
-			mux.Handle("/api/chats", auth(http.HandlerFunc(c.chat.HandleList)))
-			mux.Handle("/api/chat/gifs", auth(http.HandlerFunc(c.chat.HandleGifs)))
-			mux.HandleFunc(handlers.BuiltinGifRoute, handlers.HandleBuiltinGif)
+			mux.Handle("/api/chat", when(auth(agentManualReplyRoute(c.agents, invalidateSearch(http.HandlerFunc(c.chat.Handle)), invalidateSearch)), handlers.FeatureChat))
+			mux.Handle("/api/chat/convert", when(auth(invalidateSearch(http.HandlerFunc(c.chat.HandleConvert))), handlers.FeatureChat))
+			mux.Handle("/api/chat/status", when(auth(http.HandlerFunc(c.chat.HandleStatus)), handlers.FeatureChat))
+			mux.Handle("/api/chat/agents", when(auth(http.HandlerFunc(c.chat.HandleAgents)), handlers.FeatureChat))
+			mux.Handle("/api/chat/stream", when(auth(http.HandlerFunc(c.chat.HandleStream)), handlers.FeatureChat))
+			mux.Handle("/api/chat/colors", when(auth(http.HandlerFunc(c.chat.HandleColors)), handlers.FeatureChat))
+			mux.Handle("/api/chat/claim", when(auth(invalidateSearch(http.HandlerFunc(c.chat.HandleClaim))), handlers.FeatureChat))
+			mux.Handle("/api/chat/ack", when(auth(invalidateSearch(http.HandlerFunc(c.chat.HandleAck))), handlers.FeatureChat))
+			mux.Handle("/api/chat/stop", when(auth(invalidateSearch(http.HandlerFunc(c.chat.HandleStop))), handlers.FeatureChat))
+			mux.Handle("/api/chat/room", when(auth(invalidateSearch(http.HandlerFunc(c.chat.HandleRoom))), handlers.FeatureChat))
+			mux.Handle("/api/chats", when(auth(http.HandlerFunc(c.chat.HandleList)), handlers.FeatureChat))
+			mux.Handle("/api/chat/gifs", when(auth(http.HandlerFunc(c.chat.HandleGifs)), handlers.FeatureChat))
+			mux.Handle(handlers.BuiltinGifRoute, when(http.HandlerFunc(handlers.HandleBuiltinGif), handlers.FeatureChat))
 		}
 		mux.Handle("/api/files/", auth(http.HandlerFunc(c.upload.HandleServeFile)))
 	}
@@ -227,8 +264,8 @@ func registerContentRoutes(mux *http.ServeMux, c contentRoutes) {
 	// handler serves each account only its own requests, and refuses a
 	// decision made with an API token (handlers/approvals.go).
 	if c.approvals != nil {
-		mux.Handle("/api/approvals", auth(http.HandlerFunc(c.approvals.Handle)))
-		mux.Handle("/api/approvals/", auth(http.HandlerFunc(c.approvals.Handle)))
+		mux.Handle("/api/approvals", when(auth(http.HandlerFunc(c.approvals.Handle)), handlers.FeatureApprovals))
+		mux.Handle("/api/approvals/", when(auth(http.HandlerFunc(c.approvals.Handle)), handlers.FeatureApprovals))
 	}
 
 	// HTML pages. Each handler checks read or write on the page's HANDLE
@@ -267,6 +304,33 @@ func registerContentRoutes(mux *http.ServeMux, c contentRoutes) {
 	if c.ws != nil {
 		mux.HandleFunc("/api/ws", c.ws.HandleWS)
 	}
+}
+
+// connectSwitches tells the handlers about the live feature switches, and says
+// what else happens when one changes. ownsTree is false on a stateless app
+// replica, which leaves writing the starter theme to the writer.
+func connectSwitches(c contentRoutes, ownsTree bool) {
+	on := func(key string) func() bool { return func() bool { return c.features.On(key) } }
+	c.chat.SetSwitches(on(handlers.FeatureChat), on(handlers.FeatureNotesFirst))
+	c.features.OnChange(handlers.FeatureChat, func(on bool) {
+		if !on {
+			c.chat.WakeAll() // open streams end now
+		}
+	})
+	c.features.SetWaiting(c.approvals.Waiting)
+	c.features.OnChange(handlers.FeatureApprovals, func(on bool) {
+		if !on {
+			c.approvals.Reset()
+		}
+	})
+	// The starter theme is written once, into an empty catalog.
+	seed := func(on bool) {
+		if on && ownsTree {
+			c.marpThemes.SeedDefault(context.Background())
+		}
+	}
+	seed(c.features.On(handlers.FeatureMarpThemes))
+	c.features.OnChange(handlers.FeatureMarpThemes, seed)
 }
 
 // A one-use Manual call delegates only its reply. Ordinary chat posts still

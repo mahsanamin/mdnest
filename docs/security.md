@@ -295,6 +295,12 @@ twice ends the session. The web UI never gets a refresh token.
 
 The JWT is **signed**, not encrypted. Anyone with the token can read its claims. `MDNEST_JWT_SECRET` is the HMAC key — keep it secret, rotate it if you suspect compromise (rotating invalidates every active session immediately).
 
+### Unsaved text when a sign-in ends
+
+When a sign-in expires, or the page is reloaded, text that is not saved yet is put in that browser tab's `sessionStorage`: the note's workspace and path, the version it was typed on, the text, and a salted hash that marks the account (not its name, not its token).
+It is removed as soon as it is read, at the next signed-in load in that tab: the same account gets it back, and for any other account it is dropped.
+Signing out removes it, and so does closing the tab.
+
 ### API tokens
 
 For headless callers (CLI, MCP server, scripts):
@@ -467,7 +473,7 @@ When mdnest is upgraded from a pre-v3.5.0 install, migration `007_namespace_admi
 |---|---|
 | `/api/note`, `/api/tasks`, `/api/chat` | read for GET, write otherwise, on `?path=` |
 | `/api/board` | read on `?path=` for GET; changing the namespace's columns needs write on the namespace root |
-| `/api/note/history`, `/api/note/at`, `/api/note/attribution`, `/api/comments` (all methods) | read on `?path=` |
+| `/api/note/history`, `/api/note/at`, `/api/note/unsaved` (each name it lists is read-checked too), `/api/note/attribution`, `/api/comments` (all methods) | read on `?path=` |
 | `/api/folder`, `/api/upload` (plus the file actually written), `/api/chat/convert` | write on `?path=` |
 | `/api/chat/colors` | read on `?path=` (the chat); the handler then allows only the caller's own account name, or any name for an admin of that workspace |
 | `/api/chat/decision`, `/api/agents/guide` (optional, Notes First) | write on `?path=` (the chat); the handler then checks read on every source note and write on the destination, and compares who can read each of them with who can read the chat |
@@ -475,6 +481,7 @@ When mdnest is upgraded from a pre-v3.5.0 install, migration `007_namespace_admi
 | `/api/move` | write on both `from` and `to`; `from` also checks the private chats inside a folder |
 | `/api/files/<ns>/<path>` | read, in the handler |
 | `/api/search`, `/api/chat/gifs`, `/api/admin/sync-status` | namespace access, then **each result** read-checked |
+| `/api/note/deleted` | namespace access, then **each deleted note** read-checked by its old path; chats are never listed |
 | `/api/tasks/all`, `/api/chats` | namespace filter, then **each task / chat** read-checked by its note |
 | `/api/tree` | grant-filtered listing (names only) |
 | `/api/ws` (live collaboration) | read on the note for every `join` (and for the older per-note handshake); only writers' edits and cursors are relayed |
@@ -891,12 +898,31 @@ When a namespace mirrors to its own repository (Admin → Namespaces → Git bac
 | `SSO_CLIENT_SECRET` | `mdnest.conf` | If the IdP-issued secret leaks. Generate a new one in the IdP's admin console, swap in `mdnest.conf`, `./mdnest-server reload`. |
 | Git deploy keys | `git-sync/keys/` | If a key leaks; rotation also requires updating the key in the git provider. |
 
+### Feature switches
+
+A superadmin can turn seven optional features on and off from the Features
+screen (see [setup.md](setup.md#settings-you-can-also-change-from-the-web-app)).
+
+- The check is in the handler of `/api/admin/features`, not only in the screen.
+  A workspace admin or a collaborator gets 403, and so does their API token. A
+  superadmin's API token can switch, like the rest of the admin API.
+- A feature that is off is off on the server: its routes answer 404 before
+  sign-in is even looked at, open chat streams end, and an agent cannot post
+  into a chat.
+- Each change is logged with the feature, the new value and who made it.
+- Agent approvals is one of the seven, so read
+  [its added risk](#agent-approvals-experimental-off-by-default) before turning
+  it on. Each machine still has to opt in with its own policy file.
+- Named agents, live collaboration, HTML pages and the MCP server have no
+  switch. They stay in the config file.
+
 ### What gets logged
 
 The backend logs to stdout (captured by Docker):
 
 - Every login (`local login: ahsan (id=2)`, `sso login: chooza (id=4)`).
 - Every admin action (invite, role change, grant create/delete, namespace_admin promote/demote, 2FA reset, git sync).
+- Every feature switch change (`feature switch: taskBoard set to true by "sam"`).
 - Every `INSECURE_DEV_LOGIN` token mint (with the email).
 - Migrations on startup.
 - Failed login attempts (no rate limit; rely on the network boundary).

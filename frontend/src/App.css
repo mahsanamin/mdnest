@@ -107,6 +107,9 @@
   color: var(--text-muted);
   font-size: 1.1rem;
 }
+.empty-start { padding: 1rem; text-align: center; }
+.empty-start .modal-actions { justify-content: center; }
+.empty-start button { min-height: 40px; }
 
 /* Login */
 .login-screen {
@@ -172,6 +175,17 @@
   color: var(--danger);
   font-size: 0.85rem;
   margin-bottom: 0.5rem;
+}
+
+.login-notice {
+  color: var(--text);
+  background: var(--surface-2);
+  border-left: 3px solid var(--warning);
+  border-radius: 4px;
+  padding: 0.6rem 0.75rem;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  margin-bottom: 0.75rem;
 }
 
 .login-remember {
@@ -402,13 +416,13 @@
   background: var(--surface-3);
 }
 
-/* Appearance tab: one row per choice, because the third option ("match
-   system") has an explanation and does not fit a two-state switch. */
+/* Appearance: the three theme choices side by side. */
 .theme-options {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-2);
-  margin: var(--space-3) 0;
+  margin: var(--space-2) 0;
+  max-width: 460px;
 }
 .theme-option {
   display: flex;
@@ -579,6 +593,23 @@
   text-decoration: none;
 }
 .version-info-row a:hover {
+  text-decoration: underline;
+}
+.version-info-row > .version-info-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+}
+.version-info-features {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+.version-info-features:hover {
   text-decoration: underline;
 }
 
@@ -889,6 +920,15 @@
   font-size: 0.75rem;
   color: var(--text-muted);
   font-style: italic;
+}
+.search-again {
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 .sidebar-tree {
@@ -1662,6 +1702,16 @@ pre:hover .code-copy-btn {
 .ws-status-dot.connected { background: var(--success); }
 .ws-status-dot.down { background: var(--text-muted); }
 
+/* Text that has not reached its file. Shown at every width. */
+.save-status {
+  font-size: 0.75rem;
+  color: var(--warning);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
 /* Session superseded full-screen overlay */
 .session-superseded {
   display: flex;
@@ -1890,17 +1940,9 @@ pre:hover .code-copy-btn {
   color: var(--text);
 }
 
-.comment-sidebar-close {
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  font-size: 1.2rem;
-  cursor: pointer;
-}
-
-.comment-sidebar-close:hover {
-  color: var(--text);
-}
+/* An open ⋯ menu shows above the panel (the toolbar is at 30), so on a phone,
+   where the panel covers most of the screen, the menu can be used. */
+#root:has(.toolbar-more-menu) .comment-sidebar { z-index: 29; }
 
 .comment-sidebar-add {
   padding: 12px 16px;
@@ -2348,12 +2390,18 @@ pre:hover .code-copy-btn {
 }
 
 .modal {
+  position: relative;
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 1.5rem;
   width: 360px;
   max-width: 90vw;
+}
+
+.modal > .dialog-close.corner ~ h3,
+.modal > .dialog-close.corner ~ .newdeck-head {
+  padding-right: 36px;
 }
 
 .modal h3 {
@@ -2458,55 +2506,240 @@ pre:hover .code-copy-btn {
   color: var(--text);
 }
 
+/* Settings: a fixed-size dialog with the section list on the left and the
+   open section on the right. The size does not change from section to
+   section, so the list never jumps under the mouse, and only the right side
+   scrolls, so the title, the list and the close button stay in view. The
+   height fits a short laptop screen (about 700px) with room to spare. */
+.modal.settings-dialog {
+  width: 880px;
+  max-width: calc(100vw - 32px);
+  height: min(680px, calc(100vh - 32px));
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
 .settings-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  margin-bottom: 0.8rem;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-5);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
 }
 
 .settings-header h3 {
   margin: 0;
   color: var(--text);
   font-size: 1.1rem;
+  flex: 1;
+}
+
+/* The close button every dialog uses (DialogClose.jsx). */
+.dialog-close,
+.settings-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.dialog-close:hover:not(:disabled),
+.settings-back:hover { background: var(--surface-2); color: var(--text); }
+.dialog-close:disabled { opacity: 0.5; cursor: not-allowed; }
+.dialog-close.corner {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+.dialog-close:focus-visible,
+.settings-back:focus-visible,
+.settings-tabs button:focus-visible,
+.settings-link-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* Only a phone shows the Back button (see the media query below). */
+.settings-back {
+  display: none;
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.settings-shell {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.settings-nav {
+  width: 210px;
+  flex-shrink: 0;
+  overflow-y: auto;
+  padding: var(--space-3) var(--space-2);
+  border-right: 1px solid var(--border);
+  background: var(--bg-deep);
 }
 
 .settings-tabs {
   display: flex;
-  gap: 2px;
-  margin-bottom: 1rem;
-  border-bottom: 1px solid var(--border);
-  /* Seven tabs already filled the 500px modal exactly; adding Appearance
-     pushed "Credentials" past the edge and wrapped two labels onto a second
-     line inside their own button. Wrapping the ROW keeps every tab reachable
-     and readable as the set grows, which a horizontal scroller would not — a
-     tab you have to discover by dragging is a hidden tab. */
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: var(--space-4);
 }
 
-.settings-tabs button {
-  padding: 0.4rem 0.8rem;
-  background: transparent;
+.settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.settings-group-title {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 0 var(--space-3) var(--space-1);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   color: var(--text-muted);
-  border: none;
-  border-bottom: 2px solid transparent;
-  font-size: 0.85rem;
-  cursor: pointer;
-  /* Never break a label across lines; the row wraps instead. */
+}
+
+.settings-group-note {
+  font-size: 0.72rem;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.settings-tabs button.active {
-  color: var(--accent);
-  border-bottom-color: var(--accent);
+.settings-tabs button {
+  display: block;
+  width: 100%;
+  padding: 0.4rem var(--space-3);
+  background: transparent;
+  color: var(--text-2);
+  border: none;
+  border-radius: var(--radius);
+  font-size: 0.85rem;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.settings-tabs button:hover {
+/* Only where a pointer can hover: a phone keeps the hover look on the row
+   under the finger after a tap (the row where the Settings menu item was),
+   so two rows looked selected. */
+@media (hover: hover) {
+  .settings-tabs button:hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+}
+
+.settings-tabs button.active {
+  background: var(--accent-wash);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.settings-main {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: var(--space-5);
+}
+
+.settings-pane[hidden] { display: none; }
+
+.settings-pane-head {
+  margin-bottom: var(--space-4);
+}
+
+.settings-pane-title {
+  margin: 0 0 var(--space-1);
+  font-size: 1rem;
+  font-weight: 600;
   color: var(--text);
 }
 
+.settings-lead {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+/* One text size for every section, including the ones drawn by other
+   components (Agents, Pages, the personal namespace's Git backup). */
+.settings-main p,
+.settings-main .settings-server-text {
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+.settings-main .agents-runner-settings h3,
+.settings-main .adm-sec h4 {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: 0.9rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--text);
+}
+.settings-main .agents-runner-settings h3:first-child { margin-top: 0; }
+
+.settings-hint,
+.settings-muted {
+  margin: var(--space-2) 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.settings-success {
+  margin: var(--space-4) 0;
+  color: var(--success);
+}
+
+.settings-link-btn {
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.token-dismiss { margin-top: var(--space-2); }
+
+/* A plain button that cannot be used yet (Pages with no namespace open)
+   must look it. */
+.settings-main .modal-btn:disabled {
+  color: var(--text-muted);
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
 .settings-content {
-  min-height: 200px;
+  min-height: 0;
 }
 
 .settings-description {
@@ -2514,6 +2747,29 @@ pre:hover .code-copy-btn {
   font-size: 0.8rem;
   margin-bottom: 1rem;
   line-height: 1.4;
+}
+
+@media (max-width: 768px) {
+  /* Phone: the dialog fills the screen and the section list and the open
+     section take turns, with Back to return to the list. */
+  .modal.settings-dialog {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    border-radius: 0;
+    border: none;
+  }
+  .settings-header { padding-left: var(--space-3); }
+  .settings-dialog.pane-open .settings-back { display: inline-flex; }
+  .settings-nav {
+    width: 100%;
+    border-right: none;
+    background: transparent;
+  }
+  .settings-tabs button { padding: 0.7rem var(--space-3); font-size: 0.95rem; }
+  .settings-shell:not(.pane-open) .settings-main { display: none; }
+  .settings-shell.pane-open .settings-nav { display: none; }
+  .settings-main { padding: var(--space-4); }
 }
 
 .token-create-row {
@@ -2791,6 +3047,10 @@ pre:hover .code-copy-btn {
   border-radius: 8px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
   min-width: 200px;
+  /* A window lower than the menu scrolls it (ContextMenu.jsx places it). */
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
+  box-sizing: border-box;
   padding: 4px 0;
   animation: ctxFadeIn 0.1s ease-out;
 }
@@ -3114,6 +3374,12 @@ pre:hover .code-copy-btn {
 }
 
 .sidebar-user-row {
+  width: 100%;
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -3187,7 +3453,14 @@ pre:hover .code-copy-btn {
   z-index: 100;
 }
 
+.sidebar-user-arrow { margin-left: auto; flex-shrink: 0; color: var(--text-muted); }
+
 .user-menu-item {
+  width: 100%;
+  background: none;
+  border: none;
+  font: inherit;
+  text-align: left;
   padding: 8px 14px;
   cursor: pointer;
   font-size: 0.85rem;
@@ -3198,7 +3471,7 @@ pre:hover .code-copy-btn {
   transition: background 0.1s;
 }
 
-.user-menu-item:hover {
+.user-menu-item:is(:hover, :focus-visible) {
   background: var(--surface-3);
 }
 
@@ -3834,8 +4107,11 @@ pre:hover .code-copy-btn {
   max-width: 100%;
 }
 
-.mermaid-live-toolbar {
+/* Two classes: the Live editor resets the padding of everything inside it,
+   which put the hint right at the frame's edge. */
+.mermaid-live-block .mermaid-live-toolbar {
   display: flex;
+  flex-wrap: wrap; /* the hint takes its own line beside a small diagram */
   gap: 2px;
   padding: 4px 8px;
   background: var(--bg-deep);
@@ -3962,6 +4238,8 @@ pre:hover .code-copy-btn {
 
 .mermaid-live-hint {
   margin-left: auto;
+  align-self: center;
+  white-space: nowrap;
   color: var(--text-dim);
   font-size: 0.65rem;
   font-style: italic;
@@ -4026,9 +4304,16 @@ pre:hover .code-copy-btn {
   gap: 0;
   border-bottom: 1px solid var(--border);
   padding: 0 20px;
+  /* On a narrow screen the tabs scroll sideways instead of running off the
+     edge or wrapping their labels. */
+  overflow-x: auto;
+  scrollbar-width: none;
 }
+.admin-tabs::-webkit-scrollbar { display: none; }
 
 .admin-tabs button {
+  flex-shrink: 0;
+  white-space: nowrap;
   background: none;
   border: none;
   color: var(--text-muted);
@@ -5274,6 +5559,44 @@ pre:hover .code-copy-btn {
   cursor: not-allowed;
 }
 
+.moveto-actions button.danger {
+  background: var(--danger);
+  color: var(--text-inverse);
+  border-color: var(--danger);
+}
+/* The dialog is mounted after the one it is asked from, so it is on top. */
+/* ConfirmDialog: what will be lost, before something is deleted or written over. */
+.confirm-dialog { overflow-y: auto; }
+.confirm-dialog:focus { outline: none; }
+.confirm-lines p {
+  margin: 0 0 8px;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.confirm-lines.lost {
+  padding: 8px 12px 0;
+  border: 1px solid var(--danger);
+  border-radius: 6px;
+  background: var(--danger-wash);
+}
+.confirm-copy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 0.85rem;
+}
+.confirm-copy button {
+  min-height: 40px;
+  padding: 8px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text);
+  cursor: pointer;
+}
+
 /* Move/Copy picker additions (namespace, name, dry-run result) and the
    "Paste text as note" capture box (issue #114). */
 .moveto-field {
@@ -5686,6 +6009,31 @@ pre:hover .code-copy-btn {
   padding: 16px 0;
 }
 
+.share-above {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 4px 0 12px;
+}
+.share-above-title {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+.share-above-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 8px;
+  border-radius: var(--radius);
+}
+.share-above-why {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  text-align: right;
+}
+
 .share-hint {
   color: var(--text-dim);
   font-size: 0.75rem;
@@ -6084,7 +6432,7 @@ pre:hover .code-copy-btn {
   border-radius: 6px;
   font-size: 0.85rem;
 }
-.adm-invite-actions { display: flex; justify-content: flex-end; }
+.adm-invite-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .adm-invite-actions button {
   background: var(--accent);
   color: var(--text-inverse);
@@ -6095,7 +6443,58 @@ pre:hover .code-copy-btn {
   font-weight: 600;
 }
 .adm-invite-actions button:disabled { opacity: 0.6; cursor: default; }
+/* The plain button beside the main one (Cancel). */
+.adm-invite-actions button.adm-plain {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  font-weight: 500;
+}
+.adm-invite-actions button.adm-plain:hover:not(:disabled) { background: var(--surface-2); }
+/* Sign-in details to send a person just added (no email is sent). */
+.adm-signin {
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.adm-signin-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.adm-signin-text {
+  margin: 0;
+  padding: 8px 10px;
+  background: var(--surface-2);
+  border-radius: 6px;
+  font-size: 0.82rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.adm-signin .adm-invite-actions { align-items: center; }
+/* The same fields and buttons inside a dialog (Reset password). */
+.adm-form { display: flex; flex-direction: column; gap: 16px; }
+.adm-fields-stack { flex-direction: column; }
+.adm-fields-stack input { flex: 0 0 auto; }
+.adm-modal-lead { margin: 0 0 16px; }
 @media (max-width: 768px) {
+  .admin-tabs { padding: 0 8px; }
+  .admin-tabs button { padding: 10px 12px; }
+  /* Give access: each picker on its own line so it shows what is picked,
+     and the button under them, never cut off. */
+  .grants-add-row.adm-add-row { flex-wrap: wrap; }
+  /* The other add rows in the panel (Groups: create, members, access) wrap
+     too, so their button stays on screen. */
+  .admin-panel .grants-add-row { flex-wrap: wrap; }
+  .admin-panel .grants-add-row > input,
+  .admin-panel .grants-add-row > select,
+  .admin-panel .grants-add-row > .path-picker { flex: 1 1 100%; width: auto; min-width: 0; }
+  .grants-add-row.adm-add-row > * { flex: 1 1 100%; min-width: 0; width: auto; }
+  .grants-add-row.adm-add-row select:first-child { flex: 1 1 100%; }
+  /* Remove admin / Make admin on its own line, away from the x. */
+  .adm-ns-rows { flex-basis: 100%; }
+  .adm-ns-row > .admin-action-btn { margin-top: 8px; }
   .adm-ns-row { flex-wrap: wrap; }
   .adm-ns-who { flex-basis: 100%; }
   .adm-search { width: 140px; }
@@ -6988,6 +7387,10 @@ pre:hover .code-copy-btn {
   right: 0;
   min-width: 220px;
   max-width: calc(100vw - 20px);
+  /* A low screen scrolls the menu instead of losing its last entries. */
+  max-height: calc(100dvh - 70px);
+  overflow-y: auto;
+  box-sizing: border-box;
   padding: 6px;
   background: var(--surface);
   border: 1px solid var(--border-strong);
@@ -6996,6 +7399,7 @@ pre:hover .code-copy-btn {
   display: flex;
   flex-direction: column;
 }
+.toolbar-more-menu > * { flex-shrink: 0; }
 .toolbar-more-menu > button {
   display: flex;
   align-items: center;
@@ -7094,24 +7498,6 @@ pre:hover .code-copy-btn {
     .toolbar-more-menu .more-agents { display: flex; }
   }
 }
-
-/* Notes First: a quiet bar. The open note's own actions (show in tree,
-   reload, rename, delete) live in the ⋯ menu at every width, so the bar is
-   the note's name, its mode, and the panels. Board, Pages and Stickies keep
-   their icons; the name is in the tooltip and the aria-label. */
-.toolbar--nf .toolbar-path .toolbar-inline-reveal,
-.toolbar--nf .toolbar-path .toolbar-inline-refresh,
-.toolbar--nf .toolbar-path-actions { display: none; }
-.toolbar--nf .toolbar-more-menu .more-file { display: flex; }
-@media (min-width: 769px) {
-  /* Nothing sits above the file actions in the desktop menu. */
-  .toolbar--nf .toolbar-more-menu .toolbar-more-sep.more-file { display: none; }
-}
-.toolbar--nf .toolbar-more-menu .more-file ~ .toolbar-more-sep.more-phone { display: block; }
-.toolbar--nf .toolbar-view-board > span,
-.toolbar--nf .toolbar-panel-pages > .toolbar-panel-label,
-.toolbar--nf .toolbar-panel-stickies > .toolbar-panel-label { display: none; }
-.toolbar--nf .toolbar-view-board { padding: 4px 8px; }
 
 /* Notes First: the chat beside a note appears at once, so the note must give
    way at once too. Animating the margin squeezed the note into a thin column
@@ -7590,7 +7976,7 @@ body.sidebar-resizing iframe {
   background: var(--surface-2);
 }
 .nf-tabs { margin: 12px; }
-.nf-tabs button, .nf-actions button, .nf-den, .nf-back {
+.nf-tabs button, .nf-actions button, .nf-den {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -7649,36 +8035,12 @@ body.sidebar-resizing iframe {
   overflow: auto;
   background: var(--surface);
 }
-.nf-welcome { width: min(84%, 560px); padding-block: 40px; color: var(--text); }
-.nf-welcome h1 { margin: 0; font-size: 1.75rem; }
-.nf-welcome p { margin: 8px 0 20px; color: var(--text-secondary); }
+.nf-welcome { width: min(84%, 560px); padding-block: 40px; color: var(--text); text-align: center; }
+.nf-welcome p { margin: 0 0 16px; color: var(--text-secondary); }
 .nf-welcome .chat-btn { padding: 10px 18px; border-radius: 8px; }
-.nf-welcome h2 { margin: 34px 0 10px; font-size: 0.9rem; }
-.nf-recent {
-  display: grid;
-  gap: 5px;
-  width: 100%;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  margin-top: 8px;
-  padding: 14px 16px;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-  font: inherit;
-}
-.nf-recent:hover { border-color: var(--accent); }
-.nf-recent > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nf-recent span { font-size: 0.85rem; color: var(--text-secondary); }
 .nf-den { justify-content: flex-start; margin: 6px 10px; }
 
-.toolbar .nf-back { white-space: nowrap; }
-@container toolbar (max-width: 430px) {
-  .toolbar .nf-back { padding-inline: 4px; gap: 3px; }
-  .toolbar .nf-back + .toolbar-panel-group .toolbar-panel-chats { display: none; }
-}
-.nf-back, .nf-actions button:hover, .nf-den:hover, .nf-tabs button:hover {
+.nf-actions button:hover, .nf-den:hover, .nf-tabs button:hover {
   background: var(--accent-wash);
   color: var(--accent);
 }
@@ -7691,8 +8053,9 @@ body.sidebar-resizing iframe {
   max-width: calc(100vw - 8px);
 }
 .nf-actions button:first-child { background: var(--accent); color: var(--text-inverse); }
-.nf-setting { display: flex; gap: 8px; margin: 18px 0; }
-.notes-first .toolbar-more-menu button.more-view { display: flex; }
+.nf-setting { display: flex; align-items: flex-start; gap: 8px; margin: var(--space-2) 0; font-size: 0.85rem; color: var(--text); cursor: pointer; }
+.nf-setting input { margin-top: 3px; }
+.nf-setting-hint { display: block; margin: 2px 0 0; }
 @media (max-width: 768px) {
   .nf-actions button { padding: 10px 7px; }
   .nf-tabs button { min-height: 40px; }
@@ -7701,11 +8064,6 @@ body.sidebar-resizing iframe {
 .notes-first .main[hidden] ~ .nf-room { flex: 1; }
 .notes-first .download-bar { z-index: 8500; }
 .nf-sidebar-back { display: none; }
-.notes-first .toolbar-den-btn { display: none; }
-.notes-first .toolbar .toolbar-panel-chats {
-  color: var(--accent);
-  background: var(--accent-wash);
-}
 @media (max-width: 768px) {
   .nf-sidebar-back {
     display: block;
@@ -7732,7 +8090,8 @@ body.sidebar-resizing iframe {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 56px;
+  box-sizing: border-box;
+  min-height: var(--bar-height);
   padding-inline: 20px;
   border-bottom: 1px solid var(--border);
   font-size: 14px;
@@ -7758,37 +8117,7 @@ body.sidebar-resizing iframe {
   --border: color-mix(in srgb, var(--border-strong) 42%, var(--bg));
   --accent-wash: color-mix(in srgb, var(--accent) 8%, var(--bg));
 }
-.notes-first .toolbar { min-height: 56px; box-sizing: border-box; background: var(--bg); }
-.notes-first .toolbar button:not(.active):not(:hover) { background: transparent; border-color: transparent; }
 .notes-first .nf-tabs { margin-block: 16px; }
-
-.notes-first .toolbar .nf-modes {
-  background: var(--surface-2);
-  padding: 4px;
-  gap: 3px;
-  border-radius: 11px;
-  box-sizing: border-box;
-}
-.notes-first .toolbar .nf-modes button {
-  min-height: 32px;
-  padding-inline: 12px;
-  font-weight: 550;
-  border: none;
-  border-radius: 8px;
-  color: var(--text-secondary);
-}
-.notes-first .toolbar .nf-modes .active {
-  color: var(--accent);
-  background: var(--bg);
-  box-shadow: 0 1px 4px var(--shadow-color);
-}
-@container toolbar (max-width: 640px) {
-  .toolbar .nf-modes { order: 5; flex: 1 0 100%; }
-  .toolbar .nf-modes button { flex: 1; }
-}
-@media (max-width: 768px) {
-  .notes-first .toolbar .nf-modes button { min-height: 38px; }
-}
 
 .notes-first .nf-theme {
   display: inline-grid;
@@ -7807,6 +8136,236 @@ body.sidebar-resizing iframe {
 .nf-theme svg { width: 18px; height: 18px; }
 .nf-home { position: relative; }
 .nf-home > .nf-theme { position: absolute; top: 10px; right: 14px; }
+.toolbar-more-menu .more-panel { display: none; }
 @media (max-width: 768px) {
+  /* ☰ first: the container rule above gives the path order 0, which put the
+     button that opens the file list in the middle of the bar. */
+  .toolbar > .toolbar-group:first-child { order: -1; }
+  .toolbar .toolbar-panel-outline { display: none; }
+  .toolbar-more-menu .more-panel-outline { display: flex; }
   .notes-first .nf-theme { width: 40px; height: 40px; }
+}
+
+/* Shown in place of a view whose feature was switched off (Features screen). */
+.feature-off {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  text-align: center;
+  color: var(--text);
+}
+.feature-off span { max-width: 46ch; color: var(--text-2); line-height: 1.5; }
+
+/* Unread mentions of you on the Chats buttons (T-080). */
+.mention-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  margin-left: 4px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--text-inverse);
+  font-size: 0.66rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* ── The top edge in Notes First ────────────────────────────────────────
+   The sidebar header, the bar above the note (NoteBar.jsx), the chat header
+   (ChatView.css) and the side panel's header are one bar: the same height at
+   every width, one line under them, one button style. See "The top bar in
+   Notes First" in docs/dev/frontend.md. */
+.notes-first :is(.sidebar-header, .stickies-header, .comment-sidebar-header) {
+  box-sizing: border-box;
+  height: var(--bar-height);
+  flex: none;
+  padding-block: 0;
+}
+.notes-first .sidebar-header { padding-inline: 12px 8px; }
+.notes-first .stickies-panel { border-top: none; }
+/* .main already makes room for this panel, so it stands beside the bar. */
+.notes-first .comment-sidebar { top: 0; border-top: none; }
+.notes-first .sidebar-header :is(.ns-select, .ns-label) {
+  flex: 0 1 auto;
+  min-width: 0;
+  height: var(--bar-control);
+  line-height: var(--bar-control);
+  padding-block: 0;
+  border-color: transparent;
+  background: transparent;
+  font-size: 0.95rem;
+}
+.notes-first .sidebar-header .ns-select:hover { background: var(--surface-2); }
+
+.notes-first .bar-btn,
+.notes-first .sidebar-header .tree-control-btn {
+  position: relative;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: none;
+  height: var(--bar-control);
+  min-width: var(--bar-control);
+  padding: 0 8px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.notes-first .bar-btn svg { flex: none; }
+.notes-first .bar-btn:hover,
+.notes-first .sidebar-header .tree-control-btn:hover { background: var(--surface-2); color: var(--text); }
+.notes-first .bar-btn.active { background: var(--accent-wash); color: var(--accent); }
+.notes-first .bar-btn .mention-badge { margin-left: 0; }
+.notes-first .bar-btn .bar-short { display: none; }
+
+/* A choice between views of the same thing: Live | Basic | Preview over the
+   note, Chat | Work over the chat. */
+.bar-switch {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  height: var(--bar-control);
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--surface-2);
+}
+.notes-first .bar-switch button {
+  height: 100%;
+  min-height: 0;
+  padding: 0 11px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.notes-first .bar-switch button:hover:not(:disabled, [aria-pressed=true]) { color: var(--text); background: transparent; }
+.notes-first .bar-switch button[aria-pressed=true] {
+  color: var(--accent);
+  background: var(--bg);
+  box-shadow: 0 1px 3px var(--shadow-color);
+}
+.notes-first .bar-switch button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.toolbar.note-bar {
+  container: none;
+  box-sizing: border-box;
+  flex: none;
+  flex-wrap: nowrap;
+  gap: 8px;
+  height: var(--bar-height);
+  min-height: 0;
+  padding: 0 8px 0 16px;
+  background: var(--bg);
+}
+.toolbar.note-bar > .toolbar-hamburger { display: none; }
+.toolbar.note-bar > .toolbar-path {
+  order: 0;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  font-size: 0.86rem;
+}
+/* The far folders give way first, then the last folder, then the name. */
+.note-bar .toolbar-path-dir { flex: 0 1000000 auto; }
+.note-bar :is(.toolbar-path-parent, .toolbar-path-slash) { flex: 0 0 auto; color: var(--text-muted); }
+.note-bar .toolbar-path-base { flex: 0 0 auto; font-weight: 600; }
+.note-bar[data-fit="2"] .toolbar-path-parent { flex-shrink: 1000; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.note-bar[data-fit="2"] .toolbar-path-base { flex-shrink: 1; }
+.note-bar[data-dir="off"] :is(.toolbar-path-dir, .toolbar-path-slash) { display: none; }
+/* Unsaved text matters more than the name: its words keep their room. */
+.note-bar .save-status { flex: none; max-width: 280px; }
+.note-bar .toolbar-path-none { overflow: hidden; text-overflow: ellipsis; }
+.note-bar .toolbar-view-title { color: var(--text); font-weight: 600; }
+.note-bar .bar-tools { display: flex; align-items: center; flex: none; gap: 2px; }
+.note-bar .bar-tools .toolbar-more { margin-left: 0; }
+.note-bar .ws-status { padding-inline: 6px; }
+
+.note-bar .bar-mode-select {
+  display: none;
+  flex: none;
+  height: var(--bar-control);
+  /* As wide as the word it shows, where the browser can. */
+  field-sizing: content;
+  padding: 0 4px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.note-bar .bar-mode-select:hover { background: var(--surface-2); color: var(--text); }
+.note-bar .bar-mode-select option { background: var(--bg); color: var(--text); }
+
+.note-bar:not([data-fit="0"]) .bar-btn:not(.bar-approvals) .bar-label,
+.note-bar[data-fit="2"] :is(.bar-label, .nf-back-label, .bar-modes) { display: none; }
+.note-bar[data-fit="2"] .bar-mode-select { display: block; }
+.note-bar[data-fit="2"] .bar-btn .bar-short { display: inline-flex; }
+.note-bar .toolbar-more-menu > .bar-menu-group { display: flex; flex-direction: column; }
+.note-bar .toolbar-more-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.85rem;
+  text-align: left;
+  cursor: pointer;
+}
+.note-bar .toolbar-more-menu button:hover { background: var(--surface-2); }
+.note-bar .toolbar-more-menu button svg { flex: none; color: var(--text-secondary); }
+.note-bar .toolbar-more-menu .danger, .note-bar .toolbar-more-menu .danger svg { color: var(--danger); }
+.note-bar .toolbar-more-menu .mention-badge { margin-left: auto; }
+
+.notes-first :is(.bar-btn, .bar-switch button, .bar-mode-select, .tree-control-btn):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+@media (max-width: 768px) {
+  .notes-first { --bar-control: 40px; }
+  /* Nothing makes room on a phone: stay under the bar, whose ⋯ menu opened it. */
+  .notes-first .comment-sidebar { top: var(--bar-height); }
+  .toolbar.note-bar { gap: 2px; padding-inline: 4px; }
+  .toolbar.note-bar > .toolbar-hamburger { display: inline-flex; }
+  .toolbar.note-bar > .toolbar-path { font-size: 0.95rem; }
+  /* The menu behind ☰ says where the note is; the bar keeps its name. */
+  .note-bar :is(.toolbar-path-dir, .toolbar-path-slash, .toolbar-path-parent) { display: none; }
+  .note-bar .bar-tools { gap: 0; }
+  .note-bar .save-status { max-width: 104px; max-height: 3.6em; line-height: 1.2; white-space: normal; overflow-wrap: anywhere; }
+  .notes-first .bar-switch { padding: 4px; }
+  .notes-first .bar-switch button { padding-inline: 8px; }
+  /* A count sits on its icon, which leaves the name 20px more. */
+  .note-bar > .bar-tools > .bar-btn .mention-badge { position: absolute; top: 2px; right: 0; }
+  .note-bar .ws-status.connected { display: none; }
+  .note-bar .toolbar-more-menu button { min-height: 44px; }
 }

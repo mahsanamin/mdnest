@@ -1,72 +1,44 @@
-import { lazy, Suspense, useState, useEffect, useCallback } from 'react';
+import { lazy, Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import ChunkErrorBoundary from './ChunkErrorBoundary.jsx';
 import { loadWithRetry } from '../lazyWithRetry.js';
 
 const PagesSettings = lazy(() => loadWithRetry(() => import('./Pages.jsx')).then((m) => ({ default: m.PagesSettings })));
 const AgentsSettings = lazy(() => loadWithRetry(() => import('../agents/Agents.jsx')).then((m) => ({ default: m.AgentsSettings })));
+import CodeBlock from './CodeBlock.jsx';
+import { shellQuote } from '../chat.js';
 import { changePassword, listTokens, createToken, revokeToken, restartServer, readBootId, waitForRestart, getWorkspaceStatus, getMyGitBackup, saveMyGitBackup, turnOffMyGitBackup } from '../api.js';
 import { SyncState, RepoFields, repoPayload } from './AdminGit.jsx';
+import { settingsSections, pickSection, stepSection } from '../settingsSections.js';
+import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
+import { passwordProblem } from '../passwordRule.js';
 
 // Derive server URL from current browser location
 function getServerUrl() {
   return window.location.origin;
 }
 
-// A code snippet with a one-click copy button. Uses the async Clipboard API
-// when available (HTTPS / localhost) and falls back to execCommand for
-// non-secure contexts (a LAN install served over plain http), so copy works
-// everywhere mdnest runs.
-function CodeBlock({ code, label }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(code);
-      } else {
-        const ta = document.createElement('textarea');
-        ta.value = code;
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        document.body.removeChild(ta);
-      }
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch { /* clipboard blocked — no-op */ }
-  };
-  return (
-    <div className="settings-code">
-      {label && <div className="code-label">{label}</div>}
-      <button
-        type="button"
-        className={`settings-copy-btn${copied ? ' copied' : ''}`}
-        onClick={copy}
-        title={copied ? 'Copied!' : 'Copy'}
-        aria-label={copied ? 'Copied' : 'Copy to clipboard'}
-      >
-        {copied ? (
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
-        ) : (
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
-        )}
-      </button>
-      <pre>{code}</pre>
-    </div>
-  );
-}
+const SECTION_LEADS = {
+  appearance: 'How mdnest looks for you.',
+  password: 'Change the password you sign in with, and your username if you want.',
+  tokens: "Tokens let the CLI, MCP clients and scripts act as you. They don't expire, so revoke one when it is no longer needed.",
+  personal: 'A Git backup of the namespace that is yours alone.',
+  cli: 'Read, write and search your notes from a terminal.',
+  mcp: 'Let AI assistants such as Claude and Cursor read, write, search and organize your notes.',
+  api: 'Every endpoint accepts an API token as a Bearer token in the Authorization header.',
+  // Pages and Agents name the open namespace instead, when there is one.
+  pages: 'Back up and restore the HTML pages in the open namespace. No namespace is open.',
+  agents: 'The login runner that runs agents in the open namespace. No namespace is open.',
+  server: 'Restart the mdnest backend, for example when it is stuck, without signing in to the server.',
+};
 
-function Settings({ notesFirst, onNotesFirst, onClose, userProvider, themePreference, resolvedTheme, onChangeTheme, serverDefaultTheme, serverVersion, canRestart, pages, agents, serverAlias, namespace, canManagePages, onPagesRestored }) {
-  const [tab, setTab] = useState('tokens');
-  // Hide Credentials + 2FA in any federated mode — identity lives with the
-  // external provider (Firebase Auth / corporate SSO IdP), not in mdnest's
-  // users table. Keeping the tab visible would be misleading and the
-  // change-password endpoint refuses these accounts anyway.
+function Settings({ notesFirst, onNotesFirst, onClose, userProvider, themePreference, resolvedTheme, onChangeTheme, serverDefaultTheme, serverVersion, canRestart, pages, agents, serverAlias, namespace, canManagePages, onPagesRestored, initialSection }) {
+  // Hide Password in any federated mode: identity lives with the external
+  // provider (Firebase Auth / corporate SSO IdP), not in mdnest's users
+  // table, and the change-password endpoint refuses these accounts anyway.
   const passwordEnabled = userProvider !== 'firebase' && userProvider !== 'sso';
   // A Git backup of your personal namespace works only where the server keeps
   // namespaces in git; on the plain-files backend (and in single mode) nothing
-  // would read it, so the tab is not shown.
+  // would read it, so the section is not shown.
   const [gitStatus, setGitStatus] = useState(null);
   useEffect(() => {
     let alive = true;
@@ -74,57 +46,127 @@ function Settings({ notesFirst, onNotesFirst, onClose, userProvider, themePrefer
     return () => { alive = false; };
   }, []);
   const personalTab = !!gitStatus?.mirroring;
+  const groups = settingsSections({ passwordEnabled, personal: personalTab, pages: !!pages?.enabled, agents: !!agents?.enabled, canRestart: !!canRestart });
+
+  const [wanted, setWanted] = useState(initialSection || 'appearance');
+  const tab = pickSection(groups, wanted);
+  // A section stays mounted once opened, so moving to another one and back
+  // never throws away a half-typed password or token name. Sections are only
+  // mounted when first opened, so Agents and Pages fetch nothing until then.
+  const [visited, setVisited] = useState(() => new Set());
+  // Bumped when a token is made outside the API Tokens section (the CLI
+  // section's button), so the list there, kept mounted, reads it again.
+  const [tokensVersion, setTokensVersion] = useState(0);
+  if (!visited.has(tab)) setVisited((v) => new Set(v).add(tab));
+  // On a phone the section list and the open section take turns; this says
+  // which one is showing. On a wider screen both show and it is ignored.
+  const [paneOpen, setPaneOpen] = useState(!!initialSection);
+  const tabRefs = useRef({});
+  const dialogRef = useRef(null);
+
+  const open = (id, focus = false) => {
+    setWanted(id);
+    setPaneOpen(true);
+    if (focus) tabRefs.current[id]?.focus();
+  };
+  const navKey = (e) => {
+    const next = stepSection(groups, tab, e.key);
+    if (next !== tab) { e.preventDefault(); setWanted(next); tabRefs.current[next]?.focus(); }
+  };
+  useEffect(() => {
+    const previous = document.activeElement;
+    tabRefs.current[tab]?.focus();
+    return () => previous?.focus?.();
+    // Only on open: focus the list, and give focus back on close.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // Escape closes, except while something typed would be lost: a token name,
+  // the password form, or the Git backup form being filled in.
+  useEscapeToClose(onClose, {
+    keep: () => {
+      const el = dialogRef.current;
+      if (!el) return false;
+      if (el.querySelector('.adm-git-form')) return true;
+      return [...el.querySelectorAll('.token-create-row input, .settings-pane form input')].some((i) => i.value !== '');
+    },
+  });
+
+  const label = groups.flatMap((g) => g.items).find((i) => i.id === tab)?.label;
+  const show = (id) => visited.has(id) || id === tab;
+  const pane = (id, children) => show(id) && (
+    <div key={id} className="settings-pane" role="tabpanel" id={`settings-pane-${id}`} aria-labelledby={`settings-tab-${id}`} hidden={id !== tab}>
+      {children}
+    </div>
+  );
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal modal-wide" onClick={(e) => e.stopPropagation()}>
+      <div className={`modal modal-wide settings-dialog${paneOpen ? ' pane-open' : ''}`} role="dialog" aria-modal="true" aria-labelledby="settings-title" ref={dialogRef}
+        onClick={(e) => e.stopPropagation()}>
         <div className="settings-header">
-          <h3>Settings</h3>
-          <button className="modal-close-btn" onClick={onClose}>x</button>
+          <button type="button" className="settings-back" onClick={() => setPaneOpen(false)} aria-label="Back to all settings">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6" /></svg>
+          </button>
+          <h3 id="settings-title">Settings</h3>
+          <CloseButton onClick={onClose} />
         </div>
-        <div className="settings-tabs">
-          <button className={tab === 'appearance' ? 'active' : ''} onClick={() => setTab('appearance')}>Appearance</button>
-          <button className={tab === 'tokens' ? 'active' : ''} onClick={() => setTab('tokens')}>API Tokens</button>
-          <button className={tab === 'cli' ? 'active' : ''} onClick={() => setTab('cli')}>CLI</button>
-          <button className={tab === 'mcp' ? 'active' : ''} onClick={() => setTab('mcp')}>MCP</button>
-          <button className={tab === 'api' ? 'active' : ''} onClick={() => setTab('api')}>API</button>
-          {passwordEnabled && (
-            <button className={tab === 'password' ? 'active' : ''} onClick={() => setTab('password')}>Credentials</button>
-          )}
-          {personalTab && (
-            <button className={tab === 'personal' ? 'active' : ''} onClick={() => setTab('personal')}>Personal namespace</button>
-          )}
-          {pages?.enabled && (
-            <button className={tab === 'pages' ? 'active' : ''} onClick={() => setTab('pages')}>Pages</button>
-          )}
-          {agents?.enabled && <button className={tab === 'agents' ? 'active' : ''} onClick={() => setTab('agents')}>Agents</button>}
-          {canRestart && (
-            <button className={tab === 'server' ? 'active' : ''} onClick={() => setTab('server')}>Server</button>
-          )}
+        <div className={`settings-shell${paneOpen ? ' pane-open' : ''}`}>
+          <nav className="settings-nav" aria-label="Settings sections">
+            <div className="settings-tabs" role="tablist" aria-orientation="vertical" onKeyDown={navKey}>
+              {groups.map((g) => (
+                <div key={g.id} className="settings-group" role="presentation">
+                  <div className="settings-group-title" role="presentation">
+                    {g.title}
+                    {g.id === 'namespace' && <span className="settings-group-note">{namespace || 'none open'}</span>}
+                    {g.note && <span className="settings-group-note">{g.note}</span>}
+                  </div>
+                  {g.items.map((item) => (
+                    <button key={item.id} type="button" role="tab" id={`settings-tab-${item.id}`}
+                      ref={(el) => { tabRefs.current[item.id] = el; }}
+                      aria-selected={tab === item.id} aria-controls={`settings-pane-${item.id}`}
+                      tabIndex={tab === item.id ? 0 : -1}
+                      className={tab === item.id ? 'active' : ''}
+                      onClick={() => open(item.id)}>{item.label}</button>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </nav>
+          <div className="settings-main">
+            <div className="settings-pane-head">
+              <h4 className="settings-pane-title">{label}</h4>
+              <p className="settings-lead">
+                {tab === 'pages' && namespace ? <>Back up and restore the HTML pages in <code>{namespace}</code>.</>
+                  : tab === 'agents' && namespace ? <>The login runner that runs agents in <code>{namespace}</code>. An admin sets it up.</>
+                  : SECTION_LEADS[tab]}
+                {tab === 'cli' && serverVersion && <> This server runs <code>v{serverVersion}</code>.</>}
+              </p>
+            </div>
+            {pane('appearance', (
+              <AppearanceTab notesFirst={notesFirst} onNotesFirst={onNotesFirst}
+                preference={themePreference}
+                resolved={resolvedTheme}
+                serverDefault={serverDefaultTheme}
+                onChange={onChangeTheme}
+              />
+            ))}
+            {pane('tokens', <TokensTab version={tokensVersion} />)}
+            {pane('cli', <CliTab namespace={namespace} onTokenCreated={() => setTokensVersion((v) => v + 1)} />)}
+            {pane('mcp', <McpTab onTokens={() => open('tokens', true)} />)}
+            {pane('api', <ApiTab onTokens={() => open('tokens', true)} />)}
+            {passwordEnabled && pane('password', <PasswordTab />)}
+            {personalTab && pane('personal', <PersonalNamespaceTab canSetUp={!!gitStatus?.encryption} />)}
+            {canRestart && pane('server', <ServerTab />)}
+            {agents?.enabled && pane('agents', <ChunkErrorBoundary label="agent settings" resetKey={namespace}><Suspense fallback={<p className="settings-description">Loading...</p>}><AgentsSettings key={namespace} ns={namespace} serverAlias={serverAlias} /></Suspense></ChunkErrorBoundary>)}
+            {pages?.enabled && pane('pages', (
+              <ChunkErrorBoundary label="pages settings" resetKey={namespace}>
+                <Suspense fallback={<p className="settings-description">Loading...</p>}>
+                  <PagesSettings key={namespace} ns={namespace} inGit={!!pages.inGit} canManage={!!canManagePages} onRestored={onPagesRestored} />
+                </Suspense>
+              </ChunkErrorBoundary>
+            ))}
+          </div>
         </div>
-        {tab === 'appearance' && (
-          <AppearanceTab notesFirst={notesFirst} onNotesFirst={onNotesFirst}
-            preference={themePreference}
-            resolved={resolvedTheme}
-            serverDefault={serverDefaultTheme}
-            onChange={onChangeTheme}
-          />
-        )}
-        {tab === 'tokens' && <TokensTab />}
-        {tab === 'cli' && <CliTab serverVersion={serverVersion} />}
-        {tab === 'mcp' && <McpTab />}
-        {tab === 'api' && <ApiTab />}
-        {tab === 'password' && passwordEnabled && <PasswordTab />}
-        {tab === 'personal' && personalTab && <PersonalNamespaceTab canSetUp={!!gitStatus?.encryption} />}
-        {tab === 'server' && canRestart && <ServerTab />}
-        {tab === 'agents' && agents?.enabled && <ChunkErrorBoundary label="agent settings" resetKey={namespace}><Suspense fallback={<p className="settings-description">Loading...</p>}><AgentsSettings key={namespace} ns={namespace} serverAlias={serverAlias} /></Suspense></ChunkErrorBoundary>}
-        {tab === 'pages' && pages?.enabled && (
-          <ChunkErrorBoundary label="pages settings" resetKey={namespace}>
-            <Suspense fallback={<p className="settings-description">Loading...</p>}>
-              <PagesSettings key={namespace} ns={namespace} inGit={!!pages.inGit} canManage={!!canManagePages} onRestored={onPagesRestored} />
-            </Suspense>
-          </ChunkErrorBoundary>
-        )}
       </div>
     </div>
   );
@@ -136,18 +178,15 @@ function Settings({ notesFirst, onNotesFirst, onClose, userProvider, themePrefer
 // it.
 function AppearanceTab({ notesFirst, onNotesFirst, preference, resolved, serverDefault, onChange }) {
   const OPTIONS = [
-    { value: 'auto', label: 'Match system', hint: 'Follow your operating system setting' },
+    { value: 'auto', label: 'Match system', hint: 'Follow your device' },
     { value: 'light', label: 'Light', hint: null },
     { value: 'dark', label: 'Dark', hint: null },
   ];
 
   return (
-    <div className="settings-tab">
-      <p className="settings-hint">
-        Your choice is saved to your account, not this browser, so it follows you
-        to any device you sign in from.
-      </p>
-      <div className="theme-options">
+    <div className="settings-content settings-tab">
+      <h4 className="settings-section-title">Theme</h4>
+      <div className="theme-options" role="group" aria-label="Theme">
         {OPTIONS.map((o) => (
           <button
             key={o.value}
@@ -161,29 +200,36 @@ function AppearanceTab({ notesFirst, onNotesFirst, preference, resolved, serverD
           </button>
         ))}
       </div>
-      {onNotesFirst && <label className="nf-setting">
-        <input type="checkbox" data-testid="nf-setting" checked={notesFirst} onChange={e => onNotesFirst(e.target.checked)} />
-        Notes First · Open chats beside notes on this browser
-      </label>}
-      {preference === 'auto' && (
-        // Without this the Match-system row gives no feedback at all: the
-        // screen may already be the colour the OS asked for, so clicking it
-        // looks like nothing happened.
-        <p className="settings-hint">
-          Your system is currently set to <strong>{resolved}</strong>.
-        </p>
-      )}
+      <p className="settings-hint">
+        Saved to your account, so it follows you to any device you sign in from.
+        {preference === 'auto' && (
+          // Without this the Match-system choice gives no feedback at all: the
+          // screen may already be the colour the OS asked for, so clicking it
+          // looks like nothing happened.
+          <> Your system is currently set to <strong>{resolved}</strong>.</>
+        )}
+      </p>
       {serverDefault && serverDefault !== 'auto' && preference === 'auto' && (
         <p className="settings-hint">
           This server suggests <strong>{serverDefault}</strong> for people who have
           not chosen; your setting overrides it.
         </p>
       )}
+      {onNotesFirst && <>
+        <h4 className="settings-section-title">Layout</h4>
+        <label className="nf-setting">
+          <input type="checkbox" data-testid="nf-setting" checked={notesFirst} onChange={e => onNotesFirst(e.target.checked)} />
+          <span>
+            Notes First: open chats beside notes
+            <span className="settings-hint nf-setting-hint">Saved in this browser only.</span>
+          </span>
+        </label>
+      </>}
     </div>
   );
 }
 
-function TokensTab() {
+function TokensTab({ version = 0 }) {
   const [tokens, setTokens] = useState([]);
   const [name, setName] = useState('');
   const [newToken, setNewToken] = useState(null);
@@ -201,7 +247,7 @@ function TokensTab() {
     }
   }, []);
 
-  useEffect(() => { loadTokens(); }, [loadTokens]);
+  useEffect(() => { loadTokens(); }, [loadTokens, version]);
 
   const handleCreate = async () => {
     if (!name.trim()) return;
@@ -242,18 +288,14 @@ function TokensTab() {
 
   return (
     <div className="settings-content">
-      <p className="settings-description">
-        Create tokens for CLI, MCP servers, and API clients. Tokens don't expire -- revoke them when no longer needed.
-      </p>
-
       {newToken && (
         <div className="token-created">
-          <div className="token-created-label">Token created -- copy it now, it won't be shown again:</div>
+          <div className="token-created-label">Token created. Copy it now, it won't be shown again:</div>
           <div className="token-created-value" onClick={handleCopy} style={{ cursor: 'pointer' }} title="Click to copy">
             <code>{newToken}</code>
             <button onClick={(e) => { e.stopPropagation(); handleCopy(); }}>{copied ? 'Copied!' : 'Copy'}</button>
           </div>
-          <button className="modal-btn" onClick={() => setNewToken(null)} style={{ marginTop: '0.5rem' }}>Dismiss</button>
+          <button className="modal-btn token-dismiss" onClick={() => setNewToken(null)}>Dismiss</button>
         </div>
       )}
 
@@ -261,18 +303,19 @@ function TokensTab() {
         <input
           type="text"
           className="modal-input"
-          placeholder="Token name (e.g. my-laptop, Claude MCP)"
+          placeholder="Name, e.g. my-laptop"
+          aria-label="Token name"
           value={name}
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') handleCreate(); }}
         />
-        <button className="modal-btn-primary" onClick={handleCreate}>Create</button>
+        <button className="modal-btn-primary" onClick={handleCreate} disabled={!name.trim()}>Create token</button>
       </div>
 
       {loading ? (
-        <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>Loading...</p>
+        <p className="settings-muted">Loading...</p>
       ) : tokens.length === 0 ? (
-        <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>No tokens yet. Create one to connect CLI, MCP, or API clients.</p>
+        <p className="settings-muted">No tokens yet. Create one to connect the CLI, an MCP client or a script.</p>
       ) : (
         <div className="token-list">
           {tokens.map((t) => (
@@ -284,7 +327,7 @@ function TokensTab() {
                 </span>
                 <span className="token-date">Created {new Date(t.created_at).toLocaleDateString()}</span>
               </div>
-              <button className="token-revoke" onClick={() => handleRevoke(t.id, t.name)}>Revoke</button>
+              <button className="token-revoke" onClick={() => handleRevoke(t.id, t.name)} aria-label={`Revoke ${t.name}`}>Revoke</button>
             </div>
           ))}
         </div>
@@ -312,9 +355,9 @@ function copyText(text) {
 }
 
 // Creates an API token for the CLI and copies it, so setting up the CLI never
-// means switching to the API Tokens tab and back. The token is shown once, as
+// means switching to the API Tokens section and back. The token is shown once, as
 // in that tab, in case the copy was blocked.
-function CliTokenButton() {
+function CliTokenButton({ onCreated }) {
   const [token, setToken] = useState(null);
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -328,6 +371,7 @@ function CliTokenButton() {
       const data = await createToken(`CLI ${day}`);
       setToken(data.token);
       setCopied(copyText(data.token));
+      if (onCreated) onCreated();
     } catch (e) {
       setError(e.message || 'Could not create a token');
     } finally {
@@ -363,16 +407,12 @@ function CliTokenButton() {
 // Three separate jobs, because most people arriving here need only one of
 // them: install the CLI, update one that is already installed, or connect an
 // installed CLI to this server (often as one more server next to others).
-function CliTab({ serverVersion }) {
+function CliTab({ namespace, onTokenCreated }) {
+  // Examples use the namespace open now, so they work when pasted.
+  const ex = namespace || 'notes';
   const serverUrl = getServerUrl();
   return (
     <div className="settings-content">
-      <h4 className="settings-section-title">mdnest CLI</h4>
-      <p className="settings-description">
-        Read, write and search your notes from a terminal.
-        {serverVersion && <> This server runs <code>v{serverVersion}</code>.</>}
-      </p>
-
       <h4 className="settings-section-title">Install</h4>
       <p className="settings-description">
         Not installed yet? This installs the CLI version this server runs.
@@ -400,14 +440,14 @@ function CliTab({ serverVersion }) {
         <code>@work</code> before the address.
       </p>
       <CodeBlock code={`mdnest login ${serverUrl}`} />
-      <CliTokenButton />
+      <CliTokenButton onCreated={onTokenCreated} />
 
       <h4 className="settings-section-title">Use it</h4>
       <CodeBlock code={`mdnest servers
 mdnest list
-mdnest read notes/todo.md
-mdnest search notes "query"
-echo "text" | mdnest append notes/log.md -`} />
+mdnest read ${shellQuote(`${ex}/todo.md`)}
+mdnest search ${shellQuote(ex)} "query"
+echo "text" | mdnest append ${shellQuote(`${ex}/log.md`)} -`} />
       <p className="settings-description">
         <code>mdnest help</code> lists every command.
       </p>
@@ -431,52 +471,61 @@ echo "text" | mdnest append notes/log.md -`} />
   );
 }
 
-function McpTab() {
+function McpTab({ onTokens }) {
   const serverUrl = getServerUrl();
   return (
     <div className="settings-content">
-      <h4 className="settings-section-title">MCP Server</h4>
-      <p className="settings-description">
-        The MCP server lets AI assistants (Claude, Cursor, etc.) read, write, search, and organize your notes directly.
-      </p>
-
       <div className="settings-info-box">
         <div className="settings-info-label">Your server</div>
         <code>{serverUrl}</code>
       </div>
 
+      <p className="settings-description">
+        Using Claude Code or Codex? The CLI section is simpler: <code>mdnest agent install</code> sets
+        up your AI tool without downloading anything by hand. The steps below are for other MCP
+        clients, such as Claude Desktop or Cursor.
+      </p>
+
       <div className="settings-steps">
         <div className="settings-step">
           <span className="step-num">1</span>
-          <span>Create an API token in the <strong>API Tokens</strong> tab</span>
-        </div>
-        <div className="settings-step">
-          <span className="step-num">2</span>
-          <span>Install dependencies:</span>
+          <span>You need Node.js 18 or newer and git on your computer. Get the mdnest code, which includes the MCP server:</span>
         </div>
       </div>
-      <CodeBlock code="cd mcp-server && npm install" />
+      <CodeBlock code="git clone --depth 1 https://github.com/mahsanamin/mdnest.git" />
+
+      <div className="settings-steps">
+        <div className="settings-step">
+          <span className="step-num">2</span>
+          <span>Install its dependencies. The last line printed is the path you need in step 4:</span>
+        </div>
+      </div>
+      <CodeBlock code={'cd mdnest/mcp-server && npm install && echo "$PWD/index.js"'} />
 
       <div className="settings-steps">
         <div className="settings-step">
           <span className="step-num">3</span>
-          <span>Add to your MCP client config (e.g. Claude Desktop):</span>
+          <span>Create an API token. <button type="button" className="settings-link-btn" onClick={onTokens}>Go to API Tokens</button></span>
+        </div>
+        <div className="settings-step">
+          <span className="step-num">4</span>
+          <span>Add this to your MCP client config (for Claude Desktop, claude_desktop_config.json). Put the path from step 2 in place of /Users/you/mdnest/mcp-server/index.js and your token in place of mdnest_yourtoken:</span>
         </div>
       </div>
       <CodeBlock code={`{
   "mcpServers": {
     "mdnest": {
       "command": "node",
-      "args": ["/path/to/mdnest/mcp-server/index.js"],
+      "args": ["/Users/you/mdnest/mcp-server/index.js"],
       "env": {
         "MDNEST_URL": "${serverUrl}",
-        "MDNEST_TOKEN": "<your token>"
+        "MDNEST_TOKEN": "mdnest_yourtoken"
       }
     }
   }
 }`} />
 
-      <h4 className="settings-section-title">Available Tools</h4>
+      <h4 className="settings-section-title">Available tools</h4>
       <div className="settings-tool-list">
         <div className="settings-tool"><code>list_namespaces</code> -- list mounted namespaces</div>
         <div className="settings-tool"><code>list_tree</code> -- get folder/file tree</div>
@@ -492,13 +541,12 @@ function McpTab() {
   );
 }
 
-function ApiTab() {
+function ApiTab({ onTokens }) {
   const serverUrl = getServerUrl();
   return (
     <div className="settings-content">
-      <h4 className="settings-section-title">REST API</h4>
       <p className="settings-description">
-        All endpoints accept a Bearer token in the Authorization header. Create a token in the API Tokens tab.
+        You need an API token first. <button type="button" className="settings-link-btn" onClick={onTokens}>Go to API Tokens</button>
       </p>
 
       <div className="settings-info-box">
@@ -547,7 +595,7 @@ function PasswordTab() {
     if (!currentPassword) { setError('Current password is required'); return; }
     if (!newPassword) { setError('New password is required'); return; }
     if (newPassword !== confirmPassword) { setError('New passwords do not match'); return; }
-    if (newPassword.length < 6) { setError('New password must be at least 6 characters'); return; }
+    if (passwordProblem(newPassword)) { setError(passwordProblem(newPassword)); return; }
 
     setLoading(true);
     try {
@@ -563,8 +611,8 @@ function PasswordTab() {
   if (success) {
     return (
       <div className="settings-content">
-        <p style={{ color: 'var(--success)', margin: '1rem 0' }}>
-          Credentials updated. You need to log in again.
+        <p className="settings-success" role="status">
+          Password updated. You need to log in again.
         </p>
         <button
           className="modal-btn-primary"
@@ -579,18 +627,18 @@ function PasswordTab() {
   return (
     <div className="settings-content">
       <form onSubmit={handleSubmit} autoComplete="off">
-        {error && <div className="modal-error">{error}</div>}
-        <label className="modal-label">Current Password</label>
-        <input type="password" name="current-password" className="modal-input" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} autoComplete="current-password" autoFocus />
-        <label className="modal-label">New Username (leave blank to keep current)</label>
-        <input type="text" name="new-username" className="modal-input" value={newUsername} onChange={(e) => setNewUsername(e.target.value)} autoComplete="username" placeholder="Optional" />
-        <label className="modal-label">New Password</label>
-        <input type="password" name="new-password" className="modal-input" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} autoComplete="new-password" />
-        <label className="modal-label">Confirm New Password</label>
-        <input type="password" name="confirm-password" className="modal-input" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} autoComplete="new-password" />
+        {error && <div className="modal-error" role="alert">{error}</div>}
+        <label className="modal-label" htmlFor="settings-current-password">Current password</label>
+        <input id="settings-current-password" type="password" name="current-password" className="modal-input" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} autoComplete="current-password" />
+        <label className="modal-label" htmlFor="settings-new-username">New username (leave blank to keep the current one)</label>
+        <input id="settings-new-username" type="text" name="new-username" className="modal-input" value={newUsername} onChange={(e) => setNewUsername(e.target.value)} autoComplete="username" placeholder="Optional" />
+        <label className="modal-label" htmlFor="settings-new-password">New password</label>
+        <input id="settings-new-password" type="password" name="new-password" className="modal-input" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} autoComplete="new-password" />
+        <label className="modal-label" htmlFor="settings-confirm-password">Confirm new password</label>
+        <input id="settings-confirm-password" type="password" name="confirm-password" className="modal-input" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} autoComplete="new-password" />
         <div className="modal-actions">
           <button type="submit" className="modal-btn-primary" disabled={loading}>
-            {loading ? 'Saving...' : 'Update Credentials'}
+            {loading ? 'Saving...' : 'Save changes'}
           </button>
         </div>
       </form>
@@ -719,8 +767,8 @@ function ServerTab() {
   return (
     <div className="settings-content" data-testid="settings-server">
       <p className="settings-server-text">
-        Restart the mdnest backend. Everyone using this server is disconnected for a few seconds and
-        then reconnects on their own. Saved notes are not affected.
+        Everyone using this server is disconnected for a few seconds and then reconnects on their
+        own. Saved notes are not affected.
       </p>
       <p className="settings-server-text settings-server-muted">
         A restart keeps the same mounted folders and settings. To apply a change to docker-compose.yml

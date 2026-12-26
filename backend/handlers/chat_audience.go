@@ -36,7 +36,7 @@ func (h *ChatHandler) decisionACL(ns string) (*decisionACL, bool) {
 	if !h.multiMode {
 		return &decisionACL{}, true
 	}
-	s := h.notesFirst
+	s := h.decisions()
 	if s == nil || s.grants == nil || s.admins == nil || s.groups == nil || h.members == nil {
 		return nil, false
 	}
@@ -158,15 +158,16 @@ func (a decisionAudience) label() string {
 // Require exact on-disk spelling even on case-insensitive volumes. An alias
 // could otherwise bypass both a path grant and the per-note lock.
 func (h *ChatHandler) decisionPath(ns, p string, missingOK bool) bool {
+	s := h.decisions()
 	clean, ok := SafeRelPath(p)
-	if !ok || clean != p || !ValidNamespaceName(ns) || h.notesFirst == nil || h.store.Kind() != "local" || strings.ContainsAny(p, "\\[]|") || strings.IndexFunc(ns+p, unicode.IsControl) >= 0 {
+	if !ok || clean != p || !ValidNamespaceName(ns) || s == nil || h.store.Kind() != "local" || strings.ContainsAny(p, "\\[]|") || strings.IndexFunc(ns+p, unicode.IsControl) >= 0 {
 		return false
 	}
-	base := filepath.Join(h.notesFirst.root, ns)
+	base := filepath.Join(s.root, ns)
 	if SafePath(base, p) == "" {
 		return false
 	}
-	dir := h.notesFirst.root
+	dir := s.root
 	parts := strings.Split(ns+"/"+p, "/")
 	for i, part := range parts {
 		entries, err := os.ReadDir(dir)

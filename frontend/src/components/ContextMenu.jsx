@@ -5,6 +5,9 @@ import { contextMenuGroups } from '../contextMenuItems.js';
 // reading every label. Same drawing style as the toolbar's ⋯ menu.
 const ICONS = {
   refresh: <path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5" />,
+  expand: <path d="M4 4h16M6 10l6 6 6-6" />,
+  collapse: <path d="M4 20h16M6 14l6-6 6 6" />,
+  lines: <path d="M3 6h18M3 12h12M3 18h15" />,
   theme: <><circle cx="12" cy="12" r="9" /><path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor" /></>,
   close: <path d="M6 6l12 12M18 6L6 18" />,
   note: <><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M12 12v6M9 15h6"/></>,
@@ -69,6 +72,7 @@ function ContextMenu({ visible, trigger, x, y, target, copiedItem, onAction, onC
     // A new message can scroll the thread while the header menu is open.
     // Only dismiss a button menu when its anchor moves.
     const handleScroll = event => {
+      if (menuRef.current?.contains(event.target)) return; // the menu itself, in a low window
       if (!trigger || event.target.contains(trigger)) onClose();
     };
     const handleKeyDown = (e) => {
@@ -92,17 +96,11 @@ function ContextMenu({ visible, trigger, x, y, target, copiedItem, onAction, onC
   useEffect(() => {
     if (!visible || !menuRef.current) return;
     const menu = menuRef.current;
-    const rect = menu.getBoundingClientRect();
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-
-    let adjX = x;
-    let adjY = y;
-
-    if (rect.right > vw) adjX = vw - rect.width - 8;
-    if (rect.bottom > vh) adjY = vh - rect.height - 8;
-    if (adjX < 0) adjX = 8;
-    if (adjY < 0) adjY = 8;
+    // offsetWidth/offsetHeight, not getBoundingClientRect(): the menu opens
+    // with a scale animation, so its rect is 5% short here and the last item
+    // of a long menu ended up below the window.
+    const adjX = Math.max(8, Math.min(x, window.innerWidth - menu.offsetWidth - 8));
+    const adjY = Math.max(8, Math.min(y, window.innerHeight - menu.offsetHeight - 8));
 
     menu.style.left = `${adjX}px`;
     menu.style.top = `${adjY}px`;

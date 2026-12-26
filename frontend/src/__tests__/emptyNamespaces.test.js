@@ -18,6 +18,9 @@ describe('empty namespaces message', () => {
   it('mounted but no access: not about mounts at all', () => {
     const user = emptyNamespacesMessage('no-access');
     expect(user.detail).toContain('Ask an admin');
+    // A normal user does not know what "mounted" means (T-075).
+    expect(user.detail).not.toMatch(/mount/i);
+    expect(user.detail).toBe('Your account has no access to any namespace yet. Ask an admin to give you access.');
     expect(user.detail).not.toMatch(/volume/i);
     const admin = emptyNamespacesMessage('no-access', { isAdmin: true });
     expect(admin.detail).toContain('Manage users & access');

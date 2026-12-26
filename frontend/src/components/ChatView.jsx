@@ -1,7 +1,8 @@
 import { createPortal } from 'react-dom';
 import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Marked } from 'marked';
-import { listChats, getChat, postChatMessage, convertToChat, listChatGifs, getToken, fetchPreferencesStrict, savePreferences, getChatMembers, addChatMember, removeChatMember, getNamespaceUsers, saveChatAgentRole, setChatColor } from '../api.js';
+import { listChats, getChat, postChatMessage, convertToChat, listChatGifs, getToken, fetchPreferencesStrict, savePreferences, getChatMembers, addChatMember, removeChatMember, getNamespaceUsers, saveChatAgentRole, setChatColor, getTree } from '../api.js';
+import { buildPathIndex, resolveWikiLink } from '../wikilink.js';
 import { resolveImgSrc } from '../img-src.js';
 import { sanitizeHtml } from '../sanitize.js';
 import { loadWithRetry } from '../lazyWithRetry.js';
@@ -11,7 +12,7 @@ import {
   highlightMentions, mentionsName, mentionsSomeone, participants, mentionQuery, completeMention,
   avatarFor, reactions, gifMarkdown, expandGifRefs, initialOf,
   pinKey, parsePins, togglePin, chatsForTab, MAX_CHAT_PINS_LENGTH,
-  roomSources, roomLink, roleFor, chatDeleteConsequences, loadDraft, saveDraft, rememberScroll, recallScroll, chatLinkRenderer,
+  roomSources, roomLink, roleFor, chatDeleteConsequences, loadDraft, saveDraft, rememberScroll, recallScroll, chatLinkRenderer, chatWikiLinks, readSeen, writeSeen,
 } from '../chat.js';
 import { copyPlainText } from '../mermaid-text.js';
 import { mdnestUri } from '../mdnestUri.js';
@@ -32,7 +33,7 @@ import { NO_GRAMMAR_ASSIST } from '../noGrammarAssist.js';
 // Updates are polled rather than pushed: live-collab is off by default and
 // multi-mode only, and a chat has to work on every install.
 
-const md = new Marked({ gfm: true, breaks: true }).use({ renderer: chatLinkRenderer });
+const md = new Marked({ gfm: true, breaks: true }).use({ renderer: chatLinkRenderer }, chatWikiLinks);
 // @mentions are wrapped in a span before rendering (highlightMentions skips
 // code); sanitizeHtml keeps the span's class and data-mention by design.
 // Images are namespace-relative (![nod](ChatGifs/nod.svg)), resolved with the
@@ -112,16 +113,6 @@ const Html = memo(function Html({ className, html }) {
 const sameOr = (next) => (cur) => (JSON.stringify(cur) === JSON.stringify(next) ? cur : next);
 
 const AS_KEY = 'mdnest_chat_as';
-const seenKey = (ns, path, scope) => scope !== undefined
-  ? 'mdnest_room_seen:' + JSON.stringify([scope, ns, path])
-  : `mdnest_chat_seen:${ns}/${path}`;
-
-function readSeen(ns, path, scope) {
-  try { return parseInt(localStorage.getItem(seenKey(ns, path, scope)) || '0', 10) || 0; } catch { return 0; }
-}
-function writeSeen(ns, path, n, scope) {
-  try { localStorage.setItem(seenKey(ns, path, scope), String(n)); } catch { /* storage blocked: unread badges just stay */ }
-}
 
 function useVisible() {
   const [visible, setVisible] = useState(() => document.visibilityState !== 'hidden');
@@ -132,6 +123,10 @@ function useVisible() {
   }, []);
   return visible;
 }
+
+// The chat just made with + New: its room puts the caret in the message box
+// once, so the first message can be typed at once (T-087).
+let focusComposerFor = null;
 
 function NewChatForm({ notesFirst, inviteOnly, ns, account, canPrivate, onCreated, onCancel }) {
   const [title, setTitle] = useState('');
@@ -173,6 +168,7 @@ function NewChatForm({ notesFirst, inviteOnly, ns, account, canPrivate, onCreate
     setError('');
     try {
       await convertToChat(ns, path, title.trim(), canPrivate && (inviteOnly || isPrivate), [...picked]);
+      focusComposerFor = `${ns}/${path}`;
       onCreated({ ns, path, private: canPrivate && (inviteOnly || isPrivate) });
     } catch (err) {
       setError(err.message);
@@ -277,9 +273,17 @@ function ChatList({ picker, scope, chats, loading, error, openChat, onSelect, fi
   const titleCount = new Map();
   if (picker) for (const c of chats) titleCount.set(c.title, (titleCount.get(c.title) || 0) + 1);
   if (error) return <div className="chat-empty chat-error">{error}</div>;
+  // No chats: the hint sits where the list would start, with no filter for
+  // nothing above it (it used to land at the bottom, under an empty list).
+  const none = !picker && !loading && chats.length === 0;
   return (
     <>
-      {(scope !== undefined || inTab.length > 6) && (
+      {none && (
+        <div className="chat-empty chat-empty-start">
+          {scope !== undefined ? <>No chats here yet. Start one with <b>+ New</b>.</> : <>No chats in this workspace yet. Create one with <b>+ New</b>, or right-click a folder and choose <b>New chat</b>.</>}
+        </div>
+      )}
+      {!none && (scope !== undefined || inTab.length > 6) && (
         <input className="chat-input chat-filter" aria-label="Filter chats" placeholder="Filter chats" value={filter} onChange={(e) => onFilter(e.target.value)} />
       )}
       <ul className="chat-list-items">
@@ -333,11 +337,6 @@ function ChatList({ picker, scope, chats, loading, error, openChat, onSelect, fi
         </div>
       )}
       {picker && !loading && shown.length === 0 && <div className="chat-empty">No matching chats</div>}
-      {!picker && !loading && chats.length === 0 && (
-        <div className="chat-empty">
-          {scope !== undefined ? <>Start a chat with <b>+ New</b>.</> : <>No chats in this workspace yet. Create one with <b>+ New</b>, or right-click a folder and choose <b>New chat</b>.</>}
-        </div>
-      )}
     </>
   );
 }
@@ -988,7 +987,7 @@ function ColorPicker({ name, colors, shared, onChoose, onClose }) {
   </dialog>;
 }
 
-function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notesFirst, roomControls, isMobile, quote, onClearQuote, chat, account, serverAlias, agentsEnabled, onOpenNote, onOpenChat, onBack, onActivity, onDialog, onGone, onUnavailable, action }) {
+function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, canSwitchChat, notesFirst, roomControls, isMobile, quote, onClearQuote, chat, account, serverAlias, agentsEnabled, onOpenNote, onOpenChat, onBack, onActivity, onDialog, onGone, onUnavailable, action }) {
   const [agentUI, setAgentUI] = useState(null);
   const [globalAgents, setGlobalAgents] = useState([]);
   const [agentCalls, setAgentCalls] = useState([]);
@@ -1008,11 +1007,13 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
   const [doc, setDoc] = useState(null); // { title, description, you, owner, canDelete }
   // Set when the chat disappears under you: 'deleted' (404: deleted or
   // moved) or 'removed' (403: taken off a private chat's member list). The
-  // view stops polling and says so, instead of repeating an error.
+  // view stops polling and says so, instead of repeating an error. 'off':
+  // Chats was switched off on this server. The chat is still there, so the
+  // view keeps asking and goes on by itself when Chats is on again.
   const [gone, setGone] = useState(null);
   // mdnest's right-click menu in the room: { x, y, n (message) | null, selection }.
   const [roomMenu, setRoomMenu] = useState(null);
-  const goneFrom = (e) => (e?.status === 404 ? 'deleted' : e?.status === 403 ? 'removed' : null);
+  const goneFrom = (e) => (e?.featureOff ? 'off' : e?.status === 404 ? 'deleted' : e?.status === 403 ? 'removed' : null);
   const [working, setWorking] = useState([]); // who said they are busy, from the server
   const [contexts, setContexts] = useState({}); // each agent's last /context report, by name
   const askAgent = agentsEnabled ? doc?.askAgent || '' : ''; // the one agent of an ask-chat
@@ -1130,6 +1131,7 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
     getChat(chat.ns, chat.path, 0)
       .then((r) => {
         if (cancelled) return;
+        setGone(null);
         setDoc({ title: r.title, description: r.description, you: r.you, owner: r.owner, canDelete: !!r.canDelete, canPost: r.canPost !== false, askPrivate: !!r.askPrivate, crew: (r.room?.max_agent_turns || 0) > 0 && r.room?.crew_status !== 'completed', askAgent: typeof r.askAgent === 'string' ? r.askAgent : '' });
         setMessages(r.messages || []);
         setSharedColors(r.colors || null);
@@ -1143,6 +1145,7 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
       })
       .catch((e) => {
         if (cancelled) return;
+        if (e.featureOff) { setGone('off'); return; }
         // The side panel reopens its chat after a reload. If that chat has
         // since gone, or you were taken off it, it quietly goes back to the
         // list rather than reopening on an error.
@@ -1188,6 +1191,7 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
       const canPost = r.canPost !== false;
       if (typeof r.canDelete === 'boolean') setDoc((d) => (d && (d.canDelete !== r.canDelete || d.crew !== crew || d.canPost !== canPost) ? { ...d, canDelete: r.canDelete, canPost, crew } : d));
       setError('');
+      setGone(null);
     } catch (e) {
       const g = goneFrom(e);
       if (g) setGone(g);
@@ -1196,8 +1200,9 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
   }, [chat.ns, chat.path, onActivity]);
 
   useEffect(() => {
-    if (!doc || !visible || gone) return undefined;
-    const id = setInterval(poll, CHAT_POLL_MS);
+    if (!visible || (gone ? gone !== 'off' : !doc)) return undefined;
+    // Chats was off before the first load: load it again rather than poll.
+    const id = setInterval(doc ? poll : () => setReloadNonce((n) => n + 1), CHAT_POLL_MS);
     return () => clearInterval(id);
   }, [doc, visible, gone, poll]);
 
@@ -1354,11 +1359,14 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
           const Author = notesFirst && canRecolor(m.author) ? 'button' : 'span';
           const forMe = !own && mentionsName(m.text, effectiveAs);
           const draftAction = decisionRoom && !quote && doc?.canPost && !approvalIdIn(m.text) && (
-            <button className="nf-edit" aria-label={m.meta?.decisionDraft ? 'Revise draft' : 'Edit as draft'} data-testid="nf-edit" onClick={() => edit(m)}>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                <path d="m15 5 4 4M4 20l4-1L21 6l-4-4L4 15z" strokeLinejoin="round" />
-              </svg>
-              <span>{m.meta?.decisionDraft ? 'Revise draft' : 'Edit as draft'}</span>
+            // Says what it does, with a note icon and words on every screen:
+            // a pencil alone read as "edit this message", even someone
+            // else's (T-113). The message itself never changes.
+            <button className="nf-edit" aria-label={m.meta?.decisionDraft ? 'Revise draft' : 'Make a draft from this'}
+              title={m.meta?.decisionDraft ? 'Write a new version of this draft' : 'Start a chat draft from this message. The message stays as it is.'}
+              data-testid="nf-edit" onClick={() => edit(m)}>
+              <NoteIcon />
+              <span>{m.meta?.decisionDraft ? 'Revise draft' : 'Make a draft from this'}</span>
             </button>
           );
           return (
@@ -1400,7 +1408,7 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
                 </div>
               ) : (
                 <>
-                  {notesFirst && m.meta?.decisionDraft && <strong className="nf-revision">Room draft</strong>}
+                  {notesFirst && m.meta?.decisionDraft && <strong className="nf-revision">Chat draft</strong>}
                   <Html className="chat-bubble" html={renderMessage(m.text, chat.ns, gifs)} />
                 </>
               )}
@@ -1422,14 +1430,37 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
   ), [colors, doc, error, messages.length, grouped, gifs, chat.ns, chat.path, account, effectiveAs, contexts, latestGroupOf, agents, agentUI, globalAgents, agentCalls, serverAlias, notesFirst, decisionRoom, quote, onOpenNote]);
   // @-completion: while the word at the caret starts with @, offer the
   // people in this chat (plus @all), most recent first.
+  // More than the people who wrote (T-081): a private chat's members, or for
+  // an open chat the workspace's people (the list the invite picker shows),
+  // after the people who wrote. The server cannot say whether someone else
+  // can read an open chat, so the list says that someone without access will
+  // not see the mention (readersOpen). Loaded when an @ is typed, and again
+  // the next time, so people invited meanwhile are offered. Single mode has
+  // neither list, and offers the people who wrote, as before.
+  const wantsPeople = draft.includes('@');
+  const [readers, setReaders] = useState([]);
+  const [readersOpen, setReadersOpen] = useState(false);
+  useEffect(() => {
+    if (!wantsPeople) return undefined;
+    let alive = true;
+    (async () => {
+      const members = await getChatMembers(chat.ns, chat.path).catch(() => null);
+      const people = members?.private ? members.members : await getNamespaceUsers(chat.ns).catch(() => []);
+      if (!alive) return;
+      setReaders(sameOr((people || []).map(u => u.username).filter(Boolean)));
+      setReadersOpen(!members?.private && (people || []).length > 0);
+    })();
+    return () => { alive = false; };
+  }, [wantsPeople, chat.ns, chat.path]);
+  const writers = useMemo(() => participants(messages, agents), [messages, agents]);
   const mentionNames = useMemo(() => {
     const others = new Set(globalAgents.map(a => a.handle.toLowerCase()).concat('system'));
     const names = askAgent
       ? [askAgent, ...participants(messages).filter(n => !others.has(String(n).toLowerCase()))]
-      : notesFirst ? [...participants(messages, agents), ...globalAgents.map(a => a.handle), 'all']
-      : [...globalAgents.map(a => a.handle), ...participants(messages, agents), 'all'];
-    return [...new Set(names)].filter(n => n && n !== effectiveAs);
-  }, [messages, agents, effectiveAs, globalAgents, askAgent, notesFirst]);
+      : notesFirst ? [...participants(messages, agents), ...readers, ...globalAgents.map(a => a.handle), 'all']
+      : [...globalAgents.map(a => a.handle), ...participants(messages, agents), ...readers, 'all'];
+    return [...new Set(names)].filter(n => n && n !== effectiveAs && n !== account);
+  }, [messages, agents, effectiveAs, account, globalAgents, askAgent, notesFirst, readers]);
   const query = mentionQuery(draft, caret);
   const suggestions = query === null ? [] : mentionNames.filter(n => n.toLowerCase().startsWith(query.toLowerCase())).slice(0, 6);
   // The Agents panel's "Mention": puts @handle at the start of the message
@@ -1451,6 +1482,28 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
   useEffect(() => {
     if (notesFirst && !quote) focusTitle.current?.focus({ preventScroll: true });
   }, [notesFirst, chat.ns, chat.path]);
+  // A chat just created: the message box gets the caret, not the title. On
+  // a phone the keyboard would cover the room, so it waits for a tap there.
+  useEffect(() => {
+    if (!doc || focusComposerFor !== `${chat.ns}/${chat.path}`) return;
+    focusComposerFor = null;
+    if (isMobile || window.matchMedia?.('(pointer: coarse)').matches) return;
+    requestAnimationFrame(() => {
+      const box = roomRef.current?.querySelector('textarea[aria-label="Message"]') || draftRef.current;
+      box?.focus();
+    });
+  }, [doc, chat.ns, chat.path, isMobile]);
+  // [[note]] in a message: resolved against the workspace's notes on click,
+  // then opened like any other note link. A missing note says so in place.
+  const openWikiLink = async (a) => {
+    const page = a.getAttribute('data-wiki');
+    try {
+      const path = resolveWikiLink(page, buildPathIndex(await getTree(chat.ns)), chat.path);
+      if (path && path !== chat.path && onOpenNote) { onOpenNote(chat.ns, path); return; }
+    } catch { /* treated as not found */ }
+    a.classList.add('wikilink-broken');
+    a.title = `Note not found: ${page}`;
+  };
   const openedAgents = useRef(null);
   useEffect(() => {
     if (!chat.openAgents || !doc || openedAgents.current === chat) return;
@@ -1535,7 +1588,6 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
           {notesFirst && !gone && !quote
             ? <ChatSwitcher chat={chat} title={doc?.title || chat.path} focusTitle={focusTitle} scope={account || null} onSelect={onOpenChat} />
             : <h2 tabIndex={notesFirst ? -1 : undefined} ref={focusTitle}>{doc?.title || chat.path}</h2>}
-          {askAgent && <p className="chat-ask-banner" data-testid="chat-ask-banner">{askDirect ? 'Private chat' : 'Chat'} with {askAgent}. Other agents do not answer here.</p>}
           {!notesFirst && <button className="chat-room-path" onClick={() => onOpenNote(chat.ns, chat.path)} title="Open the note behind this chat">
             {chat.ns}/{chat.path}
           </button>}
@@ -1544,31 +1596,11 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
           <button className="chat-btn chat-members-btn" onClick={() => onDialog('members')}
             title="Who can open this chat" aria-label="Members" data-testid="chat-members-toggle"><span>Members</span></button>
         )}
-        {roomControls?.returnToNote && (
-          <button className="chat-btn nf-return-note" title={`Back to note · ${roomControls.notePath}`} aria-label={`Back to note · ${roomControls.notePath.split('/').pop()}`}
-            onClick={roomControls.returnToNote}>
-            <NoteIcon />
-            <span className="nf-return-long">{roomControls.notePath.split('/').pop()}</span>
-            <span className="nf-return-short">Note</span>
-          </button>
-        )}
-        {roomControls?.layout}
-        {notesFirst && !gone && (
-          <button type="button" className="chat-btn chat-btn-icon nf-more" aria-label="More chat options"
-            aria-haspopup="menu" aria-expanded={!!roomMenu?.trigger} title="More chat options" onClick={event => {
-              if (roomMenu?.trigger) return setRoomMenu(null);
-              const rect = event.currentTarget.getBoundingClientRect();
-              setRoomMenu({ x: rect.left, y: rect.bottom, n: null, trigger: event.currentTarget });
-            }}>•••</button>
-        )}
-        {notesFirst && onBack && !isMobile && (
-          <button className="chat-btn chat-back" title="Close chat" aria-label="Close chat" onClick={onBack}>×</button>
-        )}
         <div className="chat-room-tools">
           {notesFirst && doc && !gone && !quote && (
-            <div className="nf-view-choice" role="group" aria-label="Chat view"
+            <div className="nf-view-choice bar-switch" role="group" aria-label="Chat view"
               onKeyDown={e => { if (showWork && e.key === 'Escape') { e.stopPropagation(); closeWork(); } }}>
-              <button type="button" className="chat-btn" aria-pressed={!showWork}
+              <button type="button" className="chat-btn" aria-pressed={!showWork} title="Messages in this chat"
                 onClick={() => setWorkOpen(false)}>Chat</button>
               <button type="button" ref={workToggle} className="chat-btn nf-work-toggle" aria-expanded={showWork}
                 aria-pressed={showWork}
@@ -1584,6 +1616,25 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
             </button>
           )}
         </div>
+        {roomControls?.returnToNote && (
+          <button className="chat-btn nf-return-note" title={`Back to note · ${roomControls.notePath}`} aria-label={`Back to note · ${roomControls.notePath.split('/').pop()}`}
+            onClick={roomControls.returnToNote}>
+            <NoteIcon />
+            <span className="nf-return-long">{roomControls.notePath.split('/').pop()}</span>
+          </button>
+        )}
+        {roomControls?.layout}
+        {notesFirst && !gone && (
+          <button type="button" className="chat-btn chat-btn-icon nf-more" aria-label="More chat options"
+            aria-haspopup="menu" aria-expanded={!!roomMenu?.trigger} title="More chat options" onClick={event => {
+              if (roomMenu?.trigger) return setRoomMenu(null);
+              const rect = event.currentTarget.getBoundingClientRect();
+              setRoomMenu({ x: rect.left, y: rect.bottom, n: null, trigger: event.currentTarget });
+            }}>•••</button>
+        )}
+        {notesFirst && onBack && !isMobile && (
+          <button className="chat-btn chat-back" title="Close chat" aria-label="Close chat" onClick={onBack}>×</button>
+        )}
         {action && (
           <button className={`chat-btn chat-room-action${action.label ? '' : ' chat-btn-icon'}`} onClick={action.onClick}
             title={action.title} aria-label={action.title} data-testid={action.testId}>
@@ -1616,9 +1667,16 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
 
       <div className="chat-panes">
       <div className="chat-thread" inert={showWork && overlay}>
+      {askAgent && <p className="chat-ask-banner" data-testid="chat-ask-banner">{askDirect ? 'Private chat' : 'Chat'} with {askAgent}. Other agents do not answer here.</p>}
       <div className="chat-messages-wrap">
         <div className="chat-messages" ref={scrollRef} onScroll={onScroll} onClick={(e) => {
           if (copyCodeFrom(e.target)) e.stopPropagation();
+          const wiki = e.target.closest('a[data-wiki]');
+          if (wiki) {
+            e.preventDefault();
+            openWikiLink(wiki);
+            return;
+          }
           if (!notesFirst || e.metaKey || e.ctrlKey || e.shiftKey) return;
           const path = roomLink(e.target.closest('a')?.getAttribute('href'), chat.ns);
           if (path) { e.preventDefault(); onOpenNote(chat.ns, path); }
@@ -1643,14 +1701,14 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
       )}
 
       {gone ? (
-        <div className="chat-gone" role="status" data-testid="chat-gone">
-          <strong>{gone === 'deleted' ? 'This chat was deleted.' : 'You no longer have access to this chat.'}</strong>
+        <div className={`chat-gone${gone === 'off' ? ' chat-off' : ''}`} role="status" data-testid="chat-gone">
+          <strong>{gone === 'off' ? 'Chats is turned off on this server.' : gone === 'deleted' ? 'This chat was deleted.' : 'You no longer have access to this chat.'}</strong>
           <span>
-            {gone === 'deleted'
+            {gone === 'off' ? 'Nothing was deleted: this chat and what you were typing are kept. It goes on by itself when Chats is on again.' : gone === 'deleted'
               ? 'It was deleted or moved, so nothing more can be posted here. Agents waiting in it are told it is gone.'
               : 'You were removed from its members, so nothing more can be posted here.'}
           </span>
-          {onGone && <button className="chat-btn" onClick={onGone}>Back to chats</button>}
+          {onGone && gone !== 'off' && <button className="chat-btn" onClick={onGone}>Back to chats</button>}
         </div>
       ) : notesFirst && (!doc || quote || decisionRoom) ? (
         !doc ? null : !doc.canPost ? <div className="nf-info">This chat is read only.</div>
@@ -1662,7 +1720,7 @@ function ChatRoom({ currentNote, restoreWork, workSnapshot, canSwitchChat, notes
             if (editing.fromComposer && draft === editing.text) setDraft('');
             posted();
           }} onOpenNote={onOpenNote} />
-        : <RoomComposer mentionNames={mentionNames} sessions={agents} workspaceAgents={globalAgents}
+        : <RoomComposer onOpenDen={onOpenDen} mentionNames={mentionNames} writers={writers} readersOpen={readersOpen} sessions={agents} workspaceAgents={globalAgents}
           chat={{ ...chat, title: doc.title }} agentsEnabled={agentsEnabled}
           draft={draft} setDraft={setDraft} onPosted={posted} onEdit={text => edit({ text, fromComposer: true })} />
       ) : (<>
@@ -1896,17 +1954,11 @@ function ChatWorkspace({ listRefresh, currentNote, restoreWork, workSnapshot, ca
   return (
     <div className={`chat-panel${docked || listOnly ? ' docked' : ''}${notesFirst ? ' nf-room-view' : ''}`}>
       {chatHome && createPortal(
+        // Only when nothing fills the main area. The chats are in the list
+        // on the left, so this is one line and the way to start a new one.
         <section className="nf-welcome" aria-label="Chats">
-          <h1>Chats</h1>
-          <p>{chats.length ? 'Pick a conversation or start a new one.' : 'Start a conversation in ' + ns + '.'}</p>
+          <p>{chats.length || loading ? 'Pick a chat on the left or start a new one.' : 'No chats in ' + ns + ' yet. Start the first one.'}</p>
           {newChatForm || <button className="chat-btn chat-btn-primary" onClick={() => setCreating(true)}>+ New chat</button>}
-          {chats.length > 0 && <h2>Recent chats</h2>}
-          {chats.slice(0, 5).map(c => (
-            <button className="nf-recent" key={c.path} onClick={() => onSelectChat({ ns: c.ns, path: c.path, private: c.private })}>
-              <strong>{c.title || c.path}</strong>
-              <span>{c.lastText ? plainPreview(c.lastText) : 'No messages yet'}</span>
-            </button>
-          ))}
         </section>, chatHome)}
       {showList && narrow && (
         // Collapsed: a slim strip with the way back out and one initial per
@@ -2037,6 +2089,7 @@ function ChatWorkspace({ listRefresh, currentNote, restoreWork, workSnapshot, ca
           onUnavailable={docked || roomOnly ? () => onSelectChat(null) : null}
           currentNote={currentNote} restoreWork={restoreWork} workSnapshot={workSnapshot}
           canSwitchChat={canSwitchChat} action={roomAction} roomControls={roomControls}
+          onOpenDen={onOpenAgents || null}
           onActivity={roomControls?.refreshChatList || refresh}
           onDialog={(kind, extra) => {
             if (kind === 'delete' && !onDeleteChat) return;

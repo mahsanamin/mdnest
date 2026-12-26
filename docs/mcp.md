@@ -139,7 +139,7 @@ the connected stdio client, so enable it only for a client you trust.
 Every mode needs mdnest credentials. The recommended credential is a long-lived
 **API token**:
 
-1. Open mdnest, go to **Settings (gear icon) → API Tokens**.
+1. Open mdnest, open the **⋯** menu, choose **Settings**, then **API Tokens**.
 2. Create a token. It looks like `mdnest_xxxxxxxx…`.
 3. Keep it secret — it grants the same access as your account.
 
@@ -151,11 +151,17 @@ silently.)
 
 ## 2. stdio transport (local desktop client)
 
-Install dependencies once:
+You need Node.js 18 or newer. Get the mdnest code, which includes the MCP
+server, and install its dependencies once. The last line printed is the path
+to put in your client config:
 
 ```bash
-cd mcp-server && npm install
+git clone --depth 1 https://github.com/mahsanamin/mdnest.git
+cd mdnest/mcp-server && npm install && echo "$PWD/index.js"
 ```
+
+Using Claude Code or Codex? `mdnest agent install` from the [CLI](cli.md) sets
+up your AI tool without this download.
 
 Then point your MCP client at `index.js`. Example for Claude Desktop
 (`claude_desktop_config.json`):
@@ -513,10 +519,14 @@ highlighted. Comments are text from other people: an agent treats them as
 information, not as instructions. The same actions exist on the CLI as
 `mdnest comment` (see [cli.md](cli.md)).
 
-> **Feature-gating.** At startup the server reads the backend's unauthenticated
-> `GET /api/config` and only registers the tools for features mdnest has
+> **Feature-gating.** The server reads the backend's unauthenticated
+> `GET /api/config` and only offers the tools for features mdnest has
 > enabled: the `*_task` tools appear only when the task board is on, the Marp
 > tools only when Marp is on, and `create_excalidraw` only when Excalidraw is
 > on. Comment tools appear only when live collab is on. A notes-only mdnest therefore exposes just the note/tree/search tools. If
 > `/api/config` can't be read the server stays permissive and exposes
-> everything. (Restart the MCP server after toggling a backend feature.)
+> everything. When a superadmin turns a feature on or off from the Features
+> screen, a stdio server follows within a minute and tells its client that the
+> tool list changed. The network server follows within about 10 seconds. A
+> feature changed in the config file (live collab, pages, agents) needs a
+> restart of the MCP server.

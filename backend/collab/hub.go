@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"strings"
 	"sync"
 	"time"
 )
@@ -396,6 +397,59 @@ func (h *Hub) localNsPrefix(ns string, data []byte) {
 	}
 }
 
+// movedItem is a note or folder that went from From in the namespace to
+// To in ToNs, and who moved it.
+type movedItem struct {
+	From string `json:"from"`
+	ToNs string `json:"toNs"`
+	To   string `json:"to"`
+	By   string `json:"by,omitempty"`
+}
+
+// movedMsg tells a connection where its note went.
+type movedMsg struct {
+	Type     string `json:"type"`
+	Ns       string `json:"ns"`
+	Path     string `json:"path"`
+	ToNs     string `json:"toNs"`
+	ToPath   string `json:"toPath"`
+	Username string `json:"username,omitempty"`
+}
+
+// NoteMoved tells everyone in the moved note, or in a note of the moved
+// folder, where it went, so their screen can follow. Call it before the rooms
+// of the old place are closed.
+func (h *Hub) NoteMoved(ns, from, toNs, to, by string) {
+	item := movedItem{From: from, ToNs: toNs, To: to, By: by}
+	data, err := json.Marshal(item)
+	if err != nil {
+		return
+	}
+	h.localMoved(ns, item)
+	h.publish(wireMsg{Type: wireMoved, Ns: ns, Payload: data})
+}
+
+// localMoved tells this instance's connections. The new place is named only to
+// people who may open the note there, by the same check as a join: anyone else
+// just learns that the note is no longer here, as after a delete.
+func (h *Hub) localMoved(ns string, item movedItem) {
+	h.mu.RLock()
+	var targets []*Conn
+	for key, conns := range h.notes {
+		path, ok := strings.CutPrefix(key, ns+":")
+		if !ok || (path != item.From && !strings.HasPrefix(path, item.From+"/")) {
+			continue
+		}
+		for c := range conns {
+			targets = append(targets, c)
+		}
+	}
+	h.mu.RUnlock()
+	for _, c := range targets {
+		c.noteMoved(ns, item)
+	}
+}
+
 // BroadcastAccessChanged notifies ALL connected clients that permissions changed.
 // Used when users are invited, grants created/modified/deleted.
 func (h *Hub) BroadcastAccessChanged() {
@@ -542,6 +596,11 @@ func (h *Hub) onRemote(m wireMsg) {
 		var o OutgoingMessage
 		if json.Unmarshal(m.Payload, &o) == nil && o.Type == "access-changed" {
 			go h.RecheckAccess()
+		}
+	case wireMoved:
+		var item movedItem
+		if json.Unmarshal(m.Payload, &item) == nil {
+			h.localMoved(m.Ns, item)
 		}
 	case wirePresence:
 		h.setRemotePresence(m.Key, m.Origin, m.Users)

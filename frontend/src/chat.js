@@ -5,7 +5,7 @@
 // format); this module only decides how the web UI names, colours, groups and
 // polls it.
 
-import { escapeHtml } from './wikilink.js';
+import { escapeHtml, parseWikiLink } from './wikilink.js';
 
 // isChatDoc mirrors the backend's IsChatNote: leading frontmatter with
 // `mdnest-chat: true`. Same frontmatter grammar as isMarpDoc (marp.js).
@@ -203,6 +203,32 @@ export const chatLinkRenderer = {
     const titleAttr = title ? ` title="${escapeHtml(title)}"` : '';
     return `<a href="${escapeHtml(href)}"${titleAttr} target="_blank" rel="noopener noreferrer">${text}</a>`;
   },
+};
+
+// chatWikiLinks renders [[note]] in a message as a link (T-083). A chat does
+// not hold the workspace's file list, so the link carries the page as typed
+// and the click resolves it with the same rule as a note's wikilinks.
+// [[#heading]] alone has no note to open in a chat and stays text.
+export const chatWikiLinks = {
+  extensions: [{
+    name: 'wikilink',
+    level: 'inline',
+    start(src) {
+      const i = src.indexOf('[[');
+      return i === -1 ? undefined : i;
+    },
+    tokenizer(src) {
+      const m = /^\[\[([^[\]\n]+)\]\]/.exec(src);
+      if (!m) return undefined;
+      const parsed = parseWikiLink(m[1]);
+      if (!parsed.page) return undefined;
+      return { type: 'wikilink', raw: m[0], ...parsed };
+    },
+    renderer(token) {
+      const heading = token.heading ? ` data-heading="${escapeHtml(token.heading)}"` : '';
+      return `<a class="wikilink" href="#" data-wiki="${escapeHtml(token.page)}"${heading}>${escapeHtml(token.display)}</a>`;
+    },
+  }],
 };
 
 // highlightMentions wraps @name in a span before the markdown is rendered.
@@ -414,7 +440,7 @@ export function roleFor(agents, name) {
 }
 
 // What deleting a chat does, in the words of the warning shown before it
-// (the chats view's popup, and the file tree's confirm for a chat note). Only
+// (the chats view, and the file tree's delete of a chat note). Only
 // the owner or an admin gets this far: the server refuses everyone else.
 export function chatDeleteConsequences(count) {
   const n = Number(count) || 0;
@@ -424,10 +450,6 @@ export function chatDeleteConsequences(count) {
     'Anyone with it open sees that it was deleted, and agents waiting in it are told it is gone and stop.',
     'This cannot be undone here. A git backup of the workspace, if it has one, keeps the old copy.',
   ];
-}
-
-export function chatDeleteWarning(title, count) {
-  return [`Delete the chat "${title}" for everyone?`, '', ...chatDeleteConsequences(count).map((l) => `- ${l}`)].join('\n');
 }
 
 // Unsent drafts, one per chat. Switching to another chat unmounts the open
@@ -499,3 +521,28 @@ export function roomLink(href, ns) {
     return /\.md$/i.test(path) && !path.split('/').some(p => !p || p === '.' || p === '..') ? path : null;
   } catch { return null; }
 }
+
+// How many messages of a chat this browser has shown, per person in Notes
+// First (scope: the account, null in single mode) or per chat in the classic
+// layout (scope undefined). The chat list's unread counts and the unread
+// mention count (T-080) both compare against it.
+const seenKey = (ns, path, scope) => scope !== undefined
+  ? 'mdnest_room_seen:' + JSON.stringify([scope, ns, path])
+  : `mdnest_chat_seen:${ns}/${path}`;
+
+export function readSeen(ns, path, scope) {
+  try { return parseInt(localStorage.getItem(seenKey(ns, path, scope)) || '0', 10) || 0; } catch { return 0; }
+}
+export function writeSeen(ns, path, n, scope) {
+  try { localStorage.setItem(seenKey(ns, path, scope), String(n)); } catch { /* storage blocked: unread badges just stay */ }
+}
+
+// unreadMentions: the chats in list with a message addressing you that you
+// have not seen, leaving out the one open in front of you.
+export function unreadMentions(list, scope, open) {
+  return (list || []).filter(c => c.mentionedAt > 0
+    && !(open && open.ns === c.ns && open.path === c.path)
+    && c.mentionedAt > readSeen(c.ns, c.path, scope)).length;
+}
+
+export const mentionsLabel = n => `${n} chat${n === 1 ? '' : 's'} with an unread mention of you`;

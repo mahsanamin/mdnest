@@ -4,6 +4,9 @@
 // ones — i.e. the MCP surface mirrors what the backend has enabled.
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 
 const BACKEND_PORT = 8291;
 const MCP_PORT = 3190;
@@ -14,10 +17,13 @@ let passed = 0, failed = 0;
 const ok = (name, cond, extra = "") => { (cond ? passed++ : failed++); console.log(`${cond ? "PASS" : "FAIL"}  ${name}${extra ? "  -> " + extra : ""}`); };
 
 // Fake backend: only /api/config is needed (tools/list never calls the backend).
+let config = { authMode: "single", taskBoard: true, excalidraw: true }; // marp intentionally absent
+let down = false;
 const backend = createServer((req, res) => {
+  if (down) { res.writeHead(502); res.end(); return; }
   if (req.method === "GET" && req.url.startsWith("/api/config")) {
     res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ authMode: "single", taskBoard: true, excalidraw: true })); // marp intentionally absent
+    res.end(JSON.stringify(config));
     return;
   }
   res.writeHead(404, { "Content-Type": "application/json" });
@@ -80,11 +86,46 @@ async function run() {
   ok("server_features reports the config", f && f.pages === false && f.pages_scripts === false && f.task_board === true && f.excalidraw === true && f.marp === false && f.chat === false, JSON.stringify(f));
 }
 
+// A superadmin can switch a feature while the MCP server runs. The network
+// server follows on the next request, and a stdio server tells its client.
+async function runSwitches() {
+  const settle = () => new Promise((r) => setTimeout(r, 300));
+  const client = new Client({ name: "test", version: "1" }, { capabilities: {} });
+  let changed = 0;
+  client.setNotificationHandler(ToolListChangedNotificationSchema, () => { changed++; });
+  await client.connect(new StdioClientTransport({
+    command: "node", args: ["index.js"], stderr: "inherit",
+    env: { ...process.env, MDNEST_TOKEN: TOKEN, MDNEST_URL: `http://127.0.0.1:${BACKEND_PORT}`, MDNEST_FEATURES_EVERY_MS: "100" },
+  }));
+  const stdio = async () => (await client.listTools()).tools.map((t) => t.name);
+  const both = async () => [await stdio(), (await toolNames()).names];
+  try {
+    let lists = await both();
+    ok("before: board tools, no chat tools", lists.every((l) => l.includes("list_tasks") && !l.includes("post_chat")));
+    ok("both transports offer the same tools", JSON.stringify(lists[0].sort()) === JSON.stringify(lists[1].sort()));
+    ok("chat prompt hidden while chat is off", (await client.listPrompts().catch(() => ({ prompts: [] }))).prompts.length === 0);
+
+    config = { authMode: "single", chat: true, excalidraw: true };
+    await settle();
+    lists = await both();
+    ok("chat switched on: its tools appear", lists.every((l) => l.includes("post_chat")));
+    ok("board switched off: its tools go away", lists.every((l) => !l.includes("list_tasks")));
+    ok("the stdio client is told", changed > 0, `${changed} notifications`);
+
+    down = true;
+    await settle();
+    lists = await both();
+    ok("an outage changes nothing", lists.every((l) => l.includes("post_chat") && !l.includes("list_tasks") && !l.includes("create_marp")));
+    down = false;
+  } finally { await client.close(); }
+}
+
 // --- orchestrate ----------------------------------------------------------
 backend.listen(BACKEND_PORT, "127.0.0.1", () => {
   const child = spawn("node", ["index.js"], {
     env: {
       ...process.env,
+      MDNEST_FEATURES_EVERY_MS: "100",
       MCP_TRANSPORT: "http",
       MCP_HTTP_PORT: String(MCP_PORT),
       MCP_HTTP_HOST: "127.0.0.1",
@@ -96,7 +137,7 @@ backend.listen(BACKEND_PORT, "127.0.0.1", () => {
   });
 
   const done = async () => {
-    try { await run(); } catch (e) { console.log("FAIL  harness error ->", e.message); failed++; }
+    try { await run(); await runSwitches(); } catch (e) { console.log("FAIL  harness error ->", e.message); failed++; }
     child.kill("SIGKILL");
     backend.close();
     console.log(`\n${failed === 0 ? "ALL PASS" : "FAILURES"}: ${passed} passed, ${failed} failed`);

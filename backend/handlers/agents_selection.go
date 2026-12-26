@@ -77,7 +77,7 @@ func (h *AgentsHandler) selectionRunnerIDs(ns string, a Agent) []int {
 	// A management-only or blocked runner cannot join a namespace chat. Do not
 	// let one such registration make every new ask-chat fail its member check.
 	eligible := map[int]bool{}
-	if h.chat != nil && h.chat.users != nil {
+	if h.chatOn() && h.chat.users != nil {
 		users, err := h.chat.users.UsersForNamespace(ns)
 		if err != nil {
 			return nil
@@ -294,7 +294,7 @@ func (h *AgentsHandler) HandleAskChat(w http.ResponseWriter, r *http.Request) {
 		chatJSONError(w, 404, "agent not found")
 		return
 	}
-	if h.chat == nil {
+	if !h.chatOn() {
 		chatJSONError(w, 409, "chat is disabled")
 		return
 	}
@@ -379,7 +379,7 @@ func (h *AgentsHandler) HandleSelection(w http.ResponseWriter, r *http.Request) 
 		chatJSONError(w, 404, "agent not found")
 		return
 	}
-	if h.chat == nil {
+	if !h.chatOn() {
 		chatJSONError(w, 409, "chat is disabled")
 		return
 	}

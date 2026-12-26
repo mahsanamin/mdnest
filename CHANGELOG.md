@@ -6,7 +6,107 @@ All notable changes to mdnest are documented here.
 
 ## v4.8.21 (in progress)
 
+### Added
+
+- **Deleted notes** *(needs git-sync)*. Right-click a folder, or root, and
+  choose Deleted notes to see what was deleted recently and bring a note back.
+  Nothing new is stored: the list is read from the git history the workspace
+  already has. Chats and HTML pages are not in it.
+
+### Changed
+
+- **Deleting says what you lose.** The question before a delete is now the
+  app's own dialog. It says how many notes are in a folder and whether they
+  can be brought back. When text is not in the version history yet, it says so
+  and offers to copy it.
+- **Names are asked for in the app, not in a browser popup.** The dialog for a
+  new note, folder, drawing, task list or chat, and for a rename, shows the
+  folder and puts an error next to the box.
+
+- **A cleaner Settings screen.** The sections are now listed down the left in
+  groups (your account, connecting apps, the open namespace, and the
+  superadmin's server restart), with the open section on the right. The
+  dialog keeps one size, and the title, the list and the close button stay in
+  view while a long section scrolls. On a phone the list comes first and a
+  section opens with a Back button. Escape closes it and the arrow keys move
+  through the list. Text you have typed is kept when you switch sections.
+  Every setting is still there and works as before.
+- **Chats no longer covers the note** *(Notes First, optional preview)*.
+  Clicking Chats shows the chat list on the left and leaves the note, the task
+  board or Pages in place. The "Recent chats" screen is gone: with nothing open
+  in the main area, Chats shows one line and a "New chat" button.
+
+- **Passwords must be at least 6 characters wherever one is set.** The server
+  now refuses a shorter password when a person is added, when an admin resets
+  one, at the forced change on first sign-in and when someone changes their
+  own, with "Password must be at least 6 characters". Before, only the forms
+  checked, and a temporary password given by an admin had no minimum at all.
+  A script that creates users with a shorter password through the API now gets
+  that error. Existing passwords are not affected: someone whose password is
+  already shorter still signs in, and the rule applies when they change it.
+
 ### Fixed
+
+- **Restoring an old version could lose the text you had.** The dialog
+  promised that a restore could always be undone. That was not true for text
+  typed since the last sync. It now checks, and when the text would be lost it
+  says so and offers a copy first.
+- **Typing after creating a note went nowhere.** The cursor is now in the new
+  note.
+- **A taken name gave an unclear message and threw away what you typed.** It
+  now says which name is taken and keeps your text.
+- **git-sync could erase a version that History had already shown** *(optional
+  git-sync service)*. While the push to the remote was failing, each sync
+  rewrote the last sync commit instead of adding one. If you restored an older
+  version of a note in that time, the text you had restored over was gone from
+  the history. Every sync now adds its own commit. An install gets this when
+  you update and restart the git-sync service; text already lost this way does
+  not come back.
+
+- **A wrong current password signed you out.** When you mistyped your current
+  password in the change-password form, the app ended your session and sent you
+  to the sign-in page. The form now stays open and says the password is wrong.
+  For API clients: `POST /api/auth/change-password` answers `403` instead of
+  `401` in this case.
+
+- **Delete could be out of reach in the file tree's menu.** On a small screen
+  the last entries of the right-click menu were cut off. The menu now stays
+  inside the window and scrolls when the window is low.
+- **A new folder inside a closed folder did not show.** The tree now opens to
+  it.
+- **A failed search said "No matches".** It now says the search did not work
+  and offers to try again.
+- **A note found by its name was listed twice.** Content matches now lists only
+  text inside notes. The tree shows the names.
+- **The menu under your name did not work with the keyboard.** Tab reaches its
+  entries, Escape closes it, and Settings is in it beside Sign Out.
+- **Escape did not close the Comments panel.** It does now, unless a comment
+  you typed is still in the box. On a phone the panel no longer covers the
+  ⋯ menu.
+- **"No file selected" had nothing to press.** The empty screen now has a New
+  note button, and on a phone a button that opens the list of notes.
+- **On a phone, the sidebar's last header button was cut off.** The sidebar now
+  uses the width of the screen.
+- **On a phone, the name of the open note was cut to a few letters** *(Notes
+  First, optional preview)*. Pages, Stickies and light or dark mode moved to
+  the ⋯ menu there, so the name has room.
+- **Outline could not be opened on a phone.** It is in the ⋯ menu and closes
+  when you pick a heading.
+- **The hint above a small Mermaid diagram was cut off** in the Live editor.
+- **Version history had plain browser buttons.** They now look like the buttons
+  in every other dialog.
+- **History showed an error on an install without git backup.** It now says
+  that the workspace keeps no earlier versions yet and links to how to turn
+  the optional git backup on.
+- **The sidebar said "Not a git repo" on an install without git.** That line is
+  gone where there is no git backup to report on.
+
+- **The chat forgot it was beside the note** *(Notes First, optional
+  preview)*. Choosing "Beside note" or "Expand chat" is now kept in the browser
+  and used every time a chat opens, also after a workspace switch or in a new
+  tab. Each workspace remembers its last chat for the signed-in account, and a
+  workspace switch with a chat open opens that workspace's last chat in the
+  same place.
 
 - **"Manage users & access" opened a blank page** *(needs team setup; v4.8.20
   only)*. In multi-user mode the admin panel could not be opened: the whole

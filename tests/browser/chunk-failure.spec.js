@@ -9,6 +9,7 @@
 // These tests fail the request at the network layer, which is exactly what the
 // browser saw, and assert the app is still there.
 import { test, expect } from '@playwright/test';
+import { answerName } from './name-dialog.js';
 
 const USER = process.env.MDNEST_USER || 'e2e';
 const PASS = process.env.MDNEST_PASSWORD || 'e2epass123';
@@ -36,10 +37,10 @@ test('a failed drawing chunk shows an error, not a blank page', async ({ page })
   // unique per run so a re-run against a persistent namespace can't collide
   // with the file the previous run left behind.
   const name = `chunkfail-${Date.now()}`;
-  page.once('dialog', (d) => d.accept(name));
   const drawingBtn = page.locator('button:has-text("+ Drawing")');
   if (await drawingBtn.count()) {
     await drawingBtn.click();
+    await answerName(page, name);
     await page.waitForTimeout(3000);
   } else {
     test.skip(true, 'drawings are disabled on this instance (ENABLE_EXCALIDRAW)');

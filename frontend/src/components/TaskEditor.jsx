@@ -3,6 +3,8 @@ import './TaskBoard.css';
 import { buildRelationLookup, toRef, relLabel, isKnownOption } from '../relations';
 import { NO_GRAMMAR_ASSIST } from '../noGrammarAssist.js';
 import { formatCreated, sortMilestones } from '../milestones';
+import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
+import BoardOffNotice, { useUnsaved } from './BoardOffNotice.jsx';
 
 // RelationField edits one relation kind (depends-on / blocked-by / related-to)
 // as a list of removable chips plus an add-input: picking a datalist suggestion
@@ -40,7 +42,7 @@ function RelationField({ icon, label, values, listId, isOption, labelFor, onAdd,
 // emits a spec the backend renders to markdown, so the note stays the source of
 // truth. `inline` draws it as a side panel (the milestone page's task detail)
 // instead of a dialog; `readOnly` shows the task without letting it change.
-export default function TaskEditor({ board, task, defaultNote, defaultColumn, notePaths, currentUser, users, tagSuggestions, taskTitles, taskRefs, onSave, onCancel, onOpenNote, inline = false, readOnly = false }) {
+export default function TaskEditor({ board, task, defaultNote, defaultColumn, notePaths, currentUser, users, tagSuggestions, taskTitles, taskRefs, onSave, onCancel, onOpenNote, inline = false, readOnly = false, boardOff = false, onUnsaved }) {
   const isNew = !task;
   const cols = board?.columns || [];
   const [title, setTitle] = useState(task?.text || '');
@@ -129,13 +131,28 @@ export default function TaskEditor({ board, task, defaultNote, defaultColumn, no
     Promise.resolve(onSave(spec, isNew ? note.trim() : task.path)).catch((e) => setErr(e?.message || 'Failed to save task'));
   };
 
+  // As a dialog (not the inline detail panel), Escape closes it unless
+  // something was changed.
+  const snapshot = JSON.stringify([title, note, column, due, priority, workload, assignee, milestone, tags, dependsOn, blockedBy, relatedTo, defaultExpanded, steps, notes]);
+  const [initial] = useState(snapshot);
+  useEscapeToClose(onCancel, { enabled: !inline, keep: () => snapshot !== initial });
+  useUnsaved(onUnsaved, snapshot !== initial);
+  // What was typed, for when it cannot be saved (BoardOffNotice).
+  const asText = () => [
+    `- [ ] ${title.trim()}`,
+    ...[['due', due], ['priority', priority], ['workload', workload], ['assignee', assignee], ['tags', tags]].filter(([, v]) => v).map(([k, v]) => `  ${k}: ${v}`),
+    ...steps.filter((s) => s.text.trim()).map((s) => `  - [${s.checked ? 'x' : ' '}] ${s.text.trim()}`),
+    ...(notes.trim() ? ['', notes.trimEnd()] : []),
+  ].join('\n');
+
   const heading = isNew ? 'New task' : (inline ? 'Task' : 'Edit task');
   const form = (
       <div className={`tb-modal tb-editor${inline ? ' tb-editor-inline' : ''}`} onClick={(e) => e.stopPropagation()}
-        role={inline ? 'complementary' : undefined} aria-label={inline ? 'Task detail' : undefined}>
+        role={inline ? 'complementary' : 'dialog'} aria-modal={inline ? undefined : true} aria-label={inline ? 'Task detail' : heading}>
         <div className="tb-editor-head">
           <h3>{heading}</h3>
           {inline && <button type="button" className="tb-editor-close" onClick={onCancel} aria-label="Close task detail" title="Close">✕</button>}
+          {!inline && <CloseButton onClick={onCancel} />}
         </div>
         {!isNew && (task.createdBy || task.created) && (
           <div className="tb-provenance" data-testid="task-provenance">
@@ -259,16 +276,16 @@ export default function TaskEditor({ board, task, defaultNote, defaultColumn, no
         </label>
         </fieldset>
 
-        {err && <div className="tb-error">{err}</div>}
+        {boardOff ? <BoardOffNotice text={asText()} /> : err && <div className="tb-error">{err}</div>}
         <div className="tb-modal-actions">
           <button onClick={onCancel}>{readOnly ? 'Close' : 'Cancel'}</button>
-          {!readOnly && <button className="primary" onClick={submit}>{isNew ? 'Create' : 'Save'}</button>}
+          {!readOnly && <button className="primary" onClick={submit} disabled={boardOff}>{isNew ? 'Create' : 'Save'}</button>}
         </div>
       </div>
   );
   if (inline) return form;
   return (
-    <div className="tb-modal-backdrop" onClick={onCancel}>
+    <div className="tb-modal-backdrop" onClick={boardOff ? undefined : onCancel}>
       {form}
     </div>
   );

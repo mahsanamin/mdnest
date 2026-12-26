@@ -1,7 +1,10 @@
 import { useRef, useCallback, useState, useEffect, useMemo } from 'react';
 import AgentDenIcon from './AgentDenIcon.jsx';
+import ChatsIcon from './ChatsIcon.jsx';
+import ContextMenu from './ContextMenu.jsx';
 import TreeNode, { isFileDrag } from './TreeNode.jsx';
 import { listChats, searchNotes, adminSyncNamespace, adminSyncStatus } from '../api.js';
+import { mentionsLabel } from '../chat.js';
 import { onTabMessage } from '../tab-sync.js';
 
 // Filter tree nodes by filename match (case-insensitive)
@@ -107,6 +110,8 @@ function Sidebar({
   serverBuildTime,
   updateAvailableVersion,
   onShowReleaseNotes,
+  onShowFeatures,
+  onSettings,
   revealNonce,
   // What a reveal shows: this path, or the open note when null (the Pages
   // view reveals a page's handle without opening it).
@@ -210,6 +215,9 @@ function Sidebar({
   const [searchQuery, setSearchQuery] = useState('');
   const [contentResults, setContentResults] = useState(null);
   const [searching, setSearching] = useState(false);
+  // The last search got no answer. "No matches" would say the note is not there.
+  const [searchFailed, setSearchFailed] = useState(false);
+  const [searchAgain, setSearchAgain] = useState(0);
   const searchTimer = useRef(null);
 
   // "Show full names" toggle. When on, .sidebar-tree gets the
@@ -294,12 +302,16 @@ function Sidebar({
       return next;
     });
   }, []);
+  // Notes First: expand, collapse and full names, behind one ⋯ button.
+  const [treeMenu, setTreeMenu] = useState(null);
+  const closeTreeMenu = useCallback(() => setTreeMenu(null), []);
   const handleExpandAll = () => setExpandedPaths(new Set(collectFolderPaths(tree)));
   const handleCollapseAll = () => setExpandedPaths(new Set());
 
   // Content search with debounce — triggers after 400ms of typing
   useEffect(() => {
     if (searchTimer.current) clearTimeout(searchTimer.current);
+    setSearchFailed(false);
 
     const q = searchQuery.trim();
     if (!q || q.length < 2 || !selectedNs) {
@@ -316,6 +328,7 @@ function Sidebar({
       } catch (e) {
         console.error('Search failed:', e);
         setContentResults([]);
+        setSearchFailed(true);
       } finally {
         setSearching(false);
       }
@@ -324,7 +337,7 @@ function Sidebar({
     return () => {
       if (searchTimer.current) clearTimeout(searchTimer.current);
     };
-  }, [searchQuery, selectedNs]);
+  }, [searchQuery, selectedNs, searchAgain]);
 
   // Clear search when namespace changes
   useEffect(() => {
@@ -375,7 +388,9 @@ function Sidebar({
     if (longPressTimer.current) { clearTimeout(longPressTimer.current); longPressTimer.current = null; }
   }, []);
 
-  const showContentResults = contentResults && contentResults.length > 0 && searchQuery.trim().length >= 2;
+  // Line 0 is a match on the name, which the tree below already lists.
+  const contentMatches = (contentResults || []).filter((r) => r.line > 0);
+  const showContentResults = contentMatches.length > 0 && searchQuery.trim().length >= 2;
 
   const [rootDragOver, setRootDragOver] = useState(false);
 
@@ -392,10 +407,12 @@ function Sidebar({
       {visible && <div className="sidebar-backdrop" onClick={onClose} />}
       <div className={`sidebar${visible ? ' sidebar-open' : ''}`} style={width ? { width: width, minWidth: width } : undefined}>
         <div className="sidebar-header">
-          {workspaceNav && <button className="nf-sidebar-back" onClick={onClose} aria-label="Back to note">←</button>}
+          {workspaceNav && <button className="nf-sidebar-back" title="Back to note" onClick={onClose} aria-label="Back to note">←</button>}
           {namespaces.length > 1 ? (
             <select
               className="ns-select"
+              title="Workspace"
+              aria-label="Workspace"
               value={selectedNs || ''}
               onChange={(e) => onSelectNs(e.target.value)}
             >
@@ -422,6 +439,21 @@ function Sidebar({
               title="Refresh tree"
               aria-label="Refresh tree"
             ><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg></button>
+            {workspaceNav ? (
+              <button
+                className="tree-control-btn"
+                onClick={(e) => {
+                  if (treeMenu) { setTreeMenu(null); return; }
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  setTreeMenu({ x: rect.left, y: rect.bottom + 4, trigger: e.currentTarget });
+                }}
+                title="Folder options"
+                aria-label="Folder options"
+                aria-haspopup="menu"
+                aria-expanded={!!treeMenu}
+                data-testid="tree-options"
+              ><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
+            ) : <>
             <button
               className="tree-control-btn"
               onClick={handleExpandAll}
@@ -442,22 +474,40 @@ function Sidebar({
               title={fullNames ? 'Compact: ellipsize long names' : 'Show full names (wrap long names)'}
               aria-pressed={fullNames}
             ><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="15" y2="12"/><line x1="3" y1="18" x2="18" y2="18"/></svg></button>
+            </>}
           </div>
         </div>
+        <ContextMenu
+          visible={!!treeMenu}
+          trigger={treeMenu?.trigger}
+          x={treeMenu?.x || 0}
+          y={treeMenu?.y || 0}
+          title="Folders"
+          groups={[[
+            { label: 'Expand all folders', action: 'expand', icon: 'expand' },
+            { label: 'Collapse all folders', action: 'collapse', icon: 'collapse' },
+            { label: fullNames ? 'Shorten long names' : 'Show full names', action: 'names', icon: 'lines' },
+          ]]}
+          onAction={(action) => ({ expand: handleExpandAll, collapse: handleCollapseAll, names: toggleFullNames })[action]()}
+          onClose={closeTreeMenu}
+        />
         {workspaceNav && (
           <nav className="nf-tabs" aria-label="Workspace">
             <button data-testid="nf-files" aria-pressed={!workspaceNav.chats} onClick={() => workspaceNav.select(false)}>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z"/></svg>
               Files
             </button>
-            <button data-testid="nf-chats" aria-pressed={workspaceNav.chats} onClick={() => workspaceNav.select(true)}>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M3 4h18v13H10l-5 4v-4H3ZM7 9h10M7 12h6"/></svg>
+            <button data-testid="nf-chats" aria-pressed={workspaceNav.chats} onClick={() => workspaceNav.select(true)}
+              title={workspaceNav.mentions > 0 ? mentionsLabel(workspaceNav.mentions) : undefined}>
+              <ChatsIcon />
               Chats
+              {workspaceNav.mentions > 0 && <span className="mention-badge" data-testid="nf-chats-mentions" aria-hidden="true">{workspaceNav.mentions}</span>}
             </button>
           </nav>
         )}
         {workspaceNav?.chats && <div className="nf-list">{workspaceNav.list}</div>}
-        {syncInfo && (
+        {/* No git backup set up: nothing to report, so no line at all. */}
+        {syncInfo && (syncInfo.isGitRepo || syncInfo.daemonState === 'error') && (
           <div className={`sync-status-bar ${syncInfo.daemonState === 'error' ? 'disconnected' : (syncInfo.isGitRepo && syncInfo.hasRemote ? 'connected' : 'disconnected')}`}>
             {syncInfo.daemonState === 'error' ? (
               <>
@@ -517,7 +567,7 @@ function Sidebar({
             ) : (
               <>
                 <span className="sync-status-dot disconnected" />
-                <span className="sync-status-text">{syncInfo.isGitRepo ? 'No remote' : 'Not a git repo'}</span>
+                <span className="sync-status-text">No remote</span>
               </>
             )}
           </div>
@@ -558,9 +608,9 @@ function Sidebar({
         {showContentResults && (
           <div className="search-results">
             <div className="search-results-header">
-              Content matches ({contentResults.length})
+              Content matches ({contentMatches.length})
             </div>
-            {contentResults.map((r, i) => (
+            {contentMatches.map((r, i) => (
               <div
                 key={`${r.path}-${r.line}-${i}`}
                 className={`search-result-item${currentPath === r.path ? ' active' : ''}`}
@@ -574,6 +624,12 @@ function Sidebar({
         )}
 
         {searching && <div className="search-status">Searching...</div>}
+        {searchFailed && !searching && (
+          <div className="search-status" role="alert">
+            Search did not work. Check your connection.{' '}
+            <button type="button" className="search-again" onClick={() => setSearchAgain((n) => n + 1)}>Try again</button>
+          </div>
+        )}
 
         <div
           className={`sidebar-tree${fullNames ? ' full-names' : ''}`}
@@ -592,6 +648,7 @@ function Sidebar({
             } catch (err) { /* ignore */ }
           }}
         >
+          {selectedNs && (<>
           {/* The namespace root, as a real row.
               Selecting a folder aims "+ Note"/"+ Drawing"/"+ Folder" at it, and
               that stuck: there was no way back to the top level short of
@@ -627,6 +684,7 @@ function Sidebar({
                 The namespace is named in the row's tooltip instead. */}
             <span className="tree-label">root</span>
           </div>
+          </>)}
           {Array.isArray(filteredTree) && filteredTree.map((node) => (
             <TreeNode
               key={node.path || node.name}
@@ -646,7 +704,7 @@ function Sidebar({
               onDropFiles={onDropFiles}
             />
           ))}
-          {searchQuery.trim() && filteredTree.length === 0 && !showContentResults && !searching && (
+          {searchQuery.trim() && filteredTree.length === 0 && !showContentResults && !searching && !searchFailed && (
             <div className="sidebar-empty">No matches</div>
           )}
           {/* Distinguish "still loading" from "genuinely empty" — on a slow
@@ -660,7 +718,9 @@ function Sidebar({
               <span>Loading…</span>
             </div>
           )}
-          {!searchQuery.trim() && (!tree || tree.length === 0) && !treeLoading && (
+          {/* No namespace open (none the person can open): no root, no
+              "No files yet", nothing to suggest a namespace is there. */}
+          {selectedNs && !searchQuery.trim() && (!tree || tree.length === 0) && !treeLoading && (
             <div className="sidebar-empty">No files yet</div>
           )}
           {/* When the tree IS already populated and a refresh is in
@@ -673,7 +733,7 @@ function Sidebar({
         </div>
         {workspaceNav?.agents && <button className="nf-den" onClick={workspaceNav.agents}><AgentDenIcon size={17} />Agent Den</button>}
         {(userInfo || onLogout) && (
-          <UserFooter userInfo={userInfo} onLogout={onLogout} onAdminPanel={onAdminPanel} />
+          <UserFooter userInfo={userInfo} onLogout={onLogout} onAdminPanel={onAdminPanel} onFeatures={onShowFeatures} onSettings={onSettings} />
         )}
         <div className="sidebar-server-info" ref={versionInfoRef}>
           <span className="sidebar-host" title={window.location.host}>{window.location.host}</span>
@@ -695,7 +755,23 @@ function Sidebar({
           )}
           {showVersionInfo && (
             <div className="version-info-popover" role="dialog" aria-label="Build details">
-              <div className="version-info-row"><span>Version</span><strong>v{serverVersion}</strong></div>
+              <div className="version-info-row">
+                <span>Version</span>
+                <span className="version-info-value">
+                  <strong>v{serverVersion}</strong>
+                  {onShowFeatures && (
+                    <button
+                      type="button"
+                      className="version-info-features"
+                      data-testid="version-features"
+                      title="Every feature, whether it is on here, and what's new"
+                      onClick={() => { setShowVersionInfo(false); onShowFeatures(); }}
+                    >
+                      Features
+                    </button>
+                  )}
+                </span>
+              </div>
               {serverCommit && serverCommit !== 'dev' && (
                 <div className="version-info-row">
                   <span>Commit</span>
@@ -756,10 +832,11 @@ function Sidebar({
   );
 }
 
-function UserFooter({ userInfo, onLogout, onAdminPanel }) {
+function UserFooter({ userInfo, onLogout, onAdminPanel, onFeatures, onSettings }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
   const menuRef = useRef(null);
+  const buttonRef = useRef(null);
 
   // Display name picks the first non-empty of: username, email local-part,
   // or "User" — so a freshly-claimed SSO row with username NULL still shows
@@ -789,13 +866,23 @@ function UserFooter({ userInfo, onLogout, onAdminPanel }) {
         setMenuOpen(false);
       }
     };
+    const handleKey = (e) => {
+      if (e.key !== 'Escape') return;
+      setMenuOpen(false);
+      buttonRef.current?.focus();
+    };
     document.addEventListener('mousedown', handleClick);
-    return () => document.removeEventListener('mousedown', handleClick);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleClick);
+      document.removeEventListener('keydown', handleKey);
+    };
   }, [menuOpen]);
+  const run = (fn) => () => { setMenuOpen(false); fn(); };
 
   return (
     <div className="sidebar-footer" ref={menuRef}>
-      <div className="sidebar-user-row" onClick={() => setMenuOpen(!menuOpen)}>
+      <button type="button" ref={buttonRef} className="sidebar-user-row" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
         <div className="user-avatar">
           {showImg ? (
             <img
@@ -812,20 +899,33 @@ function UserFooter({ userInfo, onLogout, onAdminPanel }) {
           <span className="sidebar-username">{displayName}</span>
           <span className="sidebar-role">{userInfo?.role || ''}</span>
         </div>
-      </div>
+        <svg className="sidebar-user-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="6 15 12 9 18 15"/></svg>
+      </button>
       {menuOpen && (
-        <div className="user-menu">
+        <div className="user-menu" role="menu">
+          {onFeatures && (
+            <button type="button" role="menuitem" className="user-menu-item" data-testid="menu-features" onClick={run(onFeatures)}>
+              <span className="user-menu-icon" aria-hidden="true">&#9733;</span>
+              Features
+            </button>
+          )}
           {onAdminPanel && (
-            <div className="user-menu-item" onClick={() => { setMenuOpen(false); onAdminPanel(); }}>
-              <span className="user-menu-icon">&#9881;</span>
+            <button type="button" role="menuitem" className="user-menu-item" onClick={run(onAdminPanel)}>
+              <svg className="user-menu-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg>
               Manage Users & Access
-            </div>
+            </button>
+          )}
+          {onSettings && (
+            <button type="button" role="menuitem" className="user-menu-item" data-testid="menu-settings" onClick={run(onSettings)}>
+              <span className="user-menu-icon" aria-hidden="true">&#9881;</span>
+              Settings
+            </button>
           )}
           {onLogout && (
-            <div className="user-menu-item" onClick={() => { setMenuOpen(false); onLogout(); }}>
-              <span className="user-menu-icon">&#8618;</span>
+            <button type="button" role="menuitem" className="user-menu-item" onClick={run(onLogout)}>
+              <span className="user-menu-icon" aria-hidden="true">&#8618;</span>
               Sign Out
-            </div>
+            </button>
           )}
         </div>
       )}
