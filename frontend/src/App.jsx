@@ -125,7 +125,7 @@ import {
   saveStickies,
   logout as apiLogout,
   PermissionError, convertToChat } from './api.js';
-import { readLayoutChoice, saveLayoutChoice, readLastChat, saveLastChat } from './chatLayout.js';
+import { readLayoutChoice, saveLayoutChoice, readLastChat, saveLastChat, readChatOpen, saveChatOpen } from './chatLayout.js';
 import { buildPathIndex } from './wikilink.js';
 import { fileSizeIn, isLargeSize, isLargeText, largeFileQuestion } from './largeFile.js';
 import { noteOpenError, workspaceLinkError } from './noteErrors.js';
@@ -622,7 +622,12 @@ function App() {
     setAskSelection(null);
     setSidePanel(tab => tab === 'discussion' ? 'closed' : tab);
     setBesideNote(layoutChoice.current);
-    const path = switched && roomWasShown.current ? readLastChat(preferenceKey, selectedNs) : null;
+    // Each workspace comes back the way it was left: a chat that was open
+    // there when you left opens again, whatever you looked at in between. A
+    // workspace never left before follows the one you are leaving.
+    if (switched) saveChatOpen(preferenceKey, before.selectedNs, roomWasShown.current);
+    const reopen = switched && (readChatOpen(preferenceKey, selectedNs) ?? roomWasShown.current);
+    const path = reopen ? readLastChat(preferenceKey, selectedNs) : null;
     if (path) reopenChat.current?.(selectedNs, path, preferenceKey);
   }, [notesFirst, preferenceKey, selectedNs, authenticated]);
   useEffect(() => {
