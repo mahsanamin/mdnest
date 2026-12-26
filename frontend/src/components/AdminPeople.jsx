@@ -138,8 +138,9 @@ export function PeopleTab({ isSuperAdmin, namespaces, isFederated, userProvider,
         </div>
       </div>
       <p className="admin-hint adm-intro">
-        Click a person to see everything they can reach and change it in one place. Give access
-        through a group when several people need the same thing.
+        Click a person to see everything they can reach and change it in one place.
+        {/* Groups are superadmin-only on the server, so only they get the advice. */}
+        {isSuperAdmin && ' Give access through a group when several people need the same thing.'}
       </p>
 
       {inviting && (

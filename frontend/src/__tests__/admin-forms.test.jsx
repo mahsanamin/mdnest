@@ -10,7 +10,8 @@ vi.mock('../api.js', async (importOriginal) => {
   const real = await importOriginal();
   return Object.fromEntries(Object.entries(real).map(([k, v]) => [k, typeof v === 'function' ? vi.fn(async () => []) : v]));
 });
-const { ResetPasswordModal, InviteForm } = await import('../components/AdminPeople.jsx');
+const { ResetPasswordModal, InviteForm, PeopleTab } = await import('../components/AdminPeople.jsx');
+const { buildDirectory } = await import('../adminDirectory.js');
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 let host, root;
@@ -39,5 +40,15 @@ describe('Add person', () => {
     expect(buttons.map((b) => [b.textContent, b.className])).toEqual([['Cancel', 'adm-plain'], ['Add person', '']]);
     await act(async () => { buttons[0].click(); });
     expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('People intro', () => {
+  const directory = () => ({ dir: { ...buildDirectory({ users: [{ id: 1, username: 'noah', role: 'collaborator' }] }), groups: [] }, error: '', reload: async () => {} });
+  it('advises groups only to someone who can manage groups (a superadmin)', async () => {
+    await act(async () => { root.render(<PeopleTab isSuperAdmin={false} namespaces={['engineering']} directory={directory()} />); });
+    expect(host.querySelector('.adm-intro').textContent).not.toMatch(/group/i);
+    await act(async () => { root.render(<PeopleTab isSuperAdmin namespaces={['engineering']} directory={directory()} />); });
+    expect(host.querySelector('.adm-intro').textContent).toMatch(/through a group/);
   });
 });
