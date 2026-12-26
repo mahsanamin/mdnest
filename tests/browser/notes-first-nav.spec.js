@@ -419,7 +419,7 @@ test('Live to Basic keeps the reading position when no caret was placed', async 
     expect(read).toBeGreaterThan(200);
     await page.waitForTimeout(500); // and saves after a short pause
     // Look at it in Live without clicking into the text, then come back.
-    await chooseMode(page, 'Live');
+    await modes.getByText('Live', { exact: true }).click();
     await expect(page.locator('.live-editor-crepe-root .ProseMirror')).toContainText('Paragraph 300');
     await modes.getByText('Basic', { exact: true }).click();
     await expect(editor).toHaveValue(data);
