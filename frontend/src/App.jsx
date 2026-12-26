@@ -3935,7 +3935,15 @@ function App() {
                   userId={userInfo?.id}
                   onRecheck={recheckNamespaces}
                 />
-              ) : <p>Select a note or create one to get started.</p>}
+              ) : (
+                <div className="empty-start">
+                  <p>{canWrite('') ? 'Select a note or create one to get started.' : 'Select a note to get started.'}</p>
+                  <div className="modal-actions">
+                    {isMobile && <button type="button" className="modal-btn" onClick={() => setSidebarVisible(true)}>Show notes</button>}
+                    {canWrite('') && <button type="button" className="modal-btn-primary" disabled={!selectedNs} onClick={() => doCreateNote(null)}>New note</button>}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>

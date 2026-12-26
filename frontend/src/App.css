@@ -107,6 +107,9 @@
   color: var(--text-muted);
   font-size: 1.1rem;
 }
+.empty-start { padding: 1rem; text-align: center; }
+.empty-start .modal-actions { justify-content: center; }
+.empty-start button { min-height: 40px; }
 
 /* Login */
 .login-screen {
@@ -8025,6 +8028,9 @@ body.sidebar-resizing iframe {
    in the ⋯ menu, which leaves the name a readable width. */
 .toolbar-more-menu .more-panel { display: none; }
 @media (max-width: 768px) {
+  /* ☰ first: the container rule above gives the path order 0, which put the
+     button that opens the file list in the middle of the bar. */
+  .toolbar > .toolbar-group:first-child { order: -1; }
   .toolbar .toolbar-panel-outline { display: none; }
   .toolbar-more-menu .more-panel-outline { display: flex; }
   .notes-first .nf-theme { width: 40px; height: 40px; }

@@ -83,3 +83,20 @@ test('the outline opens from the ⋯ menu and closes on the heading that was pic
   await expect(outline).toHaveCount(0);
   await expect(heading).toBeInViewport();
 });
+
+test('with no note open, the screen can create one and open the list, and ☰ is at the left', async ({ page }) => {
+  await page.goto(`/?notesFirst=1#${ns}/`);
+  const start = page.locator('.empty-start');
+  await expect(start.getByRole('button', { name: 'New note' })).toBeInViewport({ ratio: 1 });
+  expect((await page.locator('.toolbar-hamburger').boundingBox()).x).toBeLessThan(40);
+  await page.screenshot({ path: test.info().outputPath('start.png') });
+
+  await start.getByRole('button', { name: 'Show notes' }).click();
+  await expect(page.locator('.sidebar.sidebar-open')).toBeInViewport({ ratio: 1 });
+  await page.getByRole('button', { name: 'Back to note' }).click();
+
+  dir = `phone-start-${Date.now()}.md`; // the one file this test makes
+  page.once('dialog', (d) => d.accept(dir));
+  await start.getByRole('button', { name: 'New note' }).click();
+  await expect(page.locator('.toolbar-path-base')).toHaveText(dir);
+});
