@@ -7,6 +7,7 @@
 // "this background is dark" about a #cfe4ff node, so in dark mode every label
 // on an author's pale classDef came out light-on-light and near-invisible.
 import { test, expect } from '@playwright/test';
+import { chooseMode } from './note-mode.js';
 
 const USER = process.env.MDNEST_USER || 'e2e';
 const PASS = process.env.MDNEST_PASSWORD || 'e2epass123';
@@ -111,7 +112,7 @@ for (const theme of ['dark', 'light']) {
     try {
       await page.goto('/?notesFirst=1#' + NS + '/' + path);
       for (const [mode, scope] of [['Live', '.mermaid-live-preview'], ['Preview', '.mermaid-container']]) {
-        await page.getByTestId('nf-mode').getByText(mode, { exact: true }).click();
+        await chooseMode(page, mode);
         const diagrams = page.locator(scope + ' svg:has(text.actor)');
         await expect(diagrams).toHaveCount(2, { timeout: 20000 });
         const measure = () => diagrams.evaluateAll((svgs, ground) => {

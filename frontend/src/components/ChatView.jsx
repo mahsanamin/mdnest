@@ -1588,7 +1588,6 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, canSwitch
           {notesFirst && !gone && !quote
             ? <ChatSwitcher chat={chat} title={doc?.title || chat.path} focusTitle={focusTitle} scope={account || null} onSelect={onOpenChat} />
             : <h2 tabIndex={notesFirst ? -1 : undefined} ref={focusTitle}>{doc?.title || chat.path}</h2>}
-          {askAgent && <p className="chat-ask-banner" data-testid="chat-ask-banner">{askDirect ? 'Private chat' : 'Chat'} with {askAgent}. Other agents do not answer here.</p>}
           {!notesFirst && <button className="chat-room-path" onClick={() => onOpenNote(chat.ns, chat.path)} title="Open the note behind this chat">
             {chat.ns}/{chat.path}
           </button>}
@@ -1597,31 +1596,11 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, canSwitch
           <button className="chat-btn chat-members-btn" onClick={() => onDialog('members')}
             title="Who can open this chat" aria-label="Members" data-testid="chat-members-toggle"><span>Members</span></button>
         )}
-        {roomControls?.returnToNote && (
-          <button className="chat-btn nf-return-note" title={`Back to note · ${roomControls.notePath}`} aria-label={`Back to note · ${roomControls.notePath.split('/').pop()}`}
-            onClick={roomControls.returnToNote}>
-            <NoteIcon />
-            <span className="nf-return-long">{roomControls.notePath.split('/').pop()}</span>
-            <span className="nf-return-short">Note</span>
-          </button>
-        )}
-        {roomControls?.layout}
-        {notesFirst && !gone && (
-          <button type="button" className="chat-btn chat-btn-icon nf-more" aria-label="More chat options"
-            aria-haspopup="menu" aria-expanded={!!roomMenu?.trigger} title="More chat options" onClick={event => {
-              if (roomMenu?.trigger) return setRoomMenu(null);
-              const rect = event.currentTarget.getBoundingClientRect();
-              setRoomMenu({ x: rect.left, y: rect.bottom, n: null, trigger: event.currentTarget });
-            }}>•••</button>
-        )}
-        {notesFirst && onBack && !isMobile && (
-          <button className="chat-btn chat-back" title="Close chat" aria-label="Close chat" onClick={onBack}>×</button>
-        )}
         <div className="chat-room-tools">
           {notesFirst && doc && !gone && !quote && (
-            <div className="nf-view-choice" role="group" aria-label="Chat view"
+            <div className="nf-view-choice bar-switch" role="group" aria-label="Chat view"
               onKeyDown={e => { if (showWork && e.key === 'Escape') { e.stopPropagation(); closeWork(); } }}>
-              <button type="button" className="chat-btn" aria-pressed={!showWork}
+              <button type="button" className="chat-btn" aria-pressed={!showWork} title="Messages in this chat"
                 onClick={() => setWorkOpen(false)}>Chat</button>
               <button type="button" ref={workToggle} className="chat-btn nf-work-toggle" aria-expanded={showWork}
                 aria-pressed={showWork}
@@ -1637,6 +1616,25 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, canSwitch
             </button>
           )}
         </div>
+        {roomControls?.returnToNote && (
+          <button className="chat-btn nf-return-note" title={`Back to note · ${roomControls.notePath}`} aria-label={`Back to note · ${roomControls.notePath.split('/').pop()}`}
+            onClick={roomControls.returnToNote}>
+            <NoteIcon />
+            <span className="nf-return-long">{roomControls.notePath.split('/').pop()}</span>
+          </button>
+        )}
+        {roomControls?.layout}
+        {notesFirst && !gone && (
+          <button type="button" className="chat-btn chat-btn-icon nf-more" aria-label="More chat options"
+            aria-haspopup="menu" aria-expanded={!!roomMenu?.trigger} title="More chat options" onClick={event => {
+              if (roomMenu?.trigger) return setRoomMenu(null);
+              const rect = event.currentTarget.getBoundingClientRect();
+              setRoomMenu({ x: rect.left, y: rect.bottom, n: null, trigger: event.currentTarget });
+            }}>•••</button>
+        )}
+        {notesFirst && onBack && !isMobile && (
+          <button className="chat-btn chat-back" title="Close chat" aria-label="Close chat" onClick={onBack}>×</button>
+        )}
         {action && (
           <button className={`chat-btn chat-room-action${action.label ? '' : ' chat-btn-icon'}`} onClick={action.onClick}
             title={action.title} aria-label={action.title} data-testid={action.testId}>
@@ -1669,6 +1667,7 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, canSwitch
 
       <div className="chat-panes">
       <div className="chat-thread" inert={showWork && overlay}>
+      {askAgent && <p className="chat-ask-banner" data-testid="chat-ask-banner">{askDirect ? 'Private chat' : 'Chat'} with {askAgent}. Other agents do not answer here.</p>}
       <div className="chat-messages-wrap">
         <div className="chat-messages" ref={scrollRef} onScroll={onScroll} onClick={(e) => {
           if (copyCodeFrom(e.target)) e.stopPropagation();
