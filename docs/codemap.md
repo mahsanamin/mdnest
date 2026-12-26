@@ -289,6 +289,7 @@ frontend/
       TaskCard.jsx           # v4.2.0+ — one card (title on its own full-width line, badges, relations, steps)
       BoardColumn.jsx        # v4.2.0+ — one kanban column + drop target
       TaskEditor.jsx         # Rich task create/edit form used by the board
+      BoardOffNotice.jsx     # Shown in a board form (task, columns, milestone) that holds typed text when a superadmin turns Task board off: says so and offers the text to copy. useUnsaved reports that text to App.jsx (boardUnsaved), which keeps the board on screen until the form is closed.
       BoardColumnsEditor.jsx # Per-namespace column layout (.mdnest/board.json)
       ExcalidrawEditor.jsx   # v4.2.0+ — the drawing canvas for a .excalidraw.md note. React.lazy()'d, and Preview.jsx dynamic-imports the engine only when an embed is present, so the entry bundle grows ~1.8 KB gzipped rather than ~1.5 MB
       AttributionModal.jsx   # v4.2.0+ — created / last-edited / contributors, from the note context menu (multi mode only)

@@ -471,6 +471,9 @@ function App() {
   // close over a stale value.
   const stickiesLoadRef = useRef('loading');
   const [showTaskBoard, setShowTaskBoard] = useState(false);
+  // A form on the board holds something typed: the board then stays on screen
+  // when Task board is switched off, until that form is closed.
+  const [boardUnsaved, setBoardUnsaved] = useState(false);
   // The note the automatic task-list view was decided for, and whether the
   // board showing was opened by it (then a prose note opened next closes it).
   const autoViewFor = useRef(null);
@@ -1127,8 +1130,8 @@ function App() {
   // stays where it is and says so (ChatsOff), since the chat is not gone.
   useEffect(() => {
     if (!appConfig) return;
-    if (!taskBoardEnabled) setShowTaskBoard(false);
-  }, [appConfig, taskBoardEnabled]);
+    if (!taskBoardEnabled && !boardUnsaved) setShowTaskBoard(false);
+  }, [appConfig, taskBoardEnabled, boardUnsaved]);
 
   // After the Features screen read or flipped the switches: use the answer at
   // once. After a flip, ask for the config again for what comes with a feature
@@ -3725,7 +3728,7 @@ function App() {
               </span>
               <button className="modal-btn" onClick={leaveChats}>Back to notes</button>
             </div>
-          ) : showTaskBoard && taskBoardEnabled && selectedNs ? (
+          ) : showTaskBoard && (taskBoardEnabled || boardUnsaved) && selectedNs ? (
             <ChunkErrorBoundary
               label="the task board"
               resetKey={selectedNs}
@@ -3746,6 +3749,8 @@ function App() {
                 milestoneRoute={boardMilestone}
                 onMilestoneRoute={setBoardMilestone}
                 onOpenWorkspaceMilestone={(n, id) => { handleSelectNs(n); setBoardMilestone(id); }}
+                boardOff={!taskBoardEnabled}
+                onUnsaved={setBoardUnsaved}
               />
             </Suspense>
             </ChunkErrorBoundary>

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import './TaskBoard.css';
 import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
+import BoardOffNotice, { useUnsaved } from './BoardOffNotice.jsx';
 
 function slugify(s) {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
@@ -10,7 +11,7 @@ function slugify(s) {
 // column layout (.mdnest/board.json). Column ids are stable once created; the
 // user edits the title, the status value written into a task's `status:` field,
 // and which column holds checked ("done") items.
-export default function BoardColumnsEditor({ board, onCancel, onSave }) {
+export default function BoardColumnsEditor({ board, onCancel, onSave, boardOff = false, onUnsaved }) {
   const [columns, setColumns] = useState(() =>
     (board?.columns || []).map((c) => ({ ...c }))
   );
@@ -18,7 +19,9 @@ export default function BoardColumnsEditor({ board, onCancel, onSave }) {
   const [err, setErr] = useState(null);
   // Escape keeps the dialog open once anything was changed.
   const [initial] = useState(() => JSON.stringify([columns, defaultNote]));
-  useEscapeToClose(onCancel, { keep: () => JSON.stringify([columns, defaultNote]) !== initial });
+  const dirty = JSON.stringify([columns, defaultNote]) !== initial;
+  useEscapeToClose(onCancel, { keep: () => dirty });
+  useUnsaved(onUnsaved, dirty);
 
   const update = (idx, patch) => {
     setColumns((cur) => cur.map((c, i) => (i === idx ? { ...c, ...patch } : c)));
@@ -115,9 +118,10 @@ export default function BoardColumnsEditor({ board, onCancel, onSave }) {
           ))}
         </div>
         <button className="tb-add-col" onClick={add}>+ Add column</button>
+        {boardOff && <BoardOffNotice text={columns.map((c) => `${c.title} (${c.status || c.tag || ''})`).join('\n')} />}
         <div className="tb-modal-actions">
           <button onClick={onCancel}>Cancel</button>
-          <button className="primary" onClick={handleSave}>Save</button>
+          <button className="primary" onClick={handleSave} disabled={boardOff}>Save</button>
         </div>
       </div>
     </div>

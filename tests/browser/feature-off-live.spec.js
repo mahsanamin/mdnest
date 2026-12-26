@@ -77,3 +77,29 @@ test('T-114: an open chat says that chats are off, and goes on by itself', async
   await expect(page.getByText('hello there')).toBeVisible();
   await expect(box).toHaveValue('half a sentence');
 });
+
+test('T-116: a task form with typed text stays when the board is turned off', async ({ page }) => {
+  await admin.flip('taskBoard', true);
+  await signIn(page);
+  await page.locator('.toolbar-view-board').click();
+  await page.getByRole('button', { name: '+ New task' }).click();
+  const form = page.getByRole('dialog', { name: 'New task' });
+  await form.getByLabel('Title', { exact: true }).fill('Order the cake');
+  await form.getByLabel('Notes').fill('chocolate, for twelve');
+  await admin.flip('taskBoard', false);
+  await form.getByRole('button', { name: 'Create' }).click();
+  await expect(form.locator('.tb-error')).toContainText('Task board is turned off on this server');
+
+  await settingsCheck(page);
+  await expect(form.getByTestId('board-off')).toContainText('Task board was turned off');
+  await expect(form.getByLabel('Title', { exact: true })).toHaveValue('Order the cake');
+  await expect(form.getByLabel('Notes')).toHaveValue('chocolate, for twelve');
+  await expect(form.getByRole('button', { name: 'Create' })).toBeDisabled();
+  await page.evaluate(() => { document.execCommand = () => true; navigator.clipboard && (navigator.clipboard.writeText = (t) => { window.copied = t; return Promise.resolve(); }); });
+  await form.getByRole('button', { name: 'Copy text' }).click();
+  await expect(form.getByRole('button', { name: 'Copied' })).toBeVisible();
+
+  // Closed by the person: now the board goes too.
+  await form.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.locator('.tb-panel')).toHaveCount(0);
+});

@@ -360,6 +360,20 @@
 }
 .tb-add-col:hover { border-color: var(--accent); color: var(--accent); }
 
+.tb-off {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 8px 12px;
+  background: var(--warning-wash);
+  color: var(--text);
+  border: 1px solid var(--warning);
+  border-radius: 6px;
+  font-size: 13px;
+}
+.tb-off span { flex: 1 1 240px; }
 .tb-modal-actions {
   display: flex;
   justify-content: flex-end;
