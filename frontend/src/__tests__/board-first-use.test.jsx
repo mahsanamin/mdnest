@@ -113,3 +113,21 @@ describe('the List view (T-095)', () => {
     expect(late.querySelector('[aria-label="Edit task"]')).not.toBeNull();
   });
 });
+
+describe('an empty board (T-096)', () => {
+  const empty = () => host.querySelector('.tb-empty').textContent.trim();
+  it('says in plain words how to add the first task', async () => {
+    await show();
+    expect(empty()).toBe('No tasks yet. Press + New task, or type - [ ] in a note.');
+  });
+  it('does not point a person who can only read at a button they do not have', async () => {
+    await show({ canWrite: false });
+    expect(empty()).toBe('No tasks yet.');
+  });
+  it('that failed to load says so, and not that there are no tasks (T-089)', async () => {
+    api.getTasks.mockRejectedValue(new Error('access denied'));
+    await show();
+    expect(host.querySelector('.tb-error').textContent).toBe('access denied');
+    expect(host.querySelector('.tb-empty')).toBeNull();
+  });
+});

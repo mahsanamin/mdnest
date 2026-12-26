@@ -943,9 +943,11 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
           {canWrite && <> <button type="button" className="tb-link-btn" onClick={openCreate}>Add the first task</button></>}
         </div>
       ) : scopedTasks.length === 0 && effectiveScope === 'folder' ? (
-        <div className="tb-empty">No task-list items in 📁 {folder} or its sub-folders.</div>
+        <div className="tb-empty">No tasks in 📁 {folder} or its sub-folders.</div>
       ) : scopedTasks.length === 0 ? (
-        <div className="tb-empty">No task-list items found in this namespace. Add <code>- [ ] something</code> to a note.</div>
+        <div className="tb-empty">
+          No tasks yet.{canWrite && !isGlobal && <> Press <strong>+ New task</strong>, or type <code>- [ ]</code> in a note.</>}
+        </div>
       ) : filteredTasks.length === 0 ? (
         <div className="tb-empty">No tasks match the current filters. <button type="button" className="tb-link-btn" onClick={clearFilters}>Clear filters</button></div>
       ) : mode === 'board' ? (
