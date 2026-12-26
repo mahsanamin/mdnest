@@ -47,3 +47,22 @@ for (const [name, width, height] of [['a laptop', 1280, 950], ['a small laptop',
     await expect(form.getByText('A title is required')).toBeInViewport({ ratio: 1 });
   });
 }
+
+for (const [name, width] of [['a laptop', 1280], ['a phone', 390]]) {
+  test(`Board settings: the headings stand over their boxes on ${name} (T-094)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await openBoard(page);
+    const button = page.getByRole('button', { name: 'Board settings' });
+    if (!(await button.isVisible())) await page.getByRole('button', { name: 'Board options' }).click();
+    await button.click();
+    const dialog = page.getByRole('dialog', { name: 'Board settings' });
+    for (const [heading, label] of [['Name', 'Name of column 1'], ['Status word', 'Status word of column 1']]) {
+      const h = await dialog.locator('.tb-col-head span', { hasText: heading }).boundingBox();
+      const box = await dialog.getByLabel(label, { exact: true }).boundingBox();
+      expect(Math.abs(h.x - box.x), heading).toBeLessThanOrEqual(2);
+      expect(h.y + h.height, heading).toBeLessThanOrEqual(box.y);
+      expect(box.width, heading).toBeGreaterThan(80);
+    }
+    expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth), 'no sideways scrolling').toBeLessThanOrEqual(0);
+  });
+}

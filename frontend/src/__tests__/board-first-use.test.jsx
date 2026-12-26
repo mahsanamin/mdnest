@@ -83,3 +83,16 @@ describe('the task form (T-093)', () => {
     expect(folded('Priority')).toBe(true);
   });
 });
+
+describe('Board settings (T-094)', () => {
+  it('opens from a button of the same name, and its boxes have names', async () => {
+    await show();
+    await click(button('Board settings'));
+    const dialog = host.querySelector('[role=dialog][aria-label="Board settings"]');
+    expect([...dialog.querySelectorAll('.tb-col-head span')].map((e) => e.textContent)).toEqual(['Name', 'Status word']);
+    expect(dialog.querySelector('[aria-label="Name of column 2"]').value).toBe('Doing');
+    expect(dialog.querySelector('[aria-label="Status word of column 2"]')).not.toBeNull();
+    // No words run together around the bold and code parts.
+    expect(dialog.querySelector('.tb-modal-hint').textContent).toMatch(/status word is written in the task's status: line in its note\. Tick Done on the column/);
+  });
+});

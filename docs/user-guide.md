@@ -527,7 +527,7 @@ The task board gathers every task-list item in a namespace and presents it as a 
 
 **Editing a task.** Click **✎ edit** on any card or list row to open the same editor pre-filled; saving rewrites the whole task in its note.
 
-**Columns & default note.** **Columns…** opens *Board settings*, where you name the columns, set the status value each one writes, mark the *Done* column, and choose the **default note** for new tasks. This is stored per namespace in `.mdnest/board.json`.
+**Columns & default note.** **Board settings** is where you name the columns, set the status word each one writes, mark the *Done* column, and choose the **default note** for new tasks. This is stored per namespace in `.mdnest/board.json`.
 
 See **[Task Model](tasks.md)** for the exact markdown a task compiles to, and the [API Reference](api.md#task-board) for the endpoints.
 

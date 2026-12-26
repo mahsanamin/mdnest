@@ -738,7 +738,7 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
             )}
             <button className="tb-btn" onClick={() => { setActionsOpen(false); reload({ force: true }); }} title="Re-scan every note now">&#8635;<span className="tb-btn-label"> Rescan</span></button>
             {canWrite && !isGlobal && (
-              <button className="tb-btn" onClick={() => { setActionsOpen(false); setEditingColumns(true); }} title="Edit columns">Columns…</button>
+              <button className="tb-btn" onClick={() => { setActionsOpen(false); setEditingColumns(true); }} title="Columns and the default note for new tasks">Board settings</button>
             )}
           </div>
         </div>
