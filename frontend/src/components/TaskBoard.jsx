@@ -861,6 +861,9 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
 
       {loading ? (
         <div className="tb-loading">Loading tasks…</div>
+      ) : error && !board ? (
+        // Nothing was loaded, so "no tasks" would be a guess: the error says it.
+        null
       ) : mode === 'milestones' ? (
         <div className={`tb-ms-split${detailTask ? ' with-detail' : ''}`}>
           <MilestonesView

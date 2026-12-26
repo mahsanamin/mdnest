@@ -467,6 +467,72 @@ func TestRoutes_GlobalTasksStayInsideFolderGrant(t *testing.T) {
 	}
 }
 
+// T-089: the workspace board of someone who may open one folder shows that
+// folder's tasks. Nothing else about the workspace may come with it: no other
+// task (so no count either), and no name of a note they may not read, which
+// the board layout carries as its default note.
+func TestRoutes_WorkspaceTasksForFolderGrant(t *testing.T) {
+	ts := newTestServer(t, true)
+	owen := jwtFor(t, uidOwen, "collaborator", nil)
+	setDefault := func(note string) {
+		t.Helper()
+		body := `{"version":1,"defaultNote":"` + note + `","columns":[{"id":"todo","title":"To Do"},{"id":"done","title":"Done","done":true}]}`
+		if code, b := ts.do(owen, http.MethodPut, "/api/board?ns=alpha", strings.NewReader(body), "application/json"); code != 200 {
+			t.Fatalf("save board: %d %s", code, b)
+		}
+	}
+	setDefault("Private/plans.md")
+	folderUsers := map[string]string{
+		"own grant":   jwtFor(t, uidPat, "collaborator", nil),
+		"group grant": jwtFor(t, uidGus, "collaborator", nil),
+	}
+	type resp struct {
+		Tasks []struct{ Path, Text string }
+	}
+	for who, tok := range folderUsers {
+		// The owner fills the cache first: a cached scan is filtered too.
+		ts.get(owen, "/api/tasks?ns=alpha")
+		for _, q := range []string{"", "&refresh=1", "&path="} {
+			code, body := ts.get(tok, "/api/tasks?ns=alpha"+q)
+			if code != 200 || !strings.Contains(body, "SHARED-TASK") {
+				t.Errorf("%s %q: the folder's tasks are missing: %d %s", who, q, code, body)
+			}
+			if strings.Contains(body, "SECRET-TASK") || strings.Contains(body, "Private") {
+				t.Errorf("%s %q: /Private leaked: %s", who, q, body)
+			}
+			var r resp
+			json.Unmarshal([]byte(body), &r)
+			for _, task := range r.Tasks {
+				if !strings.HasPrefix(task.Path, "Shared/") {
+					t.Errorf("%s %q: task outside the folder: %+v", who, q, task)
+				}
+			}
+		}
+		for _, p := range []string{"/api/tasks?ns=alpha&path=Shared/a.md", "/api/tasks/all", "/api/board?ns=alpha&path=Shared/a.md"} {
+			if code, body := ts.get(tok, p); code != 200 || strings.Contains(body, "Private") {
+				t.Errorf("%s: GET %s: %d %s", who, p, code, body)
+			}
+		}
+		if code, _ := ts.get(tok, "/api/tasks?ns=alpha&path=Private/p.md"); code != http.StatusForbidden {
+			t.Errorf("%s: tasks of a note outside the folder: %d", who, code)
+		}
+		if code, _ := ts.get(tok, "/api/tasks?ns=beta"); code != http.StatusForbidden {
+			t.Errorf("%s: tasks of a workspace without any grant: %d", who, code)
+		}
+		if code, _ := ts.do(tok, http.MethodPost, "/api/tasks?ns=alpha", strings.NewReader(`{"title":"x","note":"new.md"}`), "application/json"); code != http.StatusForbidden {
+			t.Errorf("%s: added a task outside the folder: %d", who, code)
+		}
+	}
+	// Someone who may read the default note still gets its name.
+	if _, body := ts.get(owen, "/api/tasks?ns=alpha"); !strings.Contains(body, "SECRET-TASK") || !strings.Contains(body, "Private/plans.md") {
+		t.Errorf("full reader lost tasks or the default note: %s", body)
+	}
+	setDefault("Shared/a.md")
+	if _, body := ts.get(folderUsers["own grant"], "/api/tasks?ns=alpha"); !strings.Contains(body, `"defaultNote":"Shared/a.md"`) {
+		t.Errorf("a readable default note was hidden: %s", body)
+	}
+}
+
 func TestRoutes_HistoryAndNoteAtNeedReadOnThePath(t *testing.T) {
 	ts := newTestServer(t, true)
 	pat := jwtFor(t, uidPat, "collaborator", nil)

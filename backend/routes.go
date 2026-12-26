@@ -171,7 +171,9 @@ func registerContentRoutes(mux *http.ServeMux, c contentRoutes) {
 		// so route by method (read vs write) and invalidate the search cache on
 		// mutation just like /api/note.
 		if c.tasks != nil {
-			mux.Handle("/api/tasks", when(auth(perms.ReadWriteRouter(invalidateSearch(http.HandlerFunc(c.tasks.HandleTasks)))), handlers.FeatureTaskBoard))
+			// The workspace view (GET without a path) opens for anyone with a
+			// grant in the namespace and filters each task by its note, like search.
+			mux.Handle("/api/tasks", when(auth(listOrNote(perms, invalidateSearch(http.HandlerFunc(c.tasks.HandleTasks)))), handlers.FeatureTaskBoard))
 			// The column layout belongs to the whole namespace: reading it
 			// follows ?path= like the board view, changing it needs write on
 			// the namespace whatever ?path= names.
@@ -362,5 +364,20 @@ func requireNamespaceWriteToChange(perms *middleware.PermissionChecker, next htt
 			}
 		}
 		next.ServeHTTP(w, r)
+	})
+}
+
+// listOrNote guards an endpoint that lists a whole namespace when no ?path= is
+// named and works on one note otherwise. The listing opens for anyone with a
+// grant anywhere in the namespace, so its handler MUST filter each item
+// (middleware.ReadFilterFor); every other request is checked on its path.
+func listOrNote(perms *middleware.PermissionChecker, next http.Handler) http.Handler {
+	list, note := perms.RequireNsAccess(next), perms.ReadWriteRouter(next)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && r.URL.Query().Get("path") == "" {
+			list.ServeHTTP(w, r)
+			return
+		}
+		note.ServeHTTP(w, r)
 	})
 }
