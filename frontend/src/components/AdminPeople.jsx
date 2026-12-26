@@ -526,20 +526,18 @@ export function ResetPasswordModal({ user, onClose, onDone }) {
       <div className="modal" role="dialog" aria-modal="true" aria-label="Reset password" onClick={(e) => e.stopPropagation()}>
         <CloseButton corner onClick={onClose} disabled={loading} />
         <h3>Reset password: {name(user)}</h3>
-        <p className="admin-hint" style={{ marginTop: 0 }}>
+        <p className="admin-hint adm-modal-lead">
           They will be forced to choose a new password on their next login.
           Send the temporary password over a secure channel.
         </p>
-        <form onSubmit={handleSubmit}>
-          {error && <div className="admin-error">{error}</div>}
-          <div className="admin-form-row">
-            <input ref={inputRef} type="password" placeholder="New temporary password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" required />
+        <form className="adm-form" onSubmit={handleSubmit}>
+          {error && <div className="admin-error" role="alert">{error}</div>}
+          <div className="adm-fields adm-fields-stack">
+            <input ref={inputRef} type="password" aria-label="New temporary password" placeholder="New temporary password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" required />
+            <input type="password" aria-label="Confirm password" placeholder="Confirm password" value={pw2} onChange={(e) => setPw2(e.target.value)} autoComplete="new-password" required />
           </div>
-          <div className="admin-form-row">
-            <input type="password" placeholder="Confirm password" value={pw2} onChange={(e) => setPw2(e.target.value)} autoComplete="new-password" required />
-          </div>
-          <div className="admin-form-row" style={{ justifyContent: 'flex-end', gap: 8 }}>
-            <button type="button" onClick={onClose} disabled={loading}>Cancel</button>
+          <div className="adm-invite-actions">
+            <button type="button" className="adm-plain" onClick={onClose} disabled={loading}>Cancel</button>
             <button type="submit" disabled={loading}>{loading ? 'Resetting…' : 'Reset password'}</button>
           </div>
         </form>

@@ -1,0 +1,32 @@
+// @vitest-environment jsdom
+// The admin forms share one look: fields in .adm-fields, one main button and
+// a plain Cancel beside it in .adm-invite-actions (T-072 Reset password,
+// T-078 Add person).
+import { beforeEach, afterEach, describe, it, expect, vi } from 'vitest';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+
+vi.mock('../api.js', async (importOriginal) => {
+  const real = await importOriginal();
+  return Object.fromEntries(Object.entries(real).map(([k, v]) => [k, typeof v === 'function' ? vi.fn(async () => []) : v]));
+});
+const { ResetPasswordModal } = await import('../components/AdminPeople.jsx');
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+let host, root;
+beforeEach(() => { host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host); });
+afterEach(() => { act(() => root.unmount()); host.remove(); });
+
+describe('Reset password', () => {
+  it('uses the Add person form look: labelled fields, a main button and a plain Cancel', async () => {
+    await act(async () => { root.render(<ResetPasswordModal user={{ id: 4, username: 'noah' }} onClose={() => {}} onDone={() => {}} />); });
+    const form = host.querySelector('form');
+    expect(form.classList.contains('adm-form')).toBe(true);
+    const inputs = form.querySelectorAll('.adm-fields input[type=password]');
+    expect(inputs).toHaveLength(2);
+    for (const i of inputs) expect(i.getAttribute('aria-label')).toBeTruthy();
+    const buttons = [...form.querySelectorAll('.adm-invite-actions button')];
+    expect(buttons.map((b) => [b.textContent, b.className])).toEqual([['Cancel', 'adm-plain'], ['Reset password', '']]);
+    expect(host.querySelector('[style]')).toBeNull();
+  });
+});

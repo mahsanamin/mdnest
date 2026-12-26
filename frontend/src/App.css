@@ -6340,7 +6340,7 @@ pre:hover .code-copy-btn {
   border-radius: 6px;
   font-size: 0.85rem;
 }
-.adm-invite-actions { display: flex; justify-content: flex-end; }
+.adm-invite-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .adm-invite-actions button {
   background: var(--accent);
   color: var(--text-inverse);
@@ -6351,6 +6351,19 @@ pre:hover .code-copy-btn {
   font-weight: 600;
 }
 .adm-invite-actions button:disabled { opacity: 0.6; cursor: default; }
+/* The plain button beside the main one (Cancel). */
+.adm-invite-actions button.adm-plain {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  font-weight: 500;
+}
+.adm-invite-actions button.adm-plain:hover:not(:disabled) { background: var(--surface-2); }
+/* The same fields and buttons inside a dialog (Reset password). */
+.adm-form { display: flex; flex-direction: column; gap: 16px; }
+.adm-fields-stack { flex-direction: column; }
+.adm-fields-stack input { flex: 0 0 auto; }
+.adm-modal-lead { margin: 0 0 16px; }
 @media (max-width: 768px) {
   .adm-ns-row { flex-wrap: wrap; }
   .adm-ns-who { flex-basis: 100%; }
