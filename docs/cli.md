@@ -13,7 +13,7 @@ with no login needed. Its installer gets the CLI from that server:
 curl -fsSL https://notes.example.com/cli/install.sh | bash -s -- https://notes.example.com
 ```
 
-Settings, then the CLI tab, shows this command with your server's address
+Settings, then the CLI section, shows this command with your server's address
 filled in, next to separate commands to update an installed CLI and to connect
 it to the server. Use it when the server runs a develop build, an older release or a
 fork: the CLI you get matches the server, which the GitHub copy may not. If the
@@ -857,9 +857,9 @@ Two things it does not do, on purpose:
 
 ### Updating
 
-The app shows this too: **Settings → CLI → Keeping it up to date** names the
-version your server is running, so you have something concrete to compare
-`mdnest version` against.
+The app shows this too: **Settings → CLI** names the version your server is
+running at the top, so you have something concrete to compare `mdnest version`
+against, and its **Update** part gives the command to update.
 
 ```bash
 mdnest update                 # self-update from main

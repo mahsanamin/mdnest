@@ -6,6 +6,7 @@ import {
   adminUpdateGrant,
   adminDeleteGrant,
 } from '../api.js';
+import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
 
 function ShareDialog({ namespace, path, onClose }) {
   const [grants, setGrants] = useState([]);
@@ -70,9 +71,11 @@ function ShareDialog({ namespace, path, onClose }) {
   const grantedUserIds = new Set(grants.map((g) => g.user_id));
   const availableUsers = users.filter((u) => u.role === 'collaborator' && !grantedUserIds.has(u.id));
 
+  useEscapeToClose(onClose);
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal share-dialog" onClick={(e) => e.stopPropagation()}>
+      <div className="modal share-dialog" role="dialog" aria-modal="true" aria-label="Manage access" onClick={(e) => e.stopPropagation()}>
         <div className="share-header">
           <div>
             <h3>Manage Access</h3>
@@ -82,7 +85,7 @@ function ShareDialog({ namespace, path, onClose }) {
               <span>{displayPath === '/' ? '(entire namespace)' : displayPath}</span>
             </div>
           </div>
-          <button className="modal-close-btn" onClick={onClose}>x</button>
+          <CloseButton onClick={onClose} />
         </div>
 
         {error && <div className="share-error">{error}</div>}

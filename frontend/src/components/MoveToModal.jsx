@@ -4,6 +4,7 @@ import {
   baseName, suggestCopyName, joinPath, isInvalidDestination, describeRefusal, newFolderError, transferSummary, isLargeTransfer,
   filterFolders,
 } from '../transfer.js';
+import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
 
 // Walks a tree and returns a flat list of {path, depth} for every folder.
 // Used as the "where to" list in the move modal.
@@ -193,9 +194,15 @@ export default function MoveToModal({ mode = 'move', namespace, source, destinat
   const large = check.state === 'ok' && isLargeTransfer(check.body);
   const newFolderPath = selected?.isNew ? selected.path.replace(/^\//, '') : '';
 
+  // Escape first clears the search box or the new folder name (their own
+  // handlers stop it); after that it closes, except while a new folder name
+  // is typed or a move is running.
+  useEscapeToClose(onClose, { enabled: !busy, keep: () => !!adding });
+
   return (
     <div className="modal-backdrop" onClick={busy ? undefined : onClose}>
-      <div className="modal moveto-modal" onClick={(e) => e.stopPropagation()} data-testid="transfer-modal">
+      <div className="modal moveto-modal" role="dialog" aria-modal="true" aria-label={verb + ' to'} onClick={(e) => e.stopPropagation()} data-testid="transfer-modal">
+        <CloseButton corner onClick={onClose} disabled={busy} />
         <h3>{destination ? 'Paste into ' + destNs + selected.path : verb + ' to…'}</h3>
         <div className="moveto-source">
           {mode === 'copy' ? 'Copying' : 'Moving'}: <code>{sourcePath}</code>

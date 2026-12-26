@@ -3,6 +3,7 @@ import './TaskBoard.css';
 import { buildRelationLookup, toRef, relLabel, isKnownOption } from '../relations';
 import { NO_GRAMMAR_ASSIST } from '../noGrammarAssist.js';
 import { formatCreated, sortMilestones } from '../milestones';
+import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
 
 // RelationField edits one relation kind (depends-on / blocked-by / related-to)
 // as a list of removable chips plus an add-input: picking a datalist suggestion
@@ -129,13 +130,20 @@ export default function TaskEditor({ board, task, defaultNote, defaultColumn, no
     Promise.resolve(onSave(spec, isNew ? note.trim() : task.path)).catch((e) => setErr(e?.message || 'Failed to save task'));
   };
 
+  // As a dialog (not the inline detail panel), Escape closes it unless
+  // something was changed.
+  const snapshot = JSON.stringify([title, note, column, due, priority, workload, assignee, milestone, tags, dependsOn, blockedBy, relatedTo, defaultExpanded, steps, notes]);
+  const [initial] = useState(snapshot);
+  useEscapeToClose(onCancel, { enabled: !inline, keep: () => snapshot !== initial });
+
   const heading = isNew ? 'New task' : (inline ? 'Task' : 'Edit task');
   const form = (
       <div className={`tb-modal tb-editor${inline ? ' tb-editor-inline' : ''}`} onClick={(e) => e.stopPropagation()}
-        role={inline ? 'complementary' : undefined} aria-label={inline ? 'Task detail' : undefined}>
+        role={inline ? 'complementary' : 'dialog'} aria-modal={inline ? undefined : true} aria-label={inline ? 'Task detail' : heading}>
         <div className="tb-editor-head">
           <h3>{heading}</h3>
           {inline && <button type="button" className="tb-editor-close" onClick={onCancel} aria-label="Close task detail" title="Close">✕</button>}
+          {!inline && <CloseButton onClick={onCancel} />}
         </div>
         {!isNew && (task.createdBy || task.created) && (
           <div className="tb-provenance" data-testid="task-provenance">

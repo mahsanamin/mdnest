@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { getNoteHistory, getNoteAtCommit, getNote, restoreNote } from '../api.js';
+import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
 
 // HistoryModal — view per-file git-sync history and (optionally) restore
 // an older version. Reads from GET /api/note/history, displays the most
@@ -129,9 +130,12 @@ export default function HistoryModal({
 
   const filename = path.split('/').pop();
 
+  useEscapeToClose(onClose, { enabled: !restoring });
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal history-modal" onClick={(e) => e.stopPropagation()}>
+      <div className="modal history-modal" role="dialog" aria-modal="true" aria-label="Version history" onClick={(e) => e.stopPropagation()}>
+        <CloseButton corner onClick={onClose} disabled={restoring} />
         <h3>Version history — <code>{filename}</code></h3>
 
         {error && <div className="admin-error">{error}</div>}
@@ -232,7 +236,7 @@ export default function HistoryModal({
         )}
 
         <div className="admin-form-row" style={{ justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>
-          <button type="button" onClick={onClose} disabled={restoring}>Close</button>
+          <button type="button" onClick={onClose} disabled={restoring}>Done</button>
           <button
             type="button"
             onClick={handleRestore}
