@@ -88,7 +88,7 @@ function AdminPanel({ onClose, namespaces, isSuperAdmin, adminNamespaces, userPr
         )}
       </div>
       {tab === 'people' && <PeopleTab isSuperAdmin={isSuperAdmin} namespaces={manageableNs} isFederated={isFederated} userProvider={userProvider} grantMaxDepth={grantMaxDepth} directory={directory} git={git} />}
-      {tab === 'groups' && isSuperAdmin && <GroupsTab namespaces={manageableNs} grantMaxDepth={grantMaxDepth} />}
+      {tab === 'groups' && isSuperAdmin && <GroupsTab namespaces={manageableNs} grantMaxDepth={grantMaxDepth} userProvider={userProvider} />}
       {tab === 'namespaces' && <NamespacesTab isSuperAdmin={isSuperAdmin} namespaces={manageableNs} grantMaxDepth={grantMaxDepth} directory={directory} git={git} onNamespacesChanged={loadNamespaces} />}
       {tab === 'marp-themes' && isSuperAdmin && marpThemesEnabled && <MarpThemesTab />}
       {tab === 'api-tokens' && isSuperAdmin && <ApiTokensTab />}
@@ -288,7 +288,9 @@ function MarpThemesTab() {
 // sets whose members are mdnest users and/or IdP (OIDC) group IDs, each
 // carrying namespace grants. A user's effective access is the union of their
 // own grants and the grants of every group they belong to.
-function GroupsTab({ namespaces, grantMaxDepth }) {
+export function GroupsTab({ namespaces, grantMaxDepth, userProvider = 'local' }) {
+  // Company sign-in (OIDC) is the only way a sign-in group can match.
+  const companySignIn = userProvider === 'sso';
   const [groups, setGroups] = useState([]);
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -336,10 +338,9 @@ function GroupsTab({ namespaces, grantMaxDepth }) {
         <h3>Groups</h3>
       </div>
       <p className="admin-hint">
-        A group bundles mdnest users and/or IdP (OIDC) group IDs and grants them access to
-        namespaces. Effective access is the union of a user&apos;s own grants and the grants of
-        every group they belong to. OIDC-group membership is read from the login token, so a
-        change there applies on the member&apos;s next sign-in.
+        Put people in a group and give the group access once. Everyone in it can reach what the
+        group can, on top of their own access.
+        {companySignIn && ' A company sign-in group can be a member too; a change to who is in it applies at that person\u2019s next sign-in.'}
       </p>
 
       {error && <div className="share-error">{error}</div>}
@@ -374,10 +375,10 @@ function GroupsTab({ namespaces, grantMaxDepth }) {
                 </div>
                 {isExpanded && (
                   <div className="grants-user-body">
-                    <GroupMembers groupId={g.id} users={users} />
+                    <GroupMembers groupId={g.id} users={users} userProvider={userProvider} />
                     <GroupGrants groupId={g.id} namespaces={namespaces} grantMaxDepth={grantMaxDepth} />
                     <div className="grants-add-row group-delete-row">
-                      <button className="share-revoke-btn" onClick={() => handleDelete(g.id)}>Delete group</button>
+                      <button className="admin-action-btn danger" onClick={() => handleDelete(g.id)}>Delete group</button>
                     </div>
                   </div>
                 )}
@@ -392,7 +393,8 @@ function GroupsTab({ namespaces, grantMaxDepth }) {
 
 // GroupMembers — user members (via a picker) and OIDC-group members (free-text
 // group ID + optional human label for the superadmin's own reference).
-function GroupMembers({ groupId, users }) {
+export function GroupMembers({ groupId, users, userProvider = 'local' }) {
+  const companySignIn = userProvider === 'sso';
   const [members, setMembers] = useState([]);
   const [pickUserId, setPickUserId] = useState('');
   const [oidcId, setOidcId] = useState('');
@@ -442,7 +444,7 @@ function GroupMembers({ groupId, users }) {
         {oidcMembers.map((m) => (
           <div key={`o${m.oidc_group}`} className="grants-item">
             <div className="grants-item-path">
-              <span className="grants-item-ns">{m.oidc_label || 'OIDC group'}</span>
+              <span className="grants-item-ns">{m.oidc_label || 'Company sign-in group'}</span>
               <span className="grants-item-sep">/</span>
               <code>{m.oidc_group}</code>
             </div>
@@ -462,11 +464,16 @@ function GroupMembers({ groupId, users }) {
         <button type="button" disabled={!pickUserId} onClick={addUser}>+ Add user</button>
       </div>
 
-      <form className="grants-add-row" onSubmit={addOIDC}>
-        <input value={oidcId} onChange={(e) => setOidcId(e.target.value)} placeholder="OIDC group ID (e.g. Entra object ID)" />
-        <input value={oidcLabel} onChange={(e) => setOidcLabel(e.target.value)} placeholder="Display name (for reference only)" />
-        <button type="submit" disabled={!oidcId.trim()}>+ Add OIDC group</button>
-      </form>
+      {/* Without company sign-in a sign-in group can never match anyone, so
+          the fields are hidden. Members added earlier still show above, so
+          they can be removed. */}
+      {companySignIn && (
+        <form className="grants-add-row" onSubmit={addOIDC}>
+          <input value={oidcId} onChange={(e) => setOidcId(e.target.value)} placeholder="Company sign-in group ID (e.g. Entra object ID)" />
+          <input value={oidcLabel} onChange={(e) => setOidcLabel(e.target.value)} placeholder="Display name (for reference only)" />
+          <button type="submit" disabled={!oidcId.trim()}>+ Add sign-in group</button>
+        </form>
+      )}
     </div>
   );
 }
