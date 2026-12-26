@@ -52,3 +52,31 @@ describe('People intro', () => {
     expect(host.querySelector('.adm-intro').textContent).toMatch(/through a group/);
   });
 });
+
+describe('Sign-in details after adding a person (T-079)', () => {
+  it('says no email is sent and offers the address, username and password to copy', async () => {
+    const mod = await import('../components/AdminPeople.jsx');
+    const copied = [];
+    await act(async () => {
+      root.render(<mod.SignInDetails address="https://notes.example.com" username="noah" email="noah@x.io" password="tempPass123" onCopy={(t) => { copied.push(t); return true; }} onClose={() => {}} />);
+    });
+    const box = host.querySelector('[data-testid="adm-signin-details"]');
+    expect(box.textContent).toContain('No email is sent. Send them this:');
+    expect(box.textContent).toContain('https://notes.example.com');
+    expect(box.textContent).toContain('noah');
+    expect(box.textContent).toContain('tempPass123');
+    await act(async () => { [...box.querySelectorAll('button')].find((b) => b.textContent === 'Copy').click(); });
+    expect(copied[0]).toBe('Sign in to mdnest at https://notes.example.com\nUsername: noah\nTemporary password: tempPass123\nYou choose your own password when you first sign in.');
+    expect(box.textContent).toContain('Copied');
+  });
+
+  it('with company sign-in, it names the email and no password', async () => {
+    const mod = await import('../components/AdminPeople.jsx');
+    const copied = [];
+    await act(async () => {
+      root.render(<mod.SignInDetails address="https://notes.example.com" email="noah@x.io" federated onCopy={(t) => { copied.push(t); return true; }} onClose={() => {}} />);
+    });
+    await act(async () => { [...host.querySelectorAll('button')].find((b) => b.textContent === 'Copy').click(); });
+    expect(copied[0]).toBe('Sign in to mdnest at https://notes.example.com with your company account (noah@x.io).');
+  });
+});

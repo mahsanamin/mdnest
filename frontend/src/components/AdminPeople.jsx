@@ -27,6 +27,7 @@ import { GitBackup, AddNamespace, GitConnections, SyncState } from './AdminGit.j
 import { buildDirectory, name, pathLabel, viaLabel, accessSummary, matchesPerson, pickerChoices, pickerLabel, personalBackupOf } from '../adminDirectory.js';
 import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
 import { passwordProblem } from '../passwordRule.js';
+import { copyPlainText } from '../mermaid-text.js';
 
 // People and Namespaces: the two ways an admin looks at access. Both read the
 // same directory (users, their grants, groups, namespace admins), so a change
@@ -110,6 +111,30 @@ function PickToAdd({ placeholder, options, onPick, testId }) {
   );
 }
 
+// After adding a person: mdnest sends no invitation, so the admin gets the
+// message to send. The temporary password is the one this admin just typed;
+// it lives only in this box and is gone once the box is closed.
+export function SignInDetails({ address, username, email, password, federated = false, onCopy = copyPlainText, onClose }) {
+  const [copied, setCopied] = useState(false);
+  const text = federated
+    ? `Sign in to mdnest at ${address} with your company account (${email}).`
+    : `Sign in to mdnest at ${address}\nUsername: ${username}\nTemporary password: ${password}\nYou choose your own password when you first sign in.`;
+  return (
+    <div className="adm-signin" data-testid="adm-signin-details" role="status">
+      <div className="adm-signin-head">
+        <strong>No email is sent. Send them this:</strong>
+        <CloseButton onClick={onClose} />
+      </div>
+      <pre className="adm-signin-text">{text}</pre>
+      <div className="adm-invite-actions">
+        {copied && <span className="admin-hint">Copied</span>}
+        <button type="button" onClick={() => setCopied(!!onCopy(text))}>Copy</button>
+      </div>
+      {!federated && <p className="admin-hint">Send the password over a channel only they can read.</p>}
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------- People
 
 export function PeopleTab({ isSuperAdmin, namespaces, isFederated, userProvider, grantMaxDepth, directory, git }) {
@@ -119,6 +144,7 @@ export function PeopleTab({ isSuperAdmin, namespaces, isFederated, userProvider,
   const [query, setQuery] = useState('');
   const [inviting, setInviting] = useState(false);
   const [resetTarget, setResetTarget] = useState(null);
+  const [added, setAdded] = useState(null); // sign-in details of the person just added
 
   if (!dir) return <div className="admin-section">{loadError || 'Loading…'}</div>;
   const people = dir.people.filter((p) => matchesPerson(p, query));
@@ -150,9 +176,12 @@ export function PeopleTab({ isSuperAdmin, namespaces, isFederated, userProvider,
           groups={dir.groups}
           isFederated={isFederated}
           grantMaxDepth={grantMaxDepth}
-          onDone={async (userId) => { setInviting(false); await reload(); if (userId) setOpen(userId); }}
+          onDone={async (userId, details) => { setInviting(false); if (details) setAdded(details); await reload(); if (userId) setOpen(userId); }}
           onCancel={() => setInviting(false)}
         />
+      )}
+      {added && (
+        <SignInDetails address={window.location.origin} {...added} federated={isFederated} onClose={() => setAdded(null)} />
       )}
       {resetTarget && (
         <ResetPasswordModal user={resetTarget} onClose={() => setResetTarget(null)} onDone={() => setResetTarget(null)} />
@@ -429,7 +458,7 @@ export function InviteForm({ isSuperAdmin, namespaces, groups, isFederated, gran
         setBusy(false);
         return;
       }
-      onDone(user.id);
+      onDone(user.id, { username: user.username || username, email, password: isFederated ? '' : password });
     } catch (err) {
       setError(err.message);
     }
