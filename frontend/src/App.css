@@ -177,6 +177,17 @@
   margin-bottom: 0.5rem;
 }
 
+.login-notice {
+  color: var(--text);
+  background: var(--surface-2);
+  border-left: 3px solid var(--warning);
+  border-radius: 4px;
+  padding: 0.6rem 0.75rem;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  margin-bottom: 0.75rem;
+}
+
 .login-remember {
   display: flex;
   align-items: center;
@@ -1690,6 +1701,16 @@ pre:hover .code-copy-btn {
 
 .ws-status-dot.connected { background: var(--success); }
 .ws-status-dot.down { background: var(--text-muted); }
+
+/* Text that has not reached its file. Shown at every width. */
+.save-status {
+  font-size: 0.75rem;
+  color: var(--warning);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
 
 /* Session superseded full-screen overlay */
 .session-superseded {
@@ -8261,6 +8282,8 @@ body.sidebar-resizing iframe {
 .note-bar[data-fit="2"] .toolbar-path-parent { flex-shrink: 1000; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .note-bar[data-fit="2"] .toolbar-path-base { flex-shrink: 1; }
 .note-bar[data-dir="off"] .toolbar-path-dir { display: none; }
+/* Unsaved text matters more than the name: its words keep their room. */
+.note-bar .save-status { flex: none; max-width: 280px; }
 .note-bar .toolbar-path-none { overflow: hidden; text-overflow: ellipsis; }
 .note-bar .toolbar-view-title { color: var(--text); font-weight: 600; }
 .note-bar .bar-tools { display: flex; align-items: center; flex: none; gap: 2px; }
@@ -8324,6 +8347,7 @@ body.sidebar-resizing iframe {
   /* The menu behind ☰ says where the note is; the bar keeps its name. */
   .note-bar :is(.toolbar-path-dir, .toolbar-path-parent) { display: none; }
   .note-bar .bar-tools { gap: 0; }
+  .note-bar .save-status { max-width: 104px; max-height: 3.6em; line-height: 1.2; white-space: normal; overflow-wrap: anywhere; }
   .notes-first .bar-switch { padding: 4px; }
   .notes-first .bar-switch button { padding-inline: 8px; }
   /* A count sits on its icon, which leaves the name 20px more. */

@@ -85,7 +85,7 @@ export default function NoteBar(props) {
     drawingDoc, drawingSource, onDrawingSourceChange,
     viewMode, onViewModeChange, mobileView, onMobileViewChange, editorMode, onEditorModeChange,
     marpLocked, liveLockReason, basicLockReason, presence, wsStatus, statusLabel, statusTitle,
-    approvalCount, onShowApprovals, commentCount, onToggleComments, panelButtons, panelIcons, backToRoom,
+    saveStatus, approvalCount, onShowApprovals, commentCount, onToggleComments, panelButtons, panelIcons, backToRoom,
     previewActions, onOpenAgents, agentsNamespace, onRevealInTree, onRefresh, onRename, onDelete,
     theme, themeIcon, onToggleTheme, onManageUsers, onChangePassword, onShowFeatures,
   } = props;
@@ -166,7 +166,7 @@ export default function NoteBar(props) {
   ].map(group => group.filter(Boolean)).filter(group => group.length > 0);
 
   const approvals = approvalCount > 0 && onShowApprovals;
-  useBarFit(bar, [currentPath, view, isPhone, modes.length, approvals && approvalCount, wsStatus, !!presence, !!backToRoom,
+  useBarFit(bar, [currentPath, view, isPhone, modes.length, saveStatus, approvals && approvalCount, wsStatus, !!presence, !!backToRoom,
     ...tools.map(t => t.id + (t.count || ''))].join('|'));
 
   return (
@@ -182,6 +182,8 @@ export default function NoteBar(props) {
           {currentPath && <span className="toolbar-path-base">{base}</span>}
         </span>
       )}
+      {/* Only when text is not saved: a note that is saved says nothing. */}
+      {saveStatus && <span className="save-status" role="status" title={saveStatus} data-testid="save-status">{saveStatus}</span>}
       {modes.length > 0 && (
         <>
           <div className="bar-switch bar-modes" role="group" aria-label="Note mode" data-testid="nf-mode">

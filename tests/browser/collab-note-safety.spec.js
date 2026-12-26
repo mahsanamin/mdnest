@@ -111,3 +111,41 @@ test('a restore counts what someone else is typing, names them, and loses nothin
     rmSync(join(root, name), { force: true });
   }
 });
+
+test('a note someone deleted under you takes typing again once you bring it back', async ({ browser }) => {
+  test.setTimeout(120_000);
+  test.skip(existsSync(join(root, '.git')), 'this workspace has its own history');
+  const dir = `Back-${Date.now()}`;
+  const name = `${dir}/Plan.md`;
+  let alice; let bob;
+  try {
+    [alice, bob] = await Promise.all([signIn(browser, ALICE), signIn(browser, BOB)]);
+    const send = (method, path, body) => bob.evaluate(async ([m, u, b]) => (await fetch(u, {
+      method: m, headers: { Authorization: `Bearer ${localStorage.getItem('mdnest_token')}` }, body: b,
+    })).status, [method, `/api/note?ns=${NS}&path=${encodeURIComponent(path)}`, body]);
+    expect(await send('POST', name, 'the packing list\n')).toBe(201);
+    expect(await send('POST', `${dir}/Other.md`, 'other\n')).toBe(201);
+    git('init', '-q'); git('add', '-A'); git('commit', '-q', '-m', 'sync');
+    await open(alice, name);
+    await expect(alice.locator('.editor-wrapper[data-shared=bound]')).toBeVisible({ timeout: 20_000 });
+    await send('DELETE', name);
+    await expect(alice.getByTestId('missing-note-banner')).toBeVisible({ timeout: 15_000 });
+    const item = alice.locator('.context-menu-item', { hasText: 'Deleted notes' });
+    await expect(async () => {
+      await alice.locator('.tree-row', { hasText: dir }).first().click({ button: 'right' });
+      await expect(item).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 15_000 });
+    await item.click();
+    await alice.getByRole('button', { name: 'Restore this note' }).click();
+    await expect(alice.getByTestId('deleted-notes')).toHaveCount(0, { timeout: 15_000 });
+    await expect(alice.getByTestId('missing-note-banner')).toHaveCount(0);
+    await expect(alice.locator(EDITOR)).toContainText('the packing list', { timeout: 20_000 });
+    await alice.locator(EDITOR).locator('p', { hasText: 'the packing list' }).click();
+    await alice.keyboard.press('End');
+    await alice.keyboard.type(' and socks');
+    await expect.poll(() => readFileSync(join(root, name), 'utf8'), { timeout: 15_000 }).toContain('the packing list and socks');
+  } finally {
+    for (const p of [alice, bob]) await p?.context().close();
+    execFileSync('docker', ['exec', CONTAINER, 'rm', '-rf', `/notes/${NS}/.git`, `/notes/${NS}/${dir}`]);
+  }
+});

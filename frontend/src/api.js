@@ -1,3 +1,5 @@
+import { markExpired } from './signInEnd.js';
+
 const BASE = '/api';
 
 function getToken() {
@@ -10,6 +12,23 @@ function setToken(token) {
 
 function clearToken() {
   localStorage.removeItem('mdnest_token');
+}
+
+// The server no longer accepts this sign-in. Once per page, however many
+// requests are refused at the same time. App's hook puts unsaved text aside
+// first; when it returns false (it could not), the page stays as it is.
+let ended = false;
+let beforeEnd = null;
+export function onSignInEnd(fn) { beforeEnd = fn; }
+export function signInEnded(why = '') {
+  if (ended) return;
+  ended = true;
+  // A wrong password or code (changing the password, two-factor settings)
+  // also answers 401. That is not an expired sign-in, so it is not called one.
+  if (getToken() && !/incorrect|invalid code/i.test(why)) markExpired();
+  if (beforeEnd && beforeEnd() === false) return;
+  clearToken();
+  window.location.reload();
 }
 
 class PermissionError extends Error {
@@ -31,9 +50,10 @@ export async function request(path, options = {}) {
   }
   const res = await fetch(`${BASE}${path}`, { ...options, headers });
   if (res.status === 401) {
-    clearToken();
-    window.location.reload();
-    throw new Error('Unauthorized');
+    signInEnded(await res.text().catch(() => ''));
+    const err = new Error('Unauthorized');
+    err.status = 401;
+    throw err;
   }
   if (res.status === 403) {
     const data = await res.json().catch(() => ({}));
@@ -337,6 +357,10 @@ export async function saveNote(ns, path, content, ifMatch, opts = {}) {
     method: 'PUT',
     headers,
     body: content,
+    // A connection that went dead without closing must end as a failed save
+    // (which is tried again), not hold up every later one. Half a minute,
+    // plus the time a slow uplink (20 KB/s) needs for this note.
+    signal: AbortSignal.timeout?.(30_000 + Math.ceil(content.length / 20)),
   });
   if (res.status === 409) {
     const data = await res.json().catch(() => ({}));
@@ -352,7 +376,11 @@ export async function saveNote(ns, path, content, ifMatch, opts = {}) {
     err.status = 404;
     throw err;
   }
-  if (!res.ok) throw new Error('Failed to save note');
+  if (!res.ok) {
+    const err = new Error('Failed to save note');
+    err.status = res.status;
+    throw err;
+  }
   return res.json();
 }
 
@@ -615,10 +643,23 @@ export async function saveBoard(ns, board) {
   return res.json();
 }
 
+// Moves this page asked for. The server tells everyone in the note about a
+// move, this page too, and what the person does here is followed here already.
+const ownMoves = new Set();
+export function movedHere(ns, path) {
+  return [...ownMoves].some((m) => m.ns === ns && (path === m.path || path.startsWith(`${m.path}/`)));
+}
+async function asOwnMove(ns, path, run) {
+  const move = { ns, path };
+  ownMoves.add(move);
+  // The message may still be on its way when the answer is here.
+  try { return await run(); } finally { setTimeout(() => ownMoves.delete(move), 3000); }
+}
+
 export async function moveItem(ns, fromPath, toPath) {
-  const res = await request(`/move?ns=${encodeURIComponent(ns)}&from=${encodeURIComponent(fromPath)}&to=${encodeURIComponent(toPath)}`, {
+  const res = await asOwnMove(ns, fromPath, () => request(`/move?ns=${encodeURIComponent(ns)}&from=${encodeURIComponent(fromPath)}&to=${encodeURIComponent(toPath)}`, {
     method: 'POST',
-  });
+  }));
   if (!res.ok) throw await refusal(res, 'Failed to move item');
   return res.json();
 }
@@ -650,11 +691,12 @@ export async function getNamespacesDetail() {
 // transferItem moves or copies {ns, path} to {ns, path}. With dryRun the
 // server runs every check and writes nothing.
 export async function transferItem(mode, from, to, { dryRun = false } = {}) {
-  return requestStatus(`/transfer${dryRun ? '?dryRun=1' : ''}`, {
+  const send = () => requestStatus(`/transfer${dryRun ? '?dryRun=1' : ''}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ mode, from, to }),
   });
+  return mode === 'move' && !dryRun ? asOwnMove(from.ns, from.path, send) : send();
 }
 
 // downloadItem fetches a file, or a folder as a zip. It resolves to

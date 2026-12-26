@@ -59,7 +59,7 @@ function liveStatus(wsStatus) {
   return { statusLabel, statusTitle };
 }
 
-function ClassicToolbar({ onShowFeatures, currentPath, onToggleSidebar, onRevealInTree, onChangePassword, onManageUsers, onRename, onDelete, viewMode, onViewModeChange, editorMode, onEditorModeChange, onRefresh, wsStatus, commentCount, onToggleComments, onSetBoardActive, boardActive, onSetChatsActive, chatsActive, chatsBackLabel, marpLocked, liveLockReason, basicLockReason, mobileView, onMobileViewChange, drawingDoc, drawingSource, onDrawingSourceChange, theme, onToggleTheme, presence, approvalCount = 0, onShowApprovals, pageActive = false, pagesActive = false, panelButtons, onOpenAgents, agentsNamespace }) {
+function ClassicToolbar({ onShowFeatures, currentPath, onToggleSidebar, onRevealInTree, onChangePassword, onManageUsers, onRename, onDelete, viewMode, onViewModeChange, editorMode, onEditorModeChange, onRefresh, wsStatus, commentCount, onToggleComments, onSetBoardActive, boardActive, onSetChatsActive, chatsActive, chatsBackLabel, marpLocked, liveLockReason, basicLockReason, mobileView, onMobileViewChange, drawingDoc, drawingSource, onDrawingSourceChange, theme, onToggleTheme, presence, approvalCount = 0, onShowApprovals, pageActive = false, pagesActive = false, panelButtons, onOpenAgents, agentsNamespace, saveStatus }) {
   const [refreshing, setRefreshing] = useState(false);
   // Phone overflow menu. On a phone the bar keeps only what is used per note
   // (sidebar, filename, comments, the mode switch); every other control lives
@@ -309,6 +309,8 @@ function ClassicToolbar({ onShowFeatures, currentPath, onToggleSidebar, onReveal
       {/* Who else has this note open. It lives in the toolbar, in the flow:
           floated over the content it covered the editor's own toolbar. */}
       {currentPath && presence}
+      {/* Only when text is not saved: a note that is saved says nothing. */}
+      {saveStatus && <span className="save-status" role="status" data-testid="save-status">{saveStatus}</span>}
       {wsStatus && currentPath && (
         <span className={`ws-status ${wsStatus}`} title={statusTitle}>
           <span className={`ws-status-dot ${wsStatus}`} />

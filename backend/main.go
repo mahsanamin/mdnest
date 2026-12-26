@@ -637,6 +637,12 @@ func main() {
 		}
 	})
 	transferHandler.SetConcurrency(downloadMaxConcurrent)
+	if collabHub != nil {
+		// People in a note that moves are told where it went, before its
+		// room at the old place is closed (closeMovedRooms).
+		moveHandler.SetOnMoved(collabHub.NoteMoved)
+		transferHandler.SetOnMoved(collabHub.NoteMoved)
+	}
 	if asks, ok := grantStore.(handlers.AskChatGrantStore); ok {
 		moveHandler.SetAskGrantCleanup(asks)
 		transferHandler.SetAskGrantCleanup(asks)
