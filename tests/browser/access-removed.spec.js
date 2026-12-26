@@ -22,6 +22,7 @@ async function apiLogin(request, username, password, final) {
 }
 
 test('losing access closes the open note with one line and sends nothing after', async ({ page, request }) => {
+  test.setTimeout(90_000);
   if (!ADMIN) test.skip(true, 'needs multi mode and an admin (tests/e2e-collab-multi.sh)');
   const admin = await apiLogin(request, ADMIN, ADMIN_PASS, ADMIN_PASS);
   const auth = { Authorization: `Bearer ${admin}` };
@@ -46,7 +47,10 @@ test('losing access closes the open note with one line and sends nothing after',
   // Unsaved typing, then the admin removes the access.
   await editor.click();
   await page.keyboard.press('End');
+  // This save cannot get through, so the words are only in this tab.
+  await page.route('**/api/note?**', (r) => (r.request().method() === 'PUT' ? r.abort() : r.fallback()));
   await page.keyboard.type(' typed before');
+  await expect(page.locator('[data-testid=save-status]:visible')).toContainText('Not saved', { timeout: 20_000 });
   const removed = await request.delete(`/api/admin/grants?id=${grant.id}`, { headers: auth });
   expect(removed.status()).toBeLessThan(300);
 
@@ -60,6 +64,12 @@ test('losing access closes the open note with one line and sends nothing after',
   page.on('request', (r) => { if (r.url().includes('/api/note') && r.method() !== 'GET') sent.push(r.method() + ' ' + r.url()); });
   page.on('websocket', (ws) => ws.on('framesent', (f) => { if (String(f.payload).includes('typed')) sent.push('ws'); }));
   await page.keyboard.type(' typed after');
-  await page.waitForTimeout(2500);
+  await page.unroute('**/api/note?**');
+  // Long enough for several of the retries a failed save gets.
+  await page.waitForTimeout(12_000);
   expect(sent).toEqual([]);
+  // The words are not lost: they are offered to copy.
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.getByTestId('unsaved-banner').getByRole('button', { name: 'Copy text' }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('typed before');
 });

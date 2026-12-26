@@ -42,6 +42,8 @@ type TransferHandler struct {
 	// onChange is told every namespace a completed transfer changed, so the
 	// search cache and live tree refresh for both sides. May be nil.
 	onChange func(ns string)
+	// onMoved is told where a moved item went.
+	onMoved MovedFunc
 	// writerProxy, when set (MDNEST_ROLE=app), forwards the request to the
 	// writer, which owns the durable tree (an app replica's working set holds
 	// neither attachments nor bodies over the cache cap).
@@ -81,6 +83,9 @@ func (h *TransferHandler) SetChatMembers(m chatMembersFollow, canWriteDest func(
 	h.chatMembers = m
 	h.canWriteDest = canWriteDest
 }
+
+// SetOnMoved sets who is told about a move.
+func (h *TransferHandler) SetOnMoved(fn MovedFunc) { h.onMoved = fn }
 
 // NewTransferHandler builds the handler. canRead and canWrite take a
 // namespace and an absolute path ("/a/b.md") like PermissionChecker.CheckRead.
@@ -207,6 +212,9 @@ func (h *TransferHandler) HandleTransfer(w http.ResponseWriter, r *http.Request)
 		}
 	}
 
+	if t.mode == "move" && h.onMoved != nil {
+		h.onMoved(t.fromNS, t.from, t.toNS, t.to, requestUsername(r))
+	}
 	if t.mode == "move" && h.askGrants != nil {
 		if err := h.askGrants.DeleteAskChatGrants(t.fromNS, "/"+cleanupPath); err != nil {
 			writeStatusJSON(w, 500, map[string]string{"error": "item was moved but ask-chat grant cleanup failed"})

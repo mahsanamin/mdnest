@@ -177,6 +177,17 @@
   margin-bottom: 0.5rem;
 }
 
+.login-notice {
+  color: var(--text);
+  background: var(--surface-2);
+  border-left: 3px solid var(--warning);
+  border-radius: 4px;
+  padding: 0.6rem 0.75rem;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  margin-bottom: 0.75rem;
+}
+
 .login-remember {
   display: flex;
   align-items: center;
@@ -1690,6 +1701,16 @@ pre:hover .code-copy-btn {
 
 .ws-status-dot.connected { background: var(--success); }
 .ws-status-dot.down { background: var(--text-muted); }
+
+/* Text that has not reached its file. Shown at every width. */
+.save-status {
+  font-size: 0.75rem;
+  color: var(--warning);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
 
 /* Session superseded full-screen overlay */
 .session-superseded {

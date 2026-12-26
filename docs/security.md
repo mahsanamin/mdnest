@@ -295,6 +295,12 @@ twice ends the session. The web UI never gets a refresh token.
 
 The JWT is **signed**, not encrypted. Anyone with the token can read its claims. `MDNEST_JWT_SECRET` is the HMAC key — keep it secret, rotate it if you suspect compromise (rotating invalidates every active session immediately).
 
+### Unsaved text when a sign-in ends
+
+When a sign-in expires, or the page is reloaded, text that is not saved yet is put in that browser tab's `sessionStorage`: the note's workspace and path, the version it was typed on, the text, and a salted hash that marks the account (not its name, not its token).
+It is removed as soon as it is read, at the next signed-in load in that tab: the same account gets it back, and for any other account it is dropped.
+Signing out removes it, and so does closing the tab.
+
 ### API tokens
 
 For headless callers (CLI, MCP server, scripts):
