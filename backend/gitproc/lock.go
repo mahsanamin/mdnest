@@ -18,6 +18,10 @@ const repoLockName = "mdnest-sync.lock"
 // ErrRepoBusy: somebody else held the repository for the whole wait.
 var ErrRepoBusy = errors.New("another sync is working on this repository")
 
+// ErrNoLocks: the volume has no file locks. Any other error (no permission, too
+// many open files) says nothing about whether somebody holds the repository.
+var ErrNoLocks = errors.New("this volume has no file locks")
+
 // LockRepo waits until no other mdnest process is committing to, merging in or
 // pushing the repository dir is in, and keeps it that way until unlock is
 // called. git's own index.lock is not enough: it covers one git command, while
@@ -25,12 +29,15 @@ var ErrRepoBusy = errors.New("another sync is working on this repository")
 //
 // The lock is flock(2), so it ends with the process that holds it and a crash
 // leaves nothing to clean up. It returns ErrRepoBusy when ctx ends first, and
-// another error when the volume has no file locks: then nothing may be written,
-// because the service could be writing too.
+// ErrNoLocks when the volume has no file locks: then the Sync button may not
+// write, because the service could be writing too.
 func LockRepo(ctx context.Context, dir string) (unlock func(), err error) {
 	cmd := Command(ctx, "rev-parse", "--absolute-git-dir")
 	cmd.Dir = dir
 	out, err := cmd.Output()
+	if ctx.Err() != nil {
+		return nil, ErrRepoBusy
+	}
 	if err != nil {
 		return nil, fmt.Errorf("find the git directory of %s: %w", dir, err)
 	}

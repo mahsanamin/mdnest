@@ -79,6 +79,11 @@ All notable changes to mdnest are documented here.
   `mdnest` until you set a name, and a commit that fails for another reason
   shows as "Git sync broken" in the sidebar, with the reason on hover.
 
+- **With `STORAGE_BACKEND=git`, the backend's own commits could clash with the
+  Sync button.** They now take the same lock as the Sync button and the git-sync
+  service. If the button is still working after 20 seconds, the commit is tried
+  again a little later.
+
 - **The change-password form allowed any number of wrong tries.** After 5 wrong
   current passwords in a row, the form refuses further tries for 15 minutes and
   says how long to wait. Turning off two-factor sign-in asks for the same
