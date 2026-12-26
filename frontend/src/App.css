@@ -3017,6 +3017,10 @@ pre:hover .code-copy-btn {
   border-radius: 8px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
   min-width: 200px;
+  /* A window lower than the menu scrolls it (ContextMenu.jsx places it). */
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
+  box-sizing: border-box;
   padding: 4px 0;
   animation: ctxFadeIn 0.1s ease-out;
 }
