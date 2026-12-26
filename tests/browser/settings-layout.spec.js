@@ -55,7 +55,7 @@ test('laptop: every section is listed in its group, and the dialog keeps one siz
   const main = page.locator('.settings-main');
   expect(await main.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
   await main.evaluate((el) => { el.scrollTop = el.scrollHeight; });
-  await expect(page.getByRole('button', { name: 'Close settings' })).toBeInViewport();
+  await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeInViewport();
   await expect(page.getByRole('tab', { name: 'Appearance' })).toBeInViewport();
 });
 

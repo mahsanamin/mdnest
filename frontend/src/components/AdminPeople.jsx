@@ -25,6 +25,7 @@ import {
 import PathPicker from './PathPicker.jsx';
 import { GitBackup, AddNamespace, GitConnections, SyncState } from './AdminGit.jsx';
 import { buildDirectory, name, pathLabel, viaLabel, accessSummary, matchesPerson, pickerChoices, pickerLabel, personalBackupOf } from '../adminDirectory.js';
+import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
 
 // People and Namespaces: the two ways an admin looks at access. Both read the
 // same directory (users, their grants, groups, namespace admins), so a change
@@ -498,13 +499,16 @@ function InviteForm({ isSuperAdmin, namespaces, groups, isFederated, grantMaxDep
   );
 }
 
-function ResetPasswordModal({ user, onClose, onDone }) {
+export function ResetPasswordModal({ user, onClose, onDone }) {
   const [pw, setPw] = useState('');
   const [pw2, setPw2] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const inputRef = useRef(null);
   useEffect(() => { inputRef.current?.focus(); }, []);
+
+  // Escape keeps the dialog open once a password was typed.
+  useEscapeToClose(onClose, { enabled: !loading, keep: () => pw !== '' || pw2 !== '' });
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -517,7 +521,8 @@ function ResetPasswordModal({ user, onClose, onDone }) {
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label="Reset password" onClick={(e) => e.stopPropagation()}>
+        <CloseButton corner onClick={onClose} disabled={loading} />
         <h3>Reset password: {name(user)}</h3>
         <p className="admin-hint" style={{ marginTop: 0 }}>
           They will be forced to choose a new password on their next login.

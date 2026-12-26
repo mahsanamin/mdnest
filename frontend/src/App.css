@@ -2348,12 +2348,18 @@ pre:hover .code-copy-btn {
 }
 
 .modal {
+  position: relative;
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 1.5rem;
   width: 360px;
   max-width: 90vw;
+}
+
+.modal > .dialog-close.corner ~ h3,
+.modal > .dialog-close.corner ~ .newdeck-head {
+  padding-right: 36px;
 }
 
 .modal h3 {
@@ -2490,19 +2496,31 @@ pre:hover .code-copy-btn {
   flex: 1;
 }
 
-.settings-close,
+/* The close button every dialog uses (DialogClose.jsx). */
+.dialog-close,
 .settings-back {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   width: 32px;
   height: 32px;
   padding: 0;
+  background: transparent;
+  border: none;
   border-radius: var(--radius);
+  color: var(--text-muted);
+  cursor: pointer;
 }
-.settings-close:hover,
-.settings-back:hover { background: var(--surface-2); }
-.settings-close:focus-visible,
+.dialog-close:hover:not(:disabled),
+.settings-back:hover { background: var(--surface-2); color: var(--text); }
+.dialog-close:disabled { opacity: 0.5; cursor: not-allowed; }
+.dialog-close.corner {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+.dialog-close:focus-visible,
 .settings-back:focus-visible,
 .settings-tabs button:focus-visible,
 .settings-link-btn:focus-visible {
