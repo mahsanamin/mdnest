@@ -96,6 +96,24 @@ describe('Settings dialog', () => {
     expect(host.querySelector('#settings-current-password').value).toBe('secret1');
   });
 
+  it('a token made in the CLI section shows under API Tokens (T-099)', async () => {
+    const { listTokens, createToken } = await import('../api.js');
+    const tokens = [];
+    listTokens.mockImplementation(async () => tokens.slice());
+    createToken.mockImplementation(async (name) => { tokens.push({ id: 1, name, created_at: '2026-12-26T00:00:00Z' }); return { token: 'mdnest_x', id: 1, name }; });
+    await act(async () => { root.render(<Settings onClose={() => {}} />); });
+    await act(async () => { tab('API Tokens').click(); });
+    expect(host.textContent).toContain('No tokens yet');
+    await act(async () => { tab('CLI').click(); });
+    await act(async () => { [...host.querySelectorAll('button')].find((b) => /Create a token/.test(b.textContent)).click(); });
+    await act(async () => { tab('API Tokens').click(); });
+    const pane = host.querySelector('#settings-pane-tokens');
+    expect(pane.textContent).not.toContain('No tokens yet');
+    expect(pane.textContent).toContain('CLI ');
+    listTokens.mockImplementation(async () => []);
+    createToken.mockReset();
+  });
+
   it('the MCP section jumps to API Tokens', async () => {
     await act(async () => { root.render(<Settings onClose={() => {}} />); });
     await act(async () => { tab('MCP').click(); });

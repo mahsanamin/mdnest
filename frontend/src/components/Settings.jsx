@@ -97,6 +97,9 @@ function Settings({ notesFirst, onNotesFirst, onClose, userProvider, themePrefer
   // never throws away a half-typed password or token name. Sections are only
   // mounted when first opened, so Agents and Pages fetch nothing until then.
   const [visited, setVisited] = useState(() => new Set());
+  // Bumped when a token is made outside the API Tokens section (the CLI
+  // section's button), so the list there, kept mounted, reads it again.
+  const [tokensVersion, setTokensVersion] = useState(0);
   if (!visited.has(tab)) setVisited((v) => new Set(v).add(tab));
   // On a phone the section list and the open section take turns; this says
   // which one is showing. On a wider screen both show and it is ignored.
@@ -190,8 +193,8 @@ function Settings({ notesFirst, onNotesFirst, onClose, userProvider, themePrefer
                 onChange={onChangeTheme}
               />
             ))}
-            {pane('tokens', <TokensTab />)}
-            {pane('cli', <CliTab />)}
+            {pane('tokens', <TokensTab version={tokensVersion} />)}
+            {pane('cli', <CliTab onTokenCreated={() => setTokensVersion((v) => v + 1)} />)}
             {pane('mcp', <McpTab onTokens={() => open('tokens', true)} />)}
             {pane('api', <ApiTab onTokens={() => open('tokens', true)} />)}
             {passwordEnabled && pane('password', <PasswordTab />)}
@@ -269,7 +272,7 @@ function AppearanceTab({ notesFirst, onNotesFirst, preference, resolved, serverD
   );
 }
 
-function TokensTab() {
+function TokensTab({ version = 0 }) {
   const [tokens, setTokens] = useState([]);
   const [name, setName] = useState('');
   const [newToken, setNewToken] = useState(null);
@@ -287,7 +290,7 @@ function TokensTab() {
     }
   }, []);
 
-  useEffect(() => { loadTokens(); }, [loadTokens]);
+  useEffect(() => { loadTokens(); }, [loadTokens, version]);
 
   const handleCreate = async () => {
     if (!name.trim()) return;
@@ -397,7 +400,7 @@ function copyText(text) {
 // Creates an API token for the CLI and copies it, so setting up the CLI never
 // means switching to the API Tokens section and back. The token is shown once, as
 // in that tab, in case the copy was blocked.
-function CliTokenButton() {
+function CliTokenButton({ onCreated }) {
   const [token, setToken] = useState(null);
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -411,6 +414,7 @@ function CliTokenButton() {
       const data = await createToken(`CLI ${day}`);
       setToken(data.token);
       setCopied(copyText(data.token));
+      if (onCreated) onCreated();
     } catch (e) {
       setError(e.message || 'Could not create a token');
     } finally {
@@ -446,7 +450,7 @@ function CliTokenButton() {
 // Three separate jobs, because most people arriving here need only one of
 // them: install the CLI, update one that is already installed, or connect an
 // installed CLI to this server (often as one more server next to others).
-function CliTab() {
+function CliTab({ onTokenCreated }) {
   const serverUrl = getServerUrl();
   return (
     <div className="settings-content">
@@ -477,7 +481,7 @@ function CliTab() {
         <code>@work</code> before the address.
       </p>
       <CodeBlock code={`mdnest login ${serverUrl}`} />
-      <CliTokenButton />
+      <CliTokenButton onCreated={onTokenCreated} />
 
       <h4 className="settings-section-title">Use it</h4>
       <CodeBlock code={`mdnest servers
