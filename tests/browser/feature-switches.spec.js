@@ -76,6 +76,8 @@ test('a superadmin turns the task board on, uses it, and turns it off again', as
   await flip(page, 'task-board').click(); // on: no question
   await expect(flip(page, 'task-board')).toHaveAttribute('aria-checked', 'true');
   await expect(row(page, 'task-board').getByTestId('feature-source')).toContainText(`Turned on by ${ADMIN}`);
+  // The month as a word: 26/12 and 12/26 read as different days by country.
+  await expect(row(page, 'task-board').getByTestId('feature-source')).toContainText(/ on (\d{1,2} )?[A-Z][a-z]{2} (\d{1,2}, )?\d{4}\./);
   await screen(page).screenshot({ path: testInfo.outputPath('features-switches.png') });
   await page.keyboard.press('Escape');
 
@@ -189,7 +191,23 @@ test('the screen is a dialog like Settings: switches first, labelled close, fits
   await close.click();
   await expect(screen(page)).toHaveCount(0);
 
-  await page.setViewportSize({ width: 390, height: 844 });
+  // The same size as Settings on a wide screen, a laptop and a phone, and most
+  // of the switches in view without scrolling.
+  const sizes = {};
+  for (const [width, height] of [[1920, 1080], [1280, 720], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await page.locator('.toolbar-more-btn').click();
+    await page.locator('.toolbar-more-settings').click();
+    const settings = await page.getByRole('dialog', { name: 'Settings' }).boundingBox();
+    await page.keyboard.press('Escape');
+    await open(page);
+    expect(await screen(page).boundingBox(), `${width} wide`).toEqual(settings);
+    sizes[width] = settings.width;
+    if (width >= 1280) for (const id of ['chat', 'notes-first', 'task-board', 'slides', 'slide-themes']) await expect(flip(page, id)).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Escape');
+  }
+  expect(sizes).toEqual({ 1920: 880, 1280: 880, 390: 390 });
+
   await open(page);
   const box = await screen(page).boundingBox();
   expect(box).toMatchObject({ x: 0, width: 390 });
