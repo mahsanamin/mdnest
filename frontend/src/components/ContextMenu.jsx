@@ -5,6 +5,9 @@ import { contextMenuGroups } from '../contextMenuItems.js';
 // reading every label. Same drawing style as the toolbar's ⋯ menu.
 const ICONS = {
   refresh: <path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5" />,
+  expand: <path d="M4 4h16M6 10l6 6 6-6" />,
+  collapse: <path d="M4 20h16M6 14l6-6 6 6" />,
+  lines: <path d="M3 6h18M3 12h12M3 18h15" />,
   theme: <><circle cx="12" cy="12" r="9" /><path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor" /></>,
   close: <path d="M6 6l12 12M18 6L6 18" />,
   note: <><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M12 12v6M9 15h6"/></>,

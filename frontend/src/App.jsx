@@ -604,6 +604,8 @@ function App() {
   const goToCommentRef = useRef(null);
   const editorWrapperRef = useRef(null);
   const previewWrapperRef = useRef(null);
+  // Notes First: Preview's expand, collapse and PDF actions, for the ⋯ menu.
+  const previewActions = useRef(null);
   const scrollSyncRef = useRef(false);
   const scrollPositions = useRef({}); // {ns/path: scrollPercent}
   const [shareTarget, setShareTarget] = useState(null); // {namespace, path}
@@ -3916,8 +3918,11 @@ function App() {
         }
       >
         <Toolbar
-          backToRoom={notesFirst && returnRoom && room && !roomShown && <button className="nf-back" data-testid="nf-back" onClick={() => showDiscussion({ ...room, openAgents: false }, undefined, returnRoom.work)}><span aria-hidden="true">←</span><span>Back to {returnRoom.work ? 'Work' : 'chat'}</span></button>}
+          backToRoom={notesFirst && returnRoom && room && !roomShown && <button className="bar-btn nf-back" data-testid="nf-back" title={returnRoom.work ? 'Back to Work' : 'Back to chat'} aria-label={returnRoom.work ? 'Back to Work' : 'Back to chat'} onClick={() => showDiscussion({ ...room, openAgents: false }, undefined, returnRoom.work)}><span aria-hidden="true">←</span><span className="nf-back-label">Back to {returnRoom.work ? 'Work' : 'chat'}</span></button>}
           notesFirst={notesFirst}
+          isPhone={isMobile}
+          previewActions={currentPath && !showTaskBoard && !pagesViewShown && !pageHandleActive && !excalidrawActive && !marpActive && !largeNote
+            && (isMobile ? mobileView === 'preview' : viewMode !== 'editor') ? previewActions : null}
           // A page has its own bar (title, author, date): the toolbar stops
           // naming the note underneath it and offers nothing that acts on it.
           pageActive={pageHandleActive}
@@ -4325,7 +4330,7 @@ function App() {
                       <p>The preview is off for large files. The file is open as plain text in the editor.</p>
                     </div>
                   ) : (
-                    <Preview content={content || ''} currentPath={currentPath} ns={selectedNs} onCheckboxToggle={canWriteCurrent ? handleCheckboxToggle : null} pathIndex={wikiIndex} onWikiLink={openNote} />
+                    <Preview actionsRef={notesFirst ? previewActions : undefined} content={content || ''} currentPath={currentPath} ns={selectedNs} onCheckboxToggle={canWriteCurrent ? handleCheckboxToggle : null} pathIndex={wikiIndex} onWikiLink={openNote} />
                   )}
                 </div>
               )}

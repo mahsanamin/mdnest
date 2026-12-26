@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { chooseMode, noteMode } from './note-mode.js';
 
 test('Notes First preserves the file filter and editor when switching tabs', async ({ page }) => {
   await page.goto('/');
@@ -12,27 +13,31 @@ test('Notes First preserves the file filter and editor when switching tabs', asy
   const ns = process.env.MDNEST_TEST_NS || 'testing_workspace';
   const file = process.env.MDNEST_SEED_FILE || 'e2e-seed.md';
   await page.goto(`/?notesFirst=1#${ns}/${file}`);
-  await page.getByTestId('nf-mode').getByRole('button', { name: 'Basic' }).click();
+  await chooseMode(page, 'Basic');
   const modes = page.getByRole('group', { name: 'Note mode' });
   await expect(modes.getByRole('button')).toHaveText(['Live', 'Basic', 'Preview']);
   await expect(modes.getByRole('button', { name: 'Basic' })).toHaveAttribute('aria-pressed', 'true');
   await modes.getByText('Preview').click();
   await expect(modes.getByText('Preview')).toHaveAttribute('aria-pressed', 'true');
-  await modes.getByText('Basic').click();
+  await chooseMode(page, 'Basic');
   const editor = page.locator('.editor-textarea');
   await expect(editor).toBeVisible();
-  const theme = page.locator('.toolbar .nf-theme');
+  // Light and dark are in the ⋯ menu.
+  const more = page.locator('.toolbar-more-btn');
+  const theme = page.locator('.toolbar-more-theme');
   const html = page.locator('html');
   const before = await html.getAttribute('data-theme');
   const target = before === 'dark' ? 'light' : 'dark';
-  await expect(theme).toHaveAccessibleName('Switch to ' + target + ' mode');
+  await more.click();
+  await expect(theme).toHaveAccessibleName(target === 'dark' ? 'Dark mode' : 'Light mode');
   await Promise.all([page.waitForResponse(r => r.url().includes('/api/preferences') && r.request().method() === 'PATCH' && r.ok()), theme.click()]);
   await expect(html).toHaveAttribute('data-theme', target);
   await page.reload();
   await expect(html).toHaveAttribute('data-theme', target);
+  await more.click();
   await Promise.all([page.waitForResponse(r => r.url().includes('/api/preferences') && r.request().method() === 'PATCH' && r.ok()), theme.click()]);
   await expect(html).toHaveAttribute('data-theme', before);
-  await modes.getByText('Basic').click();
+  await chooseMode(page, 'Basic');
   await expect(editor).toBeVisible();
   const original = await editor.elementHandle();
   const search = page.locator('.sidebar-search input');
@@ -82,7 +87,7 @@ test('Opening a chat from Files focuses the room and keeps drafts across layouts
       json: { agents: [{ handle: 'Guide', mode: 'openrouter', runnable: true }] },
     }));
     await page.goto(`/?notesFirst=1#${ns}/${file}`);
-    await page.getByTestId('nf-mode').getByRole('button', { name: 'Basic' }).click();
+    await chooseMode(page, 'Basic');
     const editor = page.locator('.editor-textarea');
     await expect(editor).toBeVisible();
     await page.locator('.sidebar .tree-row', { hasText: room }).click();
@@ -209,7 +214,7 @@ test('Opening a chat from Files focuses the room and keeps drafts across layouts
     await page.reload();
     await expect(page.getByTestId('chat-expand')).toBeVisible();
     await expect(message).toHaveValue('Can we try the new layout?');
-    await page.getByTestId('nf-mode').getByText('Basic').click();
+    await chooseMode(page, 'Basic');
     await expect(editor).toBeVisible();
     const divider = page.getByRole('separator', { name: 'Resize the side panel' });
     await expect(page.locator('.sidebar .tree-row', { hasText: file })).toBeVisible();
@@ -275,7 +280,7 @@ test('Opening a chat from Files focuses the room and keeps drafts across layouts
     await expect(divider).toHaveAttribute('aria-valuenow', String(start + 56));
     await page.setViewportSize({ width: 1024, height: 768 });
     await divider.press('Home');
-    await expect(addAgent.locator('span')).toBeInViewport({ ratio: 1 });
+    await expect(addAgent).toBeInViewport({ ratio: 1 });
     await expect(header.getByRole('button', { name: 'Close chat' })).toBeInViewport({ ratio: 1 });
     await expect(header.getByTestId('chat-expand')).toHaveAccessibleName('Expand chat');
     await expect(header.getByRole('button', { name: 'Chat', exact: true })).toBeVisible();
@@ -309,12 +314,10 @@ test('Opening a chat from Files focuses the room and keeps drafts across layouts
     await expect(agentName).toBeFocused();
     await dialog.locator('.chat-agent-close').click();
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(addAgent.locator('span')).toBeInViewport({ ratio: 1 });
+    await expect(addAgent).toBeInViewport({ ratio: 1 });
     await expect(header.getByRole('button', { name: 'Back to note' })).toBeInViewport({ ratio: 1 });
     await expect(header.getByRole('button', { name: 'Work', exact: true })).toBeInViewport({ ratio: 1 });
     await expect(header.getByRole('button', { name: 'Back', exact: true })).toBeInViewport({ ratio: 1 });
-    await expect(noteShortcut).toHaveText('Note', { useInnerText: true });
-    expect((await noteShortcut.boundingBox()).y).toBeLessThan((await tabs.boundingBox()).y);
     await page.screenshot({ path: test.info().outputPath('phone-header.png') });
     await addAgent.click();
     await expect(agentName).toBeFocused();
@@ -324,9 +327,7 @@ test('Opening a chat from Files focuses the room and keeps drafts across layouts
     await dialog.locator('.chat-agent-close').click();
     await page.locator('.chat-room-header').getByRole('button', { name: 'Back to note' }).click();
     await expect(editor).toBeVisible();
-    await expect(page.getByTestId('nf-mode').getByText('Live')).toBeInViewport();
-    // Light or dark is in the ⋯ menu on a phone, so the note's name has room.
-    await expect(page.locator('.toolbar .nf-theme')).toBeHidden();
+    await expect(noteMode(page)).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: test.info().outputPath('phone-note.png') });
     await page.getByTestId('nf-back').click();
     await expect(message).toHaveValue('Can we try the new layout?');
@@ -334,7 +335,7 @@ test('Opening a chat from Files focuses the room and keeps drafts across layouts
     await page.setViewportSize({ width: 1440, height: 900 });
     await header.getByRole('button', { name: 'Close chat' }).click();
     await expect(editor).toBeVisible();
-    await page.locator('.toolbar-panel-chats').click();
+    await page.getByTestId('nf-chats').click();
     await expect(editor).toBeHidden();
     await expect(message).toHaveValue('Can we try the new layout?');
     // The address bar keeps the note URL. Reopen the chat from a fresh page.
@@ -368,15 +369,14 @@ test('Live to Basic keeps the insertion point among repeated words and Markdown 
     expect((await page.request.post(endpoint, { headers, data })).ok()).toBe(true);
     try {
       await page.goto('/?notesFirst=1#' + ns + '/' + path);
-      const modes = page.getByTestId('nf-mode');
-      await modes.getByText('Live', { exact: true }).click();
+      await chooseMode(page, 'Live');
       const target = page.locator('.live-editor-crepe-root .ProseMirror ' + selector).last();
       await target.click();
       await target.evaluate(el => {
         const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
         window.getSelection().collapse(text, 3);
       });
-      await modes.getByText('Basic').click();
+      await chooseMode(page, 'Basic');
       const editor = page.locator('.editor-textarea');
       await expect(editor).toHaveValue(data);
       const offset = data.lastIndexOf(prefix + 'Repeat') + prefix.length + 3;
@@ -446,7 +446,7 @@ test('Files distinguishes a nested chat from a note and offers the raw source', 
     expect((await page.request.post('/api/note?' + new URLSearchParams({ ns, path: note }), { headers, data: '# Ordinary note' })).ok()).toBe(true);
     expect((await page.request.post('/api/chat/convert?' + params, { headers })).ok()).toBe(true);
     await page.goto('/?notesFirst=1#' + ns + '/' + note);
-    await page.getByTestId('nf-mode').getByText('Basic').click();
+    await chooseMode(page, 'Basic');
     const row = page.locator('.tree-row[data-path="' + path + '"]');
     await expect(row).toBeVisible();
     await expect(row.locator('.tree-chat-badge')).toHaveText('Chat', { timeout: 3000 });
@@ -576,7 +576,7 @@ test('A full chat without a note lets me pick one without losing my draft', asyn
     await expect(page.getByTestId('nf-files')).toHaveAttribute('aria-pressed', 'true');
     await page.locator('.sidebar .tree-row', { hasText: file }).click();
     await expect(page.getByTestId('chat-expand')).toBeVisible();
-    await expect(page.getByTestId('nf-mode')).toBeVisible();
+    await expect(noteMode(page)).toBeVisible();
     await expect(message).toHaveValue('Keep this draft');
     await page.getByTestId('chat-expand').click();
     await expect(page.getByTestId('nf-chats')).toHaveAttribute('aria-pressed', 'true');
@@ -601,7 +601,7 @@ test('The note bar keeps file actions in the More menu and shows table tools onl
   expect((await page.request.post(endpoint, { headers, data })).ok()).toBe(true);
   try {
     await page.goto('/?notesFirst=1#' + ns + '/' + path);
-    await page.getByTestId('nf-mode').getByText('Live', { exact: true }).click();
+    await chooseMode(page, 'Live');
     const prose = page.locator('.live-editor-crepe-root .ProseMirror');
     await expect(prose.locator('td').first()).toBeVisible();
     // The bar is the name, the mode and the panels. File actions are one
@@ -619,7 +619,7 @@ test('The note bar keeps file actions in the More menu and shows table tools onl
       await expect(menu.getByRole('menuitem', { name, exact: true })).toBeVisible();
     }
     await page.keyboard.press('Tab');
-    await expect(menu.getByRole('menuitem', { name: 'Show in tree' })).toBeFocused();
+    await expect(menu.getByRole('menuitem').first()).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(menu).toBeHidden();
     // Row and column tools follow the caret into a table and leave with it.
@@ -736,10 +736,12 @@ test('A chat beside a note comes back beside it after Stickies took the panel', 
     await expect(page.getByTestId('chat-expand')).toBeVisible();
     await page.getByTestId('toolbar-stickies').click();
     await expect(page.getByTestId('chat-expand')).toHaveCount(0);
-    await page.getByTestId('toolbar-chats').click();
+    await page.getByTestId('nf-chats').click();
+    await expect(page.getByTestId('chat-expand')).toBeVisible();
+    await page.getByTestId('nf-files').click();
     // Same layout as before: the note, Files on the left, the chat beside it.
     await expect(page.getByTestId('chat-expand')).toBeVisible();
-    await expect(page.getByTestId('nf-mode')).toBeVisible();
+    await expect(noteMode(page)).toBeVisible();
     await expect(page.getByTestId('nf-files')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.sidebar .tree-row', { hasText: file })).toBeVisible();
     // Beside a note the chat header is still one row, with nothing cut off.
@@ -778,7 +780,8 @@ test('A chat opened over the task board is still open after a reload', async ({ 
   try {
     await page.goto(`/?notesFirst=1#${ns}/${file}`);
     await expect(page.locator('.toolbar-path')).toContainText(file, { timeout: 20_000 });
-    await page.locator('.toolbar-view-board').click();
+    await page.locator('.toolbar-more-btn').click();
+    await page.getByTestId('more-board').click();
     await expect(page.locator('.tb-panel')).toBeVisible({ timeout: 30_000 });
     await page.getByTestId('nf-chats').click();
     await page.locator('.chat-list-item', { hasText: title }).click();
@@ -825,7 +828,8 @@ test('The chat stays beside the main area when the task board opens, and can be 
     await expect(chat).toHaveClass(/nf-split/);
 
     // Opening the board swaps the note for the board. The chat stays where it was put.
-    await page.locator('.toolbar-view-board').click();
+    await page.locator('.toolbar-more-btn').click();
+    await page.getByTestId('more-board').click();
     await expect(board).toBeVisible({ timeout: 30_000 });
     await expect(chat).toHaveClass(/nf-split/);
     await expect(heading).toHaveText(title);

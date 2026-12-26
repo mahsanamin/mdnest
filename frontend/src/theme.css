@@ -170,6 +170,10 @@
      they are revisited. New rules use these. */
   --space-1: 4px;
   --space-2: 8px;
+  /* The top edge in Notes First: one bar height, one control height (App.css
+     makes the controls taller on a phone). */
+  --bar-height: 52px;
+  --bar-control: 32px;
   --space-3: 12px;
   --space-4: 16px;
   --space-5: 24px;

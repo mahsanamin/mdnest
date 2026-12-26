@@ -51,7 +51,7 @@ layout (Notes First off) does not use any of this.
    chat is full size, or opening a note from a link in the chat. Switching
    workspace, picking another chat, closing the chat, a reload or a new tab
    does not reset it.
-2. Chats (the sidebar tab, and the Chats button in the note toolbar, which
+2. Chats (the sidebar tab, and on a phone the Chats button in the bar, which
    does the same) never covers the main area. It shows the chat list on the
    left and leaves the note, the task board or Pages where they are.
 3. A chat picked from the list opens where the choice says. Discussing a
@@ -75,6 +75,34 @@ layout (Notes First off) does not use any of this.
    and applies again when the window is wide.
 7. Stickies, Outline and Pages share the right side with the chat. When they
    close, or Chats is clicked, the chat comes back where it was.
+
+## The top bar in Notes First
+
+The sidebar header, the bar above the note (`NoteBar.jsx`), the chat header and
+the side panel's header read as one bar. `tests/browser/top-bar.spec.js` checks
+the rules below. The classic layout keeps its own toolbar (`ClassicToolbar` in
+`Toolbar.jsx`).
+
+- **One height, one row.** Every header is `--bar-height` tall at every width,
+  never wraps, and has one line under it. Controls are `--bar-control` tall, or
+  40px on a phone. Something that explains the chat (the private chat line) goes
+  under the header, not in it.
+- **The name has room first.** `useBarFit` tries three steps, widest first:
+  words and icons, icons only, then the mode switch as a drop-down. It stops at
+  the first step where the last folder and the file name fit whole. It measures
+  because names differ in length, so a fixed width cannot decide. It runs when
+  the bar's width or its contents change, never on typing: add anything that
+  changes the bar's width to its `contents` string.
+- **Nothing twice.** A control is in the bar or in the ⋯ menu, not both, and
+  Chats is only the sidebar tab, except on a phone, where the sidebar is hidden.
+  What is used less goes in the menu. Preview's own actions reach it through
+  `actionsRef`.
+- **Every control has a `title`.** Chats is two speech bubbles (`ChatsIcon.jsx`)
+  and Comments is lines of text with a remark, so the two never look alike.
+- **A menu group with no entries is not drawn**, so a feature that is off leaves
+  no line behind.
+- `BOARD_IN_BAR` in `NoteBar.jsx` moves the task board from the menu to an icon
+  in the bar.
 
 ## Live editing, shared editing and outside changes
 

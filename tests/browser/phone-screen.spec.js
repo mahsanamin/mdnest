@@ -1,6 +1,7 @@
 // What a phone shows around a note: the drawer, the top bar, its ⋯ menu and
 // the empty first screen. Each test makes its own folder and removes it.
 import { expect, test } from '@playwright/test';
+import { chooseMode } from './note-mode.js';
 import { answerName } from './name-dialog.js';
 
 const ns = process.env.MDNEST_TEST_NS || 'testing_workspace';
@@ -42,13 +43,15 @@ test('every button in the drawer header can be tapped', async ({ page }) => {
   const edge = await drawer.evaluate((el) => el.getBoundingClientRect().right);
   const buttons = page.locator('.sidebar-tree-controls .tree-control-btn');
   expect(edge).toBeGreaterThan(340); // most of the screen, not the desktop width
-  await expect(buttons).toHaveCount(4);
+  await expect(buttons).toHaveCount(2);
   for (const b of await buttons.all()) {
     const box = await b.boundingBox();
     expect(box.x + box.width).toBeLessThanOrEqual(edge);
   }
   await buttons.last().click();
-  await expect(buttons.last()).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('menuitem', { name: 'Show full names' }).click();
+  await buttons.last().click();
+  await expect(page.getByRole('menuitem', { name: 'Shorten long names' })).toBeVisible();
 });
 
 test('the name of the open note is readable, and what made room for it is in the ⋯ menu', async ({ page }) => {
@@ -72,7 +75,7 @@ test('the name of the open note is readable, and what made room for it is in the
 test('the outline opens from the ⋯ menu and closes on the heading that was picked', async ({ page }) => {
   const filler = 'A line of text.\n\n'.repeat(40);
   await openNote(page, 'Long.md', `# First part\n\n${filler}## Second part\n\n${filler}## Third part\n\n${filler}`);
-  await page.getByTestId('nf-mode').getByText('Preview').click();
+  await chooseMode(page, 'Preview');
   const heading = page.locator('.preview-pane h2', { hasText: 'Second part' });
   await expect(heading).toBeAttached();
   await expect(heading).not.toBeInViewport();

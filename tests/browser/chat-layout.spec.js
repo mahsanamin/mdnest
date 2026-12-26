@@ -143,12 +143,6 @@ test('Every row of the layout table holds at a wide window', async ({ page }) =>
     await expect(u.room).toHaveClass(/nf-split/);
     await expect(u.chatsTab).toHaveAttribute('aria-pressed', 'true');
     await expect(u.item(s.a2.title)).toBeVisible();
-    // The Chats button in the note toolbar does the same as the tab.
-    await u.close.click();
-    await expect(u.room).toHaveCount(0);
-    await page.getByTestId('toolbar-chats').click();
-    await expect(u.heading).toHaveText(s.a.title);
-    await expect(u.room).toHaveClass(/nf-split/);
 
     // Row 1: switch workspace. Nothing was opened there yet, so the panel
     // is empty and the note of that workspace shows. No error.
@@ -290,10 +284,10 @@ test('The task board, Stickies, Outline and Pages give the chat back where it wa
     await u.beside.click();
     await expect(u.room).toHaveClass(/nf-split/);
 
-    // Stickies take the right side, the Chats button gives the chat back.
+    // Stickies take the right side, the Chats tab gives the chat back.
     await page.getByTestId('toolbar-stickies').click();
     await expect(u.room).toHaveCount(0);
-    await page.getByTestId('toolbar-chats').click();
+    await u.chatsTab.click();
     await expect(u.room).toHaveClass(/nf-split/);
 
     const outline = page.getByTestId('toolbar-outline');
@@ -305,15 +299,17 @@ test('The task board, Stickies, Outline and Pages give the chat back where it wa
     }
 
     if (config.pages?.enabled) {
-      await page.getByTestId('toolbar-pages').click();
-      await page.getByTestId('toolbar-chats').click();
+      await page.locator('.toolbar-more-btn').click();
+      await page.getByTestId('more-pages').click();
+      await u.chatsTab.click();
       await expect(u.room).toHaveClass(/nf-split/);
       await expect(u.heading).toHaveText(s.a.title);
     }
 
     if (config.taskBoard) {
       const board = page.locator('.tb-panel');
-      await page.locator('.toolbar-view-board').click();
+      await page.locator('.toolbar-more-btn').click();
+      await page.getByTestId('more-board').click();
       await expect(board).toBeVisible({ timeout: 30_000 });
       await expect(u.room).toHaveClass(/nf-split/);
       // Row 10 over the board: Chats leaves the board alone.
