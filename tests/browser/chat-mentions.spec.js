@@ -1,19 +1,34 @@
 import { test, expect } from '@playwright/test';
 
 // T-080: a mention of you shows on the Chats buttons and in the browser tab
-// title, without the chat list open. Two accounts, so it runs in the multi
-// mode harness (MDNEST_E2E_HARNESS=collab: alice and bob) with Notes First
-// on: MDNEST_E2E_BACKEND_ENV="ENABLE_NOTES_FIRST=true".
+// title, without the chat list open. Two accounts, so it runs in
+// tests/e2e-collab-multi.sh (alice and bob). That server has Notes First off,
+// so the admin turns it on for these tests and puts it back afterwards.
 
 const ns = process.env.MDNEST_TEST_NS || 'testing_workspace';
+const ADMIN = process.env.MDNEST_ADMIN_USER || '';
+const FEATURES = ['chat', 'notesFirst'];
 test.describe.configure({ timeout: 120_000 });
+test.skip(!ADMIN || !process.env.MDNEST_USER2, 'needs team mode, an admin and a second account (tests/e2e-collab-multi.sh)');
+
+async function adminHeaders(request) {
+  const r = await request.post('/api/auth/login', { data: { username: ADMIN, password: process.env.MDNEST_ADMIN_PASSWORD } });
+  return { Authorization: `Bearer ${(await r.json()).token}` };
+}
+
+test.beforeEach(async ({ request }) => {
+  const headers = await adminHeaders(request);
+  for (const key of FEATURES) expect((await request.put('/api/admin/features', { headers, data: { key, on: true } })).ok()).toBe(true);
+});
+
+test.afterEach(async ({ request }) => {
+  const headers = await adminHeaders(request);
+  for (const key of FEATURES) expect((await request.delete(`/api/admin/features?key=${key}`, { headers })).ok()).toBe(true);
+});
 
 async function signIn(page, user, password) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
-  const config = await page.evaluate(async () => (await fetch('/api/config')).json());
-  test.skip(config.authMode !== 'multi' || !config.chat || !config.notesFirst, 'Requires multi mode, chat and Notes First');
-  test.skip(!process.env.MDNEST_USER2, 'Requires a second account');
   await page.fill('input[name=username]', user);
   await page.fill('input[name=password]', password);
   await page.click('button:has-text("Sign in")');
