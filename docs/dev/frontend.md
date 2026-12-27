@@ -37,6 +37,37 @@ The long form of the rules in `frontend/AGENTS.md`. Read the section for the cod
 - Crepe nodeView composition: when overriding a node view that Crepe registers (e.g. `code_block` for mermaid, `table` for the click-to-cursor fix), the pattern is to wait for `SchemaReady`, read the existing entry from `nodeViewCtx`, then append a new entry with the same node-type id. `Object.fromEntries(nodeViewCtx)` keeps the last entry for duplicate keys, so ours wins; we keep a reference to the original factory and delegate to it for cases we don't want to override.
 - Both editor implementations share the same onChange/content props — Crepe is now the only Live editor, but `App.jsx` keeps its lazy import named `LiveEditor` so the JSX call site stays editor-agnostic.
 
+## Back, Forward and reload
+
+The person's place is the address (`hashRoute.js`) plus what is in front of it
+without an address: a Notes First chat, the full Pages view, and on a phone
+Settings, Features and Agent Den. Those are kept in `history.state`, so links do
+not change. `place.js` decides what a change does to the history. One effect in
+`App.jsx` ("Keep the address in step with the screen") applies it, and
+`followAddress` handles Back, Forward and pasted links.
+
+**A new way to go somewhere calls `move()`** next to its state changes. Then:
+
+| The change | History |
+|---|---|
+| The person opened a note, chat, board, workspace, Pages, or a screen that fills a phone (`move()`) | push: one Back step |
+| The person closed it, and the entry before shows just that | step back, so the closed thing does not come back on the next Back |
+| The app corrected itself: a restore after loading, a rename, a note that is gone, a feature switched off (no `move()`) | replace |
+| Typing, scrolling, editor mode, theme, filters, side panel tabs, beside or full size | not a place, or replace |
+
+- **Never call `history.pushState` or `replaceState` for a move yourself**, and
+  do not call `setHash` next to a move: it overwrites the entry being left.
+  `setHash` is only for corrections.
+- **Back loads first and shows after.** The note (or chat) of the entry is
+  fetched before anything on screen changes. If the server says it is gone or
+  not allowed, Back looks one entry further, without an error. If the server
+  cannot be reached, the screen, its text and the step all stay. Leaving a
+  note goes through `flushPendingSave()` as everywhere else.
+- The address is not compared with the screen until the first screen is complete
+  (`settled`), or a reload would drop the chat it is about to restore.
+
+`tests/browser/back-button.spec.js` walks all of this.
+
 ## The line that says what agents are doing
 
 `ChatPresence` (`ChatView.jsx`) is the one line above the message box, in Notes

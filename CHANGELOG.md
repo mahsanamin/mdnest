@@ -68,6 +68,12 @@ All notable changes to mdnest are documented here.
 
 ### Fixed
 
+- **The browser's Back button left mdnest.** Back now goes to the screen
+  before: the last note, the task board, the workspace you came from, or the
+  note under a chat. On a phone it also closes Settings and the other full
+  screens. If a note is gone, Back goes one step further. If there is no
+  connection, you stay where you are and your text is kept.
+
 - **Notes First did not show what agents are doing** *(Notes First, optional
   preview)*. The line above the message box was only in the classic layout.
 - **Restoring an old version could lose the text you had.** The dialog
@@ -2628,7 +2634,6 @@ semantics, and it reproduces anywhere with a server pointed at a blackhole
 address.
 
 ---
-
 
 ## v4.3.1 — Text you can actually read
 

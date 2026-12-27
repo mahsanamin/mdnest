@@ -113,6 +113,9 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
     if (typeof milestoneRoute === 'string') {
       setMode('milestones');
       setSelectedMilestone(milestoneRoute);
+    } else {
+      // Back from the milestones: the view that was there before.
+      setMode((m) => (m === 'milestones' ? localStorage.getItem('mdnest_taskboard_mode') || 'board' : m));
     }
   }, [milestoneRoute]);
   // Done tasks are hidden by default so the views focus on active work; a
