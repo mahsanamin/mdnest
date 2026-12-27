@@ -104,6 +104,29 @@ All notable changes to mdnest are documented here.
 - **A person who may write in one folder can create there** *(needs team
   setup)*. They had no New note or other create button and had to find the
   right-click menu. The buttons are there now and use that folder.
+- **Rename is not offered where it would be refused** *(needs team setup)*.
+  A person with access to one folder only was offered Rename on that folder
+  and got "access denied". If it is refused, the message now says why.
+- **Enter in the title of a new task creates it** *(optional task board)*.
+  It did nothing.
+- **Tab in a sticky goes from the title to the text** *(optional stickies)*.
+  It went to the color button, and what you typed next was lost.
+- **History is in the More menu of an open note.** It was only in the
+  right-click menu of the file list, so older versions were hard to find.
+- **An agent that listens is shown as "ready for messages"** *(optional
+  chat)*. The line said "is waiting", which looked like an approval request.
+- **The link of a note shows the note when a chat fills the screen**
+  *(optional chat, Notes First)*. Pasting it into the address bar changed the
+  address and left the chat on the screen.
+- **The notice about a restored note belongs to that note** *(needs live
+  editing)*. It now names the note, goes away when you open another one, and
+  no longer covers the message box of a chat beside the note.
+- **File search works from the keyboard.** Enter opens the first result, and
+  the arrow keys move through the results.
+- **An approval in the chat list reads as plain words** *(optional, agent
+  approvals)*. The list said "[image] Baker is waiting for approval", also
+  after it was answered. It now says "Baker asked for approval", and other
+  people in the chat see whether it was answered, without the command.
 - **An empty line typed in the Live editor was saved as `<br />`.** It is now
   saved as an empty line. Markdown keeps one empty line between two paragraphs,
   so extra ones are gone when you open the note again. A `<br />` that is

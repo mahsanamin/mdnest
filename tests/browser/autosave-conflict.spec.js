@@ -80,7 +80,7 @@ test('a change saved elsewhere to the line being typed is merged, both kept, wit
   expect((await api(page, 'GET', FILE)).text).toContain('edited elsewhere');
   const notice = page.locator('.merge-notice');
   await expect(notice).toBeVisible({ timeout: 10_000 });
-  expect(await notice.evaluate((e) => getComputedStyle(e).position)).toBe('fixed');
+  expect(await notice.evaluate((e) => getComputedStyle(e).position)).toBe('absolute');
   await expect(page.locator('.conflict-banner')).toHaveCount(0);
   const topAfter = (await page.locator('.live-editor-crepe-root p').nth(0).boundingBox()).y;
   expect(Math.abs(topAfter - topBefore), 'the document must not jump when the notice appears').toBeLessThan(2);

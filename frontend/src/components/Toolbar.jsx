@@ -60,7 +60,7 @@ function liveStatus(wsStatus) {
   return { statusLabel, statusTitle };
 }
 
-function ClassicToolbar({ onShowFeatures, currentPath, onToggleSidebar, onRevealInTree, onChangePassword, onManageUsers, onRename, onDelete, viewMode, onViewModeChange, editorMode, onEditorModeChange, onRefresh, wsStatus, commentCount, onToggleComments, onSetBoardActive, boardActive, onSetChatsActive, chatsActive, chatsBackLabel, marpLocked, liveLockReason, basicLockReason, mobileView, onMobileViewChange, drawingDoc, drawingSource, onDrawingSourceChange, theme, onToggleTheme, presence, approvalCount = 0, onShowApprovals, pageActive = false, pagesActive = false, panelButtons, onOpenAgents, agentsNamespace, saveStatus }) {
+function ClassicToolbar({ onShowFeatures, currentPath, onToggleSidebar, onRevealInTree, onChangePassword, onManageUsers, onHistory, onRename, onDelete, viewMode, onViewModeChange, editorMode, onEditorModeChange, onRefresh, wsStatus, commentCount, onToggleComments, onSetBoardActive, boardActive, onSetChatsActive, chatsActive, chatsBackLabel, marpLocked, liveLockReason, basicLockReason, mobileView, onMobileViewChange, drawingDoc, drawingSource, onDrawingSourceChange, theme, onToggleTheme, presence, approvalCount = 0, onShowApprovals, pageActive = false, pagesActive = false, panelButtons, onOpenAgents, agentsNamespace, saveStatus }) {
   const [refreshing, setRefreshing] = useState(false);
   // Phone overflow menu. On a phone the bar keeps only what is used per note
   // (sidebar, filename, comments, the mode switch); every other control lives
@@ -432,7 +432,7 @@ function ClassicToolbar({ onShowFeatures, currentPath, onToggleSidebar, onReveal
             {/* In chat mode the note underneath is not on screen, so its file
                 actions are not offered: Delete would act on a note you cannot
                 see. */}
-            {currentPath && !chatsActive && (onRevealInTree || onRefresh || onRename || onDelete) && <div className="toolbar-more-sep more-file" />}
+            {currentPath && !chatsActive && (onRevealInTree || onRefresh || onHistory || onRename || onDelete) && <div className="toolbar-more-sep more-file" />}
             {currentPath && !chatsActive && onRevealInTree && (
               <button role="menuitem" className="more-file" onClick={runMore(onRevealInTree)}>
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
@@ -443,6 +443,12 @@ function ClassicToolbar({ onShowFeatures, currentPath, onToggleSidebar, onReveal
               <button role="menuitem" className="more-file" onClick={runMore(handleRefresh)}>
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>
                 Reload note
+              </button>
+            )}
+            {currentPath && !chatsActive && onHistory && (
+              <button role="menuitem" className="more-file" onClick={runMore(onHistory)}>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4" /><path d="M3 4v4h4M12 8v4l3 2" /></svg>
+                History
               </button>
             )}
             {currentPath && !chatsActive && onRename && (

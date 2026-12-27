@@ -6,6 +6,7 @@
 // polls it.
 
 import { escapeHtml, parseWikiLink } from './wikilink.js';
+import { approvalIdIn, withoutApprovalMarker } from './approvals.js';
 
 // isChatDoc mirrors the backend's IsChatNote: leading frontmatter with
 // `mdnest-chat: true`. Same frontmatter grammar as isMarpDoc (marp.js).
@@ -100,8 +101,12 @@ export function mergeMessages(current, incoming) {
 // plainPreview flattens a message for the one-line list preview: the list
 // shows text, not rendered markdown, so the emphasis/code markers would
 // otherwise appear literally ("**Shipping**").
+// An agent approval is a marker written like an image, with a line that says
+// the agent is waiting. The list keeps that line after somebody answered, so it
+// says "asked for approval", which stays true.
 export function plainPreview(text) {
-  return String(text || '')
+  const approval = approvalIdIn(text);
+  return (approval ? withoutApprovalMarker(text).replace(/ is waiting for approval\.\s*$/, ' asked for approval.') : String(text || ''))
     .replace(/```[\s\S]*?(```|$)/g, ' [code] ')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, '[image]')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
@@ -384,7 +389,7 @@ export function contextTitle(c, now = Date.now()) {
 // kind this page does not know yet, reads as waiting, so an older page and a
 // newer server never show "says: undefined". Your own presence (the
 // same author/via rule as isOwnMessage) is left out. A name with a /context
-// report carries it: "codxu (44%) is waiting". `title` lists everyone
+// report carries it: "codxu (44%) is ready for messages". `title` lists everyone
 // for the tooltip. Returns null when nobody else is here.
 export function workingLine(working, account, postingAs, now = Date.now()) {
   const others = (working || []).filter((w) => !isOwnMessage(w, account, postingAs));
@@ -401,10 +406,10 @@ export function workingLine(working, account, postingAs, now = Date.now()) {
   }
   const names = (list) => (list.length <= 2 ? list.join(' and ') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`);
   const parts = [...active];
-  if (waiting.length) parts.push(`${names(waiting)} ${waiting.length === 1 ? 'is' : 'are'} waiting`);
+  if (waiting.length) parts.push(`${names(waiting)} ${waiting.length === 1 ? 'is' : 'are'} ready for messages`);
   return {
     text: parts.join('  ·  '),
-    title: [...active, ...waiting.map((n) => `${n} is waiting`)].join('\n'),
+    title: [...active, ...waiting.map((n) => `${n} is ready for messages`)].join('\n'),
     count: others.length,
     active: active.length > 0,
   };

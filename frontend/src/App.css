@@ -8,6 +8,7 @@
 }
 
 .main {
+  position: relative; /* for .floating-notice */
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -896,6 +897,13 @@
 
 .search-result-item.active {
   background: var(--surface-2);
+}
+
+/* The search result the arrow keys are on. */
+.search-pick {
+  background: var(--surface-2);
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .search-result-path {
@@ -5106,11 +5114,12 @@ pre:hover .code-copy-btn {
    often than real conflicts did. A card in the corner says the same thing
    without moving anything. */
 .floating-notice {
-  position: fixed;
+  /* In the note's own area, so it never covers the chat beside it. */
+  position: absolute;
   right: 16px;
   bottom: 16px;
   z-index: 900;
-  max-width: min(440px, calc(100vw - 32px));
+  max-width: min(440px, calc(100% - 32px));
   flex-wrap: wrap;
   border: 1px solid var(--warning-wash-3);
   border-radius: var(--radius-lg);
@@ -6935,6 +6944,7 @@ pre:hover .code-copy-btn {
 }
 
 .sticky-card {
+  position: relative; /* for the color and delete buttons */
   border-radius: var(--radius);
   padding: var(--space-2);
   display: flex;
@@ -6953,11 +6963,14 @@ pre:hover .code-copy-btn {
 
 /* Title and controls on ONE row. The title used to sit under them, which cost
    a whole line per card and — on an untitled sticky — showed that line as a
-   blank band above the text. */
+   blank band above the text. The controls come last in the card, so Tab goes
+   from the title to the text, and are placed on this row from there. */
 .sticky-card-top {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  order: -2;
+  min-height: 18px;
+  padding-right: 48px;
 }
 
 
@@ -6965,6 +6978,9 @@ pre:hover .code-copy-btn {
    The panel is used on touch as much as on a desktop, and a control that only
    appears on hover does not exist on a phone. */
 .sticky-card-actions {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
   display: flex;
   align-items: center;
   gap: var(--space-1);
@@ -7014,6 +7030,7 @@ pre:hover .code-copy-btn {
 }
 
 .sticky-colors {
+  order: -1;
   display: flex;
   gap: var(--space-2);
   padding: var(--space-1) 0;

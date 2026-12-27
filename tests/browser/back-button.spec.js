@@ -201,6 +201,36 @@ for (const phone of [true, false]) {
   });
 }
 
+for (const phone of [false, true]) {
+  test(`${phone ? 'phone' : 'wide'}: a note link pasted over a full-size chat is one Back step`, async ({ page }) => {
+    const a = await api.note('one', '# One\n');
+    const b = await api.note('two', '# Two\n');
+    const chat = await api.chat('talk');
+    needsChat(await start(page, a, { phone }));
+    await openChat(page, chat);
+    await expect(page.locator('.toolbar-path')).toBeHidden();
+    await page.evaluate((hash) => { location.hash = hash; }, `#${ns}/${b}`);
+    await onNote(page, b);
+    const room = page.locator('.nf-room');
+    if (phone) await expect(room).toHaveCount(0);
+    else await expect(room).toHaveClass(/nf-split/);
+    await page.goBack();
+    // The chat again. Where both fit, the note before shows beside it.
+    await expect(heading(page)).toHaveText(chat.title);
+    await expect.poll(() => address(page)).toBe(`#${ns}/${a}`);
+    if (!phone) {
+      await onNote(page, a);
+      await expect(room).toHaveClass(/nf-split/);
+    }
+    await page.goBack();
+    await expect(room).toHaveCount(0);
+    await onNote(page, a);
+    await expect(errors(page)).toHaveCount(0);
+    await page.goBack();
+    await expect(page).toHaveURL(/api\/config/);
+  });
+}
+
 test('a chat stays open after a reload, and Back then closes it', async ({ page }) => {
   const a = await api.note('one', '# One\n');
   const chat = await api.chat('talk');
