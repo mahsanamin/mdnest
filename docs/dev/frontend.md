@@ -63,6 +63,10 @@ not change. `place.js` decides what a change does to the history. One effect in
   not allowed, Back looks one entry further, without an error. If the server
   cannot be reached, the screen, its text and the step all stay. Leaving a
   note goes through `flushPendingSave()` as everywhere else.
+- **An open dialog comes first.** Back closes the top dialog and stays. A dialog
+  that holds typed text (`keep` in `useEscapeToClose`) stays open. A dialog that
+  handles Escape itself registers with `useOpenDialog`. A side panel passes
+  `panel: true` and is left alone.
 - **The Admin Panel has an address** (`#!admin/<tab>`). It is honored only for
   an admin of a team install, after `/api/me` has answered (`mayAdmin`).
 - The address is not compared with the screen until the first screen is complete

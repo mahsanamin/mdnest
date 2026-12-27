@@ -142,6 +142,7 @@ import { readLayoutChoice, saveLayoutChoice, readLastChat, saveLastChat, readCha
 import { buildPathIndex } from './wikilink.js';
 import { fileSizeIn, isLargeSize, isLargeText, largeFileQuestion } from './largeFile.js';
 import { readPlace, writePlace, samePlace, stepFor } from './place.js';
+import { openDialogs, topDialogHolds, closeTopDialog } from './components/DialogClose.jsx';
 import { movedText, noteOpenError, workspaceLinkError } from './noteErrors.js';
 import { parseDockedChats, serializeDockedChats, withDockedChat, withoutChat } from './dockedChats.js';
 import { createEchoGate } from './echo-gate.js';
@@ -2126,6 +2127,16 @@ function App() {
 
     const from = here || at;
     const by = at.known ? at.n - from.n : 1;
+    // Something is open in front. Typed text stays, whatever was asked for.
+    // Otherwise Back closes the top dialog and stays here; a link goes on.
+    const leavesScreen = from.screen && !at.screen;
+    const holds = topDialogHolds() || (boardUnsaved && showTaskBoard);
+    if (by && (holds || (at.known && openDialogs() > (leavesScreen ? 1 : 0)))) {
+      if (holds) setNotice({ kind: 'info', text: 'Save or cancel what you typed first.' });
+      else closeTopDialog();
+      steerTo(from.n, -by, { ignore: at.url });
+      return;
+    }
 
     const { ns, path, stickies, board, chats, chat, heading, milestone, admin } = parseRoute(at.url);
     const seq = (followSeq.current += 1);

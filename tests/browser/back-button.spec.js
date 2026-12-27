@@ -236,6 +236,40 @@ test('phone: Back closes Settings and stays on the note', async ({ page }) => {
   await expect(page).toHaveURL(/\/api\/config$/);
 });
 
+test('Back closes a small dialog first, and never throws typed text away', async ({ page }) => {
+  const a = await api.note('one', '# One\n');
+  const b = await api.note('two', '# Two\n');
+  await start(page, a);
+  await pick(page, b);
+  await menu(page, 'Rename');
+  const rename = page.getByTestId('name-dialog');
+  await expect(rename).toBeVisible();
+  await page.goBack();
+  await expect(rename).toHaveCount(0);
+  await onNote(page, b);
+  await expect.poll(() => address(page)).toBe(`#${ns}/${b}`);
+
+  await menu(page, 'Task board');
+  await page.getByRole('button', { name: '+ New task' }).click();
+  const form = page.getByRole('dialog', { name: 'New task' });
+  await form.getByRole('textbox').first().fill('Half a task');
+  await page.goBack();
+  await page.waitForTimeout(500);
+  await expect(form.getByRole('textbox').first()).toHaveValue('Half a task');
+  expect(await address(page)).toBe(`#!board/${ns}/${b}`);
+  // A link opened while the form holds text waits too.
+  await page.evaluate((h) => { location.hash = h; }, `#${ns}/${a}`);
+  await page.waitForTimeout(500);
+  await expect(form.getByRole('textbox').first()).toHaveValue('Half a task');
+  await expect.poll(() => address(page)).toBe(`#!board/${ns}/${b}`);
+  await form.getByRole('button', { name: 'Cancel' }).click();
+  await expect(form).toHaveCount(0);
+  await page.waitForTimeout(200);
+  await page.goBack();
+  await onNote(page, b);
+  await expect(board(page)).toHaveCount(0);
+});
+
 const editor = (page) => page.locator('.editor-wrapper .ProseMirror').first();
 async function type(page, words) {
   await editor(page).locator('p', { hasText: 'start here' }).click();

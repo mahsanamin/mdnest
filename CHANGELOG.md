@@ -76,6 +76,9 @@ All notable changes to mdnest are documented here.
 - **Reloading the Admin Panel went back to your notes** *(needs team setup)*.
   The panel now has its own address, so a reload stays on the same tab and Back
   leaves the panel.
+- **Following a link closed a half-filled task form** *(optional task board)*.
+  The form now stays open until you save or cancel it. Back closes an open
+  dialog first, and a dialog with typed text stays open.
 
 - **Notes First did not show what agents are doing** *(Notes First, optional
   preview)*. The line above the message box was only in the classic layout.
@@ -2637,6 +2640,7 @@ semantics, and it reproduces anywhere with a server pointed at a blackhole
 address.
 
 ---
+
 
 ## v4.3.1 — Text you can actually read
 

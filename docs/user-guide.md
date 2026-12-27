@@ -714,6 +714,7 @@ Opening a deep link takes you directly to that note (after login if your session
 
 The browser's Back button goes to the screen before: another note, the task board, another workspace, or the note under a chat. On a phone, where a chat, Settings and other screens fill the display, Back closes them. Closing something with its own button does not leave a step behind.
 
+- If a dialog is open, Back closes the dialog first. A dialog with text you typed stays open until you save or cancel it.
 - If a note was deleted or you lost access to it, Back goes one step further.
 - If there is no connection, you stay on the note you are in, with your text, and can try again later.
 

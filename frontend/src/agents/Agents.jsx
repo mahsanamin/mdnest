@@ -8,6 +8,7 @@ import { JOB_PRESETS, applyJob, jobById } from '../chatRoles.js';
 import { sanitizeSvg } from '../sanitize.js';
 import AgentDenIcon from '../components/AgentDenIcon.jsx';
 import CodeBlock from '../components/CodeBlock.jsx';
+import { useOpenDialog } from '../components/DialogClose.jsx';
 import './Agents.css';
 
 export { listAgents, askAgent };
@@ -226,6 +227,7 @@ export function AskSelection({ ns, path, selection, heading, onBeforeAsk, onAske
     return () => { active = false; };
   }, [ns]);
   useEffect(() => { const previous = document.activeElement; dialog.current?.focus(); return () => previous?.focus?.(); }, []);
+  useOpenDialog(onClose, { enabled: !busy, keep: () => !!question.trim() }); // for the browser's Back
   const keyDown = (e) => {
     if (e.key === 'Escape') { e.stopPropagation(); if (!busy) onClose(); }
     if (e.key === 'Tab') {
@@ -385,6 +387,7 @@ export default function Agents({ ns, serverAlias, onClose, onSaved }) {
   const dirty = !!form && agentNote(form) !== original;
   const open = (next) => { setForm(next); setOriginal(next ? agentNote(next) : ''); };
   const close = () => { if (!dirty || window.confirm('Discard the unsaved agent form?')) onClose(); };
+  useOpenDialog(onClose, { keep: () => dirty }); // for the browser's Back
   const keyDown = (e) => {
     if (e.key === 'Escape') { e.stopPropagation(); close(); }
     if (e.key === 'Tab') {
