@@ -867,7 +867,9 @@ function App() {
   // separate state from conflictBanner because a restore is an
   // intentional action by another user, not a conflict — the UX is an
   // info banner, not a warning banner.
-  const [restoreBanner, setRestoreBanner] = useState(null); // {username, ref, etag}
+  const [restoreBanner, setRestoreBanner] = useState(null); // {ns, path, username, ref, etag}
+  // It is about one note, so it goes when another one is opened.
+  useEffect(() => { setRestoreBanner(null); }, [selectedNs, currentPath]);
   // historyModal is { ns, path } when the History modal is open, null otherwise.
   const [historyModal, setHistoryModal] = useState(null);
   // attributionModal is { ns, path } when the Authors modal is open, null otherwise.
@@ -1385,13 +1387,13 @@ function App() {
               // Show a brief info banner so the user knows their
               // content updated because of an explicit restore by
               // someone else, not a normal save.
-              setRestoreBanner({ username: msg.username, ref: msg.restoreFromRef });
+              setRestoreBanner({ ns, path, username: msg.username, ref: msg.restoreFromRef });
             }
           }
         }).catch(() => {});
       }
     } else if (isRestore) {
-      setRestoreBanner({ username: msg.username, ref: msg.restoreFromRef, etag: msg.etag });
+      setRestoreBanner({ ns: selectedNsRef.current, path: currentPathRef.current, username: msg.username, ref: msg.restoreFromRef, etag: msg.etag });
     }
     // Otherwise this tab has unsaved typing: its pending autosave is refused
     // (the etag is old) and merges both versions (see doSave).
@@ -1488,7 +1490,7 @@ function App() {
           if (shared) {
             // The room's saver merges outside changes; nobody reloads.
             shared.onFileChanged(msg);
-            if (msg.reason === 'restored') setRestoreBanner({ username: msg.username, ref: msg.restoreFromRef });
+            if (msg.reason === 'restored') setRestoreBanner({ ns: shared.ns, path: shared.path, username: msg.username, ref: msg.restoreFromRef });
             break;
           }
           handleFileChanged(msg);
@@ -4140,9 +4142,9 @@ function App() {
             <button onClick={() => setMissingNote(null)}>Dismiss</button>
           </div>
         )}
-        {restoreBanner && (
+        {restoreBanner && restoreBanner.ns === selectedNs && restoreBanner.path === currentPath && (
           <div className="restore-banner floating-notice" role="status">
-            {restoreBanner.username} restored this file to an earlier version
+            {restoreBanner.username} restored {restoreBanner.path.split('/').pop()} to an earlier version
             {restoreBanner.ref ? ` (${restoreBanner.ref.slice(0, 7)})` : ''}.
             {restoreBanner.etag ? ' Your unsaved changes are kept until you reload.' : ' Content has been updated.'}
             {restoreBanner.etag && <button onClick={handleReloadNote}>Reload</button>}

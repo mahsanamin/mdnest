@@ -8,6 +8,7 @@
 }
 
 .main {
+  position: relative; /* for .floating-notice */
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -5062,11 +5063,12 @@ pre:hover .code-copy-btn {
    often than real conflicts did. A card in the corner says the same thing
    without moving anything. */
 .floating-notice {
-  position: fixed;
+  /* In the note's own area, so it never covers the chat beside it. */
+  position: absolute;
   right: 16px;
   bottom: 16px;
   z-index: 900;
-  max-width: min(440px, calc(100vw - 32px));
+  max-width: min(440px, calc(100% - 32px));
   flex-wrap: wrap;
   border: 1px solid var(--warning-wash-3);
   border-radius: var(--radius-lg);

@@ -112,6 +112,45 @@ test('a restore counts what someone else is typing, names them, and loses nothin
   }
 });
 
+// T-214: the notice covered the message box of a chat beside the note, and
+// stayed, with the wrong words, over the next note.
+test('the notice about a restored note names it, stays in the note area and leaves with the note', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const id = Date.now();
+  const [name, next] = [`Restored-${id}.md`, `Next-${id}.md`];
+  let alice; let bob;
+  try {
+    for (const n of [name, next]) writeFileSync(join(root, n), `text of ${n}\n`);
+    [alice, bob] = await Promise.all([signIn(browser, ALICE), signIn(browser, BOB)]);
+    await open(alice, name);
+    // Any side panel will do: the note area ends where the panel starts.
+    await alice.locator('[data-testid=toolbar-stickies]').click();
+    const status = await bob.evaluate(async ([ns, path]) => {
+      const headers = { Authorization: `Bearer ${localStorage.getItem('mdnest_token')}` };
+      const url = `/api/note?ns=${ns}&path=${encodeURIComponent(path)}`;
+      const etag = (await fetch(url, { headers })).headers.get('ETag');
+      return (await fetch(`${url}&restore-from=abcdef1234`, { method: 'PUT', headers: { ...headers, 'If-Match': etag }, body: 'an older text\n' })).status;
+    }, [NS, name]);
+    expect(status).toBeLessThan(300);
+    const notice = alice.locator('.restore-banner');
+    await expect(notice).toContainText(`${BOB[0]} restored ${name} to an earlier version (abcdef1)`, { timeout: 20_000 });
+    // Polled: the note area takes a moment to make room for the panel.
+    await expect.poll(async () => {
+      const [box, panel] = [await notice.boundingBox(), await alice.getByTestId('side-panel').boundingBox()];
+      return box.x + box.width - panel.x;
+    }).toBeLessThanOrEqual(0);
+    await alice.locator('.tree-row', { hasText: next }).click();
+    await expect(alice.locator(EDITOR)).toContainText(`text of ${next}`, { timeout: 20_000 });
+    await expect(notice).toHaveCount(0);
+    await alice.locator('.tree-row', { hasText: name }).click();
+    await expect(alice.locator(EDITOR)).toContainText('an older text', { timeout: 20_000 });
+    await expect(notice).toHaveCount(0);
+  } finally {
+    for (const p of [alice, bob]) await p?.context().close();
+    for (const n of [name, next]) rmSync(join(root, n), { force: true });
+  }
+});
+
 test('a note someone deleted under you takes typing again once you bring it back', async ({ browser }) => {
   test.setTimeout(120_000);
   test.skip(existsSync(join(root, '.git')), 'this workspace has its own history');

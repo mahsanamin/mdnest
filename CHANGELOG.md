@@ -88,6 +88,9 @@ All notable changes to mdnest are documented here.
 - **The link of a note shows the note when a chat fills the screen**
   *(optional chat, Notes First)*. Pasting it into the address bar changed the
   address and left the chat on the screen.
+- **The notice about a restored note belongs to that note** *(needs live
+  editing)*. It now names the note, goes away when you open another one, and
+  no longer covers the message box of a chat beside the note.
 - **Notes First did not show what agents are doing** *(Notes First, optional
   preview)*. The line above the message box was only in the classic layout.
 - **Restoring an old version could lose the text you had.** The dialog
