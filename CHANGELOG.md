@@ -15,6 +15,9 @@ All notable changes to mdnest are documented here.
 
 ### Changed
 
+- **The connection sign says Connected or Not connected** *(needs team setup and
+  live collaboration)*. It said Live, the same word as the Live editor's button
+  next to it.
 - **Deleting says what you lose.** The question before a delete is now the
   app's own dialog. It says how many notes are in a folder and whether they
   can be brought back. When text is not in the version history yet, it says so

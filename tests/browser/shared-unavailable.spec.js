@@ -5,7 +5,7 @@
 // together", because the editor waited for a shared document that never came.
 // Notes must stay editable and save the normal way instead. Since v4.8.13
 // they are editable at once (nothing waits for the socket) and nothing is
-// said about it beyond the grey "Not live" dot.
+// said about it beyond the grey "Not connected" dot.
 import { test, expect } from '@playwright/test';
 
 const USER = process.env.MDNEST_USER || 'e2e';
@@ -58,10 +58,10 @@ for (const [how, { handler }] of Object.entries(BROKEN)) {
       await expect.poll(async () => (await api(page, 'GET', noteUrl(first))).text, { timeout: 15_000 })
         .toContain('hello typed here');
       await expect(page.getByText('Waiting for the live connection')).toHaveCount(0);
-      // No notice about the connection; the dot says "Not live".
+      // No notice about the connection; the dot says "Not connected".
       await expect(page.locator('[data-testid=notice-bar]')).toHaveCount(0);
       await expect(page.locator('.editor-readonly-bar')).toHaveCount(0);
-      await expect(page.locator('.ws-status')).toContainText('Not live', { timeout: 10_000 });
+      await expect(page.locator('.ws-status')).toContainText('Not connected', { timeout: 10_000 });
 
       // The next note does not wait at all.
       await page.goto(`/#${NS}/${second}`);
