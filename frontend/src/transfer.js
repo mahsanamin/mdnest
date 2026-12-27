@@ -206,6 +206,30 @@ export function isLargeTransfer({ folder, items, bytes } = {}) {
   return !!folder && ((items || 0) >= 50 || (bytes || 0) >= 10 * 1024 * 1024);
 }
 
+// accessLostText: what a move to another workspace does to the access that was
+// given on the item, or '' when nobody loses any. The server sends names only
+// to someone who manages access in the source workspace.
+export function accessLostText({ accessLost, accessNote } = {}) {
+  if (!accessLost || !accessNote) return '';
+  return accessNote + whoText(accessLost);
+}
+
+function whoText({ names = [], groupNames = [] }) {
+  const all = [...names, ...groupNames.map((g) => `${g} (group)`)];
+  if (!all.length) return '';
+  return ` Who: ${all.slice(0, 8).join(', ')}${all.length > 8 ? ` and ${all.length - 8} more` : ''}.`;
+}
+
+// existingAccessText: said when something is made where people already have
+// access, so nobody writes a private note into it unaware.
+export function existingAccessText({ people = 0, groups = 0, kind = 'folder', ...who }) {
+  const count = [
+    people && `${people} ${people === 1 ? 'person' : 'people'}`,
+    groups && `${groups} ${groups === 1 ? 'group' : 'groups'}`,
+  ].filter(Boolean).join(' and ');
+  return `${count} already ${people + groups === 1 ? 'has' : 'have'} access to this ${kind}.${whoText(who)}`;
+}
+
 // --- the server's answers in plain words -----------------------------------
 
 function formatBytes(n) {

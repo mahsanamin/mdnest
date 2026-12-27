@@ -514,13 +514,22 @@ async function refusal(res, fallback) {
   return Object.assign(new Error(data.error || fallback), { status: res.status });
 }
 
+// Tells the app that something was made where people already have access, for
+// example under the name of a folder deleted earlier. `kind` is what was made.
+let onExisting = null;
+export function onExistingAccess(fn) { onExisting = fn; }
+export function tellExistingAccess(ns, kind, body) {
+  if (body?.existingAccess) onExisting?.({ ns, kind, ...body.existingAccess });
+  return body;
+}
+
 export async function createNote(ns, path) {
   const res = await request(`/note?ns=${encodeURIComponent(ns)}&path=${encodeURIComponent(path)}`, {
     method: 'POST',
     body: '',
   });
   if (!res.ok) throw await refusal(res, 'Failed to create note');
-  return res.json();
+  return tellExistingAccess(ns, 'note', await res.json());
 }
 
 export async function deleteNote(ns, path) {
@@ -541,7 +550,7 @@ export async function createFolder(ns, path) {
     method: 'POST',
   });
   if (!res.ok) throw await refusal(res, 'Failed to create folder');
-  return res.json();
+  return tellExistingAccess(ns, 'folder', await res.json());
 }
 
 export async function uploadImage(ns, notePath, file) {
@@ -552,7 +561,7 @@ export async function uploadImage(ns, notePath, file) {
     body: formData,
   });
   if (!res.ok) throw new Error('Failed to upload image');
-  return res.json();
+  return tellExistingAccess(ns, 'file', await res.json());
 }
 
 export async function searchNotes(ns, query) {
@@ -605,7 +614,7 @@ export async function createTask(ns, body) {
     const data = await res.json().catch(() => ({}));
     throw new Error(data.error || 'Failed to create task');
   }
-  return res.json();
+  return tellExistingAccess(ns, 'note', await res.json());
 }
 
 // Move a task to a column or toggle its checkbox. `mutation` is
@@ -694,7 +703,7 @@ export async function moveItem(ns, fromPath, toPath) {
     method: 'POST',
   }));
   if (!res.ok) throw await refusal(res, 'Failed to move item');
-  return res.json();
+  return tellExistingAccess(ns, 'folder', await res.json());
 }
 
 // --- Download, move/copy between namespaces, cross-server paste ---
@@ -729,7 +738,9 @@ export async function transferItem(mode, from, to, { dryRun = false } = {}) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ mode, from, to }),
   });
-  return mode === 'move' && !dryRun ? asOwnMove(from.ns, from.path, send) : send();
+  const r = await (mode === 'move' && !dryRun ? asOwnMove(from.ns, from.path, send) : send());
+  tellExistingAccess(to.ns, 'folder', r.body);
+  return r;
 }
 
 // downloadItem fetches a file, or a folder as a zip. It resolves to
@@ -755,10 +766,12 @@ export async function downloadItem(ns, path, signal) {
 // createNoteWithContent creates a note (POST, never overwrites: 409 when the
 // path exists). Used by "Paste text as note".
 export async function createNoteWithContent(ns, path, content) {
-  return requestStatus(`/note?ns=${encodeURIComponent(ns)}&path=${encodeURIComponent(path)}`, {
+  const r = await requestStatus(`/note?ns=${encodeURIComponent(ns)}&path=${encodeURIComponent(path)}`, {
     method: 'POST',
     body: content,
   });
+  tellExistingAccess(ns, 'note', r.body);
+  return r;
 }
 
 // --- Admin (multi mode) ---
@@ -1312,7 +1325,7 @@ export async function convertToChat(ns, path, title, isPrivate = false, memberId
   const members = isPrivate && memberIds.length ? `&members=${memberIds.join(',')}` : '';
   const res = await request(`/chat/convert?ns=${encodeURIComponent(ns)}&path=${encodeURIComponent(path)}&title=${encodeURIComponent(title || '')}${isPrivate ? '&private=1' : ''}${members}`, { method: 'POST' });
   if (!res.ok) throw await chatError(res, 'Failed to create chat');
-  return res.json();
+  return tellExistingAccess(ns, 'chat', await res.json());
 }
 
 // Private chat members (multi mode). Each returns { private, members: [{ id, username }] }.

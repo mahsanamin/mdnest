@@ -37,6 +37,7 @@ import (
 const maxChatMessage = 64 << 10 // 64KB — a message, not a document
 
 type ChatHandler struct {
+	access               *PathAccess // nil in single-user mode
 	enabled              func() bool // nil = always on; see SetSwitches
 	notesFirstOn         func() bool // nil = on once SetNotesFirst was called
 	notesFirst           *decisionService
@@ -60,6 +61,9 @@ type ChatHandler struct {
 // NewChatHandler: nsFilter and canRead are REQUIRED. /api/chats spans
 // namespaces and cannot sit behind the single-namespace route guard, so those
 // two functions are its only access control. A nil one denies everything.
+// SetPathAccess lets the handler say who already has access to what it creates.
+func (h *ChatHandler) SetPathAccess(a *PathAccess) { h.access = a }
+
 func NewChatHandler(stg storage.Storage, nsFilter func(*http.Request, []string) []string,
 	canRead func(*http.Request, string, string) bool, singleUser string, multiMode bool) *ChatHandler {
 	return &ChatHandler{store: stg, nsFilter: nsFilter, canRead: canRead, singleUser: singleUser, multiMode: multiMode,
@@ -850,6 +854,10 @@ func (h *ChatHandler) HandleConvert(w http.ResponseWriter, r *http.Request) {
 		chatJSONError(w, http.StatusConflict, "the ask-chat path already exists")
 		return
 	}
+	var already *AccessNote
+	if created && r.URL.Query().Get("private") != "1" { // a private chat is open to its members only
+		already = h.access.onCreate(r, ns, relPath)
+	}
 	if created {
 		if dir := path.Dir(relPath); dir != "." {
 			if err := h.store.MkdirAll(ctx, ns, dir); err != nil {
@@ -947,8 +955,8 @@ func (h *ChatHandler) HandleConvert(w http.ResponseWriter, r *http.Request) {
 	if created {
 		w.WriteHeader(http.StatusCreated)
 	}
-	json.NewEncoder(w).Encode(map[string]string{"status": status, "ns": ns, "path": relPath,
-		"title": chatTitle(ParseChat(out), relPath)})
+	json.NewEncoder(w).Encode(already.addTo(map[string]any{"status": status, "ns": ns, "path": relPath,
+		"title": chatTitle(ParseChat(out), relPath)}))
 }
 
 // ChatSummary is one row of the "all chats" list.

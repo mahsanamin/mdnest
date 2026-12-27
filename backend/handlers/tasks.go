@@ -35,7 +35,8 @@ import (
 // mirroring the .mdnest/comments convention. When the sidecar is absent a
 // default To Do / Doing / Done board is used.
 type TaskHandler struct {
-	store storage.Storage
+	access *PathAccess // nil in single-user mode
+	store  storage.Storage
 	// cache remembers a namespace's parsed tasks, keyed by a signature derived
 	// from the (cheap) directory walk. See tasks_cache.go.
 	cache *taskCache
@@ -59,6 +60,9 @@ type TaskHandler struct {
 // passes perms.FilterNamespaces; single mode passes an explicit pass-through
 // (the single user owns every namespace). A nil filter makes the global view
 // serve nothing rather than leak every namespace.
+// SetPathAccess lets the handler say who already has access to what it creates.
+func (h *TaskHandler) SetPathAccess(a *PathAccess) { h.access = a }
+
 func NewTaskHandler(store storage.Storage, nsFilter func(r *http.Request, namespaces []string) []string, canWrite func(r *http.Request, ns, path string) bool) *TaskHandler {
 	return &TaskHandler{store: store, nsFilter: nsFilter, canWrite: canWrite, cache: newTaskCache(32)}
 }
@@ -388,6 +392,7 @@ func (h *TaskHandler) create(w http.ResponseWriter, r *http.Request) {
 	if !agentEditAllowed(w, r, ns, relPath, string(data), string(newData)) {
 		return
 	}
+	already := h.access.onCreate(r, ns, relPath)
 	if err := h.store.WriteFile(ctx, ns, relPath, newData); err != nil {
 		http.Error(w, `{"error":"failed to write note"}`, http.StatusInternalServerError)
 		return
@@ -396,7 +401,7 @@ func (h *TaskHandler) create(w http.ResponseWriter, r *http.Request) {
 	for _, tk := range parseNoteTasks(relPath, newData, board) {
 		if tk.Line == cardIdx+1 {
 			w.WriteHeader(http.StatusCreated)
-			json.NewEncoder(w).Encode(tk)
+			json.NewEncoder(w).Encode(already.addToStruct(tk))
 			return
 		}
 	}

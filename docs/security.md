@@ -538,6 +538,44 @@ or rotate `MDNEST_JWT_SECRET`.
 
 Group management (`/api/admin/groups*`) is superadmin-only.
 
+### When a folder or note with access on it moves *(v4.8.21+)*
+
+Access given to a person or a group is a database row that names a path. This is
+what happens to those rows when the path changes in the app, the CLI, the MCP
+server or the API:
+
+- **Renamed, or moved inside its workspace:** the access on it, and on anything
+  below it, follows. If the move fails, nothing changes.
+- **Moved to another workspace:** access does not follow, because anyone who can
+  write in both workspaces could otherwise bring people into one whose admins
+  never let them in. The old rows are removed. Before you confirm, the move
+  dialog says how many people and groups lose access. Only a superadmin or an
+  admin of the source workspace sees their names.
+- **Copied:** the copy starts without the access of the original.
+- **Moved, renamed or copied onto a name that still has access rows** from an
+  earlier folder: those rows are removed first, so a folder nobody could read
+  does not open to other people.
+- **Deleted:** the rows stay, so a restored note gets its access back.
+- **Something new made at a path that already has access rows:** the rows are
+  kept, and the person who creates it is told how many people and groups can
+  open it. The app shows this with a Manage access button for admins, the CLI
+  prints it, and MCP tools return it.
+
+Each row that is removed is a line in the server log, starting with
+`access removed:`. Read it with `./mdnest-server logs backend`.
+
+Not covered:
+
+- **A rename outside mdnest**, on the disk or by git-sync. The rows stay on the
+  old path, so people lose access at the new one until an admin gives it again.
+- **A folder made on the disk, or by git-sync, with a name that still has access
+  rows.** Those people can open it, and nobody is told. Remove access you no
+  longer want under Manage access or in the admin panel.
+- **A server that stops in the moment between moving the files and saving the
+  new paths.** The files are then at the new path and the access at the old
+  one, so people lose access and nobody gains any. Move the folder back and
+  repeat the move, or give the access again.
+
 ### Grant depth limit (v3.5.0+)
 
 `GRANT_MAX_DEPTH` in `mdnest.conf` (default `3`) caps how deep into a namespace tree a grant's path can go:
@@ -932,6 +970,7 @@ The backend logs to stdout (captured by Docker):
 
 - Every login (`local login: ahsan (id=2)`, `sso login: chooza (id=4)`).
 - Every admin action (invite, role change, grant create/delete, namespace_admin promote/demote, 2FA reset, git sync).
+- Every access row removed because a folder or note moved (`access removed: user "felix" no longer has "write" on "/Garden" ...`).
 - Every feature switch change (`feature switch: taskBoard set to true by "sam"`).
 - Every `INSECURE_DEV_LOGIN` token mint (with the email).
 - Migrations on startup.

@@ -10,6 +10,8 @@ const MCP_PORT = 3192;
 const MCP_BASE = `http://127.0.0.1:${MCP_PORT}`;
 const TOKEN = "mdnest_static_test_token";
 
+const NOTE = "2 people and 1 group already have access to this path.";
+
 let passed = 0, failed = 0;
 const ok = (name, cond, extra = "") => { (cond ? passed++ : failed++); console.log(`${cond ? "PASS" : "FAIL"}  ${name}${extra ? "  -> " + extra : ""}`); };
 
@@ -25,14 +27,14 @@ const backend = createServer((req, res) => {
       res.end(JSON.stringify({ authMode: "single" }));
       return;
     }
-    last = { method: req.method, path: url.pathname, query: Object.fromEntries(url.searchParams), body: body ? JSON.parse(body) : null };
+    last = { method: req.method, path: url.pathname, query: Object.fromEntries(url.searchParams), body: body.startsWith("{") ? JSON.parse(body) : null };
     if (url.pathname === "/api/transfer" && last.body?.to?.path === "taken.md") {
       res.writeHead(409, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ error: "exists", path: "taken.md" }));
       return;
     }
     res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ status: "ok" }));
+    res.end(JSON.stringify({ status: "ok", existingAccess: { people: 2, groups: 1 }, accessNote: NOTE }));
   });
 });
 
@@ -69,6 +71,20 @@ async function run() {
 
   r = await callTool("copy_item", { namespace: "personal", from: "a.md", to: "taken.md", targetNamespace: "shared" });
   ok("a 409 is a tool error naming the collision", r.isError && r.text.includes("409") && r.text.includes("taken.md"), r.text);
+
+  // Who already has access to a new path reaches the agent from every tool
+  // that can create one.
+  for (const [tool, args] of [
+    ["create_folder", { path: "Old" }],
+    ["create_note", { path: "Old/a.md", content: "x" }],
+    ["append_note", { path: "Old/b.md", content: "x" }],
+    ["prepend_note", { path: "Old/c.md", content: "x" }],
+    ["move_item", { from: "a.md", to: "Old/a.md" }],
+    ["copy_item", { from: "a.md", to: "Old/a.md" }],
+  ]) {
+    r = await callTool(tool, { namespace: "personal", ...args });
+    ok(`${tool} says who already has access`, !r.isError && r.text.includes(NOTE), r.text);
+  }
 }
 
 backend.listen(BACKEND_PORT, "127.0.0.1", () => {

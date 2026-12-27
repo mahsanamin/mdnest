@@ -417,6 +417,19 @@ append_done_text() {
   printf 'Added to %s/%s' "$1" "${2#/}"
 }
 
+# access_note <answer>: when something was created where people already have
+# access, or a move took access away, the server says so in one sentence. It
+# goes to stderr, so a script that reads the answer is not disturbed.
+access_note() {
+  local note
+  case "$1" in
+    \{*'"accessNote":'*) ;;
+    *) return 0 ;;
+  esac
+  note=$(printf '%s' "$1" | json_top_string accessNote 2>/dev/null) || note=""
+  [ -z "$note" ] || echo "Note: $note" >&2
+}
+
 # api <method> <path> [body] [extra_header] [header_dump_file]
 #   extra_header      one additional request header, e.g. "If-Match: \"abc\"".
 #   header_dump_file  when non-empty, curl writes the RESPONSE headers here, so
@@ -499,6 +512,7 @@ api() {
     case "$http_code" in 502|503|504) fail_rc="${API_TEMPFAIL_RC:-1}" ;; esac
     return "$fail_rc"
   fi
+  [ "$method" = GET ] || access_note "$resp_body"
   echo "$resp_body"
 }
 
@@ -3778,6 +3792,7 @@ page_publish() {
   if [ "$rc" != 0 ]; then rm -f "$tmp"; exit 1; fi
   local title
   title=$(json_top_string title < "$tmp") || title=""
+  access_note "$(cat "$tmp")"
   rm -f "$tmp"
   c_ok "Published @${CURRENT_ALIAS}/${PAGE_NS}/${PAGE_PATH}${title:+ ($title)}"
   return 0

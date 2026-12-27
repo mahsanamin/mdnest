@@ -84,6 +84,20 @@ All notable changes to mdnest are documented here.
   dialog first, and a dialog with typed text stays open.
 - **On a phone, the folder menu in the drawer was cut off** *(Notes First,
   optional preview)*. It could also close before you tapped an item.
+- **Renaming or moving a folder locked out the people it was shared with**
+  *(needs team setup)*. Access stayed on the old name, for people and groups,
+  so they lost the folder without a word. It now follows a rename and a move
+  inside the workspace, for a single note too. Moving to another workspace
+  still ends the access, and the move dialog now says who loses it before you
+  confirm. Access lost by an earlier rename does not come back by itself: give
+  it again under Manage access.
+- **A folder could open to people from an older folder with the same name**
+  *(needs team setup)*. Moving, renaming or copying onto such a name now
+  removes the old access first. When you create something new where people
+  already have access, the app, the CLI and the MCP tools say how many.
+- **A rename could replace another note whose name differs only in letter
+  case.** On a disk that tells `plan.md` and `Plan.md` apart, renaming one to
+  the other lost the text of the second. It is now refused.
 - **Enter no longer deletes a note for good.** The question before a delete
   opened with the delete button selected. It now opens with Cancel selected,
   also for a folder, a comment, a sticky, and a restore that would lose text.
