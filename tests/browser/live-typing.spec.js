@@ -1,6 +1,7 @@
 // Markdown typed in the Live editor, checked in the saved file: a link becomes
-// a link, "- [ ] " in a list becomes a checkbox, and the first letter on a new
-// list line stays in front of the ones typed after it.
+// a link, "- [ ] " in a list becomes a checkbox, the first letter on a new list
+// line stays in front of the ones typed after it, and an empty line is saved as
+// an empty line.
 import { expect, test } from '@playwright/test';
 
 const ns = process.env.MDNEST_TEST_NS || 'testing_workspace';
@@ -129,4 +130,52 @@ test('ticking a box still works', async ({ page }) => {
   const editor = await open(page, 'Line\n\n* [ ] one\n', 'Line');
   await editor.locator('.label.unchecked').click();
   await saved(page).toBe('Line\n\n* [x] one\n');
+});
+
+test('empty lines are saved as empty lines, not as a tag', async ({ page }) => {
+  const editor = await open(page);
+  await page.keyboard.type('one');
+  for (const word of ['two', 'three']) {
+    for (let i = 0; i < 3; i += 1) await page.keyboard.press('Enter');
+    await page.keyboard.type(word);
+  }
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await saved(page).toBe('one\n\ntwo\n\nthree\n');
+  // They stay on screen after the save, with the caret in the last one.
+  await page.waitForTimeout(2500);
+  await expect(editor.locator('p')).toHaveCount(9);
+  await page.keyboard.type('end');
+  await saved(page).toBe('one\n\ntwo\n\nthree\n\nend\n');
+});
+
+test('an empty list line and an empty checkbox are saved without a tag', async ({ page }) => {
+  await open(page, '* one\n', 'one');
+  await page.keyboard.press('Enter');
+  await saved(page).toBe('* one\n*\n');
+  await page.keyboard.type('- [ ] ');
+  await saved(page).toBe('* one\n* [ ]\n');
+});
+
+test('a <br> that is in the file stays as it was written', async ({ page }) => {
+  const body = 'a\n\n<br />\n\nb\n\n<br>\n\n| x      | y |\n| ------ | - |\n| <br /> | 2 |\n\n<br/>\n';
+  await open(page, body, 'a');
+  await page.waitForTimeout(2500);
+  expect(await note(page, 'GET')).toBe(body); // opening alone writes nothing
+  await page.keyboard.type(' more');
+  await saved(page).toBe(body.replace('a', 'a more'));
+  // Typing on its line makes it an ordinary line.
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.type('text');
+  await saved(page).toBe(body.replace('a', 'a more').replace('<br />', 'text'));
+});
+
+test('a change from outside leaves the empty line under the caret', async ({ page }) => {
+  const editor = await open(page, 'one\n\nlast\n', 'one');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(1500);
+  await note(page, 'PUT', 'one\n\nlast\n\nfrom outside\n');
+  await expect(editor.getByText('from outside')).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.type('mine');
+  await saved(page).toBe('one\n\nmine\n\nlast\n\nfrom outside\n');
 });

@@ -327,6 +327,36 @@ test('(e) one person types while the other opens on a slow connection: nothing l
   }
 });
 
+test('joining the shared note keeps the empty line someone is about to write on', async ({ browser }) => {
+  test.setTimeout(90_000);
+  if (!USER2) test.skip(true, 'needs MDNEST_USER2 (tests/e2e-collab-multi.sh)');
+  const a = await browser.newContext();
+  const b = await browser.newContext();
+  const pageA = await a.newPage();
+  const pageB = await b.newPage();
+  await login(pageA, USER, PASS);
+  const bSocket = await heldSocket(pageB);
+  await login(pageB, USER2, PASS2);
+  const file = `lnb-line-${Date.now()}.md`;
+  await makeNote(pageA, file, 'alice line\n\nbob line\n\nlast line\n');
+  try {
+    expect(await openAndTime(pageA, file, 'alice line')).toBeGreaterThanOrEqual(0);
+    await expect(pageA.locator('.editor-wrapper[data-shared=bound]')).toHaveCount(1, { timeout: 15_000 });
+    expect(await openAndTime(pageB, file, 'bob line', 15_000)).toBeGreaterThanOrEqual(0);
+    await typeAfter(pageB, 'bob line', '');
+    await pageB.keyboard.press('Enter');
+    bSocket.release();
+    await expect(pageB.locator('.editor-wrapper[data-shared=bound]')).toHaveCount(1, { timeout: 15_000 });
+    await pageB.keyboard.type('new line');
+    const text = async () => (await readNote(pageA, file)).replace(/\n*<!-- mdnest:[0-9a-f-]+ -->\n*/g, '\n').trimEnd();
+    await expect.poll(text, { timeout: 20_000 }).toBe('alice line\n\nbob line\n\nnew line\n\nlast line');
+  } finally {
+    bSocket.release();
+    await api(pageA, 'DELETE', file);
+    await a.close(); await b.close();
+  }
+});
+
 test('(f) the connection drops mid-edit: typing keeps saving, and it rejoins', async ({ browser }) => {
   test.setTimeout(150_000);
   if (!USER2) test.skip(true, 'needs MDNEST_USER2 (tests/e2e-collab-multi.sh)');

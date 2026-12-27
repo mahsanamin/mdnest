@@ -71,6 +71,10 @@ All notable changes to mdnest are documented here.
 
 ### Fixed
 
+- **An empty line typed in the Live editor was saved as `<br />`.** It is now
+  saved as an empty line. Markdown keeps one empty line between two paragraphs,
+  so extra ones are gone when you open the note again. A `<br />` that is
+  already in a note stays until you type on that line or delete it.
 - **Links to other notes did nothing in the Live editor when pressed.** A click or
   a tap on a `[[note]]` link now shows a small bar with an Open button, also on
   a phone. From the keyboard, press Ctrl/Cmd+Enter with the cursor in the link.

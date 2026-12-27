@@ -34,7 +34,8 @@ import DiffMatchPatch from 'diff-match-patch';
 import { useEffect, useRef, useState, useCallback, useImperativeHandle } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Crepe } from '@milkdown/crepe';
-import { imageSchema } from '@milkdown/preset-commonmark';
+import { imageSchema, paragraphSchema, remarkPreserveEmptyLinePlugin } from '@milkdown/preset-commonmark';
+import { extendListItemSchemaForTask, tableCellSchema, tableHeaderSchema } from '@milkdown/preset-gfm';
 import { imageBlockSchema } from '@milkdown/components/image-block';
 import { editorViewCtx, nodeViewCtx, parserCtx, serializerCtx, SchemaReady } from '@milkdown/core';
 import { Selection, TextSelection, Plugin, PluginKey } from '@milkdown/prose/state';
@@ -50,6 +51,7 @@ import { htmlToMarkdown, hasRichContent } from '../html-to-md.js';
 import { looksLikeMarkdown } from '../markdown-utils.js';
 import { resolveWikiLink, restoreWikilinks } from '../wikilink.js';
 import { restoreTocMarkers } from '../toc.js';
+import { blankLines, keepBlankLines, restoreCaretLine, withBlankCell, withBlankParagraph, withBlankTask } from '../blank-lines.js';
 import { splitFrontMatter, joinFrontMatter, frontMatterInner, withFrontMatterInner } from '../frontMatter.js';
 import MermaidBlock from './MermaidBlock.jsx';
 import MermaidViewer from './MermaidViewer.jsx';
@@ -436,7 +438,14 @@ export default function LiveEditorCrepe({
     crepe.editor.config((ctx) => {
       ctx.update(imageSchema.key, withDefaultImageTitle);
       ctx.update(imageBlockSchema.key, withDefaultImageTitle);
+      ctx.update(paragraphSchema.key, withBlankParagraph);
+      ctx.update(tableCellSchema.key, withBlankCell);
+      ctx.update(tableHeaderSchema.key, withBlankCell);
+      ctx.update(extendListItemSchemaForTask.key, withBlankTask);
     });
+    // Empty lines are saved as empty lines, not as <br /> (blank-lines.js).
+    crepe.editor.remove(remarkPreserveEmptyLinePlugin);
+    crepe.editor.use(blankLines);
 
     // Allow Crepe's upload plugin to handle pasted images even when the
     // clipboard also has text/html (which it usually does — screenshot
@@ -659,6 +668,7 @@ export default function LiveEditorCrepe({
     // parsed one has "". Compared as-is, the first heading always differed,
     // the "changed range" began at 0, and the caret was swept to the end.
     const key = (n) => JSON.stringify(stripBlockIds(n.toJSON()));
+    next = keepBlankLines(cur, next, key, head);
     // Changed ranges, as [fromA, toA, fromB, toB]. With the same number of
     // blocks (the usual case: people edit inside paragraphs) each changed
     // block is its own range, so an edit above the caret and another below
@@ -802,11 +812,14 @@ export default function LiveEditorCrepe({
         crepe.editor.action((ctx) => {
           const view = ctx.get(editorViewCtx);
           const parse = ctx.get(parserCtx);
-          const A = parse(base);
-          const B = parse(theirs);
+          let A = parse(base);
+          let B = parse(theirs);
           const C = view.state.doc;
           if (!A || !B || typeof A === 'string' || typeof B === 'string') return;
           const key = (n) => JSON.stringify(stripBlockIds(n.toJSON()));
+          const { head } = view.state.selection;
+          A = keepBlankLines(C, A, key, head);
+          B = keepBlankLines(C, B, key, head);
           const min = Math.min(A.childCount, B.childCount);
           let pre = 0;
           while (pre < min && key(A.child(pre)) === key(B.child(pre))) pre += 1;
@@ -942,14 +955,16 @@ export default function LiveEditorCrepe({
       // The caret, and whether the person is typing here: joining the room
       // re-renders the whole document, which drops keyboard focus, and
       // whatever they type next would go nowhere.
-      getSelection: () => withView((view) => ({ anchor: view.state.selection.anchor, head: view.state.selection.head, focused: view.hasFocus() })),
+      getSelection: () => withView((view) => ({ anchor: view.state.selection.anchor, head: view.state.selection.head, focused: view.hasFocus(), doc: view.state.doc })),
       setSelection: (sel) => {
         if (!sel) return;
         try {
           withView((view) => {
-            const max = view.state.doc.content.size;
+            const key = (n) => JSON.stringify(stripBlockIds(n.toJSON()));
+            const tr = restoreCaretLine(view.state.tr, sel.doc, sel.head, key);
+            const max = tr.doc.content.size;
             const clamp = (n) => Math.max(0, Math.min(n, max));
-            const tr = view.state.tr.setSelection(TextSelection.create(view.state.doc, clamp(sel.anchor), clamp(sel.head)));
+            tr.setSelection(TextSelection.create(tr.doc, clamp(sel.anchor), clamp(sel.head)));
             view.dispatch(tr.setMeta('addToHistory', false));
           });
         } catch { /* a position that is no longer text: leave the caret */ }

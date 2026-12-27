@@ -325,3 +325,22 @@ test('Basic mode switches to Live while someone else is in the note', async ({ b
   await expect(pageA.locator('.editor-wrapper textarea')).toBeVisible({ timeout: 60_000 });
   await a.close();
 });
+
+test('empty lines in a shared note are saved without a tag, and a tag in the file stays', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const { a, b, pageA, pageB } = await setup(browser);
+  const file = `collab-blank-${Date.now()}.md`;
+  await putNote(pageA, file, 'one\n\n<br />\n\ntwo\n');
+  await openInLive(pageA, file);
+  await openInLive(pageB, file);
+  for (const p of [pageA, pageB]) await expect(p.locator('.editor-wrapper')).toHaveAttribute('data-shared', 'bound', { timeout: 30_000 });
+  await caretAfter(pageA, 'two');
+  for (let i = 0; i < 3; i += 1) await pageA.keyboard.press('Enter');
+  await pageA.keyboard.type('three');
+  await expect(pageB.locator('.ProseMirror')).toContainText('three');
+  await caretAfter(pageB, 'one');
+  await pageB.keyboard.type(' more');
+  const text = async () => (await readNote(pageA, file)).replace(/\n*<!-- mdnest:[0-9a-f-]+ -->\n*/g, '\n').trimEnd();
+  await expect.poll(text, { timeout: 20_000 }).toBe('one more\n\n<br />\n\ntwo\n\nthree');
+  await a.close(); await b.close();
+});
