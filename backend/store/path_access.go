@@ -17,6 +17,9 @@ type PathAccessStore interface {
 	// path under to. Nothing is visible to others until Commit, so the caller
 	// can move the files first and Rollback if that fails.
 	Follow(ns, from, to string) (AccessTx, error)
+	// Rows returns every row that has to do with path: on it, on a folder
+	// above it (the whole workspace included), or on anything below it.
+	Rows(ns, path string) ([]AccessRow, error)
 	// Remove deletes every row on path and on anything below it, and returns
 	// them, for PutBack and for the log.
 	Remove(ns, path string) ([]AccessRow, error)
@@ -26,16 +29,17 @@ type PathAccessStore interface {
 
 // AccessRow is one access row of a person or a group.
 type AccessRow struct {
-	Group      bool   // the owner is a group, not a person
+	Group      bool // the owner is a group, not a person
+	OwnerID    int
 	Owner      string // user name or group name, for people to read
 	Namespace  string
 	Path       string
 	Permission string
 
-	id, ownerID int
-	grantedBy   sql.NullInt64
-	createdAt   time.Time
-	label       string
+	id        int
+	grantedBy sql.NullInt64
+	createdAt time.Time
+	label     string
 }
 
 // AccessTx is a change to access rows that is not final yet.
@@ -155,6 +159,33 @@ func followTable(tx *sql.Tx, tbl accessTable, ns, from, to string) (int, error) 
 	return len(found), nil
 }
 
+func (s *PostgresPathAccessStore) Rows(ns, path string) ([]AccessRow, error) {
+	path = "/" + strings.Trim(path, "/")
+	var out []AccessRow
+	for i, tbl := range accessTables {
+		rows, err := s.db.Query(fmt.Sprintf(`SELECT %[1]s, COALESCE(%[2]s, ''), namespace, %[3]s, permission FROM %[4]s
+			WHERE namespace = $1 AND %[5]s
+			  AND (%[3]s IN ('/', $2) OR starts_with(%[3]s, $2 || '/') OR starts_with($2, %[3]s || '/'))
+			ORDER BY 2, 4`, tbl.owner, tbl.ownerName, normPath, tbl.name, tbl.follows), ns, path)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", tbl.name, err)
+		}
+		for rows.Next() {
+			r := AccessRow{Group: i == 1}
+			if err := rows.Scan(&r.OwnerID, &r.Owner, &r.Namespace, &r.Path, &r.Permission); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out = append(out, r)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
 func (s *PostgresPathAccessStore) Remove(ns, path string) ([]AccessRow, error) {
 	path = "/" + strings.Trim(path, "/")
 	if path == "/" {
@@ -176,7 +207,7 @@ func (s *PostgresPathAccessStore) Remove(ns, path string) ([]AccessRow, error) {
 		}
 		for rows.Next() {
 			r := AccessRow{Group: i == 1}
-			if err := rows.Scan(&r.id, &r.ownerID, &r.Owner, &r.Namespace, &r.Path, &r.Permission, &r.grantedBy, &r.createdAt, &r.label); err != nil {
+			if err := rows.Scan(&r.id, &r.OwnerID, &r.Owner, &r.Namespace, &r.Path, &r.Permission, &r.grantedBy, &r.createdAt, &r.label); err != nil {
 				rows.Close()
 				return nil, err
 			}
@@ -203,10 +234,10 @@ func (s *PostgresPathAccessStore) PutBack(rows []AccessRow) error {
 		// Access given again meanwhile wins over the old row.
 		if r.Group {
 			_, err = tx.Exec(`INSERT INTO access_group_grants(id, group_id, namespace, path, permission, granted_by, created_at)
-				VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`, r.id, r.ownerID, r.Namespace, r.Path, r.Permission, r.grantedBy, r.createdAt)
+				VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`, r.id, r.OwnerID, r.Namespace, r.Path, r.Permission, r.grantedBy, r.createdAt)
 		} else {
 			_, err = tx.Exec(`INSERT INTO access_grants(id, user_id, namespace, path, permission, granted_by, created_at, label)
-				VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`, r.id, r.ownerID, r.Namespace, r.Path, r.Permission, r.grantedBy, r.createdAt, r.label)
+				VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`, r.id, r.OwnerID, r.Namespace, r.Path, r.Permission, r.grantedBy, r.createdAt, r.label)
 		}
 		if err != nil {
 			return err

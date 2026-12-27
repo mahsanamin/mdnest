@@ -206,6 +206,17 @@ export function isLargeTransfer({ folder, items, bytes } = {}) {
   return !!folder && ((items || 0) >= 50 || (bytes || 0) >= 10 * 1024 * 1024);
 }
 
+// accessLostText: what a move to another workspace does to the access that was
+// given on the item, or '' when nobody loses any. The server sends names only
+// to someone who manages access in the source workspace.
+export function accessLostText({ accessLost, accessNote } = {}) {
+  if (!accessLost || !accessNote) return '';
+  const names = [...(accessLost.names || []), ...(accessLost.groupNames || []).map((g) => `${g} (group)`)];
+  if (!names.length) return accessNote;
+  const shown = names.slice(0, 8).join(', ');
+  return `${accessNote} Who: ${shown}${names.length > 8 ? ` and ${names.length - 8} more` : ''}.`;
+}
+
 // --- the server's answers in plain words -----------------------------------
 
 function formatBytes(n) {

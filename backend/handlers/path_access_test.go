@@ -2,7 +2,9 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mdnest/mdnest/backend/middleware"
 	"github.com/mdnest/mdnest/backend/storage"
 	"github.com/mdnest/mdnest/backend/store"
 )
@@ -21,6 +24,7 @@ type fakeAccess struct {
 	commitErr error
 	leftOver  []store.AccessRow
 	removeErr error
+	rows      map[string][]store.AccessRow // by namespace, for Rows
 }
 
 func (f *fakeAccess) log(s string) { f.calls = append(f.calls, s) }
@@ -34,6 +38,8 @@ func (f *fakeAccess) Remove(ns, p string) ([]store.AccessRow, error) {
 	f.log("remove " + ns + ":" + p)
 	return f.leftOver, f.removeErr
 }
+
+func (f *fakeAccess) Rows(ns, _ string) ([]store.AccessRow, error) { return f.rows[ns], nil }
 
 func (f *fakeAccess) PutBack(rows []store.AccessRow) error {
 	if len(rows) > 0 {
@@ -241,4 +247,85 @@ func TestCopyClearsLeftOverAccessAtTheDestination(t *testing.T) {
 	if told != 1 {
 		t.Errorf("open screens told %d times", told)
 	}
+}
+
+func crossMove(t *testing.T, stg storage.Storage, f *fakeAccess, told *int, query, role string) map[string]any {
+	t.Helper()
+	allow := func(*http.Request, string, string) bool { return true }
+	h := NewTransferHandler(stg, DefaultTreeLimits, allow, allow, nil)
+	h.SetPathAccess(NewPathAccess(f, stg, func() { *told++ }))
+	req := httptest.NewRequest(http.MethodPost, "/api/transfer"+query, strings.NewReader(
+		`{"mode":"move","from":{"ns":"alpha","path":"Garden"},"to":{"ns":"beta","path":"Garden"}}`))
+	req = middleware.WithUser(req, &middleware.UserContext{ID: 1, Username: "wes", Role: role})
+	rec := httptest.NewRecorder()
+	h.HandleTransfer(rec, req)
+	var out map[string]any
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &out) != nil {
+		t.Fatalf("move: %d %s", rec.Code, rec.Body)
+	}
+	return out
+}
+
+func borderRows() map[string][]store.AccessRow {
+	return map[string][]store.AccessRow{
+		"alpha": {
+			{OwnerID: 1, Owner: "wes", Path: "/Garden"},           // the one who moves it
+			{OwnerID: 2, Owner: "felix", Path: "/Garden"},         // loses it
+			{OwnerID: 2, Owner: "felix", Path: "/Garden/Beds"},    // the same person
+			{OwnerID: 3, Owner: "nora", Path: "/Garden/Herbs.md"}, // loses a note in it
+			{OwnerID: 4, Owner: "olga", Path: "/Garden"},          // also has beta
+			{OwnerID: 5, Owner: "ann", Path: "/"},                 // was not given access on it
+			{Group: true, OwnerID: 2, Owner: "gardeners", Path: "/Garden"},
+		},
+		"beta": {{OwnerID: 4, Owner: "olga", Path: "/"}, {OwnerID: 3, Owner: "nora", Path: "/Garden"}},
+	}
+}
+
+func TestMoveToAnotherWorkspaceSaysWhoLosesAccess(t *testing.T) {
+	root, stg := accessFixture(t)
+	told := 0
+	f := &fakeAccess{rows: borderRows()}
+	out := crossMove(t, stg, f, &told, "?dryRun=1", "collaborator")
+	lost, _ := out["accessLost"].(map[string]any)
+	if lost["people"] != 2.0 || lost["groups"] != 1.0 || lost["names"] != nil || lost["groupNames"] != nil {
+		t.Errorf("counts only, and no names, for someone who is not an admin: %v", lost)
+	}
+	if note, _ := out["accessNote"].(string); !strings.HasPrefix(note, "2 people and 1 group lose the access") {
+		t.Errorf("note: %q", note)
+	}
+	wantCalls(t, f) // a dry run changes nothing
+
+	out = crossMove(t, stg, f, &told, "?dryRun=1", "superadmin")
+	if names := fmt.Sprint(out["accessLost"]); !strings.Contains(names, "[felix nora]") || !strings.Contains(names, "[gardeners]") {
+		t.Errorf("an admin sees who: %s", names)
+	}
+
+	f.leftOver = oneLeftOver
+	out = crossMove(t, stg, f, &told, "", "collaborator")
+	wantCalls(t, f, "remove beta:Garden", "remove alpha:Garden")
+	if out["accessLost"] == nil || told != 1 || exists(root, "alpha/Garden") {
+		t.Errorf("answer %v, told %d times", out, told)
+	}
+}
+
+// lateFile adds a file to the source folder while the copy is running, as a
+// person working in it would.
+type lateFile struct {
+	storage.Storage
+	root string
+}
+
+func (l lateFile) WriteFile(ctx context.Context, ns, p string, data []byte) error {
+	os.WriteFile(filepath.Join(l.root, "alpha/Garden/late.md"), []byte("late"), 0o644)
+	return l.Storage.WriteFile(ctx, ns, p, data)
+}
+
+func TestSourceThatIsStillThereKeepsItsAccess(t *testing.T) {
+	root, stg := accessFixture(t)
+	f, told := &fakeAccess{rows: borderRows()}, 0
+	crossMove(t, lateFile{stg, root}, f, &told, "", "collaborator")
+	if !exists(root, "alpha/Garden/late.md") {
+		t.Fatal("the late file must survive the move")
+	}
+	wantCalls(t, f, "remove beta:Garden")
 }

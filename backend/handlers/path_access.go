@@ -3,10 +3,13 @@ package handlers
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
+	"net/http"
 	"path"
 	"strings"
 
+	"github.com/mdnest/mdnest/backend/middleware"
 	"github.com/mdnest/mdnest/backend/storage"
 	"github.com/mdnest/mdnest/backend/store"
 )
@@ -57,6 +60,144 @@ func (a *PathAccess) clearDestination(ctx context.Context, ns, to, by string) ([
 	}
 	logRemoved(rows, "left over from an earlier item with this name; something else was moved or copied here", by)
 	return rows, nil
+}
+
+// AccessNote counts the people and groups a move or a new item touches.
+type AccessNote struct {
+	People int `json:"people"`
+	Groups int `json:"groups"`
+	// Who they are, only for someone who manages the workspace's access.
+	Names      []string `json:"names,omitempty"`
+	GroupNames []string `json:"groupNames,omitempty"`
+}
+
+// noteFor sums up the owners of rows, each once, without the person who asks.
+// It returns nil when nobody is left.
+func noteFor(r *http.Request, ns string, rows []store.AccessRow) *AccessNote {
+	uc := middleware.UserFromContext(r.Context())
+	n := &AccessNote{}
+	type owner struct {
+		group bool
+		id    int
+	}
+	seen := map[owner]bool{}
+	for _, row := range rows {
+		o := owner{row.Group, row.OwnerID}
+		if seen[o] || (!row.Group && uc != nil && uc.ID == row.OwnerID) {
+			continue
+		}
+		seen[o] = true
+		if row.Group {
+			n.Groups++
+			n.GroupNames = append(n.GroupNames, row.Owner)
+		} else {
+			n.People++
+			n.Names = append(n.Names, row.Owner)
+		}
+	}
+	if len(seen) == 0 {
+		return nil
+	}
+	if !managesAccess(r, ns) {
+		n.Names, n.GroupNames = nil, nil
+	}
+	return n
+}
+
+// managesAccess reports whether the caller may see who has access in ns: a
+// superadmin, or an admin of that workspace.
+func managesAccess(r *http.Request, ns string) bool {
+	uc := middleware.UserFromContext(r.Context())
+	if uc == nil {
+		return false
+	}
+	pc := middleware.CheckerFrom(r.Context())
+	return uc.Role == "superadmin" || (pc != nil && pc.HasAdminScope(uc, ns))
+}
+
+// who is "2 people and 1 group".
+func (n *AccessNote) who() string {
+	count := func(k int, one, many string) string {
+		if k == 1 {
+			return "1 " + one
+		}
+		return fmt.Sprintf("%d %s", k, many)
+	}
+	switch {
+	case n.Groups == 0:
+		return count(n.People, "person", "people")
+	case n.People == 0:
+		return count(n.Groups, "group", "groups")
+	}
+	return count(n.People, "person", "people") + " and " + count(n.Groups, "group", "groups")
+}
+
+// has picks the singular or plural verb for who.
+func (n *AccessNote) has(one, many string) string {
+	if n.People+n.Groups == 1 {
+		return one
+	}
+	return many
+}
+
+// lostByLeaving counts who loses the access given on from, or below it, when
+// it moves to another workspace. Access stops at the workspace border: with
+// write access in both, anyone could otherwise bring people into a workspace
+// its admins never let them into. Someone whose access at the destination
+// comes from a folder above it does not lose the item.
+func (a *PathAccess) lostByLeaving(r *http.Request, fromNS, from, toNS, to string) (*AccessNote, error) {
+	if a == nil {
+		return nil, nil
+	}
+	ctx := r.Context()
+	src, dst := "/"+diskSpelling(ctx, a.stg, fromNS, from), "/"+diskDestination(ctx, a.stg, toNS, to)
+	rows, err := a.rows.Rows(fromNS, src)
+	if err != nil {
+		return nil, err
+	}
+	there, err := a.rows.Rows(toNS, dst)
+	if err != nil {
+		return nil, err
+	}
+	type owner struct {
+		group bool
+		id    int
+	}
+	keeps := map[owner]bool{}
+	for _, row := range there {
+		if row.Path != dst && store.PathCovers(row.Path, dst) {
+			keeps[owner{row.Group, row.OwnerID}] = true
+		}
+	}
+	var lost []store.AccessRow
+	for _, row := range rows {
+		if store.PathCovers(src, row.Path) && !keeps[owner{row.Group, row.OwnerID}] {
+			lost = append(lost, row)
+		}
+	}
+	return noteFor(r, fromNS, lost), nil
+}
+
+// removeSource removes the access given on an item that has left its
+// workspace. src is its spelling on the disk, taken before it moved. A folder
+// that is still there keeps its access: someone added a file to it during the
+// move, and the move left that file alone.
+func (a *PathAccess) removeSource(ctx context.Context, ns, src, by string) bool {
+	if a == nil {
+		return false
+	}
+	if _, err := a.stg.Stat(ctx, ns, src); !errors.Is(err, storage.ErrNotExist) {
+		return false
+	}
+	rows, err := a.rows.Remove(ns, src)
+	if err != nil {
+		// The move is done and nobody has access they should not have. What
+		// stays is access on a path with nothing at it.
+		log.Printf("access: %s:/%s moved to another workspace, but the access given on it could not be removed: %v", ns, src, err)
+		return false
+	}
+	logRemoved(rows, "it was moved to another workspace", by)
+	return len(rows) > 0
 }
 
 // putBack undoes clearDestination after a move that failed.

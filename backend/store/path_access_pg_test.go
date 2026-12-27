@@ -212,3 +212,22 @@ func TestPostgresAccessRemoveAndPutBack(t *testing.T) {
 		t.Error("the access on a whole workspace must never be removed this way")
 	}
 }
+
+func TestPostgresAccessRows(t *testing.T) {
+	w := newAccessWorld(t)
+	felix := w.person("felix")
+	gardeners := w.group("gardeners")
+	for _, p := range []string{"/", "/Team", "Team/Garden", "/Team/Garden/Herbs.md", "/Team/Gardens", "/Tea"} {
+		w.give(felix, w.ns, p, "read")
+	}
+	w.giveGroup(gardeners, w.ns, "/Team/Garden", "write")
+	rows, err := w.access.Rows(w.ns, "Team/Garden")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, r := range rows {
+		got = append(got, fmt.Sprintf("%v%s", r.Group, r.Path))
+	}
+	w.want("rows", strings.Join(got, " "), "false/ false/Team false/Team/Garden false/Team/Garden/Herbs.md true/Team/Garden")
+}

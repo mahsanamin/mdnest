@@ -175,6 +175,19 @@ func (h *TransferHandler) HandleTransfer(w http.ResponseWriter, r *http.Request)
 		"folder": t.isDir,
 	}
 
+	if t.mode == "move" && t.fromNS != t.toNS {
+		lost, err := h.access.lostByLeaving(r, t.fromNS, t.from, t.toNS, t.to)
+		if err != nil {
+			log.Printf("transfer: reading the access on %s:%s: %v", t.fromNS, t.from, err)
+			writeStatusJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not check who has access; nothing was changed"})
+			return
+		}
+		if lost != nil {
+			ok["accessLost"] = lost
+			ok["accessNote"] = lost.who() + " " + lost.has("loses", "lose") + " the access given here. Access does not follow to another workspace."
+		}
+	}
+
 	// The collision check is repeated under a lock on the destination, so two
 	// concurrent transfers to one path cannot both pass it and interleave.
 	unlock := lockNote("transfer:"+t.toNS, t.to)
@@ -218,12 +231,19 @@ func (h *TransferHandler) HandleTransfer(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		accessChanged = len(removed) > 0
+		src := ""
+		if t.mode == "move" && h.access != nil {
+			src = diskSpelling(ctx, h.store, t.fromNS, t.from)
+		}
 		terr := h.execute(ctx, t)
 		chatMembersAfter(h.chatMembers, copied, terr == nil)
 		if terr != nil {
 			h.access.putBack(removed)
 			writeStatusJSON(w, terr.status, terr.body)
 			return
+		}
+		if src != "" && h.access.removeSource(ctx, t.fromNS, src, requestUsername(r)) {
+			accessChanged = true
 		}
 	}
 
