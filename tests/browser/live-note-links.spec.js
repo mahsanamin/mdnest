@@ -50,6 +50,21 @@ test('a click shows a bar that opens the note, and the caret still goes there', 
   expect(await note(page, 'GET', 'trip.md')).toBe(TEXT);
 });
 
+test('Ctrl/Cmd+click opens the note at once, with no bar', async ({ page }) => {
+  const { editor, bar } = await open(page);
+  // Counts every bar that was ever on screen, however briefly.
+  await page.evaluate(() => {
+    window.__bars = 0;
+    new MutationObserver(() => { window.__bars += document.querySelectorAll('.wikilink-bar').length; })
+      .observe(document.body, { childList: true, subtree: true });
+  });
+  await editor.getByText('[[Packing list]]').click({ modifiers: ['ControlOrMeta'] });
+  await expect(editor.locator('h1')).toHaveText('Socks and hats');
+  await expect(bar).toHaveCount(0);
+  expect(await page.evaluate(() => window.__bars)).toBe(0);
+  expect(await note(page, 'GET', 'trip.md')).toBe(TEXT);
+});
+
 test('a link to no note looks broken and says so', async ({ page }) => {
   const { editor, bar } = await open(page);
   await expect(editor.locator('.wikilink-live-broken')).toHaveText('[[Nowhere]]');
