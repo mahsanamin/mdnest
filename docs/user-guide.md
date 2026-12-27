@@ -177,6 +177,7 @@ mdnest has two editing modes, switchable from the toolbar when in editor-only vi
 
 - Type `**bold**` and it renders **bold** immediately
 - Type `## Heading` and it renders as a heading
+- Type `[text](https://example.com)` and it becomes a link at the closing bracket
 - Tables are click-to-edit -- single click any cell to start typing, tab between cells
 - Checkboxes are clickable (native SVG icons)
 - Mermaid diagrams render in-place with Source/Preview/Fullscreen/Copy/Zoom buttons; pasting raw mermaid source auto-wraps it in a ```mermaid` fence

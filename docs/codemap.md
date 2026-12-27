@@ -283,6 +283,7 @@ frontend/
       EditorToolbar.jsx      # Markdown formatting buttons (basic mode)
       LiveEditorCrepe.jsx    # Live mode: @milkdown/crepe-based rich editor (v3.10.0+) Front matter never goes into the editor (it would write `---` back as `***` + a setext underline): without shared editing it is shown and edited in the `.live-frontmatter` box above the body; with it, it stays hidden in fmRef.
       live-editor-plugins.jsx# Shared Milkdown plugins (comments, table-cell checkboxes, clearEmptyBlock, [TOC] widget after the marker paragraph: decoration only, so positions and comment anchors do not move) + LiveToolbar component
+      live-typing-rules.js   # What we add to Milkdown's typing rules (they run for typed text only, never for a paste or in a code block). linkInputRule: [text](address) becomes a link at the closing bracket; it stays off for images, inline code and [[note]] links.
       MermaidBlock.jsx       # Inline mermaid with Source/Preview toggle + click-to-edit labels
       Preview.jsx            # Rendered markdown (marked + mermaid). With `actionsRef` (Notes First) its expand, collapse and PDF actions go to the ⋯ menu and its own row is not drawn
       ContextMenu.jsx        # Right-click / long-press floating menu. Pass the trigger for keyboard navigation from a button.
@@ -386,6 +387,7 @@ tests/browser/sidebar.spec.js # Sidebar messages: a failed search says so and ca
 tests/browser/context-menu-fit.spec.js # The tree's right-click menu inside a 700px and a 320px high window. ContextMenu.jsx measures offsetHeight, never the rect: the opening animation scales it.
 tests/browser/history-dialog.spec.js # Version history with mocked answers: styled buttons, and the plain message when the workspace has no git backup (404).
 tests/browser/mermaid-hint.spec.js # The bar above a small diagram in the Live editor: the hint stays inside its frame and Copy is in the bar and copies the source, wide and on a phone.
+tests/browser/live-typing.spec.js # Markdown typed in the Live editor, checked in the saved bytes: links, and text that only looks like one.
 tests/helm-pages.sh           # Helm lint and real renders with pages off, on, and inGit false/true; PAGES_DIR remains the exact direct hidden child /data/notes/.mdnest-pages and the restore route keeps its upload limit. Uses installed Helm or a pinned Docker image.
 tests/helm-restricted.sh      # Helm renders: empty extraVolumes/writer contexts/frontend.containerPort change nothing (MDNEST_HELM_BASE_REF also compares with a git ref), the writer falls back to the backend contexts, and the docs/kubernetes.md restricted example renders its volumes, contexts and `listen 8080`. Uses installed Helm or a pinned Docker image.
 tests/e2e-pages.sh            # Boots the chart's exact NOTES_DIR and PAGES_DIR to prove startup. Static mode stores new pages with git; script mode keeps the external store. Runs the page security/UI specs and CLI smoke with namespace backups opted in on a disposable namespace.

@@ -68,6 +68,9 @@ All notable changes to mdnest are documented here.
 
 ### Fixed
 
+- **A link typed in the Live editor stayed plain text.** `[text](address)` now
+  becomes a link when you type the closing bracket. Before, it was saved with
+  backslashes and was not a link anywhere.
 - **The Copy button of a Mermaid diagram was not in its bar.** In the Live
   editor it sat near the top right of the page, out of sight. It is now next to
   the other buttons above the diagram.
