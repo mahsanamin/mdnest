@@ -177,6 +177,8 @@ mdnest has two editing modes, switchable from the toolbar when in editor-only vi
 
 - Type `**bold**` and it renders **bold** immediately
 - Type `## Heading` and it renders as a heading
+- Type `[text](https://example.com)` and it becomes a link at the closing bracket
+- Empty lines between paragraphs are saved as one empty line, because Markdown does not keep more. A `<br />` already in the file stays as it is
 - Tables are click-to-edit -- single click any cell to start typing, tab between cells
 - Checkboxes are clickable (native SVG icons)
 - Mermaid diagrams render in-place with Source/Preview/Fullscreen/Copy/Zoom buttons; pasting raw mermaid source auto-wraps it in a ```mermaid` fence
@@ -302,7 +304,7 @@ In the preview, a resolved wikilink is a highlighted internal link — clicking 
 
 Ordinary relative markdown links to `.md` files — `[the roadmap](../projects/Roadmap.md)` — also navigate inside the app now, instead of opening a dead link in a new tab.
 
-**In the Live editor**, `[[...]]` spans are highlighted; **Ctrl/Cmd+Click** opens the target (a plain click just places the cursor so you can edit). The stored file is never rewritten — the markdown on disk stays exactly `[[...]]`. Wikilinks inside inline code (`` `[[x]]` ``) or fenced code blocks are left as literal text, not links.
+**In the Live editor**, `[[...]]` spans are highlighted. A click or a tap places the cursor so you can edit, and shows a small bar under the link with an **Open** button. **Ctrl/Cmd+Click** opens the note at once, and **Ctrl/Cmd+Enter** with the cursor in the link shows the bar from the keyboard (Escape closes it). A link to a note that does not exist is muted and dashed, and its bar says there is no such note. The stored file is never rewritten — the markdown on disk stays exactly `[[...]]`. Wikilinks inside inline code (`` `[[x]]` ``) or fenced code blocks are left as literal text, not links.
 
 ---
 

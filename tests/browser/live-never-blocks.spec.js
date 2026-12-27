@@ -114,7 +114,7 @@ async function watchTrouble(page) {
     const look = () => {
       for (const el of document.querySelectorAll('.ws-status')) {
         const t = (el.textContent || '').trim();
-        if (/Reconnecting|Offline|Not live/i.test(t)) window.__mdnestTrouble.push(`status: ${t}`);
+        if (/Reconnecting|Offline|Not connected/i.test(t)) window.__mdnestTrouble.push(`status: ${t}`);
       }
       for (const el of document.querySelectorAll('[data-testid=notice-bar]')) {
         window.__mdnestTrouble.push(`notice: ${(el.textContent || '').trim().slice(0, 80)}`);
@@ -212,7 +212,7 @@ for (const [how, handler] of Object.entries(BROKEN)) {
       expect(ms, 'took longer than 1 s to become editable').toBeLessThanOrEqual(OPEN_BUDGET_MS);
       await typeAfter(page, 'hello there', ' typed now');
       await expect.poll(() => readNote(page, file), { timeout: 15_000 }).toContain('hello there typed now');
-      // "Not live" is right here; a notice or a read-only bar is not.
+      // "Not connected" is right here; a notice or a read-only bar is not.
       expect((await seenTrouble(page)).filter((t) => !t.startsWith('status:')), 'no notice and no read-only bar').toEqual([]);
     } finally {
       await api(page, 'DELETE', file);
@@ -231,7 +231,7 @@ test('(b)+(c)+(d) switching notes: one websocket, no flicker, editable fast', as
   try {
     // First open loads the editor; it is not what (d) measures.
     expect(await openAndTime(page, files[0], 'note number 0')).toBeGreaterThanOrEqual(0);
-    await expect(page.locator('.ws-status')).toContainText('Live', { timeout: 10_000 });
+    await expect(page.locator('.ws-status')).toHaveText('Connected', { timeout: 10_000 });
     await page.waitForTimeout(1500);
     const before = sockets.length;
     await watchTrouble(page);
@@ -327,6 +327,36 @@ test('(e) one person types while the other opens on a slow connection: nothing l
   }
 });
 
+test('joining the shared note keeps the empty line someone is about to write on', async ({ browser }) => {
+  test.setTimeout(90_000);
+  if (!USER2) test.skip(true, 'needs MDNEST_USER2 (tests/e2e-collab-multi.sh)');
+  const a = await browser.newContext();
+  const b = await browser.newContext();
+  const pageA = await a.newPage();
+  const pageB = await b.newPage();
+  await login(pageA, USER, PASS);
+  const bSocket = await heldSocket(pageB);
+  await login(pageB, USER2, PASS2);
+  const file = `lnb-line-${Date.now()}.md`;
+  await makeNote(pageA, file, 'alice line\n\nbob line\n\nlast line\n');
+  try {
+    expect(await openAndTime(pageA, file, 'alice line')).toBeGreaterThanOrEqual(0);
+    await expect(pageA.locator('.editor-wrapper[data-shared=bound]')).toHaveCount(1, { timeout: 15_000 });
+    expect(await openAndTime(pageB, file, 'bob line', 15_000)).toBeGreaterThanOrEqual(0);
+    await typeAfter(pageB, 'bob line', '');
+    await pageB.keyboard.press('Enter');
+    bSocket.release();
+    await expect(pageB.locator('.editor-wrapper[data-shared=bound]')).toHaveCount(1, { timeout: 15_000 });
+    await pageB.keyboard.type('new line');
+    const text = async () => (await readNote(pageA, file)).replace(/\n*<!-- mdnest:[0-9a-f-]+ -->\n*/g, '\n').trimEnd();
+    await expect.poll(text, { timeout: 20_000 }).toBe('alice line\n\nbob line\n\nnew line\n\nlast line');
+  } finally {
+    bSocket.release();
+    await api(pageA, 'DELETE', file);
+    await a.close(); await b.close();
+  }
+});
+
 test('(f) the connection drops mid-edit: typing keeps saving, and it rejoins', async ({ browser }) => {
   test.setTimeout(150_000);
   if (!USER2) test.skip(true, 'needs MDNEST_USER2 (tests/e2e-collab-multi.sh)');
@@ -368,7 +398,7 @@ test('(f) the connection drops mid-edit: typing keeps saving, and it rejoins', a
       await pageA.keyboard.type(` thru${i}`, { delay: 15 });
       last = i;
       await pageA.waitForTimeout(300);
-      if (!liveAt && /^Live/.test((await pageA.locator('.ws-status').textContent()) || '')) liveAt = Date.now();
+      if (!liveAt && /^Connected/.test((await pageA.locator('.ws-status').textContent()) || '')) liveAt = Date.now();
       if (liveAt && Date.now() - liveAt > 2500) break;
     }
     expect(liveAt, 'never reconnected').toBeGreaterThan(0);
@@ -468,7 +498,7 @@ test('an older backend that refuses the token-only socket: the per-note socket s
     // Editable (the time budget is (a)'s; this one is the first open of the
     // page, editor chunks included, and only has to work).
     expect(await openAndTime(pageA, file, 'first line')).toBeGreaterThanOrEqual(0);
-    await expect(pageA.locator('.ws-status')).toContainText('Live', { timeout: 15_000 });
+    await expect(pageA.locator('.ws-status')).toHaveText('Connected', { timeout: 15_000 });
     expect(await openAndTime(pageB, file, 'first line')).toBeGreaterThanOrEqual(0);
     await expect(pageA.locator('.presence-bar')).toBeVisible({ timeout: 20_000 });
     await typeAfter(pageA, 'first line', ' oldsrv');
@@ -543,7 +573,7 @@ for (const variant of ['pauses', 'nonstop']) {
     const file = `lnb-h-${variant}-${Date.now()}.md`;
     await makeNote(pageB, file, '# All apart\n\nline for alice\n\nline for bob\n');
     const bound = (p) => p.locator('.editor-wrapper[data-shared=bound]');
-    const live = async (p) => /^Live/.test((await p.locator('.ws-status').textContent()) || '');
+    const live = async (p) => /^Connected/.test((await p.locator('.ws-status').textContent()) || '');
     try {
       expect(await openAndTime(pageB, file, 'line for bob')).toBeGreaterThanOrEqual(0);
       await expect(bound(pageB)).toHaveCount(1, { timeout: 15_000 });
@@ -585,7 +615,7 @@ for (const variant of ['pauses', 'nonstop']) {
       await say(pageB, 'roomB');
       sockA.cut();
       sockB.cut();
-      await expect(pageA.locator('.ws-status')).toContainText('Not live', { timeout: 10_000 });
+      await expect(pageA.locator('.ws-status')).toContainText('Not connected', { timeout: 10_000 });
       // Apart: both type, and both save the normal way.
       await say(pageA, 'apartA1');
       await say(pageB, 'apartB1');

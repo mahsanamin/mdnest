@@ -165,3 +165,35 @@ test('features that are off leave no entry, no gap and no empty group', async ({
     expect(groups.map((g) => g.lines)).toEqual(groups.map((_, i) => (i ? 1 : 0)));
   }
 });
+
+// "Live" is the editor's button, so the connection has words of its own. The
+// server's side of the socket is played here: this stack has no accounts.
+for (const answers of [true, false]) {
+  test(`the connection sign says ${answers ? 'Connected' : 'Not connected'} and keeps the bar one row`, async ({ page }) => {
+    const path = await makeNote(page);
+    await page.route('**/api/config', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), liveCollab: true } });
+    });
+    await page.routeWebSocket(/\/api\/ws/, (ws) => {
+      if (!answers) { ws.close(); return; }
+      ws.onMessage((text) => {
+        const m = JSON.parse(text);
+        if (m.type === 'join') ws.send(JSON.stringify({ type: 'joined', ns: m.ns, path: m.path, seq: m.seq }));
+      });
+    });
+    const words = answers ? 'Connected' : 'Not connected';
+    for (const width of [1280, 390]) {
+      await open(page, path, width);
+      const sign = page.locator('.toolbar .ws-status');
+      await expect(sign).toHaveAttribute('aria-label', words, { timeout: 15_000 });
+      await expect(sign).toHaveAttribute('title', answers ? /see your changes/ : /Changes save normally/);
+      expect(await box(page.locator('.toolbar'))).toEqual({ top: 0, height: HEIGHT });
+      expect(await page.locator('.toolbar').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await expect(page.locator('.toolbar-more-btn')).toBeInViewport({ ratio: 1 });
+      await page.screenshot({ path: test.info().outputPath(`sign-${width}.png`) });
+    }
+    await page.locator('.toolbar-more-btn').click();
+    await expect(page.locator('.toolbar-more-status')).toHaveText(words);
+  });
+}
