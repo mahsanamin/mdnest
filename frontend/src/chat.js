@@ -384,7 +384,7 @@ export function contextTitle(c, now = Date.now()) {
 // kind this page does not know yet, reads as waiting, so an older page and a
 // newer server never show "says: undefined". Your own presence (the
 // same author/via rule as isOwnMessage) is left out. A name with a /context
-// report carries it: "codxu (44%) is waiting". `title` lists everyone
+// report carries it: "codxu (44%) is ready for messages". `title` lists everyone
 // for the tooltip. Returns null when nobody else is here.
 export function workingLine(working, account, postingAs, now = Date.now()) {
   const others = (working || []).filter((w) => !isOwnMessage(w, account, postingAs));
@@ -401,10 +401,10 @@ export function workingLine(working, account, postingAs, now = Date.now()) {
   }
   const names = (list) => (list.length <= 2 ? list.join(' and ') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`);
   const parts = [...active];
-  if (waiting.length) parts.push(`${names(waiting)} ${waiting.length === 1 ? 'is' : 'are'} waiting`);
+  if (waiting.length) parts.push(`${names(waiting)} ${waiting.length === 1 ? 'is' : 'are'} ready for messages`);
   return {
     text: parts.join('  ·  '),
-    title: [...active, ...waiting.map((n) => `${n} is waiting`)].join('\n'),
+    title: [...active, ...waiting.map((n) => `${n} is ready for messages`)].join('\n'),
     count: others.length,
     active: active.length > 0,
   };

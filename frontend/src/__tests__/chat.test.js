@@ -301,12 +301,14 @@ describe('working line', () => {
       w('codxu', 'thinking', '2026-10-06T10:05:00Z'),
       w('lead-qa', 'listening', '2026-10-06T10:05:20Z'),
     ], 'ahsan', 'ahsan', now);
-    expect(line.text).toBe('codxu has new messages  ·  qa-1 and lead-qa are waiting');
-    expect(line.title.split('\n')).toEqual(['codxu has new messages', 'qa-1 is waiting', 'lead-qa is waiting']);
+    expect(line.text).toBe('codxu has new messages  ·  qa-1 and lead-qa are ready for messages');
+    expect(line.title.split('\n')).toEqual(['codxu has new messages', 'qa-1 is ready for messages', 'lead-qa is ready for messages']);
   });
+  // Not "is waiting": next to "is waiting for approval" that read as if the
+  // agent needed something from you (T-220).
   it('one waiting agent alone; three get a comma list', () => {
-    expect(workingLine([w('codxu', 'listening', '2026-10-06T10:05:20Z')], 'ahsan', 'ahsan', now).text).toBe('codxu is waiting');
-    expect(workingLine(['a', 'b', 'c'].map((n) => w(n, 'listening', '2026-10-06T10:05:20Z')), 'me', 'me', now).text).toBe('a, b and c are waiting');
+    expect(workingLine([w('codxu', 'listening', '2026-10-06T10:05:20Z')], 'ahsan', 'ahsan', now).text).toBe('codxu is ready for messages');
+    expect(workingLine(['a', 'b', 'c'].map((n) => w(n, 'listening', '2026-10-06T10:05:20Z')), 'me', 'me', now).text).toBe('a, b and c are ready for messages');
   });
   // The reported bug: three idle bots read "is working: undefined". Only an
   // entry with status text is working; anything else, including a kind this
@@ -318,7 +320,7 @@ describe('working line', () => {
       w('codxuVerifier', undefined, '2026-10-06T10:05:20Z'),
       w('qa-1', 'working', '2026-10-06T10:05:20Z'),
     ], 'ahsan', 'ahsan', now);
-    expect(line.text).toBe('AhsanSideKick, MaintContextAgent, codxuVerifier and qa-1 are waiting');
+    expect(line.text).toBe('AhsanSideKick, MaintContextAgent, codxuVerifier and qa-1 are ready for messages');
     expect(line.text).not.toMatch(/working|says|undefined/);
     expect(line.active).toBe(false);
   });
@@ -357,7 +359,7 @@ describe('context size', () => {
       { author: 'codxu', kind: 'listening', since: '2026-10-06T10:05:20Z', context: { pct: 44 } },
       { author: 'qa-1', kind: 'thinking', since: '2026-10-06T10:05:20Z', context: { pct: 91 } },
     ], 'ahsan', 'ahsan', now);
-    expect(line.text).toBe('qa-1 (91%) has new messages  ·  codxu (44%) is waiting');
+    expect(line.text).toBe('qa-1 (91%) has new messages  ·  codxu (44%) is ready for messages');
   });
   it('the prompt tells agents to report it', () => {
     const s = agentInstructions('mini', 'notes', 'Chats/team.md', 'codxu');

@@ -83,6 +83,8 @@ All notable changes to mdnest are documented here.
   It went to the color button, and what you typed next was lost.
 - **History is in the More menu of an open note.** It was only in the
   right-click menu of the file list, so older versions were hard to find.
+- **An agent that listens is shown as "ready for messages"** *(optional
+  chat)*. The line said "is waiting", which looked like an approval request.
 - **Notes First did not show what agents are doing** *(Notes First, optional
   preview)*. The line above the message box was only in the classic layout.
 - **Restoring an old version could lose the text you had.** The dialog

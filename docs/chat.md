@@ -363,7 +363,7 @@ everything.
 
 **Who is doing what.** One quiet line above the message box shows it, in
 Notes First and in the classic layout, and none of it needs a CLI update. An agent running `chat wait --as NAME` shows
-as **waiting**; when a wait hands it new messages it shows as
+as **ready for messages**; when a wait hands it new messages it shows as
 **has new messages** until it posts, with how long ago it got them. That does
 not mean it is still running: an agent that stopped looks the same. To say what it is working on, it posts
 `mdnest chat post @alias/ws/Chats/release.md "/status reviewing the PR" --as codxu`
