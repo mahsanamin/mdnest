@@ -238,7 +238,7 @@ func (h *TransferHandler) HandleTransfer(w http.ResponseWriter, r *http.Request)
 		terr := h.execute(ctx, t)
 		chatMembersAfter(h.chatMembers, copied, terr == nil)
 		if terr != nil {
-			h.access.putBack(removed)
+			h.access.putBack(ctx, t.toNS, t.to, removed)
 			writeStatusJSON(w, terr.status, terr.body)
 			return
 		}

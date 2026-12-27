@@ -231,3 +231,24 @@ func TestPostgresAccessRows(t *testing.T) {
 	}
 	w.want("rows", strings.Join(got, " "), "false/ false/Team false/Team/Garden false/Team/Garden/Herbs.md true/Team/Garden")
 }
+
+func TestPostgresAccessSpellings(t *testing.T) {
+	w := newAccessWorld(t)
+	felix := w.person("felix")
+	gardeners := w.group("gardeners")
+	for _, p := range []string{"/Garden", "garden/Beds", "/Garden 2", "/", "/GARDENS"} {
+		w.give(felix, w.ns, p, "read")
+	}
+	w.giveGroup(gardeners, w.ns, "/GARDEN/x.md", "read")
+	got, err := w.access.Spellings(w.ns, "Garden")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, p := range got {
+		seen[p] = true
+	}
+	if len(got) != 3 || !seen["/Garden"] || !seen["/garden"] || !seen["/GARDEN"] {
+		t.Errorf("spellings: %q", got)
+	}
+}

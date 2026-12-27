@@ -25,6 +25,7 @@ type fakeAccess struct {
 	leftOver  []store.AccessRow
 	removeErr error
 	rows      map[string][]store.AccessRow // by namespace, for Rows
+	spellings []string                     // more letter cases, for Spellings
 }
 
 func (f *fakeAccess) log(s string) { f.calls = append(f.calls, s) }
@@ -40,6 +41,10 @@ func (f *fakeAccess) Remove(ns, p string) ([]store.AccessRow, error) {
 }
 
 func (f *fakeAccess) Rows(ns, _ string) ([]store.AccessRow, error) { return f.rows[ns], nil }
+
+func (f *fakeAccess) Spellings(_, p string) ([]string, error) {
+	return append([]string{p}, f.spellings...), nil
+}
 
 func (f *fakeAccess) PutBack(rows []store.AccessRow) error {
 	if len(rows) > 0 {
@@ -328,4 +333,38 @@ func TestSourceThatIsStillThereKeepsItsAccess(t *testing.T) {
 		t.Fatal("the late file must survive the move")
 	}
 	wantCalls(t, f, "remove beta:Garden")
+}
+
+// oneWay is a storage where an item can be moved but not moved back, and a
+// removed item stays.
+type oneWay struct {
+	storage.Storage
+	renames int
+}
+
+func (o *oneWay) Rename(ctx context.Context, ns, from, to string) error {
+	if o.renames++; o.renames > 1 {
+		return errors.New("disk says no")
+	}
+	return o.Storage.Rename(ctx, ns, from, to)
+}
+
+// The files are at the new name and cannot go back. Putting the old rows back
+// would open them to people who never had access to them.
+func TestLeftOverAccessStaysRemovedWhenTheFilesStay(t *testing.T) {
+	root, stg := accessFixture(t)
+	f, told := &fakeAccess{leftOver: oneLeftOver, commitErr: errors.New("database is gone")}, 0
+	moveWith(&oneWay{Storage: stg}, f, &told, "ns=alpha&from=Garden&to=Plot")
+	if !exists(root, "alpha/Plot/Herbs.md") {
+		t.Fatal("this test needs the files to stay at the new name")
+	}
+	wantCalls(t, f, "remove alpha:Plot", "follow alpha:Garden -> Plot", "commit")
+}
+
+func TestLeftOverAccessInAnotherLetterCase(t *testing.T) {
+	root, stg := accessFixture(t)
+	f, told := &fakeAccess{spellings: []string{"/PLOT", "/team"}}, 0
+	os.Mkdir(filepath.Join(root, "alpha/team"), 0o755) // exists (or is Team itself): its rows are its own
+	moveWith(stg, f, &told, "ns=alpha&from=Garden&to=Plot")
+	wantCalls(t, f, "remove alpha:Plot", "remove alpha:/PLOT", "follow alpha:Garden -> Plot", "commit")
 }

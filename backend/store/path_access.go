@@ -23,6 +23,9 @@ type PathAccessStore interface {
 	// Remove deletes every row on path and on anything below it, and returns
 	// them, for PutBack and for the log.
 	Remove(ns, path string) ([]AccessRow, error)
+	// Spellings returns path as the rows on it, or below it, spell it: once
+	// for every letter case in use.
+	Spellings(ns, path string) ([]string, error)
 	// PutBack stores removed rows again, as they were.
 	PutBack(rows []AccessRow) error
 }
@@ -219,6 +222,27 @@ func (s *PostgresPathAccessStore) Remove(ns, path string) ([]AccessRow, error) {
 		}
 	}
 	return out, tx.Commit()
+}
+
+func (s *PostgresPathAccessStore) Spellings(ns, path string) ([]string, error) {
+	path = "/" + strings.Trim(path, "/")
+	const q = `SELECT left(%[1]s, length($2)) FROM %[2]s
+		WHERE namespace = $1 AND lower(left(%[1]s, length($2))) = lower($2)
+		  AND substr(%[1]s, length($2) + 1, 1) IN ('', '/')`
+	rows, err := s.db.Query(fmt.Sprintf(q, normPath, accessTables[0].name)+" UNION "+fmt.Sprintf(q, normPath, accessTables[1].name)+" ORDER BY 1", ns, path)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
 }
 
 func (s *PostgresPathAccessStore) PutBack(rows []AccessRow) error {

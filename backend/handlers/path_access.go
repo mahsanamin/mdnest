@@ -54,12 +54,36 @@ func (a *PathAccess) clearDestination(ctx context.Context, ns, to, by string) ([
 	} else if !errors.Is(err, storage.ErrNotExist) {
 		return nil, err
 	}
-	rows, err := a.rows.Remove(ns, diskDestination(ctx, a.stg, ns, to))
+	rows, err := a.removeAt(ctx, ns, diskDestination(ctx, a.stg, ns, to))
 	if err != nil {
 		return nil, err
 	}
 	logRemoved(rows, "left over from an earlier item with this name; something else was moved or copied here", by)
 	return rows, nil
+}
+
+// removeAt removes the rows on p, where nothing is, and below it, in every
+// letter case that has nothing there either. A disk that ignores case opens
+// Garden through a row on /garden, so that row is left over as well. On a
+// case-sensitive disk an existing /garden is another folder and keeps its rows.
+func (a *PathAccess) removeAt(ctx context.Context, ns, p string) ([]store.AccessRow, error) {
+	spellings, err := a.rows.Spellings(ns, p)
+	if err != nil {
+		return nil, err
+	}
+	var out []store.AccessRow
+	for _, s := range spellings {
+		if _, err := a.stg.Stat(ctx, ns, strings.Trim(s, "/")); !errors.Is(err, storage.ErrNotExist) {
+			continue
+		}
+		rows, err := a.rows.Remove(ns, s)
+		if err != nil {
+			a.putBack(ctx, ns, p, out)
+			return nil, err
+		}
+		out = append(out, rows...)
+	}
+	return out, nil
 }
 
 // AccessNote counts the people and groups a move or a new item touches.
@@ -189,7 +213,7 @@ func (a *PathAccess) removeSource(ctx context.Context, ns, src, by string) bool 
 	if _, err := a.stg.Stat(ctx, ns, src); !errors.Is(err, storage.ErrNotExist) {
 		return false
 	}
-	rows, err := a.rows.Remove(ns, src)
+	rows, err := a.removeAt(ctx, ns, src)
 	if err != nil {
 		// The move is done and nobody has access they should not have. What
 		// stays is access on a path with nothing at it.
@@ -200,9 +224,16 @@ func (a *PathAccess) removeSource(ctx context.Context, ns, src, by string) bool 
 	return len(rows) > 0
 }
 
-// putBack undoes clearDestination after a move that failed.
-func (a *PathAccess) putBack(rows []store.AccessRow) {
+// putBack undoes clearDestination after a move to ns:to that failed. If files
+// stayed at the destination, because undoing the move failed too, the rows stay
+// removed: they would open those files.
+func (a *PathAccess) putBack(ctx context.Context, ns, to string, rows []store.AccessRow) {
 	if a == nil || len(rows) == 0 {
+		return
+	}
+	if _, err := a.stg.Stat(context.WithoutCancel(ctx), ns, to); !errors.Is(err, storage.ErrNotExist) {
+		log.Printf("access: the move to %s:/%s failed and left files there, so the %d access rows removed for it stay removed", ns, to, len(rows))
+		a.announce(true)
 		return
 	}
 	if err := a.rows.PutBack(rows); err != nil {
@@ -252,7 +283,7 @@ func renameWithAccess(ctx context.Context, stg storage.Storage, a *PathAccess, n
 	}
 	defer func() {
 		if err != nil {
-			a.putBack(removed)
+			a.putBack(ctx, ns, to, removed)
 		}
 	}()
 	tx, err := a.rows.Follow(ns, src, dst)
