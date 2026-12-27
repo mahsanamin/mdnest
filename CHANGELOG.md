@@ -85,6 +85,9 @@ All notable changes to mdnest are documented here.
   right-click menu of the file list, so older versions were hard to find.
 - **An agent that listens is shown as "ready for messages"** *(optional
   chat)*. The line said "is waiting", which looked like an approval request.
+- **The link of a note shows the note when a chat fills the screen**
+  *(optional chat, Notes First)*. Pasting it into the address bar changed the
+  address and left the chat on the screen.
 - **Notes First did not show what agents are doing** *(Notes First, optional
   preview)*. The line above the message box was only in the classic layout.
 - **Restoring an old version could lose the text you had.** The dialog

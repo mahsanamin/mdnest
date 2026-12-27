@@ -64,8 +64,11 @@ layout (Notes First off) does not use any of this.
    does the same) never covers the main area. It shows the chat list on the
    left and leaves the note, the task board or Pages where they are.
 3. A chat picked from the list opens where the choice says. Discussing a
-   passage is the one exception: the chat sits beside the passage for that
-   once, and the choice is not changed.
+   passage is one exception: the chat sits beside the passage for that
+   once, and the choice is not changed. Opening the address of a note (a
+   pasted link, Back) while a chat is full size is the other: the note shows
+   beside the chat for that once, or instead of it where one pane fits, with
+   "Back to chat" in the bar.
 4. Each workspace comes back the way you left it. If a chat was open there
    when you left, its last chat opens again in the same place when you come
    back, whatever you looked at in between; if no chat was open, none opens.

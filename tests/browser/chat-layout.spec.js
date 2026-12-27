@@ -89,6 +89,41 @@ async function openNote(page, where, path) {
   await expect(page.locator('.toolbar-path')).toContainText(path, { timeout: 20_000 });
 }
 
+// T-213: the address changed and the chat stayed on the screen.
+for (const width of [1440, 390]) {
+  test(`The address of a note shows the note when a chat fills the screen (${width})`, async ({ page }) => {
+    const { headers } = await signIn(page, width);
+    const s = await seed(page, headers);
+    const u = ui(page);
+    const paste = (hash) => page.evaluate((h) => { location.hash = h; }, hash);
+    const inView = async (path) => {
+      await expect(u.main).toBeVisible({ timeout: 20_000 });
+      await expect(u.path).toContainText(path, { timeout: 20_000 });
+      if (width > 1000) await expect(u.room).toHaveClass(/nf-split/);
+      else await expect(page.getByTestId('nf-back')).toBeVisible();
+    };
+    try {
+      await page.goto(`/?notesFirst=1&load=${++loads}#!chats/${ns}/${s.a.path}`);
+      await expect(u.heading).toHaveText(s.a.title, { timeout: 20_000 });
+      await expect(u.main).toBeHidden();
+      await paste(`#${ns}/${file}`);
+      await inView(file);
+      // For this once: the layout choice is still full size.
+      expect(await page.evaluate(() => localStorage.getItem('mdnest_chat_layout'))).not.toBe('beside');
+
+      // The address of a chat still opens the chat.
+      await paste(`#${ns}/${s.a2.path}`);
+      await expect(u.heading).toHaveText(s.a2.title, { timeout: 20_000 });
+      // A note of another workspace.
+      await paste(`#${other}/${s.note.path}`);
+      await expect(u.main).toBeVisible({ timeout: 20_000 });
+      await expect(u.path).toContainText(s.note.path, { timeout: 20_000 });
+    } finally {
+      await s.cleanup();
+    }
+  });
+}
+
 test('Every row of the layout table holds at a wide window', async ({ page }) => {
   const { headers } = await signIn(page);
   const s = await seed(page, headers);

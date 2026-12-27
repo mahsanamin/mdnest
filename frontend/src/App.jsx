@@ -690,6 +690,9 @@ function App() {
   // in the same place. roomWasShown holds the last render's roomShown: the
   // render that switches already has no room, as the room is per workspace.
   const roomWasShown = useRef(false);
+  // "ns/path" of a note opened from the address bar (a pasted link, Back). It
+  // is shown even when a chat fills the screen (T-213).
+  const noteFromAddress = useRef(null);
   const lastScope = useRef(null);
   const reopenChat = useRef(null);
   useEffect(() => {
@@ -710,7 +713,7 @@ function App() {
     if (switched) saveChatOpen(preferenceKey, before.selectedNs, roomWasShown.current);
     const reopen = switched && (readChatOpen(preferenceKey, selectedNs) ?? roomWasShown.current);
     const path = reopen ? readLastChat(preferenceKey, selectedNs) : null;
-    if (path) reopenChat.current?.(selectedNs, path, preferenceKey);
+    if (path) reopenChat.current?.(selectedNs, path, preferenceKey, noteFromAddress.current?.startsWith(selectedNs + '/'));
   }, [notesFirst, preferenceKey, selectedNs, authenticated]);
   useEffect(() => {
     setQuote(null);
@@ -2017,6 +2020,7 @@ function App() {
     }
   }, [selectedNs, currentPath, sidePanel, showTaskBoard, boardMilestone, appConfig, taskBoardEnabled, chatsOpen, openChat]);
 
+  const showAddressNoteRef = useRef(null);
   // Handle browser back/forward
   useEffect(() => {
     const onHashChange = () => {
@@ -2056,6 +2060,8 @@ function App() {
         setSelectedNs(ns);
       }
       if (heading) pendingHeadingRef.current = heading;
+      noteFromAddress.current = path && ns ? `${ns}/${path}` : null;
+      if (path && path === currentPath) showAddressNoteRef.current?.(ns, path);
       if (path === currentPath && heading) {
         scrollToPendingHeading();
         setHash(ns, path); // consumed: drop the heading from the address bar
@@ -2628,10 +2634,12 @@ function App() {
   }, [preferenceKey, room?.ns, room?.path]);
   // Opened only when this account can still read it: a chat that is gone or
   // no longer readable opens nothing and says nothing.
-  reopenChat.current = (ns, path, key) => {
+  // After a link to a note of this workspace, the note stays in view.
+  reopenChat.current = (ns, path, key, keepNote = false) => {
+    if (keepNote && onePane) return;
     getChat(ns, path, Number.MAX_SAFE_INTEGER).then(() => {
       if (selectedNsRef.current !== ns || lastScope.current?.preferenceKey !== key) return;
-      showDiscussion({ ns, path });
+      showDiscussion({ ns, path }, keepNote || undefined);
     }, () => saveLastChat(key, ns, null));
   };
 
@@ -2685,6 +2693,7 @@ function App() {
     // text (seen under load in chat.spec.js).
     if (!want || want !== `${ns}/${path}`) return;
     chatRedirectFor.current = null;
+    if (!isChatDoc(text)) showAddressNoteRef.current?.(ns, path);
     const from = chatRedirectFrom.current;
     chatRedirectFrom.current = null;
     const dock = chatRedirectDock.current;
@@ -3807,6 +3816,15 @@ function App() {
     setSidebarVisible(false);
     setChatList(false);
     setQuote(null);
+  };
+  // Beside the chat on a wide screen, for this once: the layout choice is not
+  // changed. Instead of the chat on a narrow one, with Back to chat in the bar.
+  showAddressNoteRef.current = (ns, path) => {
+    if (noteFromAddress.current !== `${ns}/${path}`) return;
+    noteFromAddress.current = null;
+    if (!roomShown || splitRoom) return;
+    if (onePane) returnToNote();
+    else setBesideNote(true);
   };
   const openLinkedNote = async (ns, path, reportError) => {
     if (ns !== selectedNs) {
