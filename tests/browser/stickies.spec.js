@@ -697,7 +697,7 @@ test.describe('stickies', () => {
     // On the full board too, where Escape closes the question, not the board.
     await page.locator('.stickies-expand').click();
     await page.locator('.stickies-board .sticky-delete').click();
-    await expect(dialog.getByRole('button', { name: 'Delete' })).toBeFocused();
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
     await expect(page.locator('.stickies-board .sticky-card')).toHaveCount(1);
