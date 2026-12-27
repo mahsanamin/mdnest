@@ -1,5 +1,6 @@
 // T-200: a person who may write in one folder gets the create buttons, and
 // what they make goes into that folder. A reader gets none.
+// T-202: Rename is not offered on that folder, because the server refuses it.
 // Multi mode only (tests/e2e-collab-multi.sh passes the seeded admin).
 import { test, expect } from '@playwright/test';
 
@@ -44,6 +45,14 @@ test('a person with one folder makes a note there, a reader is not offered it', 
     await page.keyboard.type('Bread');
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(new RegExp(`${dir}/Bread\\.md`));
+    const row = page.locator('.tree-row', { hasText: dir });
+    await row.click({ button: 'right' });
+    const menu = page.locator('.context-menu');
+    await expect(menu.getByText('Delete folder', { exact: true })).toBeVisible();
+    await expect(menu.getByText('Rename', { exact: true })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.locator('.tree-row', { hasText: 'Bread.md' }).click({ button: 'right' });
+    await expect(menu.getByText('Rename', { exact: true })).toBeVisible();
     await page.context().close();
 
     // A phone starts on the empty screen, which has the button too.

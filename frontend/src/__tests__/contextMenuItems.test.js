@@ -6,6 +6,15 @@ const file = { type: 'file', path: 'Notes/plan.md' };
 const folder = { type: 'folder', path: 'Notes' };
 
 describe('right-click menu groups', () => {
+  // T-202: a new name is a new path in the folder above, so the server refuses
+  // it to somebody who may write only inside the folder.
+  it('leaves Rename out where only the folder itself may be written', () => {
+    const actions = (canRename) => contextMenuGroups({ target: folder, hasWrite: true, canRename }).flat().map((i) => i.action);
+    expect(actions(false)).not.toContain('rename');
+    expect(actions(false)).toEqual(expect.arrayContaining(['new-note', 'move', 'delete-folder']));
+    expect(actions(true)).toContain('rename');
+  });
+
   it('a writable note: organize, share, info, then Delete alone and last', () => {
     expect(labels(contextMenuGroups({ target: file, hasWrite: true, multi: true, chat: true }))).toEqual([
       ['Rename', 'Move to…', 'Copy', 'Copy to…'],

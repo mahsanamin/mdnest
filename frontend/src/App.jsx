@@ -3220,6 +3220,7 @@ function App() {
     try {
       await moveItem(ns, target.path, newPath);
     } catch (e) {
+      if (e.message === 'access denied') throw new Error('You cannot rename this. It needs Can edit on the folder above it.');
       if (e.status !== 409) throw e;
       throw new Error(takenMessage(nodeAt(tree, target.path)?.type === 'folder' ? 'folder' : 'note', typed, nodeAt(tree, newPath)));
     }
@@ -3981,7 +3982,7 @@ function App() {
           onRevealInTree={() => { setChatList(false); revealInTree(); }}
           onChangePassword={() => setShowChangePassword(true)}
           onShowFeatures={() => setShowFeatures(true)}
-          onRename={canWriteCurrent && !pagesViewShown ? handleToolbarRename : null}
+          onRename={canWriteCurrent && canWrite(noteFolder) && !pagesViewShown ? handleToolbarRename : null}
           onDelete={canWriteCurrent && !pagesViewShown ? handleToolbarDelete : null}
           viewMode={viewMode}
           onViewModeChange={pageHandleActive || pagesViewShown ? null : (mode) => {

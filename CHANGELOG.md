@@ -74,6 +74,9 @@ All notable changes to mdnest are documented here.
 - **A person who may write in one folder can create there** *(needs team
   setup)*. They had no New note or other create button and had to find the
   right-click menu. The buttons are there now and use that folder.
+- **Rename is not offered where it would be refused** *(needs team setup)*.
+  A person with access to one folder only was offered Rename on that folder
+  and got "access denied". If it is refused, the message now says why.
 - **Notes First did not show what agents are doing** *(Notes First, optional
   preview)*. The line above the message box was only in the classic layout.
 - **Restoring an old version could lose the text you had.** The dialog
