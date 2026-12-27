@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -73,8 +74,12 @@ func (a *PathAccess) removeAt(ctx context.Context, ns, p string) ([]store.Access
 	}
 	var out []store.AccessRow
 	for _, s := range spellings {
-		if _, err := a.stg.Stat(ctx, ns, strings.Trim(s, "/")); !errors.Is(err, storage.ErrNotExist) {
+		if _, err := a.stg.Stat(ctx, ns, strings.Trim(s, "/")); err == nil {
 			continue
+		} else if !errors.Is(err, storage.ErrNotExist) {
+			// Not known to be free: leaving its rows could open what arrives.
+			a.putBack(ctx, ns, p, out)
+			return nil, err
 		}
 		rows, err := a.rows.Remove(ns, s)
 		if err != nil {
@@ -93,6 +98,9 @@ type AccessNote struct {
 	// Who they are, only for someone who manages the workspace's access.
 	Names      []string `json:"names,omitempty"`
 	GroupNames []string `json:"groupNames,omitempty"`
+	// The highest path the access was given on, for the same people: the place
+	// to open under Manage access.
+	Path string `json:"path,omitempty"`
 }
 
 // noteFor sums up the owners of rows, each once, without the person who asks.
@@ -162,6 +170,105 @@ func (n *AccessNote) has(one, many string) string {
 		return one
 	}
 	return many
+}
+
+// onCreate is called just before something new is made at ns:rel, and returns
+// who already has access to it: rows for that very path, or for a folder above
+// it that does not exist either. Nil when there are none, or when rel exists.
+//
+// THE POLICY for such rows is here and nowhere else: they are kept, and the
+// person who creates the item is told. They may be left over from a folder that
+// was deleted or renamed on disk, but just as well be access given before the
+// folder is made, or the access a restored note should get back. To remove them
+// instead, call removeAt on the first missing folder here and return nil.
+func (a *PathAccess) onCreate(r *http.Request, ns, rel string) *AccessNote {
+	return a.existing(r, ns, rel, true)
+}
+
+// existing does the work for onCreate and onArrival. below says whether rows
+// under rel count too.
+func (a *PathAccess) existing(r *http.Request, ns, rel string, below bool) *AccessNote {
+	if a == nil {
+		return nil
+	}
+	ctx := r.Context()
+	parts := strings.Split(strings.Trim(rel, "/"), "/")
+	missing := ""
+	for i := range parts {
+		p := strings.Join(parts[:i+1], "/")
+		if _, err := a.stg.Stat(ctx, ns, p); errors.Is(err, storage.ErrNotExist) {
+			missing = p
+			break
+		} else if err != nil {
+			return nil
+		}
+	}
+	if missing == "" {
+		return nil
+	}
+	first := "/" + diskDestination(ctx, a.stg, ns, missing)
+	item := first + strings.TrimPrefix(strings.Join(parts, "/"), missing)
+	rows, err := a.rows.Rows(ns, item)
+	if err != nil {
+		// The item is made either way; not knowing is worth a line in the log.
+		log.Printf("access: checking who already has access to %s:%s: %v", ns, item, err)
+		return nil
+	}
+	var old []store.AccessRow
+	for _, row := range rows {
+		if store.PathCovers(first, row.Path) && (below || store.PathCovers(row.Path, item)) {
+			old = append(old, row)
+		}
+	}
+	n := noteFor(r, ns, old)
+	if n != nil && managesAccess(r, ns) {
+		n.Path = old[0].Path
+		for _, row := range old {
+			if len(row.Path) < len(n.Path) {
+				n.Path = row.Path
+			}
+		}
+	}
+	return n
+}
+
+// onArrival is onCreate for something moved or copied to ns:to. The rows on to
+// and below it are removed (clearDestination); what can remain is access on a
+// parent folder that the move creates.
+func (a *PathAccess) onArrival(r *http.Request, ns, to string) *AccessNote {
+	parent := path.Dir(strings.Trim(to, "/"))
+	if parent == "." {
+		return nil
+	}
+	return a.existing(r, ns, parent, false)
+}
+
+// addTo puts the note into a JSON answer: the counts for programs, and one
+// plain sentence that the CLI prints and an agent reads.
+func (n *AccessNote) addTo(answer map[string]any) map[string]any {
+	if n == nil {
+		return answer
+	}
+	answer["existingAccess"] = n
+	text := n.who() + " already " + n.has("has", "have") + " access to this path, given before it was created. An admin can change that under Manage access."
+	if earlier, ok := answer["accessNote"].(string); ok {
+		text = earlier + " At the new place, " + text
+	}
+	answer["accessNote"] = text
+	return answer
+}
+
+// addToStruct is addTo for an answer that is a struct.
+func (n *AccessNote) addToStruct(v any) any {
+	if n == nil {
+		return v
+	}
+	data, err := json.Marshal(v)
+	answer := map[string]any{}
+	if err != nil || json.Unmarshal(data, &answer) != nil {
+		return v
+	}
+	return n.addTo(answer)
 }
 
 // lostByLeaving counts who loses the access given on from, or below it, when

@@ -105,6 +105,7 @@ func (h *MoveHandler) HandleMove(w http.ResponseWriter, r *http.Request) {
 	if h.askGrants != nil {
 		cleanupPath = askGrantSourcePath(ctx, h.store, ns, fromRel)
 	}
+	already := h.access.onArrival(r, ns, toRel)
 	accessChanged, err := renameWithAccess(ctx, h.store, h.access, ns, fromRel, toRel, requestUsername(r))
 	chatMembersAfter(h.chatMembers, copied, err == nil)
 	if err != nil {
@@ -123,5 +124,5 @@ func (h *MoveHandler) HandleMove(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{"status": "moved"})
+	json.NewEncoder(w).Encode(already.addTo(map[string]any{"status": "moved"}))
 }

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   CLIPBOARD_MAX_BYTES, utf8Bytes, stripNoteMarker, buildClipboardPayload, parseClipboardPayload, parsePastedNote, nameFromContent,
   safeFileName, suggestCopyName, localLinks, joinPath, isInvalidDestination, describeRefusal,
-  filenameFromDisposition, newFolderError, transferSummary, isLargeTransfer, filterFolders, accessLostText,
+  filenameFromDisposition, newFolderError, transferSummary, isLargeTransfer, filterFolders, accessLostText, existingAccessText,
 } from '../transfer.js';
 
 describe('paste here', () => {
@@ -197,5 +197,13 @@ describe('access lost by a move to another workspace', () => {
       .toBe(`${accessNote} Who: felix, nora, gardeners (group).`);
     const names = Array.from({ length: 10 }, (_, i) => `p${i}`);
     expect(accessLostText({ accessLost: { people: 10, groups: 0, names }, accessNote })).toContain('p7 and 2 more.');
+  });
+});
+
+describe('something made where people already have access', () => {
+  it('gives the counts, and the names when the server sent them', () => {
+    expect(existingAccessText({ people: 2, groups: 1, kind: 'folder' })).toBe('2 people and 1 group already have access to this folder.');
+    expect(existingAccessText({ people: 1, groups: 0, kind: 'note' })).toBe('1 person already has access to this note.');
+    expect(existingAccessText({ people: 0, groups: 2, kind: 'chat', groupNames: ['a', 'b'] })).toBe('2 groups already have access to this chat. Who: a (group), b (group).');
   });
 });

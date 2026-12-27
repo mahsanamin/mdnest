@@ -368,3 +368,118 @@ func TestLeftOverAccessInAnotherLetterCase(t *testing.T) {
 	moveWith(stg, f, &told, "ns=alpha&from=Garden&to=Plot")
 	wantCalls(t, f, "remove alpha:Plot", "remove alpha:/PLOT", "follow alpha:Garden -> Plot", "commit")
 }
+
+// create posts to a handler as wes and returns the decoded answer.
+func create(t *testing.T, handle http.HandlerFunc, url, body, role string) map[string]any {
+	t.Helper()
+	req := middleware.WithUser(httptest.NewRequest(http.MethodPost, url, strings.NewReader(body)), &middleware.UserContext{ID: 1, Username: "wes", Role: role})
+	rec := httptest.NewRecorder()
+	handle(rec, req)
+	out := map[string]any{}
+	if rec.Code >= 300 || json.Unmarshal(rec.Body.Bytes(), &out) != nil {
+		t.Fatalf("%s: %d %s", url, rec.Code, rec.Body)
+	}
+	return out
+}
+
+func oldRows() map[string][]store.AccessRow {
+	return map[string][]store.AccessRow{"alpha": {
+		{OwnerID: 1, Owner: "wes", Path: "/Old"}, // the creator
+		{OwnerID: 5, Owner: "ann", Path: "/"},    // has the whole workspace, nothing special here
+		{OwnerID: 2, Owner: "felix", Path: "/Old"},
+		{Group: true, OwnerID: 2, Owner: "gardeners", Path: "/Old"},
+	}}
+}
+
+func TestCreatorIsToldWhoAlreadyHasAccess(t *testing.T) {
+	for name, make := range map[string]func(stg storage.Storage, a *PathAccess) (http.HandlerFunc, string){
+		"folder": func(stg storage.Storage, a *PathAccess) (http.HandlerFunc, string) {
+			h := NewUploadHandler(stg, nil)
+			h.SetPathAccess(a)
+			return h.HandleFolder, "/api/folder?ns=alpha&path=Old"
+		},
+		"note in a folder that is gone": func(stg storage.Storage, a *PathAccess) (http.HandlerFunc, string) {
+			h := NewNoteHandler(stg)
+			h.SetPathAccess(a)
+			return h.Handle, "/api/note?ns=alpha&path=Old/New/n.md"
+		},
+		"chat": func(stg storage.Storage, a *PathAccess) (http.HandlerFunc, string) {
+			h := NewChatHandler(stg, nil, nil, "", true)
+			h.SetPathAccess(a)
+			return h.HandleConvert, "/api/chat/convert?ns=alpha&path=Old/room.md"
+		},
+		"move into a parent folder it creates": func(stg storage.Storage, a *PathAccess) (http.HandlerFunc, string) {
+			h := NewMoveHandler(stg)
+			h.SetPathAccess(a)
+			return h.HandleMove, "/api/move?ns=alpha&from=Garden&to=Old/Garden"
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, stg := accessFixture(t)
+			f := &fakeAccess{rows: oldRows()}
+			handle, url := make(stg, NewPathAccess(f, stg, nil))
+			out := create(t, handle, url, "", "superadmin")
+			note, _ := out["existingAccess"].(map[string]any)
+			if note["people"] != 1.0 || note["groups"] != 1.0 || fmt.Sprint(note["names"], note["groupNames"]) != "[felix] [gardeners]" || note["path"] != "/Old" {
+				t.Errorf("existingAccess: %v", note)
+			}
+			if text, _ := out["accessNote"].(string); !strings.HasPrefix(text, "1 person and 1 group already have access to this path") {
+				t.Errorf("accessNote: %q", text)
+			}
+			for _, c := range f.calls {
+				if c == "remove alpha:Old" {
+					t.Error("access on a path must not be removed because something is made there")
+				}
+			}
+		})
+	}
+}
+
+func TestCreatorIsNotToldWithoutAReason(t *testing.T) {
+	_, stg := accessFixture(t)
+	h := NewNoteHandler(stg)
+	h.SetPathAccess(NewPathAccess(&fakeAccess{rows: map[string][]store.AccessRow{"alpha": {
+		{OwnerID: 2, Owner: "felix", Path: "/Garden"},    // the folder is there: normal sharing
+		{OwnerID: 1, Owner: "wes", Path: "/Garden/n.md"}, // the creator
+	}}}, stg, nil))
+	if out := create(t, h.Handle, "/api/note?ns=alpha&path=Garden/n.md", "", "collaborator"); out["existingAccess"] != nil || out["accessNote"] != nil {
+		t.Errorf("answer: %v", out)
+	}
+	// Single-user mode has no access to speak of.
+	if out := create(t, NewNoteHandler(stg).Handle, "/api/note?ns=alpha&path=Garden/m.md", "", ""); len(out) != 1 {
+		t.Errorf("single mode answer: %v", out)
+	}
+}
+
+func TestOnlyAnAdminIsToldTheNames(t *testing.T) {
+	_, stg := accessFixture(t)
+	h := NewUploadHandler(stg, nil)
+	h.SetPathAccess(NewPathAccess(&fakeAccess{rows: oldRows()}, stg, nil))
+	out := create(t, h.HandleFolder, "/api/folder?ns=alpha&path=Old", "", "collaborator")
+	if note := fmt.Sprint(out["existingAccess"]); note != "map[groups:1 people:1]" {
+		t.Errorf("counts only: %s", note)
+	}
+}
+
+// blindTo cannot say whether one path exists.
+type blindTo struct {
+	storage.Storage
+	path string
+}
+
+func (b blindTo) Stat(ctx context.Context, ns, p string) (storage.FileInfo, error) {
+	if p == b.path {
+		return storage.FileInfo{}, errors.New("disk says no")
+	}
+	return b.Storage.Stat(ctx, ns, p)
+}
+
+func TestMoveStopsWhenLeftOverAccessCannotBeJudged(t *testing.T) {
+	root, stg := accessFixture(t)
+	f, told := &fakeAccess{leftOver: oneLeftOver, spellings: []string{"/PLOT"}}, 0
+	rec := moveWith(blindTo{stg, "PLOT"}, f, &told, "ns=alpha&from=Garden&to=Plot")
+	if rec.Code != http.StatusInternalServerError || !exists(root, "alpha/Garden/Herbs.md") {
+		t.Errorf("the move must not happen: %d", rec.Code)
+	}
+	wantCalls(t, f, "remove alpha:Plot", "put back")
+}

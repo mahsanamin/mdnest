@@ -212,6 +212,7 @@ func (h *TransferHandler) HandleTransfer(w http.ResponseWriter, r *http.Request)
 	if t.mode == "move" && h.askGrants != nil {
 		cleanupPath = askGrantSourcePath(ctx, h.store, t.fromNS, t.from)
 	}
+	already := h.access.onArrival(r, t.toNS, t.to)
 	accessChanged := false
 	if t.fromNS == t.toNS && t.mode == "move" {
 		// Same namespace: a plain rename, exactly what /api/move does.
@@ -263,7 +264,7 @@ func (h *TransferHandler) HandleTransfer(w http.ResponseWriter, r *http.Request)
 			h.onChange(t.toNS)
 		}
 	}
-	writeStatusJSON(w, http.StatusOK, ok)
+	writeStatusJSON(w, http.StatusOK, already.addTo(ok))
 }
 
 // transfer is a validated, authorised request plus what it will carry.

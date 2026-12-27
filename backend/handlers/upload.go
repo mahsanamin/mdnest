@@ -13,13 +13,17 @@ import (
 )
 
 type UploadHandler struct {
-	store storage.Storage
-	perms *middleware.PermissionChecker // nil in single mode
+	access *PathAccess // nil in single-user mode
+	store  storage.Storage
+	perms  *middleware.PermissionChecker // nil in single mode
 	// writerProxy, when set (git-native HA app replicas), forwards attachment
 	// traffic (POST /api/upload, GET /api/files/) to the writer, which owns the
 	// git tree — keeping binary bytes off the durability queue.
 	writerProxy http.Handler
 }
+
+// SetPathAccess lets the handler say who already has access to what it creates.
+func (h *UploadHandler) SetPathAccess(a *PathAccess) { h.access = a }
 
 func NewUploadHandler(store storage.Storage, perms *middleware.PermissionChecker) *UploadHandler {
 	return &UploadHandler{store: store, perms: perms}
@@ -55,13 +59,14 @@ func (h *UploadHandler) HandleFolder(w http.ResponseWriter, r *http.Request) {
 	// Materialise the folder with an empty .gitkeep placeholder so it is durable
 	// (committed + mirrored), visible on every app replica (it appears in the
 	// working set), and hidden from the tree (dotfiles are filtered).
+	already := h.access.onCreate(r, ns, relPath)
 	if err := h.store.WriteFile(ctx, ns, path.Join(relPath, gitKeepFile), []byte{}); err != nil {
 		http.Error(w, `{"error":"failed to create folder"}`, http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(map[string]string{"status": "created"})
+	json.NewEncoder(w).Encode(already.addTo(map[string]any{"status": "created"}))
 }
 
 // HandleUpload handles POST /api/upload?ns=...&path=...
@@ -133,13 +138,14 @@ func (h *UploadHandler) HandleUpload(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	already := h.access.onCreate(r, ns, destRel)
 	if err := h.store.WriteFrom(ctx, ns, destRel, file, header.Size); err != nil {
 		http.Error(w, `{"error":"failed to save file"}`, http.StatusInternalServerError)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{"url": destRel})
+	json.NewEncoder(w).Encode(already.addTo(map[string]any{"url": destRel}))
 }
 
 // HandleServeFile serves files at /api/files/{namespace}/path/to/file

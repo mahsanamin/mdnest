@@ -643,16 +643,21 @@ func main() {
 		moveHandler.SetOnMoved(collabHub.NoteMoved)
 		transferHandler.SetOnMoved(collabHub.NoteMoved)
 	}
+	// Access given on a folder or note follows it when it moves, and whoever
+	// creates something at a path with access on it is told. Nil in single
+	// mode, which turns both off.
+	var pathAccess *handlers.PathAccess
 	if multiMode {
-		// Access given on a folder or note follows it when it moves.
 		var accessChanged func()
 		if collabHub != nil {
 			accessChanged = collabHub.BroadcastAccessChanged
 		}
-		pathAccess := handlers.NewPathAccess(store.NewPostgresPathAccessStore(db), stg, accessChanged)
-		moveHandler.SetPathAccess(pathAccess)
-		transferHandler.SetPathAccess(pathAccess)
+		pathAccess = handlers.NewPathAccess(store.NewPostgresPathAccessStore(db), stg, accessChanged)
 	}
+	moveHandler.SetPathAccess(pathAccess)
+	transferHandler.SetPathAccess(pathAccess)
+	noteHandler.SetPathAccess(pathAccess)
+	uploadHandler.SetPathAccess(pathAccess)
 	if asks, ok := grantStore.(handlers.AskChatGrantStore); ok {
 		moveHandler.SetAskGrantCleanup(asks)
 		transferHandler.SetAskGrantCleanup(asks)
@@ -685,6 +690,7 @@ func main() {
 		taskCanWrite = func(_ *http.Request, _, _ string) bool { return true }
 	}
 	taskHandler := handlers.NewTaskHandler(stg, taskNsFilter, taskCanWrite)
+	taskHandler.SetPathAccess(pathAccess)
 	// Chat's cross-namespace list is guarded the same way as the global task
 	// view: the namespace filter plus a per-chat read check (grants can be
 	// path-scoped, so seeing a namespace is not the same as reading every note).
@@ -695,6 +701,7 @@ func main() {
 		chatCanRead = func(_ *http.Request, _, _ string) bool { return true }
 	}
 	chatHandler := handlers.NewChatHandler(stg, taskNsFilter, chatCanRead, env("MDNEST_USER", "admin"), multiMode)
+	chatHandler.SetPathAccess(pathAccess)
 	chatHandler.SetCoordinationRole(env("MDNEST_ROLE", "single"))
 	if collabHub != nil {
 		chatHandler.SetCollabHub(collabHub)
@@ -1084,6 +1091,7 @@ func main() {
 	var pagesHandler *handlers.PagesHandler
 	if enablePages {
 		pagesHandler = handlers.NewPagesHandler(pagesCfg, stg, perms)
+		pagesHandler.SetPathAccess(pathAccess)
 		routes.pages = pagesHandler
 		transferHandler.SetPages(pagesHandler)
 		configHandler.SetPages(true, pagesHandler.ScriptMode(), int(pagesCfg.MaxBytes>>20), pagesCfg.MaxFiles, pagesCfg.InGit)

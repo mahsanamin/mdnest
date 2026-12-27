@@ -209,6 +209,12 @@ override: `MDNEST_SKIP_E2E=1`.
   denied case checked against the disk. The multi-mode counterpart of the unit
   fakes; not in the pre-push hook (it needs Postgres), run it when touching
   either endpoint or the permission checker.
+- `tests/e2e-access-follows-multi.sh`: **access follows a rename or move
+  (v4.8.21).** Postgres + the backend from the working tree, four people with
+  access in different ways (folder, note, folder below, group) and the CLI.
+  Changes on the disk go through `docker exec`, because a delete made on a Mac
+  can reach the container late. Not in the pre-push hook (it needs Postgres);
+  run it when touching move, transfer, creation or the access tables.
 - `tests/setup-download-limits.sh` — `DOWNLOAD_MAX_*` reach `.env`, defaults
   are written, a non-number is refused at setup, a shell export cannot leak
   in (it did, before the reset at the top of `setup.sh`).
