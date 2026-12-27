@@ -50,13 +50,24 @@ test('a collaborator typing above and below keeps your caret and scroll position
     await route.fulfill({ response: r, json: { ...(await r.json()), liveCollab: true } });
   });
   let socket = null;
-  await page.routeWebSocket(/\/api\/ws/, (ws) => { socket = ws; ws.onMessage(() => {}); });
+  // Answers a join as the server does. Until then the app takes nothing for
+  // the note, or gives up waiting after 2 seconds, which this test raced.
+  let joined = false;
+  await page.routeWebSocket(/\/api\/ws/, (ws) => {
+    socket = ws;
+    ws.onMessage((m) => {
+      const msg = JSON.parse(m);
+      if (msg.type !== 'join') return;
+      ws.send(JSON.stringify({ type: 'joined', seq: msg.seq }));
+      joined = true;
+    });
+  });
   await page.goto(`/#${NS}/${FILE}`);
   await page.reload(); // re-read the config with liveCollab on
   await page.click('.toolbar button[title="Live rich editor"]');
   const p10 = page.locator('.live-editor-crepe-root p', { hasText: 'Paragraph 10 ' });
   await expect(p10).toBeVisible({ timeout: 20_000 });
-  await expect.poll(() => socket !== null, { timeout: 10_000 }).toBe(true);
+  await expect.poll(() => joined, { timeout: 10_000 }).toBe(true);
   // A click places the caret. (Not the End key: in a scroll container Chrome
   // also smooth-scrolls on End, which would look like the jump under test.)
   await p10.click();

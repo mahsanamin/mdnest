@@ -142,6 +142,8 @@ import {
 import { readLayoutChoice, saveLayoutChoice, readLastChat, saveLastChat, readChatOpen, saveChatOpen } from './chatLayout.js';
 import { buildPathIndex } from './wikilink.js';
 import { fileSizeIn, isLargeSize, isLargeText, largeFileQuestion } from './largeFile.js';
+import { readPlace, writePlace, samePlace, stepFor } from './place.js';
+import { openDialogs, topDialogHolds, closeTopDialog } from './components/DialogClose.jsx';
 import { movedText, noteOpenError, workspaceLinkError } from './noteErrors.js';
 import { parseDockedChats, serializeDockedChats, withDockedChat, withoutChat } from './dockedChats.js';
 import { createEchoGate } from './echo-gate.js';
@@ -222,28 +224,32 @@ function parseHash() {
   return parseRoute(window.location.hash);
 }
 
-// The hash the app last wrote or acted on. When the address bar holds
-// anything else, the user (a pasted link, back/forward) or the test harness
-// changed it and its hashchange event has not been handled yet: the browser
+// The place the app last wrote or acted on (place.js). When the address bar
+// holds anything else, the user (a pasted link, back/forward) or the test
+// harness changed it and its event has not been handled yet: the browser
 // updates location.hash at once but dispatches hashchange later. Writing the
 // app's state over it in that gap threw the request away, so a link opened
 // as the app finished loading landed on the bare namespace instead.
 // null: not read yet, nothing to protect.
-let appHash = null;
+let here = null;
 
+// writeRoute replaces the address without adding a Back step: for what the
+// app corrects by itself. A move of the person goes through the "keep the
+// address in step" effect, which decides (docs/dev/frontend.md).
 function writeRoute(url) {
-  window.history.replaceState(null, '', url);
-  appHash = window.location.hash;
+  here = { ...(here || readPlace()), url };
+  writePlace(here);
+  here.url = window.location.hash;
 }
 
-// adoptHash records that the current address has been acted on.
-function adoptHash() {
-  appHash = window.location.hash;
+// adoptPlace records that the current address has been acted on.
+function adoptPlace(place = readPlace()) {
+  here = place;
 }
 
 // hashIsPending: the address changed and the app has not handled it yet.
 function hashIsPending() {
-  return appHash !== null && window.location.hash !== appHash;
+  return here !== null && window.location.hash !== here.url;
 }
 
 function setHash(ns, path, stickiesBoard, taskBoard, milestone = null) {
@@ -483,6 +489,24 @@ function App() {
   const [ctxMenu, setCtxMenu] = useState({ visible: false, x: 0, y: 0, target: null });
   const [showChangePassword, setShowChangePassword] = useState(false);
   const [showAdminPanel, setShowAdminPanel] = useState(false);
+  const [adminTab, setAdminTab] = useState('people');
+  // `move` says: what changes now is the person going somewhere, so it is a
+  // step of the Back button. Call it next to the state changes it belongs to.
+  // Without it a change is the app's own correction and adds no step.
+  const [moves, move] = useReducer((n) => n + 1, 0);
+  const handledMove = useRef(0);
+  // Bumped when the address has to be compared with the screen again.
+  const [resyncs, resync] = useReducer((n) => n + 1, 0);
+  // Notes being loaded to be opened: the address waits for them, so closing
+  // one view and opening a note is one step, not two.
+  const opening = useRef(0);
+  // A step the app itself is making through the history: { n, land, ignore }.
+  const steering = useRef(null);
+  // The chat a Back or Forward into another workspace brings with it (`path`
+  // null: none). The workspace's own last chat is not opened then.
+  const arriving = useRef(null);
+  // Pages stays open when Back or Forward changes the note under it.
+  const keepPages = useRef(false);
   const [comments, setComments] = useState([]);
   const [showComments, setShowComments] = useState(false);
   // Personal sticky board. Not per-note and not per-namespace, so it lives at
@@ -560,10 +584,12 @@ function App() {
   // body meanwhile, and the dialog would then "restore" focus to the body.
   const agentsOpener = useRef(null);
   const openAgents = useCallback(() => {
+    move();
     agentsOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setAgentsOpen(true);
   }, []);
   const closeAgents = useCallback(() => {
+    move();
     setAgentsOpen(false);
     const opener = agentsOpener.current;
     agentsOpener.current = null;
@@ -644,6 +670,9 @@ function App() {
   const adminNamespaces = userInfo?.admin_namespaces || [];
   const isAnyAdmin = isSuperAdmin || adminNamespaces.length > 0;
   const isAdmin = isAnyAdmin;
+  // The Admin Panel, once the server has said who this is (`id`): before that
+  // the page does not know, and must not show it for a moment.
+  const mayAdmin = isMulti && isAdmin && userInfo?.id != null;
   // Comments need real user identity AND the WebSocket hub (so other clients
   // see new/resolved comments without a manual refresh), so gate on liveCollab
   // — which itself is only true when multi mode is on.
@@ -690,11 +719,13 @@ function App() {
   // in the same place. roomWasShown holds the last render's roomShown: the
   // render that switches already has no room, as the room is per workspace.
   const roomWasShown = useRef(false);
-  // "ns/path" of a note opened from the address bar (a pasted link, Back). It
-  // is shown even when a chat fills the screen (T-213).
+  // "ns/path" of a note opened from the address bar (a pasted link). It is
+  // shown even when a chat fills the screen (T-213).
   const noteFromAddress = useRef(null);
+  const showAddressNoteRef = useRef(null);
   const lastScope = useRef(null);
   const reopenChat = useRef(null);
+  const openRoomRef = useRef(null);
   useEffect(() => {
     const scope = { notesFirst, preferenceKey, selectedNs, authenticated };
     const before = lastScope.current;
@@ -711,6 +742,11 @@ function App() {
     // there when you left opens again, whatever you looked at in between. A
     // workspace never left before follows the one you are leaving.
     if (switched) saveChatOpen(preferenceKey, before.selectedNs, roomWasShown.current);
+    // Back or Forward says itself which chat was open there, if any.
+    if (switched && arriving.current?.ns === selectedNs) {
+      if (arriving.current.path) openRoomRef.current?.(selectedNs, arriving.current.path);
+      return;
+    }
     const reopen = switched && (readChatOpen(preferenceKey, selectedNs) ?? roomWasShown.current);
     const path = reopen ? readLastChat(preferenceKey, selectedNs) : null;
     if (path) reopenChat.current?.(selectedNs, path, preferenceKey, noteFromAddress.current?.startsWith(selectedNs + '/'));
@@ -1753,13 +1789,20 @@ function App() {
   }, [selectedNs]);
 
   // On auth, load namespaces (and user info in multi mode), restore from URL
+  // The first screen is complete for this mode (single or multi: the answer
+  // to that arrives after the first try). Until then the address is not
+  // compared with the screen.
+  const [readyFor, setReadyFor] = useState(null);
+  const [loadedAt] = useState(() => readPlace().n);
   useEffect(() => {
     if (!authenticated) return;
 
+    let current = true;
     const init = async () => {
+      let me = null;
       // Fetch user info in multi mode
       if (isMulti) {
-        const me = await fetchMe().catch(() => null);
+        me = await fetchMe().catch(() => null);
         setUserInfo(me);
       } else {
         // Single mode has no /api/me endpoint, but the JWT's `sub` claim is
@@ -1776,8 +1819,20 @@ function App() {
       }
 
       const nsList = await loadNamespaces();
-      const { ns: hashNs, path: hashPath, stickies: hashStickies, board: hashBoard, chats: hashChats, chat: hashChat, heading: hashHeading, milestone: hashMilestone } = parseHash();
-      adoptHash();
+      const { stickies: hashStickies, board: hashBoard, chats: hashChats, chat: hashChat, heading: hashHeading, milestone: hashMilestone, admin: hashAdmin, ...hashNote } = parseHash();
+      adoptPlace();
+      // Reloaded on the Admin Panel: the notes under it are where it was
+      // opened from. Anybody but an admin just gets their notes.
+      const { ns: hashNs, path: hashPath } = hashAdmin ? parseRoute(here.prev?.url) : hashNote;
+      const toAdmin = !!hashAdmin && isMulti && me?.id != null && (!!me.is_super_admin || me.admin_namespaces?.length > 0);
+      if (toAdmin) {
+        setAdminTab(hashAdmin);
+        setShowAdminPanel(true);
+      }
+      if (here.pages) {
+        keepPages.current = !!hashPath;
+        setPagesViewOpen(true);
+      }
       if (hashHeading) pendingHeadingRef.current = hashHeading;
       // Opened (or refreshed) on the chats view, possibly with one chat open.
       if (hashChats) {
@@ -1806,11 +1861,13 @@ function App() {
         targetNs = nsList[0];
       }
       if (badLink) {
-        setNotice({ kind: 'error', text: workspaceLinkError(linkedNs) });
+        // Back pressed before the list was here: a step to skip, not a link.
+        if (!(here.known && here.n < loadedAt)) setNotice({ kind: 'error', text: workspaceLinkError(linkedNs) });
         if (hashChats) { setChatsOpen(false); setOpenChat(null); }
         setSelectedNs(targetNs);
-        setHash(targetNs, null);
+        if (!hashAdmin) setHash(targetNs, null);
         setInitialized(true);
+        if (current) setReadyFor(isMulti);
         return;
       }
 
@@ -1830,15 +1887,17 @@ function App() {
             setCurrentPath(last);
             // Not while the board route is what brought us here — writing the
             // note hash would overwrite the very URL being restored.
-            if (!hashStickies && !hashChats) setHash(targetNs, last);
+            if (!hashStickies && !hashChats && !hashAdmin) setHash(targetNs, last);
           }
         }
       }
       setInitialized(true);
+      if (current) setReadyFor(isMulti);
     };
 
     init();
-  }, [authenticated, loadNamespaces, isMulti]);
+    return () => { current = false; };
+  }, [authenticated, loadNamespaces, isMulti, loadedAt]);
 
   // When namespace changes, load tree and open note from URL if needed
   useEffect(() => {
@@ -1873,13 +1932,6 @@ function App() {
         }
       }
     });
-
-    // Not over a link that arrived while the namespace loaded (hashIsPending):
-    // that write was what turned a link opened right after sign-in into the
-    // bare namespace.
-    if (!currentPath && !hashIsPending()) {
-      setHash(selectedNs, null);
-    }
   }, [authenticated, selectedNs, initialized]);
 
   // Check the open note for outside changes (the CLI, an agent, git-sync)
@@ -2009,6 +2061,7 @@ function App() {
   // half-finished state — e.g. the board switched on but the note not loaded
   // yet, which turned a pasted #!board/ns/note into #!board/ns.
   const hashNavPending = useRef(false);
+  const [settled, setSettled] = useState(false);
   // A heading to scroll to once the note on its way in has rendered: from a
   // copied heading link (#ns/note.md#Heading) or a [[note#Heading]] link.
   // While it is set it replaces the remembered scroll position.
@@ -2017,58 +2070,160 @@ function App() {
   const getSplitView = useCallback(() => splitViewRef.current, []);
   const getOutlineScroller = useCallback(() => outlineScroller(editorWrapperRef.current, previewWrapperRef.current), []);
 
-  // Update URL hash
+  // Ask the browser to go to entry `n`. With `land` the app only takes note of
+  // the entry when it gets there, because the screen is already right.
+  // `ignore`: the address being left, whose own event may still be on its way.
+  const steerTo = useCallback((n, by, { land = true, ignore = null } = {}) => {
+    const step = { n, land, ignore };
+    steering.current = step;
+    window.history.go(by);
+    // Should the browser not go, do not wait for it for ever.
+    setTimeout(() => {
+      if (steering.current !== step) return;
+      steering.current = null;
+      resync();
+    }, 2000);
+  }, []);
+
+  // Keep the address in step with the screen, and decide whether a change is
+  // a step of the Back button (place.js).
   useEffect(() => {
-    if (hashNavPending.current || hashIsPending()) return;
-    if (sidePanel === 'board') {
-      setHash(null, null, true);
+    if (!settled) {
+      // Still loading. Moves made already are kept in the address, or the end
+      // of the loading would undo them.
+      if (selectedNs && moves && !hashNavPending.current && !hashIsPending()) setHash(selectedNs, currentPath, false, showTaskBoard, boardMilestone);
       return;
     }
+    if (steering.current || hashNavPending.current || opening.current || hashIsPending()) return;
+    const moved = moves !== handledMove.current;
+    if (arriving.current && !moved) {
+      if (selectedNs !== arriving.current.ns || (roomShown ? room.path : null) !== arriving.current.path) return;
+    }
+    arriving.current = null;
+    let url;
+    if (showAdminPanel && mayAdmin) url = formatRoute({ admin: adminTab });
+    else if (sidePanel === 'board') url = formatRoute({ stickies: true });
     // Kept while Chats is off too: the screen says so, and the link still
     // names the chat when it is on again.
-    if (chatsOpen) {
-      writeRoute(formatRoute({ chats: true, chat: openChat }));
+    else if (chatsOpen) url = formatRoute({ chats: true, chat: openChat });
+    else if (selectedNs) {
+      const onBoard = showTaskBoard && (taskBoardEnabled || boardUnsaved);
+      url = formatRoute({ ns: selectedNs, path: currentPath, board: onBoard, milestone: onBoard ? boardMilestone : null });
+    } else if (here?.url.startsWith('#!admin')) url = ''; // an admin with no workspace of their own
+    else return;
+    handledMove.current = moves;
+    const overNote = !url.startsWith('#!') || showTaskBoard;
+    const to = {
+      url,
+      room: overNote && roomShown ? room.path : null,
+      pages: overNote && pagesViewShown,
+      // On a phone these fill the screen, so Back closes them.
+      screen: !isMobile ? null : showChangePassword ? 'settings' : showFeatures ? 'features' : agentsOpen ? 'agents' : null,
+    };
+    const from = here || readPlace();
+    const step = stepFor(from, to, moved);
+    if (step === 'back') {
+      steerTo(from.n - 1, -1);
+    } else if (step === 'none') {
+      // The first entry of a visit: number it, or Back to it looks like a link.
+      if (!readPlace().known) writePlace(from);
+    } else {
+      here = step === 'push' ? { ...to, n: from.n + 1, prev: from } : { ...to, n: from.n, prev: from.prev };
+      writePlace(here, { push: step === 'push' });
+      here.url = window.location.hash;
+    }
+  }, [settled, moves, resyncs, steerTo, selectedNs, currentPath, sidePanel, showTaskBoard, boardMilestone, boardUnsaved, taskBoardEnabled, chatsOpen, openChat, roomShown, room, pagesViewShown, isMobile, showChangePassword, showFeatures, agentsOpen, showAdminPanel, adminTab, mayAdmin]);
+
+  // Follow the address: Back and Forward, a pasted link, a link clicked in a
+  // note. popstate comes for all of them and hashchange for most; whichever is
+  // second finds the place already handled.
+  const followSeq = useRef(0);
+  const followAddress = async () => {
+    const at = readPlace();
+    const steer = steering.current;
+    if (steer) {
+      if (at.known && at.n === steer.n) {
+        steering.current = null;
+        if (steer.land) { adoptPlace(at); resync(); return; }
+      } else if (at.known || at.url === steer.ignore) return;
+      else steering.current = null; // a new link was opened meanwhile
+    } else if (here && at.known && at.n === here.n && samePlace(at, here)) return;
+
+    const from = here || at;
+    const by = at.known ? at.n - from.n : 1;
+    // Something is open in front. Typed text stays, whatever was asked for.
+    // Otherwise Back closes the top dialog and stays here; a link goes on.
+    const leavesScreen = from.screen && !at.screen;
+    const holds = topDialogHolds() || (boardUnsaved && showTaskBoard);
+    if (by && (holds || (at.known && openDialogs() > (leavesScreen ? 1 : 0)))) {
+      if (holds) setNotice({ kind: 'info', text: 'Save or cancel what you typed first.' });
+      else closeTopDialog();
+      steerTo(from.n, -by, { ignore: at.url });
       return;
     }
-    if (selectedNs) {
-      // Until the config has loaded we can't know whether the board is
-      // enabled; keep the board route rather than rewriting a deep link away.
-      setHash(selectedNs, currentPath, false, showTaskBoard && (!appConfig || taskBoardEnabled), showTaskBoard ? boardMilestone : null);
-    }
-  }, [selectedNs, currentPath, sidePanel, showTaskBoard, boardMilestone, appConfig, taskBoardEnabled, chatsOpen, openChat]);
 
-  const showAddressNoteRef = useRef(null);
-  // Handle browser back/forward
-  useEffect(() => {
-    const onHashChange = () => {
-      const { ns, path, stickies, board, chats, chat, heading, milestone } = parseHash();
-      adoptHash();
-      if (stickies) {
-        setSidePanel('board');
-        return; // the board route says nothing about which note is open
-      }
-      if (chats) {
-        setShowTaskBoard(false);
-        setChatsReturnTo('editor');
-        setChatsOpen(true);
-        // A chat in another workspace: the app follows the link there, since
-        // chat always shows the workspace chosen in the main dropdown.
-        if (chat && chat.ns !== selectedNs) {
-          if (namespacesRef.current.length > 0 && !namespacesRef.current.includes(chat.ns)) {
-            setNotice({ kind: 'error', text: workspaceLinkError(chat.ns) });
-            setOpenChat(null);
-            return;
-          }
-          handleSelectNsRef.current?.(chat.ns);
+    const { ns, path, stickies, board, chats, chat, heading, milestone, admin } = parseRoute(at.url);
+    const seq = (followSeq.current += 1);
+    if (at.known) adoptPlace(at);
+    else {
+      // The browser added this entry. What is in front of the note stays.
+      adoptPlace({ ...at, room: from.room, pages: from.pages, screen: from.screen, n: from.n + 1, prev: from });
+      writePlace(here);
+    }
+    // The entry shows something that is gone, or that this person may not
+    // open any more. Going back, look one further back; otherwise what is
+    // open stays, and the entry becomes that.
+    const skip = () => {
+      if (by < 0 && at.n > 0) steerTo(at.n - 1, -1, { land: false });
+      else resync();
+    };
+    const noWorkspace = (name) => !!name && namespacesRef.current.length > 0 && !namespacesRef.current.includes(name);
+
+    if (admin) {
+      if (mayAdmin) { setAdminTab(admin); setShowAdminPanel(true); }
+      else if (at.known) skip();
+      else resync();
+      return;
+    }
+    const closePhoneScreen = () => {
+      setShowAdminPanel(false);
+      if (!at.known || !isMobile) return;
+      setShowChangePassword(at.screen === 'settings');
+      setShowFeatures(at.screen === 'features');
+      setAgentsOpen(at.screen === 'agents');
+    };
+    if (stickies) {
+      closePhoneScreen();
+      setSidePanel('board');
+      return; // the board route says nothing about which note is open
+    }
+    if (chats) {
+      if (at.known && noWorkspace(chat?.ns)) { skip(); return; }
+      closePhoneScreen();
+      setShowTaskBoard(false);
+      setChatsReturnTo('editor');
+      setChatsOpen(true);
+      // A chat in another workspace: the app follows the link there, since
+      // chat always shows the workspace chosen in the main dropdown.
+      if (chat && chat.ns !== selectedNs) {
+        if (noWorkspace(chat.ns)) {
+          setNotice({ kind: 'error', text: workspaceLinkError(chat.ns) });
+          setOpenChat(null);
+          return;
         }
-        setOpenChat(chat || null);
-        return; // the chats route names a chat, not the note underneath
+        handleSelectNs(chat.ns);
       }
+      setOpenChat(chat || null);
+      return; // the chats route names a chat, not the note underneath
+    }
+
+    if (!at.known) {
+      setShowAdminPanel(false);
       setChatsOpen(false);
       setSidePanel((v) => (v === 'board' ? 'closed' : v));
       setShowTaskBoard(board);
       setBoardMilestone(board && typeof milestone === 'string' ? milestone : null);
-      if (ns && ns !== selectedNs && namespacesRef.current.length > 0 && !namespacesRef.current.includes(ns)) {
+      if (ns !== selectedNs && noWorkspace(ns)) {
         setNotice({ kind: 'error', text: workspaceLinkError(ns) });
         setHash(selectedNs, currentPath);
         return;
@@ -2088,7 +2243,10 @@ function App() {
           chatRedirectFor.current = `${ns}/${path}`;
           chatRedirectDock.current = false;
           hashNavPending.current = true;
-          openNoteDirect(ns, path).finally(() => { hashNavPending.current = false; });
+          await openNoteDirect(ns, path);
+          if (seq !== followSeq.current) return;
+          hashNavPending.current = false;
+          resync();
         } else {
           flushPendingSave();
           setCurrentPath(null);
@@ -2096,10 +2254,96 @@ function App() {
           setSavedContent('');
         }
       }
+      return;
+    }
+
+    // Back or Forward to a place in the workspaces. Everything it needs is
+    // loaded first and shown at once, so a place that cannot be shown leaves
+    // the screen, and the text in it, as they are.
+    if (noWorkspace(ns)) { skip(); return; }
+    const toNs = ns || selectedNs;
+    const stale = () => seq !== followSeq.current;
+    let chatPath = notesFirst ? at.room : null;
+    noteFromAddress.current = null;
+    const show = () => {
+      closePhoneScreen();
+      setChatsOpen(false);
+      setQuote(null);
+      setReturnRoom(null);
+      autoBoard.current = false;
+      setShowTaskBoard(board);
+      setBoardMilestone(board && typeof milestone === 'string' ? milestone : null);
+      keepPages.current = at.pages && path !== currentPath;
+      setPagesViewOpen(at.pages);
+      setSidebarVisible(isMobile && !path && !chatPath && !board && !at.pages);
+      if (isMobile) setChatList(!!chatPath);
+      if (toNs !== selectedNs) {
+        arriving.current = { ns: toNs, path: chatPath };
+        setSelectedNs(toNs);
+      }
+      setSidePanel((v) => (v === 'board' || v === 'discussion' ? 'closed' : v));
+      // Another note under the same chat: beside it, or nothing seems to happen.
+      const seeNote = !onePane && !!path && path !== currentPath && roomShown && room.path === chatPath;
+      if (chatPath && toNs === selectedNs) showDiscussion({ ns: toNs, path: chatPath }, seeNote || undefined);
     };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
-  }, [selectedNs, currentPath]);
+    // Without what is switched off or gone, this entry can be the screen the
+    // person is on already: then Back would seem to do nothing, so look one
+    // further.
+    const nothingNew = () => by < 0 && samePlace({
+      url: formatRoute({ ns: toNs, path, board: board && taskBoardEnabled, milestone }),
+      room: chatPath,
+      pages: at.pages && pagesEnabled,
+      screen: at.screen,
+    }, from);
+    hashNavPending.current = true;
+    const refused = (e) => e?.name === 'PermissionError' || [400, 403, 404, 413].includes(e?.status);
+    let failed = null;
+    if (chatPath && !(roomShown && room.path === chatPath && toNs === selectedNs)) {
+      try { await getChat(toNs, chatPath, Number.MAX_SAFE_INTEGER); }
+      catch (e) {
+        if (refused(e)) chatPath = null; // the chat is gone: the place without it
+        else failed = e;
+      }
+      if (stale()) return;
+    }
+    if (!failed && nothingNew()) {
+      hashNavPending.current = false;
+      skip();
+      return;
+    }
+    if (!failed && path && (path !== currentPath || toNs !== selectedNs)) {
+      chatRedirectFor.current = null;
+      failed = await openNoteDirect(toNs, path, { show, stale });
+      if (stale()) return;
+    } else if (!failed) {
+      if (!path && currentPath) {
+        await flushPendingSave();
+        if (stale()) return;
+        setCurrentPath(null);
+        setContent(null);
+        setSavedContent('');
+      }
+      show();
+    }
+    hashNavPending.current = false;
+    if (failed && refused(failed)) skip();
+    else if (failed) {
+      // Not reachable now. Stay, and keep the step for the next try.
+      if (failed !== 'declined') setNotice({ kind: 'error', text: noteOpenError(failed, toNs, path || chatPath) });
+      steerTo(from.n, -by, { ignore: at.url });
+    } else resync();
+  };
+  const followAddressRef = useRef(null);
+  followAddressRef.current = followAddress;
+  useEffect(() => {
+    const follow = () => { followAddressRef.current(); };
+    window.addEventListener('popstate', follow);
+    window.addEventListener('hashchange', follow);
+    return () => {
+      window.removeEventListener('popstate', follow);
+      window.removeEventListener('hashchange', follow);
+    };
+  }, []);
 
   // Find all scrollable elements in the editor/preview area
   const getScrollables = useCallback(() => {
@@ -2207,23 +2451,30 @@ function App() {
     setTimeout(tryRestore, 200);
   }, [getScrollables, getFilePrefs, scrollToPendingHeading]);
 
-  const openNoteDirect = useCallback(async (ns, path) => {
+  // `show`: called with the new note's state, to show what comes with it. With
+  // it the caller handles a failure, which is returned; `stale` says that
+  // something newer was asked for meanwhile.
+  const openNoteDirect = useCallback(async (ns, path, { show = null, stale = () => false } = {}) => {
     // A large file: ask first (the tree carries sizes for the open namespace).
     // Reloading the note already open never asks again.
     if (ns === selectedNs && path !== currentPathRef.current) {
       const size = fileSizeIn(tree, path);
       if (isLargeSize(size) && !window.confirm(largeFileQuestion(path, size))) {
+        if (show) return 'declined';
         setHash(ns, currentPathRef.current);
         return;
       }
     }
+    opening.current += 1;
     // Board stays open across note navigation so the chosen view persists; the
     // board's own "open source note" action closes it explicitly.
     // Write out the file we're leaving before loading the next one — see
     // flushPendingSave. Must happen before getNote(), which replaces etagRef.
-    await flushPendingSave();
     try {
+      await flushPendingSave();
       const { text, etag, shown } = await loadNote(ns, path);
+      if (stale()) return;
+      show?.();
       setCurrentPath(path);
       setContent(shown);
       setSavedContent(text);
@@ -2235,10 +2486,14 @@ function App() {
       noteLoadedRef.current?.(ns, path, text);
     } catch (e) {
       if (chatRedirectFor.current === `${ns}/${path}`) chatRedirectFor.current = null;
+      if (show) return e;
       console.error('Failed to open note:', e);
       setNotice({ kind: 'error', text: noteOpenError(e, ns, path) });
       // Keep the address on what is actually open, not on the link that failed.
       setHash(ns === selectedNs ? ns : selectedNs, currentPathRef.current);
+    } finally {
+      opening.current -= 1;
+      resync();
     }
   }, [restoreScrollPosition, commentsEnabled, flushPendingSave, loadNote, selectedNs, tree]);
 
@@ -2263,12 +2518,10 @@ function App() {
       // previous namespace's note before the new content arrives.
       setContent(null);
       setSavedContent('');
-      setHash(ns, last);
     } else {
       setCurrentPath(null);
       setContent(null);
       setSavedContent('');
-      setHash(ns, null);
     }
     setTree([]);
   }, [getLastPath, flushPendingSave]);
@@ -2287,7 +2540,7 @@ function App() {
     return names;
   }, [loadNamespaces, handleSelectNs, isMulti]);
 
-  const openNote = useCallback(async (path, heading, fromRoom = false, reportError = text => setNotice({ kind: 'error', text })) => {
+  const openNoteNow = useCallback(async (path, heading, fromRoom = false, reportError = text => setNotice({ kind: 'error', text })) => {
     if (!selectedNs) return;
     pendingHeadingRef.current = heading || null;
     if (heading && path === currentPath) { scrollToPendingHeading(); return; }
@@ -2347,9 +2600,21 @@ function App() {
     }
   }, [selectedNs, currentPath, scrollToPendingHeading, restoreScrollPosition, commentsEnabled, setLastPath, flushPendingSave, loadNote, tree, notesFirst]);
 
+  const openNote = useCallback(async (...args) => {
+    move();
+    opening.current += 1;
+    try {
+      return await openNoteNow(...args);
+    } finally {
+      opening.current -= 1;
+      resync();
+    }
+  }, [openNoteNow]);
+
   // Stable identity on purpose: this is handed to every task card, which is
   // memoised. An inline arrow here would be a new function on every App
   // render, so every card would re-render and the memo would buy nothing.
+  const showMilestone = useCallback((id) => { move(); setBoardMilestone(id); }, []);
   const openNoteFromBoard = useCallback((p) => {
     // Asked for the note itself: a task list must not bounce back to the board.
     autoViewFor.current = `${selectedNs}/${p}`;
@@ -2385,6 +2650,7 @@ function App() {
   // opened vanished. Like handleSelectNs: set workspace and path in one
   // batch and let that effect load it.
   const openNoteIn = useCallback((ns, p) => {
+    move();
     if (ns === selectedNs) { openNoteDirect(ns, p); return; }
     flushPendingSave();
     setSelectedNs(ns);
@@ -2403,6 +2669,7 @@ function App() {
   // only note underneath is the chat itself, or undefined to keep the
   // current one.
   const enterChats = useCallback((chat, returnNote) => {
+    move();
     // The editor is about to be swapped out. Its pending edits (and a
     // drawing's 500ms debounce, which its unmount would cancel) must be
     // written now: a queued save is flushed on navigation, never dropped.
@@ -2453,6 +2720,7 @@ function App() {
   };
 
   const setPagesActive = useCallback((on, tab) => {
+    move();
     setPagesViewTab(tab === 'unlinked' ? 'unlinked' : 'pages');
     if (on) {
       flushPendingSave(); // the editor is swapped out, as for chats and the board
@@ -2465,7 +2733,10 @@ function App() {
     if (chatsOpen || showTaskBoard) setPagesViewOpen(false);
   }, [chatsOpen, showTaskBoard]);
   // Opening a note by any route (tree, link, search, history) leaves the view.
-  useEffect(() => { setPagesViewOpen(false); }, [currentPath]);
+  useEffect(() => {
+    if (keepPages.current) { keepPages.current = false; return; }
+    setPagesViewOpen(false);
+  }, [currentPath]);
   // With pages on, load the pages chunk up front: its stylesheet also holds
   // the tree's page icon. With pages off it is never requested.
   useEffect(() => {
@@ -2473,6 +2744,7 @@ function App() {
   }, [pagesEnabled]);
 
   const leaveChats = useCallback(() => {
+    move();
     setChatsOpen(false);
     if (chatsReturnTo === 'board') setShowTaskBoard(true);
     if (chatsReturnNote === 'none') {
@@ -2577,6 +2849,7 @@ function App() {
       title: 'Stickies, your private notes on this server',
       active: sidePanel === 'stickies' || sidePanel === 'board',
       onClick: () => {
+        move();
         if (sidePanel === 'stickies' || sidePanel === 'board') { setSidePanel('closed'); return; }
         // A phone has no side panel: the stickies open full screen.
         openSidePanel(isMobile ? 'board' : 'stickies');
@@ -2634,7 +2907,9 @@ function App() {
   });
   const restoredRoom = useRef(false);
   useEffect(() => {
-    if (!initialized || !notesFirst || !selectedNs || restoredRoom.current) return;
+    if (readyFor === null || readyFor !== isMulti || !appConfig) return;
+    setSettled(true); // with what is restored here, in one go
+    if (!notesFirst || !selectedNs || restoredRoom.current) return;
     restoredRoom.current = true;
     try { sessionStorage.removeItem('mdnest_room_reload'); } catch { /* private window */ }
     // The task board may be open underneath: a chat opened from the board
@@ -2642,7 +2917,8 @@ function App() {
     if (priorRoom?.key !== preferenceKey || priorRoom.ns !== selectedNs ||
         priorRoom.hash !== location.hash || chatsOpen || pagesViewShown) return;
     showDiscussion({ ns: selectedNs, path: priorRoom.path }, undefined, priorRoom.work);
-  }, [initialized, notesFirst, selectedNs, preferenceKey, priorRoom, chatsOpen, pagesViewShown, showDiscussion]);
+  }, [readyFor, isMulti, appConfig, notesFirst, selectedNs, preferenceKey, priorRoom, chatsOpen, pagesViewShown, showDiscussion]);
+  openRoomRef.current = (ns, path) => showDiscussion({ ns, path });
 
   useEffect(() => { roomWasShown.current = roomShown; });
   // Each workspace remembers its last chat, for this account only.
@@ -2774,6 +3050,7 @@ function App() {
   }, [selectedNs, currentPath, content, chatsOpen, taskListActive, showTaskBoard, getFilePrefs, setBoardActive]);
 
   const chooseBoardActive = useCallback((on) => {
+    move();
     if (taskListActive) setFilePrefs(selectedNs, currentPath, { taskView: on ? 'board' : 'editor' });
     autoBoard.current = on && taskListActive;
     setBoardActive(on);
@@ -3737,9 +4014,11 @@ function App() {
     return <Login onLogin={() => window.location.reload()} serverAlias={appConfig.serverAlias} notice={notice} />;
   }
 
-  if (showAdminPanel && isAdmin && isMulti) {
+  if (showAdminPanel && mayAdmin) {
     return <AdminPanel
-      onClose={() => setShowAdminPanel(false)}
+      onClose={() => { move(); setShowAdminPanel(false); }}
+      initialTab={adminTab}
+      onTab={setAdminTab}
       namespaces={namespaces}
       isSuperAdmin={isSuperAdmin}
       adminNamespaces={adminNamespaces}
@@ -3801,7 +4080,11 @@ function App() {
     notesFirst && commentsEnabled && { action: 'comment-selection', label: 'Comment', icon: 'chat', id: 'nf-comment' },
   ].filter(Boolean);
 
+  const openAdminPanel = () => { move(); setAdminTab('people'); setShowAdminPanel(true); };
+  const openSettings = () => { move(); setShowChangePassword(true); };
+  const openFeatures = () => { move(); setShowFeatures(true); };
   const closeRoom = () => {
+    move();
     setSidePanel('closed');
     setQuote(null);
     const backToList = !currentPath || (isMobile && chatList && !quote);
@@ -3811,6 +4094,7 @@ function App() {
   // fromTab: the sidebar's Files | Chats tabs. The toolbar's Chats button
   // brings the chat back the same way and leaves the sidebar as it is.
   function selectWorkspace(chats, fromTab = false) {
+    move();
     // The chat sat beside the note until Stickies, Outline or Pages took the
     // panel, or was closed. Chats brings it back beside the note.
     if (chats && !isMobile && room && !roomShown && !quote && besideNote && canSplit) {
@@ -3832,20 +4116,21 @@ function App() {
   }
   // One-pane screens unmount the room while reading a note. Keep just
   // enough state for an explicit return, scoped to this room and account.
-  const returnToNote = () => {
+  const hideRoom = () => {
     setReturnRoom({ work: workSnapshot.current?.() });
     setSidePanel('closed');
     setSidebarVisible(false);
     setChatList(false);
     setQuote(null);
   };
+  const returnToNote = () => { move(); hideRoom(); };
   // Beside the chat on a wide screen, for this once: the layout choice is not
   // changed. Instead of the chat on a narrow one, with Back to chat in the bar.
   showAddressNoteRef.current = (ns, path) => {
     if (noteFromAddress.current !== `${ns}/${path}`) return;
     noteFromAddress.current = null;
     if (!roomShown || splitRoom) return;
-    if (onePane) returnToNote();
+    if (onePane) hideRoom(); // no move(): the browser added the step
     else setBesideNote(true);
   };
   const openLinkedNote = async (ns, path, reportError) => {
@@ -3854,6 +4139,7 @@ function App() {
       return;
     }
     if (path !== currentPath && !await openNote(path, null, true, reportError)) return;
+    move();
     setShowTaskBoard(false);
     setPagesViewOpen(false);
     setSidebarVisible(false);
@@ -3874,7 +4160,7 @@ function App() {
           isMobile={isMobile} openChat={roomShown ? room : null}
           canSwitchChat={!list && splitRoom}
           currentNote={splitRoom && besideWhat === 'note' ? currentPath : null} restoreWork={discussion?.restoreWork} workSnapshot={workSnapshot}
-          onSelectChat={chat => showDiscussion(chat, chat && quote ? true : undefined)}
+          onSelectChat={chat => { move(); showDiscussion(chat, chat && quote ? true : undefined); }}
           chatHome={list && homeShown ? chatHome : null}
           listRefresh={list ? chatListRefresh : null}
           roomControls={!list && {
@@ -3912,7 +4198,7 @@ function App() {
   return (
     <div className={`app${notesFirst ? ' notes-first' : ''}${!notesFirst && chatsOpen && chatEnabled ? ' app--chats' : ''}`}>
       {agentsOpen && appConfig?.agents?.enabled && selectedNs && <ChunkErrorBoundary label="agents" resetKey={selectedNs} onDismiss={closeAgents}><Suspense fallback={<div className="agent-dialog-loading" role="status">Loading agents...</div>}><Agents key={selectedNs} ns={selectedNs} serverAlias={appConfig?.serverAlias} onClose={closeAgents} onSaved={refreshTree} /></Suspense></ChunkErrorBoundary>}
-      {askSelection && appConfig?.agents?.enabled && chatEnabled && <ChunkErrorBoundary label="ask an agent" resetKey={`${askSelection.ns}/${askSelection.path}`} onDismiss={() => setAskSelection(null)}><Suspense fallback={<div className="agent-dialog-loading" role="status">Loading agents...</div>}><AskSelection notesFirst={notesFirst} {...askSelection} onClose={() => setAskSelection(null)} onBeforeAsk={flushPendingSave} onAsked={(chat) => { setAskSelection(null); refreshTree(); if (notesFirst) showDiscussion(chat); else if (chatCanDock) pinChat(chat); else expandChat(chat); }} /></Suspense></ChunkErrorBoundary>}
+      {askSelection && appConfig?.agents?.enabled && chatEnabled && <ChunkErrorBoundary label="ask an agent" resetKey={`${askSelection.ns}/${askSelection.path}`} onDismiss={() => setAskSelection(null)}><Suspense fallback={<div className="agent-dialog-loading" role="status">Loading agents...</div>}><AskSelection notesFirst={notesFirst} {...askSelection} onClose={() => setAskSelection(null)} onBeforeAsk={flushPendingSave} onAsked={(chat) => { move(); setAskSelection(null); refreshTree(); if (notesFirst) showDiscussion(chat); else if (chatCanDock) pinChat(chat); else expandChat(chat); }} /></Suspense></ChunkErrorBoundary>}
       {appConfig?.devLoginEnabled && (
         // Small fixed-position warning pill — visible on every
         // authenticated screen but unobtrusive. Hover for the full
@@ -3951,14 +4237,14 @@ function App() {
         currentPath={currentPath}
         namespaces={namespaces}
         selectedNs={selectedNs}
-        onSelectNs={handleSelectNs}
+        onSelectNs={(ns) => { move(); handleSelectNs(ns); }}
         onContextMenu={handleContextMenu}
         onDrop={canWrite('') ? handleTreeDrop : null}
         visible={sidebarVisible}
         onClose={() => { setSidebarVisible(false); if (!roomShown) setQuote(null); }}
         userInfo={userInfo}
         onLogout={handleLogout}
-        onAdminPanel={isAdmin && isMulti ? () => setShowAdminPanel(true) : null}
+        onAdminPanel={isAdmin && isMulti ? openAdminPanel : null}
         onNewNote={canCreate ? () => askNewItem('note', null) : null}
         onNewTaskList={taskBoardEnabled && canCreate ? () => askNewItem('tasks', null) : null}
         onNewDrawing={excalidrawEnabled && canCreate ? () => askNewItem('drawing', null) : null}
@@ -3981,8 +4267,8 @@ function App() {
             : null
         }
         onShowReleaseNotes={() => setShowReleaseNotes(true)}
-        onShowFeatures={() => setShowFeatures(true)}
-        onSettings={() => setShowChangePassword(true)}
+        onShowFeatures={openFeatures}
+        onSettings={openSettings}
         revealNonce={revealNonce}
         revealPath={revealPath}
         // On a phone the stylesheet sizes the drawer; the dragged desktop width
@@ -4005,7 +4291,7 @@ function App() {
         }
       >
         <Toolbar
-          backToRoom={notesFirst && returnRoom && room && !roomShown && <button className="bar-btn nf-back" data-testid="nf-back" title={returnRoom.work ? 'Back to Work' : 'Back to chat'} aria-label={returnRoom.work ? 'Back to Work' : 'Back to chat'} onClick={() => showDiscussion({ ...room, openAgents: false }, undefined, returnRoom.work)}><span aria-hidden="true">←</span><span className="nf-back-label">Back to {returnRoom.work ? 'Work' : 'chat'}</span></button>}
+          backToRoom={notesFirst && returnRoom && room && !roomShown && <button className="bar-btn nf-back" data-testid="nf-back" title={returnRoom.work ? 'Back to Work' : 'Back to chat'} aria-label={returnRoom.work ? 'Back to Work' : 'Back to chat'} onClick={() => { move(); showDiscussion({ ...room, openAgents: false }, undefined, returnRoom.work); }}><span aria-hidden="true">←</span><span className="nf-back-label">Back to {returnRoom.work ? 'Work' : 'chat'}</span></button>}
           notesFirst={notesFirst}
           isPhone={isMobile}
           previewActions={currentPath && !showTaskBoard && !pagesViewShown && !pageHandleActive && !excalidrawActive && !marpActive && !largeNote
@@ -4015,13 +4301,13 @@ function App() {
           pageActive={pageHandleActive}
           pagesActive={pagesViewShown}
           currentPath={pagesViewShown ? null : currentPath}
-          onManageUsers={isAdmin && isMulti ? () => setShowAdminPanel(true) : null}
+          onManageUsers={isAdmin && isMulti ? openAdminPanel : null}
           theme={resolvedTheme}
           onToggleTheme={toggleTheme}
           onToggleSidebar={() => setSidebarVisible((v) => !v)}
           onRevealInTree={() => { setChatList(false); revealInTree(); }}
-          onChangePassword={() => setShowChangePassword(true)}
-          onShowFeatures={() => setShowFeatures(true)}
+          onChangePassword={openSettings}
+          onShowFeatures={openFeatures}
           // The dialog says so when this server keeps no versions.
           onHistory={currentPath && !pagesViewShown ? () => setHistoryModal({ ns: selectedNs, path: currentPath }) : null}
           onRename={canWriteCurrent && canWrite(noteFolder) && !pagesViewShown ? handleToolbarRename : null}
@@ -4060,6 +4346,7 @@ function App() {
           onEditorModeChange={pageHandleActive || pagesViewShown ? null : (mode) => {
             // Locked to Basic: ignore attempts to switch to the Live editor.
             if (liveLockReason && mode === 'live') return;
+            move();
             setShowTaskBoard(false);
             setChatsOpen(false);
             if (mode === 'basic' && liveCaretRef.current) {
@@ -4191,7 +4478,7 @@ function App() {
                 inGit={!!appConfig?.pages?.inGit}
                 refreshKey={tree}
                 initialTab={pagesViewTab}
-                onClose={() => setPagesViewOpen(false)}
+                onClose={() => { move(); setPagesViewOpen(false); }}
                 backLabel={currentPath ? currentPath.split('/').pop() : 'the editor'}
                 onOpen={(p) => { setPagesViewOpen(false); setPickedFolder(null); openNote(p); }}
                 onReveal={(p) => revealInTree(p)}
@@ -4223,7 +4510,7 @@ function App() {
                 onOpenAgents={appConfig?.agents?.enabled ? openAgents : null}
                 isMobile={isMobile}
                 openChat={openChat}
-                onSelectChat={setOpenChat}
+                onSelectChat={(chat) => { move(); setOpenChat(chat); }}
                 onOpenNote={openNoteFromChat}
                 onDeleteChat={deleteChat}
                 onClose={leaveChats}
@@ -4261,12 +4548,12 @@ function App() {
                 currentUser={userInfo?.username}
                 refreshSignal={boardRefreshNonce}
                 onOpenNote={openNoteFromBoard}
-                onClose={() => { setShowTaskBoard(false); setBoardMilestone(null); }}
+                onClose={() => { move(); setShowTaskBoard(false); setBoardMilestone(null); }}
                 focusNote={taskListActive ? currentPath : null}
                 focusFolder={boardFolder}
                 milestoneRoute={boardMilestone}
-                onMilestoneRoute={setBoardMilestone}
-                onOpenWorkspaceMilestone={(n, id) => { handleSelectNs(n); setBoardMilestone(id); }}
+                onMilestoneRoute={showMilestone}
+                onOpenWorkspaceMilestone={(n, id) => { move(); handleSelectNs(n); setBoardMilestone(id); }}
                 boardOff={!taskBoardEnabled}
                 onUnsaved={setBoardUnsaved}
               />
@@ -4468,7 +4755,7 @@ function App() {
             history.replaceState(history.state, '', url);
             setSidePanel('closed');
           } : null}
-          onClose={() => setShowChangePassword(false)}
+          onClose={() => { move(); setShowChangePassword(false); }}
           userProvider={appConfig?.userProvider}
           themePreference={themePreference}
           resolvedTheme={resolvedTheme}
@@ -4688,7 +4975,7 @@ function App() {
       {showFeatures && (
         <ChunkErrorBoundary label="the Features screen" onDismiss={() => setShowFeatures(false)}>
           <Suspense fallback={null}>
-            <FeaturesScreen config={appConfig} canSwitch={isSuperAdmin} onSwitched={applySwitches} onClose={() => setShowFeatures(false)} />
+            <FeaturesScreen config={appConfig} canSwitch={isSuperAdmin} onSwitched={applySwitches} onClose={() => { move(); setShowFeatures(false); }} />
           </Suspense>
         </ChunkErrorBoundary>
       )}
@@ -4718,7 +5005,7 @@ function App() {
           stickies={stickies}
           onChange={updateStickies}
           onClose={() => { setSidePanel('closed'); setPhoneOutline(null); }}
-          onExpand={() => setSidePanel('board')}
+          onExpand={() => { move(); setSidePanel('board'); }}
           saveState={stickySaveState}
           loadState={stickiesLoad}
           onRetry={loadStickies}
@@ -4802,8 +5089,8 @@ function App() {
         <StickiesBoard
           stickies={stickies}
           onChange={updateStickies}
-          onCollapse={() => setSidePanel(isMobile ? 'closed' : 'stickies')}
-          onClose={() => setSidePanel('closed')}
+          onCollapse={() => { move(); setSidePanel(isMobile ? 'closed' : 'stickies'); }}
+          onClose={() => { move(); setSidePanel('closed'); }}
           saveState={stickySaveState}
           loadState={stickiesLoad}
           onRetry={loadStickies}

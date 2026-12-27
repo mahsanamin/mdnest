@@ -11,6 +11,8 @@
 //                                (a link to share; the note underneath is not kept)
 //   #!stickies                   the full-screen sticky board
 //   #!chats[/ns/path/to/chat.md]  the chats view, optionally with one chat open
+//   #!admin/tab                  the Admin Panel on that tab (team installs, and
+//                                only for an admin; App.jsx checks)
 //
 // The task board keeps its namespace and note in the URL, unlike the sticky
 // board: it is scoped to a namespace, its "This note" filter and its back
@@ -27,6 +29,7 @@ export const MILESTONES_ROUTE = '!milestones';
 // Chats span namespaces, so the ns/path here is the OPEN CHAT, not the note
 // underneath (the editor's note is left alone while the chats view is up).
 export const CHATS_ROUTE = '!chats';
+export const ADMIN_ROUTE = '!admin';
 
 function parseNote(rest) {
   if (!rest) return { ns: null, path: null };
@@ -51,6 +54,9 @@ function safeDecode(s) {
 export function parseRoute(hash) {
   const h = (hash || '').replace(/^#\/?/, '');
   if (h === STICKIES_ROUTE) return { ns: null, path: null, stickies: true, board: false };
+  if (h === ADMIN_ROUTE || h.startsWith(ADMIN_ROUTE + '/')) {
+    return { ns: null, path: null, stickies: false, board: false, admin: safeDecode(h.slice(ADMIN_ROUTE.length + 1)) || 'people' };
+  }
   if (h === CHATS_ROUTE || h.startsWith(CHATS_ROUTE + '/')) {
     const chat = parseNote(h.slice(CHATS_ROUTE.length + 1));
     return { ns: null, path: null, stickies: false, board: false, chats: true,
@@ -77,7 +83,8 @@ function formatNote(ns, path) {
 
 // The heading is a one-off: it is in a copied link and is consumed when the
 // note opens, so App never writes it back.
-export function formatRoute({ ns, path, stickies, board, chats, chat, heading, milestone }) {
+export function formatRoute({ ns, path, stickies, board, chats, chat, heading, milestone, admin }) {
+  if (admin) return `#${ADMIN_ROUTE}/${encodeURIComponent(admin)}`;
   if (stickies) return '#' + STICKIES_ROUTE;
   if (chats) return chat?.ns && chat?.path ? `#${CHATS_ROUTE}/${formatNote(chat.ns, chat.path)}` : '#' + CHATS_ROUTE;
   if (board && ns && typeof milestone === 'string') {
