@@ -207,6 +207,48 @@ e2e_has_budget() {
   [ "$n" -gt 0 ]
 }
 
+# No browser test may be left out of every suite (T-173). e2e-browser.sh runs
+# all of tests/browser/ in single mode, where a test that needs team mode or
+# HTML pages skips itself, and a skip is not a failure. Such a spec has to be
+# named in the harness that can run it.
+#
+# e2e_named_specs HARNESS...: the spec files the harnesses name, one a line.
+# Comment lines (usage examples) do not count.
+e2e_named_specs() {
+  sed '/^[[:space:]]*#/d' "$@" | grep -oE '[A-Za-z0-9_-]+\.spec\.js' | sort -u
+}
+
+# e2e_unlisted_specs SPEC_DIR HARNESS...: the quick check, no Docker. Prints
+# each spec that reads a setting only the team-mode or pages harness gives
+# (a second account, an admin, CLI logins, the backend container, the pages
+# mode) and that no HARNESS names, and each named spec that does not exist
+# (Playwright ignores a wrong name in a list). pages-off.spec.js is the one
+# spec that reads the pages mode to run without it.
+e2e_unlisted_specs() {
+  local dir="$1" named f; shift
+  named="$(e2e_named_specs "$@")"
+  for f in "$dir"/*.spec.js; do
+    [ "${f##*/}" = pages-off.spec.js ] && continue
+    grep -qE 'process\.env\.MDNEST_(USER2|ADMIN_USER|CLI|BACKEND_CONTAINER|PAGES_MODE)' "$f" || continue
+    printf '%s\n' "$named" | grep -qxF "${f##*/}" || echo "${f##*/} is named by no suite"
+  done
+  for f in $named; do
+    [ -f "$dir/$f" ] || echo "$f is named by a suite but does not exist"
+  done
+}
+
+# e2e_unrun_tests LOG HARNESS...: the exact check, after a run of the whole
+# browser suite. Prints each test LOG (Playwright's list reporter) shows as
+# skipped whose spec no HARNESS names, so nothing else runs it.
+e2e_unrun_tests() {
+  local log="$1" named line spec; shift
+  named="$(e2e_named_specs "$@")"
+  grep -E '^ *- +[0-9]+ .*\.spec\.js:' "$log" | while IFS= read -r line; do
+    spec="$(printf '%s\n' "$line" | grep -oE '[A-Za-z0-9_-]+\.spec\.js' | head -1)"
+    printf '%s\n' "$named" | grep -qxF "$spec" || printf '%s\n' "$line" | sed -E 's/^ *- +[0-9]+ (\[[a-z]+\] › )?//'
+  done
+}
+
 # e2e_npm_ready DIR LOG: make DIR's node_modules match its package-lock.json,
 # running npm ci when it does not. An install can be missing (a fresh
 # worktree) or stale (an existing node_modules from before a lock change, as

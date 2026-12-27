@@ -24,8 +24,7 @@ test('a link set in the address bar survives a state change in the same moment',
   await page.fill('input[name=password]', PASS);
   await page.click('button:has-text("Sign in")');
   await expect(page.locator('.tree-row', { hasText: SEED }).first()).toBeVisible({ timeout: 20_000 });
-  const stickies = page.locator('[data-testid=toolbar-stickies]');
-  test.skip(!(await stickies.count()), 'needs the Stickies button');
+  await expect(page.locator('[data-testid=toolbar-stickies]')).toBeVisible({ timeout: 20_000 });
 
   await page.evaluate(([ns, file]) => {
     window.location.hash = `#${ns}/${file}`;
