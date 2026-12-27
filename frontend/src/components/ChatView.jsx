@@ -128,7 +128,7 @@ function useVisible() {
 // once, so the first message can be typed at once (T-087).
 let focusComposerFor = null;
 
-function NewChatForm({ notesFirst, inviteOnly, ns, account, canPrivate, onCreated, onCancel }) {
+function NewChatForm({ inviteOnly, ns, account, canPrivate, onCreated, onCancel }) {
   const [title, setTitle] = useState('');
   // Private by default where it exists (multi mode): a new chat is for the
   // people you invite, not everyone who can read the workspace.
@@ -181,7 +181,7 @@ function NewChatForm({ notesFirst, inviteOnly, ns, account, canPrivate, onCreate
       <input
         autoFocus
         className="chat-input"
-        placeholder={notesFirst ? 'Chat name' : 'Channel name, e.g. Release coordination'}
+        placeholder="Chat name"
         value={title}
         onChange={(e) => setTitle(e.target.value)}
         maxLength={60}
@@ -1949,7 +1949,7 @@ function ChatWorkspace({ listRefresh, currentNote, restoreWork, workSnapshot, ca
   const narrow = collapsed && !compact;
   const pinnedHere = chatsForTab(chats, pins || [], 'pinned');
   const newChatForm = creating && (
-    <NewChatForm notesFirst={notesFirst}
+    <NewChatForm
       inviteOnly={!!(notesFirst && quote)}
       ns={ns}
       account={account}
