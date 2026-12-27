@@ -68,8 +68,9 @@ function expectNoCollateral(before, after) {
 }
 
 // Seeds one task, opens the board on it, runs `gesture`, and asserts the
-// server now has the task in the column `gesture` returned.
-async function runCase(page, scope, gesture) {
+// server now has the task in the column `gesture` returned. extraColumns are
+// added to the board for the length of the test.
+async function runCase(page, scope, gesture, extraColumns = []) {
   test.setTimeout(90_000);
   await page.addInitScript((sc) => {
     localStorage.setItem('mdnest_taskboard_scope', sc);
@@ -90,9 +91,16 @@ async function runCase(page, scope, gesture) {
     `/api/note?ns=${encodeURIComponent(NS)}&path=${encodeURIComponent(notePath)}`,
     `# Drag test\n\n- [ ] ${marker}\n`);
   expect(created.status, created.text).toBe(201);
+  const boardUrl = `/api/board?ns=${encodeURIComponent(NS)}`;
+  const original = (await api(page, 'GET', boardUrl)).text;
   const before = await othersSnapshot(page, marker);
 
   try {
+    if (extraColumns.length) {
+      const b = JSON.parse(original);
+      const put = await api(page, 'PUT', boardUrl, JSON.stringify({ ...b, columns: [...b.columns, ...extraColumns] }));
+      expect(put.status, put.text).toBe(200);
+    }
     const sel = page.locator('.ns-select');
     if (await sel.count()) await sel.selectOption(NS);
     await boardBtn.click();
@@ -115,6 +123,7 @@ async function runCase(page, scope, gesture) {
     }, { message: 'the server must record the move', timeout: 10_000 }).toBe(targetId);
     expectNoCollateral(before, await othersSnapshot(page, marker));
   } finally {
+    if (extraColumns.length) await api(page, 'PUT', boardUrl, original);
     await api(page, 'DELETE', `/api/note?ns=${encodeURIComponent(NS)}&path=${encodeURIComponent(notePath)}`);
   }
 }
@@ -174,7 +183,7 @@ test('hold at the edge to reach an off-screen column, then drop on it', async ({
     const col = colLocator(last);
     const boardBox = await page.locator('.tb-board').boundingBox();
     const vw = page.viewportSize().width;
-    test.skip((await col.boundingBox()).x + 40 < vw, 'last column already on screen');
+    expect((await col.boundingBox()).x, 'the last column must start off screen').toBeGreaterThan(vw);
 
     const from = center(await card.locator('.tb-card-head').boundingBox());
     await page.mouse.move(from.x, from.y);
@@ -192,7 +201,7 @@ test('hold at the edge to reach an off-screen column, then drop on it', async ({
     await page.mouse.move(b.x + b.width / 2, b.y + 40, { steps: 10 });
     await page.mouse.up();
     return last.id;
-  });
+  }, ['Review', 'Testing', 'Blocked', 'Later'].map((title) => ({ id: title.toLowerCase(), title, tag: title.toLowerCase() })));
 });
 
 // The whole card is a drag surface now, so its controls must still be clicks.

@@ -10,27 +10,12 @@ import { test, expect } from '@playwright/test';
 const USER = process.env.MDNEST_USER || 'e2e';
 const PASS = process.env.MDNEST_PASSWORD || 'e2epass123';
 
-// Switch to the namespace with the most tasks, so the paging tests exercise a
-// column that actually pages. Returns false when nothing here is big enough.
-async function selectBusiestNamespace(page, minTasks) {
-  const sel = page.locator('.ns-select');
-  if (!(await sel.count())) return false;
-  const counts = await page.evaluate(async () => {
-    const t = localStorage.getItem('mdnest_token');
-    const nss = await (await fetch('/api/namespaces', { headers: { Authorization: 'Bearer ' + t } })).json();
-    const out = [];
-    for (const ns of nss) {
-      const r = await fetch(`/api/tasks?ns=${encodeURIComponent(ns)}`, { headers: { Authorization: 'Bearer ' + t } });
-      const d = await r.json();
-      out.push([ns, (d.tasks || []).filter((x) => !x.checked).length]);
-    }
-    return out.sort((a, b) => b[1] - a[1]);
-  });
-  if (!counts.length || counts[0][1] < minTasks) return false;
-  await sel.selectOption(counts[0][0]);
-  await page.waitForTimeout(1500);
-  return true;
-}
+const NS = process.env.MDNEST_TEST_NS || 'testing_workspace';
+
+const noteCall = (page, method, path, body) => page.evaluate(async ([m, u, b]) => {
+  const r = await fetch(u, { method: m, headers: { Authorization: 'Bearer ' + localStorage.getItem('mdnest_token') }, body: b });
+  return r.status;
+}, [method, `/api/note?ns=${encodeURIComponent(NS)}&path=${encodeURIComponent(path)}`, body]);
 
 async function openBoard(page) {
   await page.goto('/');
@@ -79,41 +64,34 @@ test('sorting by urgency brings an overdue task onto the first page', async ({ p
   await page.fill('input[name=password]', PASS);
   await page.click('button:has-text("Sign in")');
   await expect(page.locator('.ns-label, .ns-select')).toBeVisible({ timeout: 20_000 });
-  const bigEnough = await selectBusiestNamespace(page, 101);
-  if (!bigEnough) test.skip(true, 'no namespace here has a column bigger than one page');
-  const boardBtn = page.locator('.toolbar-view-board');
-  const ok = await boardBtn.waitFor({ state: 'visible', timeout: 15_000 }).then(() => true).catch(() => false);
-  if (!ok) test.skip(true, 'task board disabled');
-  await boardBtn.click();
-  await expect(page.locator('.tb-panel')).toBeVisible({ timeout: 30_000 });
 
-  const col = page.locator('.tb-column').first();
-  const total = parseInt((await col.locator('.tb-column-count').innerText()).trim(), 10);
-  if (!(total > 100)) test.skip(true, 'needs a column bigger than one page');
+  // More than one page (100 cards) of tasks with no date, and an overdue one
+  // after them all.
+  const id = Date.now();
+  const note = `__sort-${id}.md`;
+  const overdue = `Overdue ${id}`;
+  const plain = Array.from({ length: 110 }, (_, i) => `- [ ] Plain ${id} ${i}`).join('\n');
+  expect(await noteCall(page, 'POST', note, `# Sort\n\n${plain}\n- [ ] ${overdue}\n  - due: 2001-01-01\n`)).toBe(201);
+  try {
+    const sel = page.locator('.ns-select');
+    if (await sel.count()) await sel.selectOption(NS);
+    await page.locator('.toolbar-view-board').click();
+    await expect(page.locator('.tb-panel')).toBeVisible({ timeout: 30_000 });
+    const col = page.locator('.tb-column').first();
+    await expect.poll(async () => parseInt(await col.locator('.tb-column-count').innerText(), 10)).toBeGreaterThan(110);
 
-  // An overdue task exists somewhere in the namespace...
-  const overdue = await page.evaluate(async () => {
-    const t = localStorage.getItem('mdnest_token');
-    const ns = document.querySelector('.ns-select')?.value || document.querySelector('.ns-label')?.textContent.trim();
-    const r = await fetch(`/api/tasks?ns=${encodeURIComponent(ns)}`, { headers: { Authorization: 'Bearer ' + t } });
-    const all = (await r.json()).tasks;
-    const dated = all.filter((x) => !x.checked && x.due);
-    dated.sort((a, b) => Date.parse(a.due) - Date.parse(b.due));
-    return dated[0] || null;
-  });
-  if (!overdue) test.skip(true, 'no dated task to prove the point with');
+    // In note order it is nowhere near the first page.
+    const before = await firstCards(page, 100);
+    expect(before).toHaveLength(100);
+    expect(before.some((c) => c.includes(overdue)), 'the overdue task is already on page one').toBe(false);
 
-  // ...and in note order it is nowhere near the first page.
-  const before = await firstCards(page, 100);
-  expect(before.some((c) => c.includes(overdue.text)),
-    'fixture problem: the overdue task is already on page one').toBe(false);
-
-  await page.locator('.tb-filter-sort').selectOption('urgency');
-  await page.waitForTimeout(600);
-
-  const after = await firstCards(page, 5);
-  expect(after.some((c) => c.includes(overdue.text)),
-    'urgency sort did not surface the soonest-due task').toBe(true);
+    await page.locator('.tb-filter-sort').selectOption('urgency');
+    await expect.poll(async () => (await firstCards(page, 5)).some((c) => c.includes(overdue)),
+      { message: 'urgency sort did not surface the soonest-due task' }).toBe(true);
+    await page.locator('.tb-filter-sort').selectOption('note');
+  } finally {
+    await noteCall(page, 'DELETE', note);
+  }
 });
 
 test('the sort choice is remembered', async ({ page }) => {

@@ -8,6 +8,7 @@
 //   box stayed a dark block in light mode.
 // - On a phone the Create button sat below the fold, after the whole form.
 import { test, expect } from '@playwright/test';
+import { serverHas } from './server-config.js';
 
 const USER = process.env.MDNEST_USER || 'e2e';
 const PASS = process.env.MDNEST_PASSWORD || 'e2epass123';
@@ -66,8 +67,8 @@ async function rowProblems(page, count, width) {
 test('the sidebar create buttons fit, at the default width and narrower', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await signIn(page);
-  const n = await page.locator('.sidebar-actions .sidebar-action-btn').count();
-  test.skip(n < 4, 'needs ENABLE_EXCALIDRAW and ENABLE_MARP (four buttons)');
+  test.skip(!(await serverHas(page, 'excalidraw')) || !(await serverHas(page, 'marp')), 'needs ENABLE_EXCALIDRAW and ENABLE_MARP (four buttons)');
+  await expect.poll(() => page.locator('.sidebar-actions .sidebar-action-btn').count()).toBeGreaterThanOrEqual(4);
   for (const width of [260, 200, 180]) {
     for (const count of [2, 3, 4]) {
       expect(await rowProblems(page, count, width), `${count} buttons at ${width}px`).toEqual([]);
@@ -77,7 +78,7 @@ test('the sidebar create buttons fit, at the default width and narrower', async 
 
 async function openDialog(page) {
   const btn = page.locator('button:has-text("+ Slides")');
-  if (!(await btn.count())) test.skip(true, 'slides disabled (ENABLE_MARP)');
+  if (!(await serverHas(page, 'marp'))) test.skip(true, 'slides disabled (ENABLE_MARP)');
   await btn.click();
   await expect(page.getByTestId('new-deck-preview').locator('.marp-deck-counter')).toBeVisible({ timeout: 20_000 });
 }

@@ -79,6 +79,21 @@ test('deleting a comment asks first, and says that its replies go too (T-091)', 
   await expect(panel.locator('.comment-body')).toHaveCount(0);
 });
 
+test('Comments and Stickies are never open side by side', async ({ page }) => {
+  const comments = page.locator('.comment-sidebar');
+  const stickies = page.locator('.stickies-panel');
+  await page.getByTestId('toolbar-stickies').click();
+  await expect(stickies).toBeVisible();
+
+  await page.locator('.toolbar-comments').click();
+  await expect(comments).toBeVisible();
+  await expect(stickies).toHaveCount(0);
+
+  await page.getByTestId('toolbar-stickies').click();
+  await expect(stickies).toBeVisible();
+  await expect(comments).toHaveCount(0);
+});
+
 test('on a phone the ⋯ menu opens above the panel', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('.toolbar-comments').click();

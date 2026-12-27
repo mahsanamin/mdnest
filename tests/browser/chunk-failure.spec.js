@@ -10,6 +10,7 @@
 // browser saw, and assert the app is still there.
 import { test, expect } from '@playwright/test';
 import { answerName } from './name-dialog.js';
+import { serverHas } from './server-config.js';
 
 const USER = process.env.MDNEST_USER || 'e2e';
 const PASS = process.env.MDNEST_PASSWORD || 'e2epass123';
@@ -38,13 +39,10 @@ test('a failed drawing chunk shows an error, not a blank page', async ({ page })
   // with the file the previous run left behind.
   const name = `chunkfail-${Date.now()}`;
   const drawingBtn = page.locator('button:has-text("+ Drawing")');
-  if (await drawingBtn.count()) {
-    await drawingBtn.click();
-    await answerName(page, name);
-    await page.waitForTimeout(3000);
-  } else {
-    test.skip(true, 'drawings are disabled on this instance (ENABLE_EXCALIDRAW)');
-  }
+  if (!(await serverHas(page, 'excalidraw'))) test.skip(true, 'drawings are disabled on this instance (ENABLE_EXCALIDRAW)');
+  await drawingBtn.click();
+  await answerName(page, name);
+  await page.waitForTimeout(3000);
 
   // The app must still be mounted and navigable.
   await expect(page.locator('.sidebar')).toBeVisible();
