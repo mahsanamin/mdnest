@@ -643,6 +643,16 @@ func main() {
 		moveHandler.SetOnMoved(collabHub.NoteMoved)
 		transferHandler.SetOnMoved(collabHub.NoteMoved)
 	}
+	if multiMode {
+		// Access given on a folder or note follows it when it moves.
+		var accessChanged func()
+		if collabHub != nil {
+			accessChanged = collabHub.BroadcastAccessChanged
+		}
+		pathAccess := handlers.NewPathAccess(store.NewPostgresPathAccessStore(db), stg, accessChanged)
+		moveHandler.SetPathAccess(pathAccess)
+		transferHandler.SetPathAccess(pathAccess)
+	}
 	if asks, ok := grantStore.(handlers.AskChatGrantStore); ok {
 		moveHandler.SetAskGrantCleanup(asks)
 		transferHandler.SetAskGrantCleanup(asks)

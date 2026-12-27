@@ -63,6 +63,7 @@ type TransferHandler struct {
 	// the handle crosses namespaces. Nil unless ENABLE_PAGES.
 	pages     pageCarrier
 	askGrants AskChatGrantStore
+	access    *PathAccess // nil in single-user mode
 }
 
 // pageCarrier is the part of PagesHandler a transfer uses (pages_handles.go).
@@ -83,6 +84,9 @@ func (h *TransferHandler) SetChatMembers(m chatMembersFollow, canWriteDest func(
 	h.chatMembers = m
 	h.canWriteDest = canWriteDest
 }
+
+// SetPathAccess makes the access given on a folder or note follow a move.
+func (h *TransferHandler) SetPathAccess(a *PathAccess) { h.access = a }
 
 // SetOnMoved sets who is told about a move.
 func (h *TransferHandler) SetOnMoved(fn MovedFunc) { h.onMoved = fn }
@@ -195,9 +199,11 @@ func (h *TransferHandler) HandleTransfer(w http.ResponseWriter, r *http.Request)
 	if t.mode == "move" && h.askGrants != nil {
 		cleanupPath = askGrantSourcePath(ctx, h.store, t.fromNS, t.from)
 	}
+	accessChanged := false
 	if t.fromNS == t.toNS && t.mode == "move" {
 		// Same namespace: a plain rename, exactly what /api/move does.
-		err := h.store.Rename(ctx, t.fromNS, t.from, t.to)
+		var err error
+		accessChanged, err = renameWithAccess(ctx, h.store, h.access, t.fromNS, t.from, t.to)
 		chatMembersAfter(h.chatMembers, copied, err == nil)
 		if err != nil {
 			writeStatusJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to move item"})
@@ -215,6 +221,7 @@ func (h *TransferHandler) HandleTransfer(w http.ResponseWriter, r *http.Request)
 	if t.mode == "move" && h.onMoved != nil {
 		h.onMoved(t.fromNS, t.from, t.toNS, t.to, requestUsername(r))
 	}
+	h.access.announce(accessChanged)
 	if t.mode == "move" && h.askGrants != nil {
 		if err := h.askGrants.DeleteAskChatGrants(t.fromNS, "/"+cleanupPath); err != nil {
 			writeStatusJSON(w, 500, map[string]string{"error": "item was moved but ask-chat grant cleanup failed"})
