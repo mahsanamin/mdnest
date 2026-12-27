@@ -203,16 +203,25 @@ func (h *TransferHandler) HandleTransfer(w http.ResponseWriter, r *http.Request)
 	if t.fromNS == t.toNS && t.mode == "move" {
 		// Same namespace: a plain rename, exactly what /api/move does.
 		var err error
-		accessChanged, err = renameWithAccess(ctx, h.store, h.access, t.fromNS, t.from, t.to)
+		accessChanged, err = renameWithAccess(ctx, h.store, h.access, t.fromNS, t.from, t.to, requestUsername(r))
 		chatMembersAfter(h.chatMembers, copied, err == nil)
 		if err != nil {
 			writeStatusJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to move item"})
 			return
 		}
 	} else {
+		removed, err := h.access.clearDestination(ctx, t.toNS, t.to, requestUsername(r))
+		if err != nil {
+			log.Printf("transfer: clearing old access at %s:%s: %v", t.toNS, t.to, err)
+			chatMembersAfter(h.chatMembers, copied, false)
+			writeStatusJSON(w, http.StatusInternalServerError, map[string]string{"error": "transfer failed; nothing was changed"})
+			return
+		}
+		accessChanged = len(removed) > 0
 		terr := h.execute(ctx, t)
 		chatMembersAfter(h.chatMembers, copied, terr == nil)
 		if terr != nil {
+			h.access.putBack(removed)
 			writeStatusJSON(w, terr.status, terr.body)
 			return
 		}

@@ -176,3 +176,39 @@ func TestPostgresAccessFollowLeavesAskChatGrants(t *testing.T) {
 	w.want("robot", w.paths(robot, w.ns), "/Chats/ask-x.md:write")
 	w.want("felix", w.paths(felix, w.ns), "/Rooms:write")
 }
+
+func TestPostgresAccessRemoveAndPutBack(t *testing.T) {
+	w := newAccessWorld(t)
+	felix, nora, wendy := w.person("felix"), w.person("nora"), w.person("wendy")
+	gardeners := w.group("gardeners")
+	g := w.give(felix, w.ns, "/Garden", "write")
+	w.give(nora, w.ns, "Garden/Herbs.md", "read")
+	w.give(wendy, w.ns, "/", "write")
+	w.give(wendy, w.ns, "/Garden 2", "read")
+	w.giveGroup(gardeners, w.ns, "/Garden/Beds", "read")
+
+	rows, err := w.access.Remove(w.ns, "Garden")
+	if err != nil || len(rows) != 3 {
+		t.Fatalf("removed %d rows, %v", len(rows), err)
+	}
+	if rows[2].Owner != "gardeners-"+w.ns || !rows[2].Group {
+		t.Errorf("the log needs the group's name: %+v", rows[2])
+	}
+	w.want("felix", w.paths(felix, w.ns), "")
+	w.want("nora", w.paths(nora, w.ns), "")
+	w.want("the group", w.groupPaths(gardeners, w.ns), "")
+	w.want("wendy", w.paths(wendy, w.ns), "/:write /Garden 2:read")
+
+	if err := w.access.PutBack(rows); err != nil {
+		t.Fatal(err)
+	}
+	w.want("felix again", w.paths(felix, w.ns), "/Garden:write")
+	w.want("nora again", w.paths(nora, w.ns), "Garden/Herbs.md:read")
+	w.want("the group again", w.groupPaths(gardeners, w.ns), "/Garden/Beds:read")
+	if back, _ := w.grants.GetGrant(g.ID); back == nil || !back.CreatedAt.Equal(g.CreatedAt) {
+		t.Errorf("felix's row must come back as it was: %+v", back)
+	}
+	if _, err := w.access.Remove(w.ns, "/"); err == nil {
+		t.Error("the access on a whole workspace must never be removed this way")
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/mdnest/mdnest/backend/storage"
@@ -18,6 +19,8 @@ import (
 type fakeAccess struct {
 	calls     []string
 	commitErr error
+	leftOver  []store.AccessRow
+	removeErr error
 }
 
 func (f *fakeAccess) log(s string) { f.calls = append(f.calls, s) }
@@ -25,6 +28,18 @@ func (f *fakeAccess) log(s string) { f.calls = append(f.calls, s) }
 func (f *fakeAccess) Follow(ns, from, to string) (store.AccessTx, error) {
 	f.log("follow " + ns + ":" + from + " -> " + to)
 	return &fakeAccessTx{f}, nil
+}
+
+func (f *fakeAccess) Remove(ns, p string) ([]store.AccessRow, error) {
+	f.log("remove " + ns + ":" + p)
+	return f.leftOver, f.removeErr
+}
+
+func (f *fakeAccess) PutBack(rows []store.AccessRow) error {
+	if len(rows) > 0 {
+		f.log("put back")
+	}
+	return nil
 }
 
 type fakeAccessTx struct{ f *fakeAccess }
@@ -86,7 +101,7 @@ func TestMoveTakesAccessAlong(t *testing.T) {
 	if rec := moveWith(stg, f, &told, "ns=alpha&from=Garden&to=Team/Garden+2026"); rec.Code != http.StatusOK {
 		t.Fatalf("move: %d %s", rec.Code, rec.Body)
 	}
-	wantCalls(t, f, "follow alpha:Garden -> Team/Garden 2026", "commit")
+	wantCalls(t, f, "remove alpha:Team/Garden 2026", "follow alpha:Garden -> Team/Garden 2026", "commit")
 	if !exists(root, "alpha/Team/Garden 2026/Herbs.md") || told != 1 {
 		t.Errorf("files moved: %v, open screens told %d times", exists(root, "alpha/Team/Garden 2026/Herbs.md"), told)
 	}
@@ -98,7 +113,7 @@ func TestFailedRenameLeavesAccessAlone(t *testing.T) {
 	if rec := moveWith(brokenRename{stg}, f, &told, "ns=alpha&from=Garden&to=Plot"); rec.Code != http.StatusInternalServerError {
 		t.Fatalf("move: %d %s", rec.Code, rec.Body)
 	}
-	wantCalls(t, f, "follow alpha:Garden -> Plot", "rollback")
+	wantCalls(t, f, "remove alpha:Plot", "follow alpha:Garden -> Plot", "rollback")
 	if told != 0 {
 		t.Error("nothing changed, so nobody should be told")
 	}
@@ -154,7 +169,7 @@ func TestMoveUsesTheSpellingOnTheDisk(t *testing.T) {
 	if rec := moveWith(caseFolding{stg}, f, &told, "ns=alpha&from=garden&to=Plot"); rec.Code != http.StatusOK {
 		t.Fatalf("move: %d %s", rec.Code, rec.Body)
 	}
-	wantCalls(t, f, "follow alpha:Garden -> Plot", "commit")
+	wantCalls(t, f, "remove alpha:Plot", "follow alpha:Garden -> Plot", "commit")
 }
 
 // On a case-sensitive disk "a.md" and "A.md" are two notes. Renaming one onto
@@ -172,5 +187,58 @@ func TestMoveOntoAnotherItemInOtherCaseIsRefused(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(filepath.Join(root, "alpha/A.md")); string(data) != "big" {
 		t.Error("the other note was overwritten")
+	}
+}
+
+var oneLeftOver = []store.AccessRow{{Owner: "felix", Namespace: "alpha", Path: "/Plot", Permission: "write"}}
+
+// A move that did not happen must leave everything as it was, the rows at the
+// destination included.
+func TestFailedMovePutsLeftOverAccessBack(t *testing.T) {
+	root, stg := accessFixture(t)
+	told := 0
+	f := &fakeAccess{leftOver: oneLeftOver}
+	moveWith(brokenRename{stg}, f, &told, "ns=alpha&from=Garden&to=Plot")
+	wantCalls(t, f, "remove alpha:Plot", "follow alpha:Garden -> Plot", "rollback", "put back")
+
+	f = &fakeAccess{leftOver: oneLeftOver, commitErr: errors.New("database is gone")}
+	moveWith(stg, f, &told, "ns=alpha&from=Garden&to=Plot")
+	wantCalls(t, f, "remove alpha:Plot", "follow alpha:Garden -> Plot", "commit", "put back")
+
+	// No answer about the old rows: moving would risk opening the folder.
+	f = &fakeAccess{removeErr: errors.New("database is gone")}
+	if rec := moveWith(stg, f, &told, "ns=alpha&from=Garden&to=Plot"); rec.Code != http.StatusInternalServerError || !exists(root, "alpha/Garden/Herbs.md") {
+		t.Errorf("the move must not happen: %d", rec.Code)
+	}
+}
+
+// When only letter case changes, the rows at the new name are the folder's own.
+func TestCaseOnlyRenameRemovesNothing(t *testing.T) {
+	_, stg := accessFixture(t)
+	f, told := &fakeAccess{}, 0
+	if rec := moveWith(caseFolding{stg}, f, &told, "ns=alpha&from=Garden&to=garden"); rec.Code != http.StatusOK {
+		t.Fatalf("move: %d %s", rec.Code, rec.Body)
+	}
+	wantCalls(t, f, "follow alpha:Garden -> garden", "commit")
+}
+
+func transferWith(stg storage.Storage, f *fakeAccess, told *int, body string) *httptest.ResponseRecorder {
+	allow := func(*http.Request, string, string) bool { return true }
+	h := NewTransferHandler(stg, DefaultTreeLimits, allow, allow, nil)
+	h.SetPathAccess(NewPathAccess(f, stg, func() { *told++ }))
+	rec := httptest.NewRecorder()
+	h.HandleTransfer(rec, httptest.NewRequest(http.MethodPost, "/api/transfer", strings.NewReader(body)))
+	return rec
+}
+
+func TestCopyClearsLeftOverAccessAtTheDestination(t *testing.T) {
+	_, stg := accessFixture(t)
+	f, told := &fakeAccess{leftOver: oneLeftOver}, 0
+	if rec := transferWith(stg, f, &told, `{"mode":"copy","from":{"ns":"alpha","path":"Garden"},"to":{"ns":"alpha","path":"Plot"}}`); rec.Code != http.StatusOK {
+		t.Fatalf("copy: %d %s", rec.Code, rec.Body)
+	}
+	wantCalls(t, f, "remove alpha:Plot")
+	if told != 1 {
+		t.Errorf("open screens told %d times", told)
 	}
 }

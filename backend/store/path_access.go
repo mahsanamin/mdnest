@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // Access given on a folder or note is a row that names a path as text, in
@@ -16,6 +17,25 @@ type PathAccessStore interface {
 	// path under to. Nothing is visible to others until Commit, so the caller
 	// can move the files first and Rollback if that fails.
 	Follow(ns, from, to string) (AccessTx, error)
+	// Remove deletes every row on path and on anything below it, and returns
+	// them, for PutBack and for the log.
+	Remove(ns, path string) ([]AccessRow, error)
+	// PutBack stores removed rows again, as they were.
+	PutBack(rows []AccessRow) error
+}
+
+// AccessRow is one access row of a person or a group.
+type AccessRow struct {
+	Group      bool   // the owner is a group, not a person
+	Owner      string // user name or group name, for people to read
+	Namespace  string
+	Path       string
+	Permission string
+
+	id, ownerID int
+	grantedBy   sql.NullInt64
+	createdAt   time.Time
+	label       string
 }
 
 // AccessTx is a change to access rows that is not final yet.
@@ -37,14 +57,16 @@ func NewPostgresPathAccessStore(db *DB) *PostgresPathAccessStore {
 // accessTable is one of the two tables access rows live in.
 type accessTable struct {
 	name, owner string
+	ownerName   string // subquery for the owner's readable name
+	label       string // the label column, or '' where there is none
 	// follows leaves out rows a move must not take along: the service grants
 	// of ask-an-agent chats, which the move handlers remove on their own.
 	follows string
 }
 
 var accessTables = []accessTable{
-	{name: "access_grants", owner: "user_id", follows: "label NOT LIKE 'ask-chat for %'"},
-	{name: "access_group_grants", owner: "group_id", follows: "TRUE"},
+	{name: "access_grants", owner: "user_id", ownerName: "(SELECT username FROM users WHERE id = user_id)", label: "label", follows: "label NOT LIKE 'ask-chat for %'"},
+	{name: "access_group_grants", owner: "group_id", ownerName: "(SELECT name FROM access_groups WHERE id = group_id)", label: "''", follows: "TRUE"},
 }
 
 // normPath is a stored path in the form GrantsAllow compares: with a leading
@@ -131,4 +153,64 @@ func followTable(tx *sql.Tx, tbl accessTable, ns, from, to string) (int, error) 
 		}
 	}
 	return len(found), nil
+}
+
+func (s *PostgresPathAccessStore) Remove(ns, path string) ([]AccessRow, error) {
+	path = "/" + strings.Trim(path, "/")
+	if path == "/" {
+		return nil, fmt.Errorf("refusing to remove the access on a whole workspace")
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	var out []AccessRow
+	for i, tbl := range accessTables {
+		rows, err := tx.Query(fmt.Sprintf(`DELETE FROM %[1]s
+			WHERE namespace = $1 AND (%[2]s = $2 OR starts_with(%[2]s, $2 || '/'))
+			RETURNING id, %[3]s, COALESCE(%[4]s, ''), namespace, path, permission, granted_by, created_at, %[5]s`,
+			tbl.name, normPath, tbl.owner, tbl.ownerName, tbl.label), ns, path)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", tbl.name, err)
+		}
+		for rows.Next() {
+			r := AccessRow{Group: i == 1}
+			if err := rows.Scan(&r.id, &r.ownerID, &r.Owner, &r.Namespace, &r.Path, &r.Permission, &r.grantedBy, &r.createdAt, &r.label); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out = append(out, r)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	return out, tx.Commit()
+}
+
+func (s *PostgresPathAccessStore) PutBack(rows []AccessRow) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, r := range rows {
+		// Access given again meanwhile wins over the old row.
+		if r.Group {
+			_, err = tx.Exec(`INSERT INTO access_group_grants(id, group_id, namespace, path, permission, granted_by, created_at)
+				VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`, r.id, r.ownerID, r.Namespace, r.Path, r.Permission, r.grantedBy, r.createdAt)
+		} else {
+			_, err = tx.Exec(`INSERT INTO access_grants(id, user_id, namespace, path, permission, granted_by, created_at, label)
+				VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`, r.id, r.ownerID, r.Namespace, r.Path, r.Permission, r.grantedBy, r.createdAt, r.label)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
