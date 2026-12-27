@@ -163,7 +163,7 @@ test('the admin panel address shows somebody else their notes, never the panel',
   expect(asked.filter((u) => /users|grants|namespace|groups/.test(u))).toEqual([]);
 });
 
-test('Back skips a workspace the person can no longer open', async ({ page, request }) => {
+for (const early of [false, true]) test(`Back skips a workspace the person can no longer open${early ? ', also while the page still loads' : ''}`, async ({ page, request }) => {
   if (!ADMIN) test.skip(true, 'needs multi mode and an admin');
   const tok = (await (await request.post('/api/auth/login', { data: { username: ADMIN, password: ADMIN_PASS } })).json()).token;
   const auth = { Authorization: `Bearer ${tok}` };
@@ -190,9 +190,16 @@ test('Back skips a workspace the person can no longer open', async ({ page, requ
     await pick.selectOption('testing_workspace');
     await expect.poll(() => address(page)).toContain('#testing_workspace');
     expect((await request.delete(`/api/admin/grants?id=${lost.id}`, { headers: auth })).ok()).toBe(true);
+    let listArrives;
+    const held = new Promise((resolve) => { listArrives = resolve; });
+    if (early) await page.route('**/api/namespaces', async (route) => { await held; await route.continue(); });
+    const asked = page.waitForRequest('**/api/namespaces');
     await page.reload(); // reads the list again; one workspace is left, so there is nothing to choose
-    await expect(page.locator('.sidebar .ns-label')).toBeVisible({ timeout: 20_000 });
+    await asked;
+    if (!early) await expect(page.locator('.sidebar .ns-label')).toBeVisible({ timeout: 20_000 });
     await page.goBack();
+    listArrives();
+    await expect(page.locator('.sidebar .ns-label')).toBeVisible({ timeout: 20_000 });
     await page.waitForTimeout(500);
     await expect.poll(() => address(page)).toContain('#testing_workspace');
     await expect(page.locator('[data-testid="notice-bar"].error')).toHaveCount(0);

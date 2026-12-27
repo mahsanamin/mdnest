@@ -156,6 +156,7 @@ frontend/
     agents/Agents.css        # Token-only responsive agent forms, catalogue cards, mascots and manual-call cards.
     agents/agentsApi.js      # Agent catalogue and management calls through api.js request(), kept out of the main bundle.
     agents/agents.js         # Pure flat front-matter serialization, scoped one-reply Manual prompt text, and the Knowledge folders picker's rules (folders with note counts from the tree, Move-dialog search, the ` // ` line format, parent/limit rules in step with agents.go agentKnowledgeFolders, and the large-folder warning at KNOWLEDGE_NOTE_WARNING).
+    __tests__/sign-in-end-reload.test.js # Back pressed while the page reloads to the sign-in screen cancels that reload; api.js asks for it again.
     __tests__/chatLayout.test.js # The layout choice defaults to full size and survives failing storage; the last chat is kept per account and per workspace.
     __tests__/chatWikiLinks.test.js # [[note]] in a chat message renders as a link carrying the page (T-083); code and a bare [[#heading]] stay text.
     __tests__/chatMentions.test.js # Unread mentions: a chat counts while its latest mention of you is past what you have seen, per account, leaving out the chat in front of you.

@@ -1772,6 +1772,7 @@ function App() {
   // to that arrives after the first try). Until then the address is not
   // compared with the screen.
   const [readyFor, setReadyFor] = useState(null);
+  const [loadedAt] = useState(() => readPlace().n);
   useEffect(() => {
     if (!authenticated) return;
 
@@ -1839,7 +1840,8 @@ function App() {
         targetNs = nsList[0];
       }
       if (badLink) {
-        setNotice({ kind: 'error', text: workspaceLinkError(linkedNs) });
+        // Back pressed before the list was here: a step to skip, not a link.
+        if (!(here.known && here.n < loadedAt)) setNotice({ kind: 'error', text: workspaceLinkError(linkedNs) });
         if (hashChats) { setChatsOpen(false); setOpenChat(null); }
         setSelectedNs(targetNs);
         if (!hashAdmin) setHash(targetNs, null);
@@ -1874,7 +1876,7 @@ function App() {
 
     init();
     return () => { current = false; };
-  }, [authenticated, loadNamespaces, isMulti]);
+  }, [authenticated, loadNamespaces, isMulti, loadedAt]);
 
   // When namespace changes, load tree and open note from URL if needed
   useEffect(() => {
