@@ -8,7 +8,7 @@ export function isFileDrag(e) {
   return Array.from(e.dataTransfer?.types || []).includes('Files');
 }
 
-function TreeNode({ node, chatPaths, onSelect, currentPath, depth, onContextMenu, onDrop, expandedPaths, onToggleExpand, forceExpand, pickedFolder, onPickFolder, pageHandles, onDropFiles }) {
+function TreeNode({ node, chatPaths, onSelect, currentPath, depth, onContextMenu, onDrop, expandedPaths, onToggleExpand, forceExpand, searchPick, pickedFolder, onPickFolder, pageHandles, onDropFiles }) {
   const isFolder = node.type === 'folder' || node.type === 'directory';
   const isActive = currentPath === node.path;
   const chat = !isFolder && chatPaths?.has(node.path);
@@ -165,7 +165,7 @@ function TreeNode({ node, chatPaths, onSelect, currentPath, depth, onContextMenu
   return (
     <div className="tree-node">
       <div
-        className={`tree-row${isActive ? ' active' : ''}${dragOver ? ' drag-over' : ''}${isFolder && pickedFolder === node.path ? ' folder-target' : ''}`}
+        className={`tree-row${isActive ? ' active' : ''}${dragOver ? ' drag-over' : ''}${isFolder && pickedFolder === node.path ? ' folder-target' : ''}${!isFolder && searchPick === `file:${node.path}` ? ' search-pick' : ''}`}
         // CSS variable so .tree-row can compute its padding differently
         // per breakpoint (desktop: 0.75rem/level, mobile: 0.4rem/level).
         // See .tree-row in App.css.
@@ -217,6 +217,7 @@ function TreeNode({ node, chatPaths, onSelect, currentPath, depth, onContextMenu
               expandedPaths={expandedPaths}
               onToggleExpand={onToggleExpand}
               forceExpand={forceExpand}
+              searchPick={searchPick}
               pickedFolder={pickedFolder}
               onPickFolder={onPickFolder}
               pageHandles={pageHandles}

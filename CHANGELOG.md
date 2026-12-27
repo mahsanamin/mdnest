@@ -91,6 +91,8 @@ All notable changes to mdnest are documented here.
 - **The notice about a restored note belongs to that note** *(needs live
   editing)*. It now names the note, goes away when you open another one, and
   no longer covers the message box of a chat beside the note.
+- **File search works from the keyboard.** Enter opens the first result, and
+  the arrow keys move through the results.
 - **Notes First did not show what agents are doing** *(Notes First, optional
   preview)*. The line above the message box was only in the classic layout.
 - **Restoring an old version could lose the text you had.** The dialog

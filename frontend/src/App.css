@@ -899,6 +899,13 @@
   background: var(--surface-2);
 }
 
+/* The search result the arrow keys are on. */
+.search-pick {
+  background: var(--surface-2);
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .search-result-path {
   font-size: 0.75rem;
   color: var(--accent);
