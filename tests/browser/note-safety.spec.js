@@ -226,8 +226,14 @@ test.describe('with version history', () => {
     expect(disk('Trips/Plan.md')).not.toBeNull();
 
     await menu(page, row(page, 'Plan.md'), /^Delete$/);
-    await expect(confirm(page).getByRole('button', { name: 'Delete', exact: true })).toBeFocused();
+    // Cancel is selected, so Enter keeps the note (T-218).
+    await expect(confirm(page).getByRole('button', { name: 'Cancel' })).toBeFocused();
     await page.keyboard.press('Enter');
+    await expect(confirm(page)).toHaveCount(0);
+    expect(disk('Trips/Plan.md')).not.toBeNull();
+
+    await menu(page, row(page, 'Plan.md'), /^Delete$/);
+    await confirm(page).getByRole('button', { name: 'Delete', exact: true }).click();
     await expect(row(page, 'Plan.md')).toHaveCount(0);
     expect(disk('Trips/Plan.md')).toBeNull();
 

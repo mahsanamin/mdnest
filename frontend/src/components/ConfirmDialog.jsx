@@ -10,8 +10,9 @@ import { copyPlainText } from '../mermaid-text.js';
 //   lost     something goes for good: the lines stand out
 //   copy     text offered as "Copy current text"
 // Before it acts it loads again, and asks again when the answer changed in the
-// meantime (someone saved the note, or a sync ran). The confirm button has the
-// focus, so Enter confirms and Escape cancels.
+// meantime (someone saved the note, or a sync ran). When something is deleted or lost,
+// Cancel has the focus, so Enter never does it. Otherwise the confirm button
+// has it. Escape always cancels.
 export default function ConfirmDialog({ title, load, confirmLabel, lostLabel, busyLabel = 'Working…', danger = false, onConfirm, onClose }) {
   const [facts, setFacts] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -19,6 +20,7 @@ export default function ConfirmDialog({ title, load, confirmLabel, lostLabel, bu
   const [changed, setChanged] = useState(false);
   const [copied, setCopied] = useState('');
   const confirmRef = useRef(null);
+  const cancelRef = useRef(null);
   const boxRef = useRef(null);
   const openedFrom = useRef(document.activeElement);
   const loadRef = useRef(load);
@@ -32,7 +34,11 @@ export default function ConfirmDialog({ title, load, confirmLabel, lostLabel, bu
     );
     return () => { live = false; };
   }, []);
-  useEffect(() => { if (facts && !busy) confirmRef.current?.focus(); }, [facts, busy]);
+  useEffect(() => {
+    if (!facts || busy) return;
+    const safe = danger || facts.lost || facts.refused;
+    (safe ? cancelRef : confirmRef).current?.focus();
+  }, [facts, busy, danger]);
 
   const cancel = () => { onClose(); openedFrom.current?.focus?.(); };
   useEscapeToClose(cancel, { enabled: !busy });
@@ -74,7 +80,7 @@ export default function ConfirmDialog({ title, load, confirmLabel, lostLabel, bu
         )}
         {error && <div className="moveto-error" role="alert">{error}</div>}
         <div className="moveto-actions">
-          <button type="button" onClick={cancel} disabled={busy}>{facts?.refused ? 'Close' : 'Cancel'}</button>
+          <button ref={cancelRef} type="button" onClick={cancel} disabled={busy}>{facts?.refused ? 'Close' : 'Cancel'}</button>
           {!facts?.refused && (
             <button ref={confirmRef} type="button" className={danger ? 'danger' : 'primary'} onClick={confirm} disabled={!facts || busy}>
               {busy ? busyLabel : (facts?.lost && lostLabel) || confirmLabel}

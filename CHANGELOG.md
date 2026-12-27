@@ -68,6 +68,9 @@ All notable changes to mdnest are documented here.
 
 ### Fixed
 
+- **Enter no longer deletes a note for good.** The question before a delete
+  opened with the delete button selected. It now opens with Cancel selected,
+  also for a folder, a comment, a sticky, and a restore that would lose text.
 - **Notes First did not show what agents are doing** *(Notes First, optional
   preview)*. The line above the message box was only in the classic layout.
 - **Restoring an old version could lose the text you had.** The dialog
