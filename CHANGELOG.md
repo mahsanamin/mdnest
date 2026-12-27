@@ -68,6 +68,9 @@ All notable changes to mdnest are documented here.
 
 ### Fixed
 
+- **The Copy button of a Mermaid diagram was not in its bar.** In the Live
+  editor it sat near the top right of the page, out of sight. It is now next to
+  the other buttons above the diagram.
 - **Notes First did not show what agents are doing** *(Notes First, optional
   preview)*. The line above the message box was only in the classic layout.
 - **Restoring an old version could lose the text you had.** The dialog
