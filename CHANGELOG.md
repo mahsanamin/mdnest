@@ -71,6 +71,19 @@ All notable changes to mdnest are documented here.
 
 ### Fixed
 
+- **The browser's Back button left mdnest.** Back now goes to the screen
+  before: the last note, the task board, the workspace you came from, or the
+  note under a chat. On a phone it also closes Settings and the other full
+  screens. If a note is gone, Back goes one step further. If there is no
+  connection, you stay where you are and your text is kept.
+- **Reloading the Admin Panel went back to your notes** *(needs team setup)*.
+  The panel now has its own address, so a reload stays on the same tab and Back
+  leaves the panel.
+- **Following a link closed a half-filled task form** *(optional task board)*.
+  The form now stays open until you save or cancel it. Back closes an open
+  dialog first, and a dialog with typed text stays open.
+- **On a phone, the folder menu in the drawer was cut off** *(Notes First,
+  optional preview)*. It could also close before you tapped an item.
 - **Renaming or moving a folder locked out the people it was shared with**
   *(needs team setup)*. Access stayed on the old name, for people and groups,
   so they lost the folder without a word. It now follows a rename and a move

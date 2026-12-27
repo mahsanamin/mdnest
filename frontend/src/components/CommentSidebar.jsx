@@ -24,6 +24,7 @@ function CommentSidebar({ comments, ns, currentPath, onRefresh, onClose, userInf
   // closes itself first (below), and Escape while typing in the note belongs
   // to the editor.
   useEscapeToClose(onClose, {
+    panel: true,
     keep: () => !!newComment.trim() || !!replyingTo || !!editingId
       || !!document.querySelector('.toolbar-more-menu, .context-menu, .user-menu, .modal-backdrop')
       || !!document.activeElement?.closest('.editor-wrapper'),

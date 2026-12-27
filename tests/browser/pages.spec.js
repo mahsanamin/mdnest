@@ -675,3 +675,24 @@ for (const scheme of ['dark', 'light']) {
     });
   }
 }
+
+// T-216: the Pages view fills the screen without an address of its own. Back
+// still leaves it, and a reload stays in it.
+test('Back leaves the Pages view, and a reload keeps it', async ({ page }) => {
+  await login(page);
+  await page.locator('.sidebar .tree-row', { hasText: DIR }).first().click();
+  await openPagesView(page);
+  const view = page.locator('[data-testid=pages-view]');
+  await page.reload();
+  await expect(view).toBeVisible({ timeout: 20_000 });
+  await page.goBack();
+  await expect(view).toHaveCount(0);
+  await expect(page.locator('.toolbar').first()).toBeVisible();
+  await page.goForward();
+  await expect(view).toBeVisible();
+  await page.locator(`[data-testid="page-card-${PROBE}"] .page-card-open`).click();
+  await expect(view).toHaveCount(0);
+  await expect(page).toHaveURL(/probe\.page\.md/);
+  await page.goBack();
+  await expect(view).toBeVisible();
+});
