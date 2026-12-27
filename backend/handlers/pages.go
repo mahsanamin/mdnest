@@ -259,12 +259,16 @@ type pageMetaFile struct {
 }
 
 type PagesHandler struct {
+	access      *PathAccess // nil in single-user mode
 	cfg         PagesConfig
 	store       storage.Storage               // only for NamespaceExists
 	perms       *middleware.PermissionChecker // nil in single mode
 	mu          sync.Mutex                    // serialises publish/delete swaps
 	backupSlots *downloadSlots                // bounded disk use for namespace backups
 }
+
+// SetPathAccess lets the handler say who already has access to what it creates.
+func (h *PagesHandler) SetPathAccess(a *PathAccess) { h.access = a }
 
 func NewPagesHandler(cfg PagesConfig, stg storage.Storage, perms *middleware.PermissionChecker) *PagesHandler {
 	if cfg.PassTTL <= 0 {

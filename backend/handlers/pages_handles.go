@@ -560,6 +560,7 @@ func (h *PagesHandler) publishPage(w http.ResponseWriter, r *http.Request, resto
 	}
 	h.mu.Unlock()
 	// The handle last: it is what makes the page visible.
+	already := h.access.onCreate(r, ns, rel)
 	err = h.store.WriteFile(ctx, ns, rel, []byte(pageHandleContent(id, meta)))
 	if err != nil {
 		log.Printf("pages: write handle %s/%s: %v", ns, rel, err)
@@ -574,7 +575,7 @@ func (h *PagesHandler) publishPage(w http.ResponseWriter, r *http.Request, resto
 	}
 	meta.Text = ""
 	meta.Path = rel
-	pagesJSON(w, http.StatusOK, meta)
+	pagesJSON(w, http.StatusOK, already.addToStruct(meta))
 }
 
 // handleDelete serves DELETE /api/pages?ns=&path=: removes the handle and,

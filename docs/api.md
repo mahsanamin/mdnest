@@ -1525,6 +1525,14 @@ Create a new folder. Parent directories are created automatically.
 {"status": "created"}
 ```
 
+**Existing access** *(v4.8.21+, multi mode)*. When people or groups already have access to a path that is being created, the answer also has `existingAccess` and a sentence for people, `accessNote`. Every call that creates something does this: notes (append included), folders, uploads, chats, pages and tasks, and a move or copy that creates a parent folder.
+
+```json
+{"status": "created", "existingAccess": {"people": 2, "groups": 1}, "accessNote": "2 people and 1 group already have access to this path, given before it was created. An admin can change that under Manage access."}
+```
+
+The caller is not counted. A superadmin or an admin of the workspace also gets `names`, `groupNames` and `path`, where the access was given.
+
 **Example:**
 
 ```bash
@@ -1601,7 +1609,9 @@ Move a file or folder from one location to another within the same namespace.
 {"status": "moved"}
 ```
 
-The destination's parent directories are created automatically if they do not exist. The destination itself must not exist (*v4.8.4+*): a move never replaces a note or folder. A rename that only changes letter case (`a.md` to `A.md`) is allowed.
+The destination's parent directories are created automatically if they do not exist. The destination itself must not exist (*v4.8.4+*): a move never replaces a note or folder. A rename that only changes letter case (`a.md` to `A.md`) is allowed, unless that spelling is another item.
+
+Access given to people and groups on the item, or below it, follows to the new path *(v4.8.21+, multi mode)*. See "When a folder or note with access on it moves" in [security.md](security.md).
 
 **Example:**
 
@@ -1655,6 +1665,7 @@ Move or copy a file or folder to another namespace, or to another place in the s
 - **Move:** every note keeps its ID, and its comment thread (`.mdnest/comments/<uuid>.jsonl`) moves with it. A thread stays where it is, neither copied nor deleted, if a note left behind still carries its ID, if the source namespace is too large to check that (over 5,000 notes), or if the destination already has a thread under that ID. A move never writes into an existing thread. Only lines that are valid comments are carried.
 - **Moving between namespaces** never renames across them, since they may be separate mounts with separate git repos. It copies everything, checks the target, and only then deletes the source. A failure before the delete removes the partial target and leaves the source untouched.
 - **Same namespace with `move`** is a plain rename, exactly like `/api/move`.
+- **Access** *(v4.8.21+, multi mode)*: a move inside a namespace takes the access on the item along. A move to another namespace does not. The answer, dry run included, then has `accessLost` (`{"people": 2, "groups": 1}`, with `names` and `groupNames` for a superadmin or an admin of the source namespace) and a sentence, `accessNote`. A copy starts without the access of the original.
 - On a git-backed namespace, each side's next commit names the other side (`moved to shared:Project/x.md` / `moved from personal:Notes/x.md`).
 - The search cache and live tree of both namespaces refresh.
 
