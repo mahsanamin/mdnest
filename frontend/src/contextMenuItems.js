@@ -26,7 +26,7 @@ export function canPasteItem(item, ns, folder) {
 }
 
 export function contextMenuGroups({
-  target, copiedItem, selectedNs, hasWrite = true, isAdmin = false, multi = false, excalidraw = false, marp = false, chat = false, taskBoard = false,
+  target, copiedItem, selectedNs, hasWrite = true, canRename = hasWrite, isAdmin = false, multi = false, excalidraw = false, marp = false, chat = false, taskBoard = false,
 }) {
   const isFolder = !!target && (target.type === 'folder' || target.type === 'directory');
   const isFile = !!target && !isFolder && !!target.path;
@@ -49,7 +49,9 @@ export function contextMenuGroups({
     organize.push({ label: 'Open as note', action: 'open-chat-source', icon: 'note', hint: 'View the Markdown behind this chat' });
   }
   if ((isFile || isFolder) && hasWrite) {
-    organize.push({ label: 'Rename', action: 'rename', icon: 'rename' });
+    // A new name is a new path in the folder above, so that folder has to be
+    // writable too (T-202).
+    if (canRename) organize.push({ label: 'Rename', action: 'rename', icon: 'rename' });
     organize.push({ label: 'Move to…', action: 'move', icon: 'move' });
   }
   // Copy needs only read access here: the picker's dry run checks write on

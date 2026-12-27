@@ -25,6 +25,7 @@ const ICONS = {
   pdf: svg(<><path d="M12 3v11M7.5 9.5 12 14l4.5-4.5" /><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" /></>),
   tree: svg(<><circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" /></>),
   reload: svg(<><path d="M21 12a9 9 0 1 1-2.6-6.4" /><path d="M21 3v6h-6" /></>),
+  history: svg(<><path d="M3 12a9 9 0 1 0 2.6-6.4" /><path d="M3 4v4h4M12 8v4l3 2" /></>),
   rename: svg(<><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></>),
   delete: svg(<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" />),
   users: svg(<><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8" /></>),
@@ -86,7 +87,7 @@ export default function NoteBar(props) {
     viewMode, onViewModeChange, mobileView, onMobileViewChange, editorMode, onEditorModeChange,
     marpLocked, liveLockReason, basicLockReason, presence, wsStatus, statusLabel, statusTitle,
     saveStatus, approvalCount, onShowApprovals, commentCount, onToggleComments, panelButtons, panelIcons, backToRoom,
-    previewActions, onOpenAgents, agentsNamespace, onRevealInTree, onRefresh, onRename, onDelete,
+    previewActions, onOpenAgents, agentsNamespace, onRevealInTree, onRefresh, onHistory, onRename, onDelete,
     theme, themeIcon, onToggleTheme, onManageUsers, onChangePassword, onShowFeatures,
   } = props;
   const bar = useRef(null);
@@ -154,6 +155,7 @@ export default function NoteBar(props) {
     currentPath ? [
       onRevealInTree && { id: 'reveal', label: 'Show in tree', icon: ICONS.tree, onClick: onRevealInTree },
       onRefresh && { id: 'reload', label: 'Reload note', icon: ICONS.reload, onClick: onRefresh },
+      onHistory && { id: 'history', label: 'History', icon: ICONS.history, onClick: onHistory },
       onRename && { id: 'rename', label: 'Rename', icon: ICONS.rename, onClick: onRename },
       onDelete && { id: 'delete', label: 'Delete', icon: ICONS.delete, menuClass: 'danger', onClick: onDelete },
     ] : [],

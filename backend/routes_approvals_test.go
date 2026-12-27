@@ -289,9 +289,31 @@ func TestApprovals_ChatCardCarriesNoCommand(t *testing.T) {
 		}
 	}
 
+	// T-215: somebody else who may write the chat learns only how the request
+	// stands. Somebody who may not gets the same 404 as for a made-up id.
+	mate, stranger := jwtFor(t, uidOwen, "collaborator", nil), jwtFor(t, 99, "superadmin", nil)
+	if code, out := ts.get(mate, "/api/approvals/"+id); code != 200 || strings.TrimSpace(out) != `{"id":"`+id+`","question":false,"state":"pending","stateOnly":true}` {
+		t.Fatalf("chat member's view: %d %s", code, out)
+	}
+	if code, _ := ts.get(stranger, "/api/approvals/"+id); code != 404 {
+		t.Fatalf("an account without the chat: %d, want 404", code)
+	}
+	if code, _ := ts.decide(mate, id, `{"decision":"allow"}`); code != 404 {
+		t.Fatalf("a chat member decided it: %d, want 404", code)
+	}
+	if code, out := ts.decide(jwtFor(t, uidPat, "collaborator", nil), id, `{"decision":"deny","reason":"a private reason"}`); code != 200 {
+		t.Fatalf("decide: %d %s", code, out)
+	}
+	if _, out := ts.get(mate, "/api/approvals/"+id); !strings.Contains(out, `"state":"denied"`) || strings.Contains(out, "private reason") {
+		t.Fatalf("chat member's view after the answer: %s", out)
+	}
+
 	// A chat the account cannot write gets no card, and the request still works.
 	before := ts.readFile("alpha/Private/room.md")
-	ts.createApproval(t, tok, "&chat=alpha/Private/room.md", approvalHookInput)
+	hidden := ts.createApproval(t, tok, "&chat=alpha/Private/room.md", approvalHookInput)
+	if code, _ := ts.get(mate, "/api/approvals/"+hidden); code != 404 {
+		t.Fatalf("a request that never reached the chat: %d, want 404", code)
+	}
 	if after := ts.readFile("alpha/Private/room.md"); after != before {
 		t.Fatalf("a card was posted in a chat the account cannot write:\n%s", after)
 	}

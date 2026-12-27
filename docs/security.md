@@ -389,7 +389,10 @@ The rules:
   `/decide` refuses a token with `403`. A test drives this through the real
   middleware and fails if the check is removed.
 - **Only the owner account** can see a request's command or decide it. Other
-  accounts, superadmins included, get `404`.
+  accounts, superadmins included, get `404`. The one exception is the state:
+  when the request posted a card in a chat, an account that may write that
+  chat can read whether it is pending, allowed, denied, closed or expired. It
+  gets nothing else, not the command, the folder, the reason or who decided.
 - **Typed text never approves anything.** A "yes" in a chat is a message.
 - **The command shown is the one that runs.** It is taken from the hook's
   `tool_input`, not from the model's description. The hook input is parsed

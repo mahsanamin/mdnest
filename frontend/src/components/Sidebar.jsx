@@ -28,6 +28,10 @@ function filterTree(nodes, query) {
   return filtered;
 }
 
+function filesIn(nodes) {
+  return (nodes || []).flatMap((n) => (n.type === 'folder' ? filesIn(n.children) : [n.path]));
+}
+
 function formatSyncTime(dateStr) {
   try {
     const d = new Date(dateStr);
@@ -394,6 +398,46 @@ function Sidebar({
   const contentMatches = (contentResults || []).filter((r) => r.line > 0);
   const showContentResults = contentMatches.length > 0 && searchQuery.trim().length >= 2;
 
+  // The search from the keyboard: the arrow keys move through what is on the
+  // screen, text matches first and then file names, and Enter opens it.
+  const [picked, setPicked] = useState(null);
+  const openWhenFound = useRef(false);
+  const results = searchQuery.trim() ? [
+    ...(showContentResults ? contentMatches.map((r, i) => ({ key: `text:${i}`, path: r.path, text: true })) : []),
+    ...filesIn(filteredTree).map((path) => ({ key: `file:${path}`, path })),
+  ] : [];
+  const openResult = (r) => {
+    if (!r) return;
+    onSelect(r.path);
+    if (r.text) setSearchQuery('');
+  };
+  const typeSearch = (value) => {
+    setSearchQuery(value);
+    setPicked(null);
+    openWhenFound.current = false;
+  };
+  const searchKey = (e) => {
+    if (e.nativeEvent.isComposing) return;
+    const at = results.findIndex((r) => r.key === picked);
+    if (e.key === 'Enter') {
+      // While the search runs, the text matches shown are of the older word.
+      if (at < 0 && searching) openWhenFound.current = true;
+      else openResult(results[Math.max(at, 0)]);
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const next = Math.min(at + (e.key === 'ArrowDown' ? 1 : -1), results.length - 1);
+      setPicked(results[next]?.key ?? null);
+    }
+  };
+  useEffect(() => {
+    if (searching || !openWhenFound.current) return;
+    openWhenFound.current = false;
+    openResult(results[0]);
+  }, [searching]);
+  useEffect(() => {
+    if (picked) document.querySelector('.sidebar .search-pick')?.scrollIntoView?.({ block: 'nearest' });
+  }, [picked]);
+
   const [rootDragOver, setRootDragOver] = useState(false);
 
   // Say where the create buttons will put things. The destination is not
@@ -577,10 +621,11 @@ function Sidebar({
             className="search-input"
             placeholder="Search files..."
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => typeSearch(e.target.value)}
+            onKeyDown={searchKey}
           />
           {searchQuery && (
-            <button className="search-clear" onClick={() => setSearchQuery('')}>x</button>
+            <button className="search-clear" onClick={() => typeSearch('')}>x</button>
           )}
         </div>
         {(onNewNote || onNewFolder) && (
@@ -612,7 +657,7 @@ function Sidebar({
             {contentMatches.map((r, i) => (
               <div
                 key={`${r.path}-${r.line}-${i}`}
-                className={`search-result-item${currentPath === r.path ? ' active' : ''}`}
+                className={`search-result-item${currentPath === r.path ? ' active' : ''}${picked === `text:${i}` ? ' search-pick' : ''}`}
                 onClick={() => { onSelect(r.path); setSearchQuery(''); }}
               >
                 <div className="search-result-path">{r.path}:{r.line}</div>
@@ -697,6 +742,7 @@ function Sidebar({
               expandedPaths={expandedPaths}
               onToggleExpand={toggleExpand}
               forceExpand={!!searchQuery.trim()}
+              searchPick={picked}
               pickedFolder={pickedFolder}
               onPickFolder={onPickFolder}
               pageHandles={pageHandles}

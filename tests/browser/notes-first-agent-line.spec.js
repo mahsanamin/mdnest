@@ -54,7 +54,7 @@ for (const [name, width, height] of [['desktop', 1280, 800], ['phone', 390, 844]
       await expect(line).toHaveText('scout has new messages', { timeout: 10_000 });
       // Waiting again.
       await api(page, 'GET', `/api/chat?${qs}&after=99&format=text&exclude=scout`);
-      await expect(line).toHaveText('scout is waiting', { timeout: 10_000 });
+      await expect(line).toHaveText('scout is ready for messages', { timeout: 10_000 });
     } finally {
       await api(page, 'DELETE', `/api/note?ns=${NS}&path=${encodeURIComponent(folder)}`);
     }
