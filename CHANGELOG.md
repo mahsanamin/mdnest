@@ -79,6 +79,8 @@ All notable changes to mdnest are documented here.
   and got "access denied". If it is refused, the message now says why.
 - **Enter in the title of a new task creates it** *(optional task board)*.
   It did nothing.
+- **Tab in a sticky goes from the title to the text** *(optional stickies)*.
+  It went to the color button, and what you typed next was lost.
 - **Notes First did not show what agents are doing** *(Notes First, optional
   preview)*. The line above the message box was only in the classic layout.
 - **Restoring an old version could lose the text you had.** The dialog

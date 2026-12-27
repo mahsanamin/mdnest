@@ -6891,6 +6891,7 @@ pre:hover .code-copy-btn {
 }
 
 .sticky-card {
+  position: relative; /* for the color and delete buttons */
   border-radius: var(--radius);
   padding: var(--space-2);
   display: flex;
@@ -6909,11 +6910,14 @@ pre:hover .code-copy-btn {
 
 /* Title and controls on ONE row. The title used to sit under them, which cost
    a whole line per card and — on an untitled sticky — showed that line as a
-   blank band above the text. */
+   blank band above the text. The controls come last in the card, so Tab goes
+   from the title to the text, and are placed on this row from there. */
 .sticky-card-top {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  order: -2;
+  min-height: 18px;
+  padding-right: 48px;
 }
 
 
@@ -6921,6 +6925,9 @@ pre:hover .code-copy-btn {
    The panel is used on touch as much as on a desktop, and a control that only
    appears on hover does not exist on a phone. */
 .sticky-card-actions {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
   display: flex;
   align-items: center;
   gap: var(--space-1);
@@ -6970,6 +6977,7 @@ pre:hover .code-copy-btn {
 }
 
 .sticky-colors {
+  order: -1;
   display: flex;
   gap: var(--space-2);
   padding: var(--space-1) 0;

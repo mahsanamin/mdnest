@@ -66,9 +66,10 @@ function StickyCard({ card, onCardChange, onDelete, style, dragHandleProps, drag
         if (dragHandleProps?.onPointerDown) dragHandleProps.onPointerDown(e);
       }}
     >
-      {/* Title shares the row with the controls rather than sitting under
-          them. On its own it cost a whole line per card, and an untitled
-          sticky showed that line as a blank band above the text. */}
+      {/* Title shares the row with the controls (at the end of this card)
+          rather than sitting under them. On its own it cost a whole line per
+          card, and an untitled sticky showed that line as a blank band above
+          the text. */}
       <div className="sticky-card-top">
         <input
           className="sticky-title"
@@ -78,42 +79,7 @@ function StickyCard({ card, onCardChange, onDelete, style, dragHandleProps, drag
           placeholder="Title"
           onChange={(e) => onCardChange({ ...card, title: e.target.value })}
         />
-        <div className="sticky-card-actions">
-          <button
-            className="sticky-color-btn"
-            onClick={() => setShowColors((v) => !v)}
-            title="Change colour"
-            aria-label="Change colour"
-          >
-            <span className={`sticky-swatch sticky-${card.color}`} />
-          </button>
-          <button
-            className="sticky-delete"
-            onClick={onDelete}
-            title="Delete sticky"
-            aria-label="Delete sticky"
-          >
-            {/* A bin, not an ×: an × reads as "close". */}
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v5M14 11v5" />
-            </svg>
-          </button>
-        </div>
       </div>
-
-      {showColors && (
-        <div className="sticky-colors">
-          {STICKY_COLORS.map((col) => (
-            <button
-              key={col}
-              className={`sticky-swatch sticky-${col}${col === card.color ? ' active' : ''}`}
-              onClick={() => { onCardChange({ ...card, color: col }); setShowColors(false); }}
-              title={col}
-              aria-label={col}
-            />
-          ))}
-        </div>
-      )}
 
       <textarea
         {...NO_GRAMMAR_ASSIST}
@@ -202,6 +168,44 @@ function StickyCard({ card, onCardChange, onDelete, style, dragHandleProps, drag
       >
         + to-do
       </button>
+
+      {/* Last in the card, so Tab goes from the title to the text (T-211).
+          App.css puts them back on the title's row, the colors under it. */}
+      <div className="sticky-card-actions">
+        <button
+          className="sticky-color-btn"
+          onClick={() => setShowColors((v) => !v)}
+          title="Change colour"
+          aria-label="Change colour"
+        >
+          <span className={`sticky-swatch sticky-${card.color}`} />
+        </button>
+        <button
+          className="sticky-delete"
+          onClick={onDelete}
+          title="Delete sticky"
+          aria-label="Delete sticky"
+        >
+          {/* A bin, not an ×: an × reads as "close". */}
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v5M14 11v5" />
+          </svg>
+        </button>
+      </div>
+
+      {showColors && (
+        <div className="sticky-colors">
+          {STICKY_COLORS.map((col) => (
+            <button
+              key={col}
+              className={`sticky-swatch sticky-${col}${col === card.color ? ' active' : ''}`}
+              onClick={() => { onCardChange({ ...card, color: col }); setShowColors(false); }}
+              title={col}
+              aria-label={col}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
