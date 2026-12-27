@@ -3,8 +3,8 @@
 // stickies.test.js pins the board rules and stickies_test.go pins the API.
 // What only a browser can show is that they are actually connected: that
 // typing into a card reaches the SERVER (not just React state), that it is
-// still there after a reload with storage cleared, and that the two right-edge
-// drawers do not end up stacked on top of each other.
+// still there after a reload with storage cleared. (That Stickies and Comments
+// are never open side by side needs comments: comments-panel.spec.js.)
 import { test, expect } from '@playwright/test';
 
 const USER = process.env.MDNEST_USER || 'e2e';
@@ -180,39 +180,6 @@ test.describe('stickies', () => {
     await expect(page.locator('[data-testid=toolbar-stickies]')).toBeVisible();
     await openPanel(page);
     await expect(page.locator('.stickies-panel')).toBeVisible();
-  });
-
-  test('only one right-edge drawer is open at a time', async ({ page }) => {
-    await signIn(page);
-    await clearBoard(page);
-    await openPanel(page);
-    await expect(page.locator('.stickies-panel')).toBeVisible();
-
-    // A file row is .tree-row wrapping a .tree-icon-svg.file — a folder row
-    // has the same .tree-row class, so matching on that alone would open a
-    // folder and leave no file selected, which silently disables everything
-    // below.
-    const files = page.locator('.tree-row:has(.tree-icon-svg.file)');
-    await expect(files.first()).toBeVisible({ timeout: 20_000 });
-    await files.first().click();
-
-    // Whether there is a comment button at all is a property of the SERVER
-    // (comments need multi mode + live collab), so ask the server. Counting
-    // the DOM straight after the click answers a different question — React
-    // has not rendered the button yet — and the first draft of this test
-    // skipped itself on every run because of exactly that race.
-    const collab = await page.evaluate(async () => (await (await fetch('/api/config')).json()).liveCollab);
-    test.skip(!collab, 'comments are disabled on this instance');
-
-    const comments = page.locator('.toolbar-comments');
-    await expect(comments).toBeVisible({ timeout: 20_000 });
-    await comments.click();
-    await expect(page.locator('.comment-sidebar')).toBeVisible();
-    await expect(page.locator('.stickies-panel')).toHaveCount(0);
-
-    await openPanel(page);
-    await expect(page.locator('.stickies-panel')).toBeVisible();
-    await expect(page.locator('.comment-sidebar')).toHaveCount(0);
   });
 
   // The Stickies button deliberately shows no count. It used to badge the
@@ -697,7 +664,7 @@ test.describe('stickies', () => {
     // On the full board too, where Escape closes the question, not the board.
     await page.locator('.stickies-expand').click();
     await page.locator('.stickies-board .sticky-delete').click();
-    await expect(dialog.getByRole('button', { name: 'Delete' })).toBeFocused();
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
     await expect(page.locator('.stickies-board .sticky-card')).toHaveCount(1);

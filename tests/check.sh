@@ -215,7 +215,7 @@ if [ "$LEVEL" = iterate ]; then
       run "trusted agent runner" global-agent-trusted.log node tests/global-agent-trusted.mjs
     fi
   fi
-  if echo "$CHANGED" | grep -qE '^tests/lib/|^tests/e2e-lib-unit\.sh$'; then
+  if echo "$CHANGED" | grep -qE '^tests/lib/|^tests/browser/|^tests/e2e-(lib-unit|browser|collab-multi|pages)\.sh$'; then
     run "e2e-lib-unit.sh" e2e-lib-unit.log bash tests/e2e-lib-unit.sh
   fi
   if [ -n "${MDNEST_E2E_SPECS:-}" ]; then
@@ -242,7 +242,8 @@ done
 
 # Which end-to-end suites this run needs. ship takes all of them.
 BROWSER_PAT="^frontend/|^backend/|^mdnest$|^tests/browser/|^tests/e2e-browser\.sh$|$LIB"
-COLLAB_PAT="^frontend/src/(App\.jsx|sharedDoc|sharedText|sharedEligible|collab|echo-gate|frontMatter|caret|api\.js)|^frontend/src/components/(LiveEditor|live-editor|Editor\.jsx|Admin)|^backend/collab/|^backend/handlers/(notes|ws|config)|^backend/main\.go|^mdnest$|^tests/browser/(collab|presence|shared|cli-vs-typing|live-|admin-panel)|^tests/e2e-collab-multi\.sh$|$LIB"
+COLLAB_SPECS="$(e2e_named_specs tests/e2e-collab-multi.sh | tr '\n' '|' | sed 's/|$//; s/\./\\./g')"
+COLLAB_PAT="^frontend/src/(App\.jsx|chat\.js|sharedDoc|sharedText|sharedEligible|collab|echo-gate|frontMatter|caret|api\.js)|^frontend/src/components/(LiveEditor|live-editor|Editor\.jsx|Admin)|^backend/collab/|^backend/handlers/(notes|ws|config|chat)|^backend/main\.go|^mdnest$|^tests/browser/(collab|presence|shared|live-|($COLLAB_SPECS)$)|^tests/e2e-collab-multi\.sh$|$LIB"
 
 # Build the two images once. Every suite below finds them by the tree's hash
 # and skips its own build (tests/lib/e2e-images.sh).

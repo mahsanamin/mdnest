@@ -92,6 +92,7 @@ function Sidebar({
   onLogout,
   onAdminPanel,
   onNewNote,
+  createFolderPath, // where the create buttons put things; '' is the root
   onNewTaskList,
   onNewDrawing,
   onNewSlides,
@@ -398,10 +399,7 @@ function Sidebar({
   // Say where the create buttons will put things. The destination is not
   // otherwise visible, which is what made "+ Note" landing at the root while a
   // folder was open feel arbitrary.
-  const createDir = pickedFolder !== null
-    ? pickedFolder
-    : (currentPath && currentPath.includes('/') ? currentPath.slice(0, currentPath.lastIndexOf('/')) : '');
-  const createHint = createDir ? `in ${createDir}/` : 'in the namespace root';
+  const createHint = createFolderPath ? `in ${createFolderPath}/` : 'in the namespace root';
 
   return (
     <>
@@ -659,7 +657,7 @@ function Sidebar({
               row is both: click it to create at the root, drop onto it to move
               something there. */}
           <div
-            className={`tree-row tree-root-row${createDir === '' ? ' folder-target' : ''}${rootDragOver ? ' drag-over' : ''}`}
+            className={`tree-row tree-root-row${createFolderPath === '' ? ' folder-target' : ''}${rootDragOver ? ' drag-over' : ''}`}
             style={{ '--tree-depth': 0 }}
             onClick={() => onPickFolder && onPickFolder('')}
             title={`${selectedNs || 'Namespace'} root — new items are created here`}

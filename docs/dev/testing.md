@@ -172,6 +172,14 @@ override: `MDNEST_SKIP_E2E=1`.
   shorten the app's poll intervals: the slow specs (`collab-idle`
   and `cli-vs-typing`) exist to prove behaviour across those real
   intervals.
+  No browser test may be skipped everywhere (T-173: 12 tests were, and every
+  check still passed). `e2e-browser.sh` runs all of `tests/browser/`, and a
+  test that needs team mode skips itself there, so its spec must be named in
+  `DEFAULT_SPECS` of `e2e-collab-multi.sh` (or in `e2e-pages.sh`). Two checks
+  hold this: `tests/e2e-lib-unit.sh`, in every push, finds a spec that reads a
+  team-mode setting and is on no list; and a full `e2e-browser.sh` run fails
+  when it skipped a test whose spec no other suite names. Neither looks inside
+  a named spec for one test that both suites skip.
   Timing-budget tests (a fixed millisecond limit, like chat.spec.js "typing
   stays fast in a long chat") carry `{ tag: '@budget' }`. The shards skip
   them and one stack runs them alone afterwards (`MDNEST_E2E_BUDGET`:

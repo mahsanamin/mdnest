@@ -17,7 +17,7 @@
 //     render as interactive checkboxes (decoration-based; markdown bytes
 //     unchanged on serialize).
 //   - wikilinkDecorationPlugin: Obsidian-style [[wikilinks]] get a
-//     link-colored highlight and a Ctrl/Cmd+Click affordance
+//     link-colored highlight, muted when there is no such note
 //     (decoration-based; markdown bytes unchanged on serialize).
 //   - tocPlugin: a [TOC] paragraph is followed by a live table of contents
 //     (a widget decoration; the paragraph and its bytes are untouched).
@@ -51,6 +51,7 @@ import {
 } from '@milkdown/preset-gfm';
 import { parseTocMarker, buildToc, tocElement, handleTocClick } from '../toc.js';
 import { parseRoute, formatRoute } from '../hashRoute.js';
+import { parseWikiLink } from '../wikilink.js';
 
 // ===== Comment-highlight plugin =====
 
@@ -357,11 +358,12 @@ export const tableCellCheckboxPlugin = $prose(() => {
 // reason: no schema change means the underlying text stays literal
 // [[...]], so toMarkdown serializes it unchanged (round-trip fidelity is
 // the hard requirement here, see restoreWikilinks in ../wikilink.js for
-// the serializer-escaping half of that guarantee). Navigation is handled
-// by a Ctrl/Cmd+Click DOM listener in LiveEditorCrepe.jsx, which reads
-// the data-wikilink attribute written here.
+// the serializer-escaping half of that guarantee). Navigation is in
+// WikilinkBar.jsx, which reads the data-wikilink attribute written here.
+// LiveEditorCrepe.jsx sends `isBroken(page)` as meta whenever the file tree
+// changes; until then no link is drawn as broken.
 
-const wikilinkDecorationKey = new PluginKey('wikilink-decoration');
+export const wikilinkDecorationKey = new PluginKey('wikilink-decoration');
 const WIKILINK_SCAN_RE = /\[\[([^[\]\n]+)\]\]/g;
 
 export function findWikilinkRanges(doc) {
@@ -393,14 +395,16 @@ export function findWikilinkRanges(doc) {
   return ranges;
 }
 
-function buildWikilinkDecorations(doc) {
-  const decorations = findWikilinkRanges(doc).map(({ from, to, inner }) =>
-    Decoration.inline(from, to, {
-      class: 'wikilink-live',
+function buildWikilinkDecorations(doc, isBroken) {
+  const decorations = findWikilinkRanges(doc).map(({ from, to, inner }) => {
+    const { page } = parseWikiLink(inner);
+    const broken = !!page && !!isBroken && isBroken(page);
+    return Decoration.inline(from, to, {
+      class: broken ? 'wikilink-live wikilink-live-broken' : 'wikilink-live',
       'data-wikilink': inner,
-      title: 'Ctrl/Cmd+Click to open',
-    })
-  );
+      title: broken ? `Note not found: ${page}` : 'Ctrl/Cmd+Click to open',
+    });
+  });
   return DecorationSet.create(doc, decorations);
 }
 
@@ -409,16 +413,17 @@ export const wikilinkDecorationPlugin = $prose(() => {
     key: wikilinkDecorationKey,
     state: {
       init(_, state) {
-        return buildWikilinkDecorations(state.doc);
+        return { isBroken: null, decorations: buildWikilinkDecorations(state.doc, null) };
       },
       apply(tr, old) {
-        if (!tr.docChanged) return old.map(tr.mapping, tr.doc);
-        return buildWikilinkDecorations(tr.doc);
+        const isBroken = tr.getMeta(wikilinkDecorationKey)?.isBroken || old.isBroken;
+        if (!tr.docChanged && isBroken === old.isBroken) return old;
+        return { isBroken, decorations: buildWikilinkDecorations(tr.doc, isBroken) };
       },
     },
     props: {
       decorations(state) {
-        return wikilinkDecorationKey.getState(state);
+        return wikilinkDecorationKey.getState(state).decorations;
       },
     },
   });

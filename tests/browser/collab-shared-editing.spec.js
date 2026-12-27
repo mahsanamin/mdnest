@@ -93,6 +93,36 @@ async function setup(browser) {
   return { a, b, pageA, pageB };
 }
 
+test('two people typing fast in one list both keep their lines', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const { a, b, pageA, pageB } = await setup(browser);
+  const file = `collab-list-${Date.now()}.md`;
+  await putNote(pageA, file, '* one\n* two\n* three\n');
+  await openInLive(pageA, file);
+  await openInLive(pageB, file);
+  for (const p of [pageA, pageB]) await expect(p.locator('.editor-wrapper')).toHaveAttribute('data-shared', 'bound', { timeout: 30_000 });
+  await caretAfter(pageA, 'one');
+  await caretAfter(pageB, 'three');
+  // No delay between the keys: each new line is drawn while letters come in,
+  // and while the other person's lines arrive.
+  const addLines = async (page, lines) => {
+    for (const line of lines) {
+      await page.keyboard.press('Enter');
+      await page.keyboard.type(line);
+    }
+  };
+  await Promise.all([
+    addLines(pageA, ['apple', 'avocado', '- [ ] apricot', 'almond']),
+    addLines(pageB, ['banana', 'blueberry', '- [ ] blackberry', 'beetroot']),
+  ]);
+  // The line after a checkbox is a checkbox too. The server may add its id line.
+  const whole = ['* one', '* apple', '* avocado', '* [ ] apricot', '* [ ] almond', '* two',
+    '* three', '* banana', '* blueberry', '* [ ] blackberry', '* [ ] beetroot'].join('\n');
+  const text = async () => (await readNote(pageA, file)).replace(/\n*<!-- mdnest:[0-9a-f-]+ -->\n*/g, '\n').trimEnd();
+  await expect.poll(text, { timeout: 20_000 }).toBe(whole);
+  await a.close(); await b.close();
+});
+
 test('two people typing into one note at once both keep their text', async ({ browser }) => {
   test.setTimeout(180_000);
   const { a, b, pageA, pageB } = await setup(browser);
@@ -294,4 +324,23 @@ test('Basic mode switches to Live while someone else is in the note', async ({ b
   // Alone again: Basic comes back (the presence list holds a leaver briefly).
   await expect(pageA.locator('.editor-wrapper textarea')).toBeVisible({ timeout: 60_000 });
   await a.close();
+});
+
+test('empty lines in a shared note are saved without a tag, and a tag in the file stays', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const { a, b, pageA, pageB } = await setup(browser);
+  const file = `collab-blank-${Date.now()}.md`;
+  await putNote(pageA, file, 'one\n\n<br />\n\ntwo\n');
+  await openInLive(pageA, file);
+  await openInLive(pageB, file);
+  for (const p of [pageA, pageB]) await expect(p.locator('.editor-wrapper')).toHaveAttribute('data-shared', 'bound', { timeout: 30_000 });
+  await caretAfter(pageA, 'two');
+  for (let i = 0; i < 3; i += 1) await pageA.keyboard.press('Enter');
+  await pageA.keyboard.type('three');
+  await expect(pageB.locator('.ProseMirror')).toContainText('three');
+  await caretAfter(pageB, 'one');
+  await pageB.keyboard.type(' more');
+  const text = async () => (await readNote(pageA, file)).replace(/\n*<!-- mdnest:[0-9a-f-]+ -->\n*/g, '\n').trimEnd();
+  await expect.poll(text, { timeout: 20_000 }).toBe('one more\n\n<br />\n\ntwo\n\nthree');
+  await a.close(); await b.close();
 });

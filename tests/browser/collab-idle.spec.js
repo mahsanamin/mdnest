@@ -90,10 +90,13 @@ test.beforeEach(() => {
 for (const mode of ['Live', 'Basic']) {
   test(`a note open alone in ${mode} sits still for a minute`, async ({ browser }) => {
     test.setTimeout(150_000);
-    const ctx = await browser.newContext(); const page = await ctx.newPage();
-    if (!(await login(page, USER, PASS))) test.skip(true, 'live collab off');
+    // Before the sign-in, so the sidebar knows the note from the start. Learned
+    // from a later refresh, it would redraw [[other note]] as a missing note
+    // in the minute being watched: right, but not idle.
     const file = `idle-${mode}-${Date.now()}.md`;
     cli('create', `@alice/${NS}/${file}`, RICH);
+    const ctx = await browser.newContext(); const page = await ctx.newPage();
+    if (!(await login(page, USER, PASS))) test.skip(true, 'live collab off');
     const before = NOTES_DIR ? noMarker(fs.readFileSync(path.join(NOTES_DIR, NS, file), 'utf8')) : null;
     await openNote(page, file, mode);
     await page.waitForTimeout(3000); // seeding, first render of mermaid/KaTeX
@@ -108,12 +111,12 @@ for (const mode of ['Live', 'Basic']) {
 test('a shared note open by two people sits still for a minute', async ({ browser }) => {
   test.setTimeout(180_000);
   if (!USER2) test.skip(true, 'needs a second account');
+  const file = `idle-two-${Date.now()}.md`;
+  cli('create', `@alice/${NS}/${file}`, RICH); // before the sign-in, as above
   const a = await browser.newContext(); const pageA = await a.newPage();
   const b = await browser.newContext(); const pageB = await b.newPage();
   if (!(await login(pageA, USER, PASS))) test.skip(true, 'live collab off');
   await login(pageB, USER2, PASS2);
-  const file = `idle-two-${Date.now()}.md`;
-  cli('create', `@alice/${NS}/${file}`, RICH);
   await openNote(pageA, file, 'Live');
   await openNote(pageB, file, 'Live');
   await expect(pageA.locator('.presence-bar')).toBeVisible({ timeout: 30_000 });
