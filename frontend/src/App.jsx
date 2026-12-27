@@ -3982,6 +3982,8 @@ function App() {
           onRevealInTree={() => { setChatList(false); revealInTree(); }}
           onChangePassword={() => setShowChangePassword(true)}
           onShowFeatures={() => setShowFeatures(true)}
+          // The dialog says so when this server keeps no versions.
+          onHistory={currentPath && !pagesViewShown ? () => setHistoryModal({ ns: selectedNs, path: currentPath }) : null}
           onRename={canWriteCurrent && canWrite(noteFolder) && !pagesViewShown ? handleToolbarRename : null}
           onDelete={canWriteCurrent && !pagesViewShown ? handleToolbarDelete : null}
           viewMode={viewMode}
