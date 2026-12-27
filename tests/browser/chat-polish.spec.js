@@ -218,3 +218,67 @@ test('The draft action beside a message says what it does (T-113)', async ({ pag
     await c.remove();
   }
 });
+
+// Every message below is typed with no click in the box in between.
+for (const [where, width] of [['full size', 1440], ['beside a note', 1440], ['full size', 390], ['opened from a note', 390]]) {
+  test(`The cursor stays in the box after a message is sent, ${where} at ${width}px (T-204)`, async ({ page }) => {
+    const { headers } = await signIn(page, width, width === 390 ? 844 : 900);
+    const c = await makeChat(page, headers, 'Row');
+    const box = page.getByRole('textbox', { name: 'Message' });
+    const sent = (text) => expect(page.locator('.chat-bubble', { hasText: text })).toHaveCount(1);
+    try {
+      if (where === 'full size') {
+        await page.goto(`/?notesFirst=1#!chats/${ns}/${c.path}`);
+      } else {
+        await page.goto(`/?notesFirst=1#${ns}/${file}`);
+        await expect(page.locator('.toolbar-path')).toContainText(file, { timeout: 20_000 });
+        if (width === 390) await page.getByRole('button', { name: 'Files and chats' }).click();
+        await page.getByTestId('nf-chats').click();
+        await page.locator('.chat-list-item', { hasText: c.title }).click();
+      }
+      await expect(page.locator('.chat-room-title h2')).toHaveText(c.title, { timeout: 20_000 });
+      if (where === 'beside a note') {
+        const beside = page.getByRole('button', { name: 'Beside note', exact: true });
+        if (await beside.isVisible()) await beside.click();
+        await expect(page.locator('.toolbar-path')).toBeVisible();
+      }
+      await box.click();
+      await page.keyboard.type('one flour');
+      await page.keyboard.press('Enter');
+      await sent('one flour');
+      await expect(box).toHaveValue('');
+      await page.keyboard.type('two sugar');
+      await page.keyboard.press('Enter');
+      await sent('two sugar');
+      await page.keyboard.type('three yeast');
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await sent('three yeast');
+      await expect(box).toHaveValue('');
+
+      // Typed while the message before it is still on its way.
+      await page.route('**/api/chat/decision?*', async (route) => { await page.waitForTimeout(800); await route.continue(); });
+      await page.keyboard.type('four eggs');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('five butter');
+      await sent('four eggs');
+      await expect(box).toHaveValue('five butter');
+      await page.keyboard.press('Enter');
+      await sent('five butter');
+      await expect(box).toHaveValue('');
+      await expect(box).toBeFocused();
+
+      // Someone who went back to the note meanwhile is not pulled out of it.
+      if (where === 'beside a note') {
+        await page.keyboard.type('six salt');
+        await page.keyboard.press('Enter');
+        const note = page.locator('.ProseMirror').first();
+        await note.click();
+        await sent('six salt');
+        await expect(box).toHaveValue('');
+        await expect(note).toBeFocused();
+      }
+    } finally {
+      await c.remove();
+    }
+  });
+}
