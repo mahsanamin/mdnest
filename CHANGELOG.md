@@ -180,6 +180,11 @@ All notable changes to mdnest are documented here.
 - **An empty task board spoke of "task-list items" and a "namespace"**
   *(optional task board)*. It now says that there are no tasks yet, and how to
   add one if you can.
+- **The cursor left the message box after each message** *(Notes First,
+  optional preview)*. The next message you typed was lost. The cursor now stays
+  in the box, and what you type while a message is being sent is kept.
+- **The classic layout called a new chat a "channel".** The field now says
+  "Chat name".
 
 ## v4.8.20: Notes First (optional preview), copy and paste in the file tree, and a quieter Live toolbar
 
