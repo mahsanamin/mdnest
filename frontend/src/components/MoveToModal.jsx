@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { getTree, getNamespacesDetail, transferItem } from '../api.js';
 import {
   baseName, suggestCopyName, joinPath, isInvalidDestination, describeRefusal, newFolderError, transferSummary, isLargeTransfer,
-  filterFolders,
+  filterFolders, accessLostText,
 } from '../transfer.js';
 import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
 
@@ -192,6 +192,7 @@ export default function MoveToModal({ mode = 'move', namespace, source, destinat
   const collision = check.state === 'refused' && check.status === 409;
   const summary = check.state === 'ok' ? transferSummary(check.body) : '';
   const large = check.state === 'ok' && isLargeTransfer(check.body);
+  const accessLost = check.state === 'ok' ? accessLostText(check.body) : '';
   const newFolderPath = selected?.isNew ? selected.path.replace(/^\//, '') : '';
 
   // Escape first clears the search box or the new folder name (their own
@@ -340,6 +341,10 @@ export default function MoveToModal({ mode = 'move', namespace, source, destinat
               ? 'Large folders take a while. It finishes on the server even if you close this.'
               : `This is a large folder. ${verbing} ${summary} can take a while, depending on its size.`}
           </div>
+        )}
+
+        {accessLost && (
+          <div className="moveto-check moveto-check-warn" data-testid="transfer-access-lost">{accessLost}</div>
         )}
 
         <div className="moveto-actions">

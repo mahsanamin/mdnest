@@ -307,6 +307,7 @@ other_lane() {
   suite "^backend/storage/|^deploy/helm/|^backend/main\.go$|^tests/e2e-ha-durability\.sh$|$LIB" e2e-ha-durability.sh "HA writer, queue, leader"
   suite "chat_members|^backend/middleware/permission|^backend/store/chat|^backend/handlers/chat_colors|^tests/e2e-private-chats-multi\.sh$|$LIB" e2e-private-chats-multi.sh "private chats"
   suite "^backend/handlers/(transfer|download|treecopy)|^tests/e2e-transfer-multi\.sh$|$LIB" e2e-transfer-multi.sh "move, copy, download"
+  suite "^backend/(handlers|store)/path_access|^backend/handlers/(move|transfer|notes|upload)\.go$|^backend/store/(grants|access_groups)|^mdnest$|^tests/e2e-access-follows-multi\.sh$|$LIB" e2e-access-follows-multi.sh "access follows a rename or move"
 }
 t0=$SECONDS
 if [ "${MDNEST_GATE_LANES:-2}" = 1 ]; then

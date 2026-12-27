@@ -82,7 +82,7 @@ import { copyPlainText } from './mermaid-text.js';
 import EmptyNamespaces from './components/EmptyNamespaces';
 import { mdnestUri } from './mdnestUri.js';
 import {
-  baseName, stripNoteMarker, utf8Bytes, describeRefusal, filenameFromDisposition, formatBytes,
+  baseName, stripNoteMarker, utf8Bytes, describeRefusal, filenameFromDisposition, formatBytes, existingAccessText,
   localLinks, CLIPBOARD_MAX_BYTES,
 } from './transfer.js';
 import ReleaseNotesModal from './components/ReleaseNotesModal.jsx';
@@ -138,7 +138,7 @@ import {
   fetchStickies,
   saveStickies,
   logout as apiLogout,
-  PermissionError, convertToChat, listChats } from './api.js';
+  PermissionError, convertToChat, listChats, onExistingAccess } from './api.js';
 import { readLayoutChoice, saveLayoutChoice, readLastChat, saveLastChat, readChatOpen, saveChatOpen } from './chatLayout.js';
 import { buildPathIndex } from './wikilink.js';
 import { fileSizeIn, isLargeSize, isLargeText, largeFileQuestion } from './largeFile.js';
@@ -889,6 +889,18 @@ function App() {
   // One status line at the bottom for downloads and clipboard copies:
   // {kind: 'running'|'ok'|'error'|'info', text, cancel?, action?: {label, run}}.
   const [notice, setNotice] = useState(null);
+  // Said after something is made where people already have access. Its own
+  // state, so "Moved to ..." does not replace it; it stays until dismissed.
+  const [accessNotice, setAccessNotice] = useState(null);
+  useEffect(() => {
+    onExistingAccess((a) => setAccessNotice({
+      kind: 'info',
+      text: existingAccessText(a),
+      // The server sends the path only to someone who may change the access.
+      action: a.path && { label: 'Manage access', run: () => { setAccessNotice(null); setShareTarget({ namespace: a.ns, path: a.path }); } },
+    }));
+    return () => onExistingAccess(null);
+  }, []);
   // "Pick a note" has done its job once a note is open; left up, it covered
   // the chat composer's buttons.
   useEffect(() => {
@@ -1015,6 +1027,9 @@ function App() {
     if (currentPath && accessLostRef.current !== `${selectedNs}\n${currentPath}`) accessLostRef.current = null;
   }, [selectedNs, currentPath]);
   const treeRefreshTimer = useRef(null); // debounce for tree-changed events
+  // Its own timer: a rename sends both messages, and with one timer the tree's
+  // cancelled the reload of what this person may do.
+  const accessRefreshTimer = useRef(null);
 
   // Determine write access for current namespace/path
   const canWrite = useCallback((path) => {
@@ -1466,8 +1481,8 @@ function App() {
           // be allowed to see.
           checkOpenNoteAccess();
           // Debounce — multiple grant changes in quick succession
-          if (treeRefreshTimer.current) clearTimeout(treeRefreshTimer.current);
-          treeRefreshTimer.current = setTimeout(async () => {
+          if (accessRefreshTimer.current) clearTimeout(accessRefreshTimer.current);
+          accessRefreshTimer.current = setTimeout(async () => {
             fetchMe().then(setUserInfo).catch(() => {});
             const list = await loadNamespaces();
             const open = selectedNsRef.current;
@@ -3728,6 +3743,11 @@ function App() {
   // may open it at the new place (it says nothing otherwise).
   followMoveRef.current = ({ ns, path, toNs, toPath, username }) => {
     if (ns !== selectedNsRef.current || path !== currentPathRef.current || movedHere(ns, path)) return;
+    // Access given on the item moved with it. The list of it is loaded again
+    // in a second; until then the note must not turn read-only mid-sentence.
+    if (isMulti && toNs === ns && canWrite(path)) {
+      setUserInfo((me) => me && { ...me, grants: [...(me.grants || []), { namespace: ns, path: `/${toPath}`, permission: 'write' }] });
+    }
     // Everything typed so far, from the editor and from the room.
     if (editorFlushRef.current) editorFlushRef.current();
     if (sharedRef.current) {
@@ -4598,7 +4618,13 @@ function App() {
           }}
         />
       )}
-      {notice && (
+      {accessNotice && (!notice || notice.kind === 'ok' || notice.kind === 'info') ? (
+        <div className="download-bar info" role="status" data-testid="access-notice">
+          <span>{accessNotice.text}</span>
+          {accessNotice.action && <button onClick={accessNotice.action.run}>{accessNotice.action.label}</button>}
+          <button onClick={() => setAccessNotice(null)} aria-label="Dismiss">✕</button>
+        </div>
+      ) : notice && (
         <div className={`download-bar ${notice.kind}`} role="status" data-testid="notice-bar">
           <span>{notice.text}</span>
           {notice.cancel && <button onClick={() => { notice.cancel(); }}>Cancel</button>}

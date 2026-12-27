@@ -63,6 +63,7 @@ type TransferHandler struct {
 	// the handle crosses namespaces. Nil unless ENABLE_PAGES.
 	pages     pageCarrier
 	askGrants AskChatGrantStore
+	access    *PathAccess // nil in single-user mode
 }
 
 // pageCarrier is the part of PagesHandler a transfer uses (pages_handles.go).
@@ -83,6 +84,9 @@ func (h *TransferHandler) SetChatMembers(m chatMembersFollow, canWriteDest func(
 	h.chatMembers = m
 	h.canWriteDest = canWriteDest
 }
+
+// SetPathAccess makes the access given on a folder or note follow a move.
+func (h *TransferHandler) SetPathAccess(a *PathAccess) { h.access = a }
 
 // SetOnMoved sets who is told about a move.
 func (h *TransferHandler) SetOnMoved(fn MovedFunc) { h.onMoved = fn }
@@ -171,6 +175,19 @@ func (h *TransferHandler) HandleTransfer(w http.ResponseWriter, r *http.Request)
 		"folder": t.isDir,
 	}
 
+	if t.mode == "move" && t.fromNS != t.toNS {
+		lost, err := h.access.lostByLeaving(r, t.fromNS, t.from, t.toNS, t.to)
+		if err != nil {
+			log.Printf("transfer: reading the access on %s:%s: %v", t.fromNS, t.from, err)
+			writeStatusJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not check who has access; nothing was changed"})
+			return
+		}
+		if lost != nil {
+			ok["accessLost"] = lost
+			ok["accessNote"] = lost.who() + " " + lost.has("loses", "lose") + " the access given here. Access does not follow to another workspace."
+		}
+	}
+
 	// The collision check is repeated under a lock on the destination, so two
 	// concurrent transfers to one path cannot both pass it and interleave.
 	unlock := lockNote("transfer:"+t.toNS, t.to)
@@ -195,26 +212,46 @@ func (h *TransferHandler) HandleTransfer(w http.ResponseWriter, r *http.Request)
 	if t.mode == "move" && h.askGrants != nil {
 		cleanupPath = askGrantSourcePath(ctx, h.store, t.fromNS, t.from)
 	}
+	already := h.access.onArrival(r, t.toNS, t.to)
+	accessChanged := false
 	if t.fromNS == t.toNS && t.mode == "move" {
 		// Same namespace: a plain rename, exactly what /api/move does.
-		err := h.store.Rename(ctx, t.fromNS, t.from, t.to)
+		var err error
+		accessChanged, err = renameWithAccess(ctx, h.store, h.access, t.fromNS, t.from, t.to, requestUsername(r))
 		chatMembersAfter(h.chatMembers, copied, err == nil)
 		if err != nil {
 			writeStatusJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to move item"})
 			return
 		}
 	} else {
+		removed, err := h.access.clearDestination(ctx, t.toNS, t.to, requestUsername(r))
+		if err != nil {
+			log.Printf("transfer: clearing old access at %s:%s: %v", t.toNS, t.to, err)
+			chatMembersAfter(h.chatMembers, copied, false)
+			writeStatusJSON(w, http.StatusInternalServerError, map[string]string{"error": "transfer failed; nothing was changed"})
+			return
+		}
+		accessChanged = len(removed) > 0
+		src := ""
+		if t.mode == "move" && h.access != nil {
+			src = diskSpelling(ctx, h.store, t.fromNS, t.from)
+		}
 		terr := h.execute(ctx, t)
 		chatMembersAfter(h.chatMembers, copied, terr == nil)
 		if terr != nil {
+			h.access.putBack(ctx, t.toNS, t.to, removed)
 			writeStatusJSON(w, terr.status, terr.body)
 			return
+		}
+		if src != "" && h.access.removeSource(ctx, t.fromNS, src, requestUsername(r)) {
+			accessChanged = true
 		}
 	}
 
 	if t.mode == "move" && h.onMoved != nil {
 		h.onMoved(t.fromNS, t.from, t.toNS, t.to, requestUsername(r))
 	}
+	h.access.announce(accessChanged)
 	if t.mode == "move" && h.askGrants != nil {
 		if err := h.askGrants.DeleteAskChatGrants(t.fromNS, "/"+cleanupPath); err != nil {
 			writeStatusJSON(w, 500, map[string]string{"error": "item was moved but ask-chat grant cleanup failed"})
@@ -227,7 +264,7 @@ func (h *TransferHandler) HandleTransfer(w http.ResponseWriter, r *http.Request)
 			h.onChange(t.toNS)
 		}
 	}
-	writeStatusJSON(w, http.StatusOK, ok)
+	writeStatusJSON(w, http.StatusOK, already.addTo(ok))
 }
 
 // transfer is a validated, authorised request plus what it will carry.

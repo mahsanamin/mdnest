@@ -21,12 +21,16 @@ import (
 const maxNoteSize = 10 << 20 // 10MB
 
 type NoteHandler struct {
+	access    *PathAccess // nil in single-user mode
 	store     storage.Storage
 	hub       *collab.Hub      // nil when collab disabled
 	activity  ActivityRecorder // nil in single mode: no identities to attribute
 	askGrants AskChatGrantStore
 	idents    IdentityResolver // nil unless multi mode: resolves git author email
 }
+
+// SetPathAccess lets the handler say who already has access to what it creates.
+func (h *NoteHandler) SetPathAccess(a *PathAccess) { h.access = a }
 
 func NewNoteHandler(store storage.Storage) *NoteHandler {
 	return &NoteHandler{store: store}
@@ -402,6 +406,7 @@ func (h *NoteHandler) createNote(w http.ResponseWriter, r *http.Request) {
 	if !agentEditAllowed(w, r, ns, relPath, "", string(body)) {
 		return
 	}
+	already := h.access.onCreate(r, ns, relPath)
 	if err := h.store.WriteFile(ctx, ns, relPath, body); err != nil {
 		http.Error(w, `{"error":"failed to write file"}`, http.StatusInternalServerError)
 		return
@@ -409,7 +414,7 @@ func (h *NoteHandler) createNote(w http.ResponseWriter, r *http.Request) {
 	h.recordSave(ctx, ns, relPath, "", store.NoteActionCreated)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(map[string]string{"status": "created"})
+	json.NewEncoder(w).Encode(already.addTo(map[string]any{"status": "created"}))
 }
 
 func (h *NoteHandler) deleteNote(w http.ResponseWriter, r *http.Request) {
@@ -537,6 +542,8 @@ func (h *NoteHandler) patchNote(w http.ResponseWriter, r *http.Request) {
 	if !agentEditAllowed(w, r, ns, relPath, existing, result) {
 		return
 	}
+	// Appending to a note that does not exist creates it.
+	already := h.access.onCreate(r, ns, relPath)
 	if err := h.store.WriteFile(ctx, ns, relPath, []byte(result)); err != nil {
 		http.Error(w, `{"error":"failed to write file"}`, http.StatusInternalServerError)
 		return
@@ -561,5 +568,5 @@ func (h *NoteHandler) patchNote(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("ETag", newETag)
-	json.NewEncoder(w).Encode(map[string]string{"status": "ok", "etag": newETag})
+	json.NewEncoder(w).Encode(already.addTo(map[string]any{"status": "ok", "etag": newETag}))
 }
