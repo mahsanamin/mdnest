@@ -421,3 +421,17 @@ test('Back past a board and a chat that were switched off meanwhile', async ({ p
     await api.reset('chat');
   }
 });
+
+test('a single-user install has no Admin Panel address', async ({ page }) => {
+  const a = await api.note('one', '# One\n');
+  const config = await start(page, a);
+  test.skip(config.authMode === 'multi', 'single-user installs only');
+  await page.evaluate(() => { location.hash = '#!admin/people'; });
+  await expect.poll(() => address(page)).toBe(`#${ns}/${a}`);
+  await onNote(page, a);
+  await page.goto('/?again=1#!admin/people');
+  await expect(page.locator('.toolbar').first()).toBeVisible({ timeout: 20_000 });
+  await expect.poll(() => address(page)).toContain(`#${ns}`);
+  await expect(page.locator('.admin-panel')).toHaveCount(0);
+  await expect(errors(page)).toHaveCount(0);
+});

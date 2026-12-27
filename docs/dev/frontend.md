@@ -50,10 +50,10 @@ not change. `place.js` decides what a change does to the history. One effect in
 
 | The change | History |
 |---|---|
-| The person opened a note, chat, board, workspace, Pages, or a screen that fills a phone (`move()`) | push: one Back step |
+| The person opened a note, chat, board, workspace, Pages, the Admin Panel, or a screen that fills a phone (`move()`) | push: one Back step |
 | The person closed it, and the entry before shows just that | step back, so the closed thing does not come back on the next Back |
 | The app corrected itself: a restore after loading, a rename, a note that is gone, a feature switched off (no `move()`) | replace |
-| Typing, scrolling, editor mode, theme, filters, side panel tabs, beside or full size | not a place, or replace |
+| Typing, scrolling, editor mode, theme, filters, side panel tabs, Admin Panel tabs, beside or full size | not a place, or replace |
 
 - **Never call `history.pushState` or `replaceState` for a move yourself**, and
   do not call `setHash` next to a move: it overwrites the entry being left.
@@ -63,10 +63,12 @@ not change. `place.js` decides what a change does to the history. One effect in
   not allowed, Back looks one entry further, without an error. If the server
   cannot be reached, the screen, its text and the step all stay. Leaving a
   note goes through `flushPendingSave()` as everywhere else.
+- **The Admin Panel has an address** (`#!admin/<tab>`). It is honored only for
+  an admin of a team install, after `/api/me` has answered (`mayAdmin`).
 - The address is not compared with the screen until the first screen is complete
   (`settled`), or a reload would drop the chat it is about to restore.
 
-`tests/browser/back-button.spec.js` walks all of this.
+`tests/browser/back-button.spec.js` and `admin-panel.spec.js` walk all of this.
 
 ## The line that says what agents are doing
 

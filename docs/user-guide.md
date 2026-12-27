@@ -717,7 +717,7 @@ The browser's Back button goes to the screen before: another note, the task boar
 - If a note was deleted or you lost access to it, Back goes one step further.
 - If there is no connection, you stay on the note you are in, with your text, and can try again later.
 
-A reload stays on the same screen: the note, the board, an open chat, or the Pages view.
+A reload stays on the same screen: the note, the board, an open chat, the Pages view, or the Admin Panel's tab (needs team setup).
 
 ### Linking to a heading *(v4.8.2+)*
 

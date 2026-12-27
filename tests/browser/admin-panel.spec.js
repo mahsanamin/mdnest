@@ -10,6 +10,8 @@
 // the single-mode stack and runs in tests/e2e-collab-multi.sh, which passes
 // the seeded admin's sign-in as MDNEST_ADMIN_USER / MDNEST_ADMIN_PASSWORD.
 import { test, expect } from '@playwright/test';
+import fs from 'node:fs';
+import path from 'node:path';
 
 const ADMIN = process.env.MDNEST_ADMIN_USER || '';
 const ADMIN_PASS = process.env.MDNEST_ADMIN_PASSWORD || '';
@@ -111,5 +113,90 @@ test('the admin panel fits a phone', async ({ browser, baseURL, request }) => {
     expect(await inView(create), '+ Create in view').toBe(true);
   } finally {
     await context.close();
+  }
+});
+
+// T-209: the panel has an address, so a reload stays on the tab and Back
+// leaves the panel. The people list must not be there for anybody else.
+const address = (page) => page.evaluate(() => decodeURIComponent(location.hash));
+
+test('a reload keeps the tab of the admin panel, and Back leaves it', async ({ page }) => {
+  if (!ADMIN) test.skip(true, 'needs multi mode and an admin');
+  await login(page, ADMIN, ADMIN_PASS);
+  const before = await address(page);
+  await page.locator('.toolbar-more-btn').click();
+  await page.getByRole('menuitem', { name: 'Manage users & access' }).click();
+  await page.locator('.admin-tabs button', { hasText: 'Namespaces' }).click();
+  await expect.poll(() => address(page)).toBe('#!admin/namespaces');
+  await page.reload();
+  await expect(page.locator('.admin-tabs button.active')).toHaveText('Namespaces', { timeout: 20_000 });
+  await page.goBack();
+  await expect(page.locator('.admin-panel')).toHaveCount(0);
+  await expect(page.locator('.ns-label, .ns-select')).toBeVisible();
+  await expect.poll(() => address(page)).toBe(before);
+  // Forward opens it again, on the same tab; its own button closes it.
+  await page.goForward();
+  await expect(page.locator('.admin-tabs button.active')).toHaveText('Namespaces');
+  await page.locator('.admin-close').click();
+  await expect(page.locator('.admin-panel')).toHaveCount(0);
+  await expect.poll(() => address(page)).toBe(before);
+});
+
+test('the admin panel address shows somebody else their notes, never the panel', async ({ page }) => {
+  if (!ADMIN) test.skip(true, 'needs multi mode');
+  const asked = [];
+  page.on('request', (r) => { if (r.url().includes('/api/admin/')) asked.push(r.url()); });
+  // Notes the panel even if it is there for one frame only.
+  await page.addInitScript(() => {
+    window.panelSeen = false;
+    new MutationObserver(() => { if (document.querySelector('.admin-panel')) window.panelSeen = true; })
+      .observe(document, { childList: true, subtree: true });
+  });
+  await login(page, process.env.MDNEST_USER, process.env.MDNEST_PASSWORD);
+  await page.goto('/?again=1#!admin/people');
+  await expect(page.locator('.ns-label, .ns-select')).toBeVisible({ timeout: 20_000 });
+  await expect.poll(() => address(page)).not.toContain('!admin');
+  await page.evaluate(() => { location.hash = '#!admin/namespaces'; });
+  await expect.poll(() => address(page)).not.toContain('!admin');
+  await expect(page.locator('.ns-label, .ns-select')).toBeVisible();
+  expect(await page.evaluate(() => window.panelSeen)).toBe(false);
+  expect(asked.filter((u) => /users|grants|namespace|groups/.test(u))).toEqual([]);
+});
+
+test('Back skips a workspace the person can no longer open', async ({ page, request }) => {
+  if (!ADMIN) test.skip(true, 'needs multi mode and an admin');
+  const tok = (await (await request.post('/api/auth/login', { data: { username: ADMIN, password: ADMIN_PASS } })).json()).token;
+  const auth = { Authorization: `Bearer ${tok}` };
+  // A workspace is a folder on the server; this one is made for the test.
+  test.skip(!process.env.MDNEST_NOTES_DIR, 'needs the notes folder on this machine');
+  const second = `lost${Date.now()}`;
+  const folder = path.join(process.env.MDNEST_NOTES_DIR, second);
+  fs.mkdirSync(folder);
+  fs.chmodSync(folder, 0o777);
+  try {
+    const who = `back${Date.now()}`;
+    const u = await (await request.post('/api/admin/invite', { headers: auth, data: { email: `${who}@e2e.local`, username: who, password: 'tempPass123', role: 'collaborator' } })).json();
+    const grant = async (namespace) => (await request.post('/api/admin/grants', { headers: auth, data: { user_id: u.id, namespace, path: '/', permission: 'write' } })).json();
+    await grant('testing_workspace');
+    const lost = await grant(second);
+    const first = await (await request.post('/api/auth/login', { data: { username: who, password: 'tempPass123' } })).json();
+    await request.post('/api/auth/change-password-forced', { data: { tempToken: first.tempToken, newPassword: 'finalPass123' } });
+    await login(page, who, 'finalPass123');
+    const pick = page.locator('.sidebar .ns-select');
+    await pick.selectOption('testing_workspace');
+    await expect.poll(() => address(page)).toContain('#testing_workspace');
+    await pick.selectOption(second);
+    await expect.poll(() => address(page)).toContain(`#${second}`);
+    await pick.selectOption('testing_workspace');
+    await expect.poll(() => address(page)).toContain('#testing_workspace');
+    expect((await request.delete(`/api/admin/grants?id=${lost.id}`, { headers: auth })).ok()).toBe(true);
+    await page.reload(); // reads the list again; one workspace is left, so there is nothing to choose
+    await expect(page.locator('.sidebar .ns-label')).toBeVisible({ timeout: 20_000 });
+    await page.goBack();
+    await page.waitForTimeout(500);
+    await expect.poll(() => address(page)).toContain('#testing_workspace');
+    await expect(page.locator('[data-testid="notice-bar"].error')).toHaveCount(0);
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true });
   }
 });

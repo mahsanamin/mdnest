@@ -26,8 +26,13 @@ import PathPicker from './PathPicker.jsx';
 import { PeopleTab, NamespacesTab, useDirectory } from './AdminPeople.jsx';
 import { useGit } from './AdminGit.jsx';
 
-function AdminPanel({ onClose, namespaces, isSuperAdmin, adminNamespaces, userProvider = 'local', grantMaxDepth = 0, marpThemesEnabled = false }) {
-  const [tab, setTab] = useState('people');
+function AdminPanel({ onClose, namespaces, isSuperAdmin, adminNamespaces, userProvider = 'local', grantMaxDepth = 0, marpThemesEnabled = false, initialTab = 'people', onTab }) {
+  // The tab is in the address (#!admin/namespaces), so a reload keeps it. One
+  // this person does not have is People.
+  const tabFor = (t) => (t === 'namespaces' || (isSuperAdmin && (t === 'groups' || t === 'api-tokens' || (t === 'marp-themes' && marpThemesEnabled))) ? t : 'people');
+  const [tab, showTab] = useState(() => tabFor(initialTab));
+  const setTab = (t) => { showTab(t); onTab?.(t); };
+  useEffect(() => { setTab(tabFor(initialTab)); }, [initialTab]);
 
   // Management-plane namespace list. A superadmin no longer has implicit data
   // access to namespaces, so the `namespaces` prop (which mirrors the sidebar /

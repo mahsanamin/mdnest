@@ -73,6 +73,9 @@ All notable changes to mdnest are documented here.
   note under a chat. On a phone it also closes Settings and the other full
   screens. If a note is gone, Back goes one step further. If there is no
   connection, you stay where you are and your text is kept.
+- **Reloading the Admin Panel went back to your notes** *(needs team setup)*.
+  The panel now has its own address, so a reload stays on the same tab and Back
+  leaves the panel.
 
 - **Notes First did not show what agents are doing** *(Notes First, optional
   preview)*. The line above the message box was only in the classic layout.

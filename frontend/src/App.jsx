@@ -487,6 +487,7 @@ function App() {
   const [ctxMenu, setCtxMenu] = useState({ visible: false, x: 0, y: 0, target: null });
   const [showChangePassword, setShowChangePassword] = useState(false);
   const [showAdminPanel, setShowAdminPanel] = useState(false);
+  const [adminTab, setAdminTab] = useState('people');
   // `move` says: what changes now is the person going somewhere, so it is a
   // step of the Back button. Call it next to the state changes it belongs to.
   // Without it a change is the app's own correction and adds no step.
@@ -667,6 +668,9 @@ function App() {
   const adminNamespaces = userInfo?.admin_namespaces || [];
   const isAnyAdmin = isSuperAdmin || adminNamespaces.length > 0;
   const isAdmin = isAnyAdmin;
+  // The Admin Panel, once the server has said who this is (`id`): before that
+  // the page does not know, and must not show it for a moment.
+  const mayAdmin = isMulti && isAdmin && userInfo?.id != null;
   // Comments need real user identity AND the WebSocket hub (so other clients
   // see new/resolved comments without a manual refresh), so gate on liveCollab
   // — which itself is only true when multi mode is on.
@@ -1791,8 +1795,16 @@ function App() {
       }
 
       const nsList = await loadNamespaces();
-      const { stickies: hashStickies, board: hashBoard, chats: hashChats, chat: hashChat, heading: hashHeading, milestone: hashMilestone, ns: hashNs, path: hashPath } = parseHash();
+      const { stickies: hashStickies, board: hashBoard, chats: hashChats, chat: hashChat, heading: hashHeading, milestone: hashMilestone, admin: hashAdmin, ...hashNote } = parseHash();
       adoptPlace();
+      // Reloaded on the Admin Panel: the notes under it are where it was
+      // opened from. Anybody but an admin just gets their notes.
+      const { ns: hashNs, path: hashPath } = hashAdmin ? parseRoute(here.prev?.url) : hashNote;
+      const toAdmin = !!hashAdmin && isMulti && me?.id != null && (!!me.is_super_admin || me.admin_namespaces?.length > 0);
+      if (toAdmin) {
+        setAdminTab(hashAdmin);
+        setShowAdminPanel(true);
+      }
       if (here.pages) {
         keepPages.current = !!hashPath;
         setPagesViewOpen(true);
@@ -1828,7 +1840,7 @@ function App() {
         setNotice({ kind: 'error', text: workspaceLinkError(linkedNs) });
         if (hashChats) { setChatsOpen(false); setOpenChat(null); }
         setSelectedNs(targetNs);
-        setHash(targetNs, null);
+        if (!hashAdmin) setHash(targetNs, null);
         setInitialized(true);
         if (current) setReadyFor(isMulti);
         return;
@@ -1850,7 +1862,7 @@ function App() {
             setCurrentPath(last);
             // Not while the board route is what brought us here — writing the
             // note hash would overwrite the very URL being restored.
-            if (!hashStickies && !hashChats) setHash(targetNs, last);
+            if (!hashStickies && !hashChats && !hashAdmin) setHash(targetNs, last);
           }
         }
       }
@@ -2064,14 +2076,16 @@ function App() {
     }
     arriving.current = null;
     let url;
-    if (sidePanel === 'board') url = formatRoute({ stickies: true });
+    if (showAdminPanel && mayAdmin) url = formatRoute({ admin: adminTab });
+    else if (sidePanel === 'board') url = formatRoute({ stickies: true });
     // Kept while Chats is off too: the screen says so, and the link still
     // names the chat when it is on again.
     else if (chatsOpen) url = formatRoute({ chats: true, chat: openChat });
     else if (selectedNs) {
       const onBoard = showTaskBoard && (taskBoardEnabled || boardUnsaved);
       url = formatRoute({ ns: selectedNs, path: currentPath, board: onBoard, milestone: onBoard ? boardMilestone : null });
-    } else return;
+    } else if (here?.url.startsWith('#!admin')) url = ''; // an admin with no workspace of their own
+    else return;
     handledMove.current = moves;
     const overNote = !url.startsWith('#!') || showTaskBoard;
     const to = {
@@ -2093,7 +2107,7 @@ function App() {
       writePlace(here, { push: step === 'push' });
       here.url = window.location.hash;
     }
-  }, [settled, moves, resyncs, steerTo, selectedNs, currentPath, sidePanel, showTaskBoard, boardMilestone, boardUnsaved, taskBoardEnabled, chatsOpen, openChat, roomShown, room, pagesViewShown, isMobile, showChangePassword, showFeatures, agentsOpen]);
+  }, [settled, moves, resyncs, steerTo, selectedNs, currentPath, sidePanel, showTaskBoard, boardMilestone, boardUnsaved, taskBoardEnabled, chatsOpen, openChat, roomShown, room, pagesViewShown, isMobile, showChangePassword, showFeatures, agentsOpen, showAdminPanel, adminTab, mayAdmin]);
 
   // Follow the address: Back and Forward, a pasted link, a link clicked in a
   // note. popstate comes for all of them and hashchange for most; whichever is
@@ -2113,7 +2127,7 @@ function App() {
     const from = here || at;
     const by = at.known ? at.n - from.n : 1;
 
-    const { ns, path, stickies, board, chats, chat, heading, milestone } = parseRoute(at.url);
+    const { ns, path, stickies, board, chats, chat, heading, milestone, admin } = parseRoute(at.url);
     const seq = (followSeq.current += 1);
     if (at.known) adoptPlace(at);
     else {
@@ -2130,6 +2144,12 @@ function App() {
     };
     const noWorkspace = (name) => !!name && namespacesRef.current.length > 0 && !namespacesRef.current.includes(name);
 
+    if (admin) {
+      if (mayAdmin) { setAdminTab(admin); setShowAdminPanel(true); }
+      else if (at.known) skip();
+      else resync();
+      return;
+    }
     const closePhoneScreen = () => {
       setShowAdminPanel(false);
       if (!at.known || !isMobile) return;
@@ -3947,9 +3967,11 @@ function App() {
     return <Login onLogin={() => window.location.reload()} serverAlias={appConfig.serverAlias} notice={notice} />;
   }
 
-  if (showAdminPanel && isAdmin && isMulti) {
+  if (showAdminPanel && mayAdmin) {
     return <AdminPanel
-      onClose={() => setShowAdminPanel(false)}
+      onClose={() => { move(); setShowAdminPanel(false); }}
+      initialTab={adminTab}
+      onTab={setAdminTab}
       namespaces={namespaces}
       isSuperAdmin={isSuperAdmin}
       adminNamespaces={adminNamespaces}
@@ -4006,6 +4028,7 @@ function App() {
     notesFirst && commentsEnabled && { action: 'comment-selection', label: 'Comment', icon: 'chat', id: 'nf-comment' },
   ].filter(Boolean);
 
+  const openAdminPanel = () => { move(); setAdminTab('people'); setShowAdminPanel(true); };
   const openSettings = () => { move(); setShowChangePassword(true); };
   const openFeatures = () => { move(); setShowFeatures(true); };
   const closeRoom = () => {
@@ -4160,7 +4183,7 @@ function App() {
         onClose={() => { setSidebarVisible(false); if (!roomShown) setQuote(null); }}
         userInfo={userInfo}
         onLogout={handleLogout}
-        onAdminPanel={isAdmin && isMulti ? () => setShowAdminPanel(true) : null}
+        onAdminPanel={isAdmin && isMulti ? openAdminPanel : null}
         onNewNote={canWrite('') ? () => askNewItem('note', null) : null}
         onNewTaskList={taskBoardEnabled && canWrite('') ? () => askNewItem('tasks', null) : null}
         onNewDrawing={excalidrawEnabled && canWrite('') ? () => askNewItem('drawing', null) : null}
@@ -4216,7 +4239,7 @@ function App() {
           pageActive={pageHandleActive}
           pagesActive={pagesViewShown}
           currentPath={pagesViewShown ? null : currentPath}
-          onManageUsers={isAdmin && isMulti ? () => setShowAdminPanel(true) : null}
+          onManageUsers={isAdmin && isMulti ? openAdminPanel : null}
           theme={resolvedTheme}
           onToggleTheme={toggleTheme}
           onToggleSidebar={() => setSidebarVisible((v) => !v)}

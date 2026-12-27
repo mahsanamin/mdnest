@@ -31,6 +31,12 @@ describe('hash routes', () => {
     expect(formatRoute({ stickies: true, ns: 'x', board: true })).toBe('#!stickies');
     expect(parseRoute('#!stickies').stickies).toBe(true);
   });
+  it('the Admin Panel names its tab, and People is the tab of a bare link', () => {
+    expect(formatRoute({ admin: 'marp-themes' })).toBe('#!admin/marp-themes');
+    expect(parseRoute('#!admin/namespaces')).toEqual({ ns: null, path: null, stickies: false, board: false, admin: 'namespaces' });
+    expect(parseRoute('#!admin').admin).toBe('people');
+    expect(parseRoute('#admin/x.md')).toEqual({ ns: 'admin', path: 'x.md', stickies: false, board: false });
+  });
   it('an empty hash is nothing', () => {
     expect(parseRoute('')).toEqual({ ns: null, path: null, stickies: false, board: false });
   });
