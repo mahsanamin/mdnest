@@ -282,3 +282,12 @@ for (const [where, width] of [['full size', 1440], ['beside a note', 1440], ['fu
     }
   });
 }
+
+test('The classic layout asks for a chat name too, not a channel name (T-205)', async ({ page }) => {
+  await signIn(page);
+  await page.goto(`/?notesFirst=0#!chats`);
+  await page.locator('button:has-text("+ New")').first().click();
+  const form = page.locator('.chat-new');
+  await expect(form.locator('input').first()).toHaveAttribute('placeholder', 'Chat name');
+  await expect(page.getByTestId('nf-chats')).toHaveCount(0); // the classic layout
+});
