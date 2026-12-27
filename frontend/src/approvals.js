@@ -118,6 +118,11 @@ export function toggleChoice(q, a, idx) {
 // What a decided, expired or closed card says instead of its buttons.
 export function stateText(a) {
   if (!a) return '';
+  if (a.stateOnly) { // somebody else's agent: only how it stands is known
+    if (a.state === 'pending') return 'Not answered yet. Only the person this agent works for can answer.';
+    if (a.state === 'allowed') return a.question ? 'Answered.' : 'Allowed.';
+    if (a.state === 'denied') return 'Denied.';
+  }
   const when = a.decidedAt ? ` at ${new Date(a.decidedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}` : '';
   switch (a.state) {
     case 'allowed':

@@ -690,6 +690,9 @@ function App() {
   // in the same place. roomWasShown holds the last render's roomShown: the
   // render that switches already has no room, as the room is per workspace.
   const roomWasShown = useRef(false);
+  // "ns/path" of a note opened from the address bar (a pasted link, Back). It
+  // is shown even when a chat fills the screen (T-213).
+  const noteFromAddress = useRef(null);
   const lastScope = useRef(null);
   const reopenChat = useRef(null);
   useEffect(() => {
@@ -710,7 +713,7 @@ function App() {
     if (switched) saveChatOpen(preferenceKey, before.selectedNs, roomWasShown.current);
     const reopen = switched && (readChatOpen(preferenceKey, selectedNs) ?? roomWasShown.current);
     const path = reopen ? readLastChat(preferenceKey, selectedNs) : null;
-    if (path) reopenChat.current?.(selectedNs, path, preferenceKey);
+    if (path) reopenChat.current?.(selectedNs, path, preferenceKey, noteFromAddress.current?.startsWith(selectedNs + '/'));
   }, [notesFirst, preferenceKey, selectedNs, authenticated]);
   useEffect(() => {
     setQuote(null);
@@ -864,7 +867,9 @@ function App() {
   // separate state from conflictBanner because a restore is an
   // intentional action by another user, not a conflict — the UX is an
   // info banner, not a warning banner.
-  const [restoreBanner, setRestoreBanner] = useState(null); // {username, ref, etag}
+  const [restoreBanner, setRestoreBanner] = useState(null); // {ns, path, username, ref, etag}
+  // It is about one note, so it goes when another one is opened.
+  useEffect(() => { setRestoreBanner(null); }, [selectedNs, currentPath]);
   // historyModal is { ns, path } when the History modal is open, null otherwise.
   const [historyModal, setHistoryModal] = useState(null);
   // attributionModal is { ns, path } when the Authors modal is open, null otherwise.
@@ -1397,13 +1402,13 @@ function App() {
               // Show a brief info banner so the user knows their
               // content updated because of an explicit restore by
               // someone else, not a normal save.
-              setRestoreBanner({ username: msg.username, ref: msg.restoreFromRef });
+              setRestoreBanner({ ns, path, username: msg.username, ref: msg.restoreFromRef });
             }
           }
         }).catch(() => {});
       }
     } else if (isRestore) {
-      setRestoreBanner({ username: msg.username, ref: msg.restoreFromRef, etag: msg.etag });
+      setRestoreBanner({ ns: selectedNsRef.current, path: currentPathRef.current, username: msg.username, ref: msg.restoreFromRef, etag: msg.etag });
     }
     // Otherwise this tab has unsaved typing: its pending autosave is refused
     // (the etag is old) and merges both versions (see doSave).
@@ -1500,7 +1505,7 @@ function App() {
           if (shared) {
             // The room's saver merges outside changes; nobody reloads.
             shared.onFileChanged(msg);
-            if (msg.reason === 'restored') setRestoreBanner({ username: msg.username, ref: msg.restoreFromRef });
+            if (msg.reason === 'restored') setRestoreBanner({ ns: shared.ns, path: shared.path, username: msg.username, ref: msg.restoreFromRef });
             break;
           }
           handleFileChanged(msg);
@@ -2032,6 +2037,7 @@ function App() {
     }
   }, [selectedNs, currentPath, sidePanel, showTaskBoard, boardMilestone, appConfig, taskBoardEnabled, chatsOpen, openChat]);
 
+  const showAddressNoteRef = useRef(null);
   // Handle browser back/forward
   useEffect(() => {
     const onHashChange = () => {
@@ -2071,6 +2077,8 @@ function App() {
         setSelectedNs(ns);
       }
       if (heading) pendingHeadingRef.current = heading;
+      noteFromAddress.current = path && ns ? `${ns}/${path}` : null;
+      if (path && path === currentPath) showAddressNoteRef.current?.(ns, path);
       if (path === currentPath && heading) {
         scrollToPendingHeading();
         setHash(ns, path); // consumed: drop the heading from the address bar
@@ -2643,10 +2651,12 @@ function App() {
   }, [preferenceKey, room?.ns, room?.path]);
   // Opened only when this account can still read it: a chat that is gone or
   // no longer readable opens nothing and says nothing.
-  reopenChat.current = (ns, path, key) => {
+  // After a link to a note of this workspace, the note stays in view.
+  reopenChat.current = (ns, path, key, keepNote = false) => {
+    if (keepNote && onePane) return;
     getChat(ns, path, Number.MAX_SAFE_INTEGER).then(() => {
       if (selectedNsRef.current !== ns || lastScope.current?.preferenceKey !== key) return;
-      showDiscussion({ ns, path });
+      showDiscussion({ ns, path }, keepNote || undefined);
     }, () => saveLastChat(key, ns, null));
   };
 
@@ -2700,6 +2710,7 @@ function App() {
     // text (seen under load in chat.spec.js).
     if (!want || want !== `${ns}/${path}`) return;
     chatRedirectFor.current = null;
+    if (!isChatDoc(text)) showAddressNoteRef.current?.(ns, path);
     const from = chatRedirectFrom.current;
     chatRedirectFrom.current = null;
     const dock = chatRedirectDock.current;
@@ -3235,6 +3246,7 @@ function App() {
     try {
       await moveItem(ns, target.path, newPath);
     } catch (e) {
+      if (e.message === 'access denied') throw new Error('You cannot rename this. It needs Can edit on the folder above it.');
       if (e.status !== 409) throw e;
       throw new Error(takenMessage(nodeAt(tree, target.path)?.type === 'folder' ? 'folder' : 'note', typed, nodeAt(tree, newPath)));
     }
@@ -3827,6 +3839,15 @@ function App() {
     setChatList(false);
     setQuote(null);
   };
+  // Beside the chat on a wide screen, for this once: the layout choice is not
+  // changed. Instead of the chat on a narrow one, with Back to chat in the bar.
+  showAddressNoteRef.current = (ns, path) => {
+    if (noteFromAddress.current !== `${ns}/${path}`) return;
+    noteFromAddress.current = null;
+    if (!roomShown || splitRoom) return;
+    if (onePane) returnToNote();
+    else setBesideNote(true);
+  };
   const openLinkedNote = async (ns, path, reportError) => {
     if (ns !== selectedNs) {
       setNotice({ kind: 'error', text: 'Open this link from its own workspace.' });
@@ -4001,7 +4022,9 @@ function App() {
           onRevealInTree={() => { setChatList(false); revealInTree(); }}
           onChangePassword={() => setShowChangePassword(true)}
           onShowFeatures={() => setShowFeatures(true)}
-          onRename={canWriteCurrent && !pagesViewShown ? handleToolbarRename : null}
+          // The dialog says so when this server keeps no versions.
+          onHistory={currentPath && !pagesViewShown ? () => setHistoryModal({ ns: selectedNs, path: currentPath }) : null}
+          onRename={canWriteCurrent && canWrite(noteFolder) && !pagesViewShown ? handleToolbarRename : null}
           onDelete={canWriteCurrent && !pagesViewShown ? handleToolbarDelete : null}
           viewMode={viewMode}
           onViewModeChange={pageHandleActive || pagesViewShown ? null : (mode) => {
@@ -4139,9 +4162,9 @@ function App() {
             <button onClick={() => setMissingNote(null)}>Dismiss</button>
           </div>
         )}
-        {restoreBanner && (
+        {restoreBanner && restoreBanner.ns === selectedNs && restoreBanner.path === currentPath && (
           <div className="restore-banner floating-notice" role="status">
-            {restoreBanner.username} restored this file to an earlier version
+            {restoreBanner.username} restored {restoreBanner.path.split('/').pop()} to an earlier version
             {restoreBanner.ref ? ` (${restoreBanner.ref.slice(0, 7)})` : ''}.
             {restoreBanner.etag ? ' Your unsaved changes are kept until you reload.' : ' Content has been updated.'}
             {restoreBanner.etag && <button onClick={handleReloadNote}>Reload</button>}

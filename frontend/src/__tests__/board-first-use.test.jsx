@@ -50,6 +50,24 @@ describe('a new task (T-090)', () => {
     await click(button('tasks.md'));
     expect(onOpenNote).toHaveBeenCalledWith('tasks.md');
   });
+  it('is created by Enter in the title, once (T-206)', async () => {
+    let saved;
+    api.createTask.mockImplementation(() => new Promise((r) => { saved = r; }));
+    const enter = (init) => act(async () => {
+      field('Title').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...init }));
+    });
+    await show();
+    await click(button('+ New task'));
+    await type(field('Title'), 'Order balloons');
+    await enter({ isComposing: true }); // picks a word in an input method
+    expect(api.createTask).not.toHaveBeenCalled();
+    await enter();
+    await enter();
+    expect(api.createTask).toHaveBeenCalledTimes(1);
+    expect(api.createTask).toHaveBeenCalledWith('alpha', expect.objectContaining({ title: 'Order balloons', note: 'tasks.md' }));
+    await act(async () => { saved({ path: 'tasks.md', text: 'Order balloons' }); });
+    expect(host.querySelector('.tb-editor')).toBeNull();
+  });
   it('goes to the default note of the board, also when the field is emptied', async () => {
     api.getTasks.mockResolvedValue({ board: { columns, defaultNote: 'Plans/todo.md' }, tasks: [] });
     await create({}, () => type(field('Note'), ''));

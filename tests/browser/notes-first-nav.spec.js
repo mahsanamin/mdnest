@@ -615,7 +615,7 @@ test('The note bar keeps file actions in the More menu and shows table tools onl
     await more.focus();
     await page.keyboard.press('Enter');
     const menu = bar.getByRole('menu');
-    for (const name of ['Show in tree', 'Reload note', 'Rename', 'Delete']) {
+    for (const name of ['Show in tree', 'Reload note', 'History', 'Rename', 'Delete']) {
       await expect(menu.getByRole('menuitem', { name, exact: true })).toBeVisible();
     }
     await page.keyboard.press('Tab');

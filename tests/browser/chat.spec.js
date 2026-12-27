@@ -687,7 +687,7 @@ test('presence comes from the polls an agent already makes: waiting, new message
     const poll = async (after) => api(page, 'GET', `/api/chat?${qs}&after=${after}&format=text&exclude=bot`);
 
     await poll(99);
-    await expect(line).toContainText('bot is waiting', { timeout: 10_000 });
+    await expect(line).toContainText('bot is ready for messages', { timeout: 10_000 });
     await expect(line.locator('.chat-listening-dot')).toHaveCount(1);
 
     await api(page, 'POST', `/api/chat?${qs}&as=ahsan`, 'bot, can you check this?');
@@ -703,14 +703,14 @@ test('presence comes from the polls an agent already makes: waiting, new message
     expect(await page.locator('.chat-bubble').count()).toBe(before);
 
     await api(page, 'POST', `/api/chat?${qs}&as=bot`, 'found it: a typo');
-    await expect(line).toContainText('bot is waiting', { timeout: 10_000 });
+    await expect(line).toContainText('bot is ready for messages', { timeout: 10_000 });
     await expect(page.locator('.chat-bubble').last()).toContainText('found it: a typo');
 
     // Back to wait without posting: waiting again, the status is gone.
     await api(page, 'POST', `/api/chat?${qs}&as=bot`, '/status running tests');
     await expect(line).toContainText('bot says: running tests', { timeout: 10_000 });
     await poll(99);
-    await expect(line).toContainText('bot is waiting', { timeout: 10_000 });
+    await expect(line).toContainText('bot is ready for messages', { timeout: 10_000 });
     await expect(line).not.toContainText('says');
   } finally {
     await cleanup(page, plain, chat);

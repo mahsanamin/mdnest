@@ -111,7 +111,8 @@ function ContextMenu({ visible, trigger, x, y, target, copiedItem, onAction, onC
   // Check write permission for the target path
   const targetPath = target?.path || '';
   const hasWrite = !canWrite || canWrite(targetPath);
-  const groups = groupsProp || contextMenuGroups({ target, copiedItem, selectedNs, hasWrite, isAdmin, multi, excalidraw, marp, chat, taskBoard });
+  const canRename = hasWrite && (!canWrite || canWrite(targetPath.split('/').slice(0, -1).join('/')));
+  const groups = groupsProp || contextMenuGroups({ target, copiedItem, selectedNs, hasWrite, canRename, isAdmin, multi, excalidraw, marp, chat, taskBoard });
   if (groups.length === 0) return null;
 
   // The clicked item's name heads the menu, so it is clear what Rename or

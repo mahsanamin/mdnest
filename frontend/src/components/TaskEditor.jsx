@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import './TaskBoard.css';
 import { buildRelationLookup, toRef, relLabel, isKnownOption } from '../relations';
 import { NO_GRAMMAR_ASSIST } from '../noGrammarAssist.js';
@@ -114,7 +114,9 @@ export default function TaskEditor({ board, task, defaultNote, defaultColumn, no
   const addRel = (setter) => (raw) => { const tok = resolveRef(raw); setter((cur) => (cur.includes(tok) ? cur : [...cur, tok])); };
   const removeRel = (setter) => (i) => setter((cur) => cur.filter((_, j) => j !== i));
 
+  const saving = useRef(false); // a second Enter or click must not make a second task
   const submit = () => {
+    if (saving.current) return;
     if (!title.trim()) { setErr('A title is required'); return; }
     const spec = {
       title: title.trim(),
@@ -132,7 +134,10 @@ export default function TaskEditor({ board, task, defaultNote, defaultColumn, no
       steps: steps.map((s) => ({ text: s.text.trim(), checked: !!s.checked })).filter((s) => s.text),
       notes: notes.replace(/\s+$/, ''),
     };
-    Promise.resolve(onSave(spec, isNew ? (note.trim() || defaultNote) : task.path)).catch((e) => setErr(e?.message || 'Failed to save task'));
+    saving.current = true;
+    Promise.resolve(onSave(spec, isNew ? (note.trim() || defaultNote) : task.path))
+      .catch((e) => setErr(e?.message || 'Failed to save task'))
+      .finally(() => { saving.current = false; });
   };
 
   // As a dialog (not the inline detail panel), Escape closes it unless
@@ -169,7 +174,8 @@ export default function TaskEditor({ board, task, defaultNote, defaultColumn, no
 
         <fieldset className="tb-editor-fields" disabled={readOnly}>
         <label className="tb-modal-field">Title
-          <input className="tb-col-title" autoFocus={!inline} value={title} onChange={(e) => setTitle(e.target.value)} />
+          <input className="tb-col-title" autoFocus={!inline} value={title} onChange={(e) => setTitle(e.target.value)}
+            onKeyDown={(e) => { if (isNew && e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }} />
         </label>
 
         {isNew && (

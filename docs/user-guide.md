@@ -210,7 +210,7 @@ If you lose content -- accidental delete, a stuck undo, fat-fingered overwrite -
 
 This needs git backup for the workspace, which is optional; without it the History dialog says so and links to the setup guide.
 
-Right-click any note → **History**. A modal opens listing the most recent 50 git-sync commits affecting that file, newest first. Click any commit to preview its content, then click **Restore this version** to write that older content back.
+Open a note and choose **History** in the ⋯ menu, or right-click any note → **History**. A modal opens listing the most recent 50 git-sync commits affecting that file, newest first. Click any commit to preview its content, then click **Restore this version** to write that older content back.
 
 Restoring writes over the text the note has now. mdnest first checks whether that text is in the version history. If it is, you can go back to it from History. If it is not (you typed it after the last sync), the dialog says that it will be gone for good and gives you a **Copy current text** button. If the note changes while the question is open, you are asked again.
 
