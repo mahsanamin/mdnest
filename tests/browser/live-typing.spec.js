@@ -1,5 +1,6 @@
 // Markdown typed in the Live editor, checked in the saved file: a link becomes
-// a link, and text that only looks like one does not.
+// a link, "- [ ] " in a list becomes a checkbox, and the first letter on a new
+// list line stays in front of the ones typed after it.
 import { expect, test } from '@playwright/test';
 
 const ns = process.env.MDNEST_TEST_NS || 'testing_workspace';
@@ -80,4 +81,52 @@ test('pasted text with a box and brackets does not become a link', async ({ page
   await page.keyboard.press('ControlOrMeta+V');
   await expect(editor).toContainText('say [x] text (note)');
   await expect(editor.locator('a')).toHaveCount(0);
+});
+
+test('"- [ ] " on a new line of a list is a checkbox', async ({ page }) => {
+  const editor = await open(page);
+  await page.keyboard.type('- pack bags', { delay: 20 });
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('book train', { delay: 20 });
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('- [ ] buy tickets', { delay: 20 });
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('- [x] find passport', { delay: 20 });
+  await expect(editor.locator('.label.unchecked')).toHaveCount(1);
+  await expect(editor.locator('.label.checked')).toHaveCount(1);
+  await saved(page).toBe('* pack bags\n* book train\n* [ ] buy tickets\n* [x] find passport\n');
+});
+
+// No delay between the keys: a new list line is drawn while the next letters
+// are already coming in.
+for (const [kind, before, at, line] of [
+  ['bullets', '* one\n', 'one', (w) => `* ${w}`],
+  ['numbers', '1. one\n', 'one', (w, i) => `${i + 2}. ${w}`],
+  ['a nested list', '* top\n  * one\n', 'one', (w) => `  * ${w}`],
+]) {
+  test(`letters typed at once keep their order in ${kind}`, async ({ page }) => {
+    await open(page, before, at);
+    const words = ['second', 'third', 'fourth', 'fifth'];
+    for (const word of words) {
+      await page.keyboard.press('Enter');
+      await page.keyboard.type(word);
+    }
+    await saved(page).toBe(`${before}${words.map(line).join('\n')}\n`);
+  });
+}
+
+test('letters typed at once keep their order in checkboxes', async ({ page }) => {
+  // The line above: a note with only tasks opens as a task board.
+  await open(page, 'Line\n\n* [ ] one\n', 'one');
+  for (const word of ['second', 'third', 'fourth']) {
+    await page.keyboard.press('Enter');
+    await page.keyboard.type(`- [ ] ${word}`);
+  }
+  await saved(page).toBe('Line\n\n* [ ] one\n* [ ] second\n* [ ] third\n* [ ] fourth\n');
+});
+
+test('ticking a box still works', async ({ page }) => {
+  const editor = await open(page, 'Line\n\n* [ ] one\n', 'Line');
+  await editor.locator('.label.unchecked').click();
+  await saved(page).toBe('Line\n\n* [x] one\n');
 });

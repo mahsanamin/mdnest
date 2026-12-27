@@ -1,10 +1,14 @@
 // What the Live editor adds to the typing rules of Milkdown.
 //
 //   - linkInputRule: [text](address) becomes a link at the closing bracket.
+//   - listCheckboxInputRule: "- [ ] " on a line of a list makes it a task.
+//   - listItemCaretPlugin: keeps the caret where it is while a new list item
+//     is drawn.
 //
 // Input rules run for typed text only, never for a paste, and Milkdown does
 // not run them in a code block.
 
+import { nodeViewCtx, SchemaReady } from '@milkdown/core';
 import { linkSchema } from '@milkdown/preset-commonmark';
 import { InputRule } from '@milkdown/prose/inputrules';
 import { $inputRule } from '@milkdown/utils';
@@ -35,3 +39,35 @@ export const linkInputRule = $inputRule((ctx) => new InputRule(TYPED_LINK_RE, (s
     .addMark(start, textEnd - 1, link.create({ href, title: title || null }))
     .removeStoredMark(link);
 }));
+
+// Milkdown knows "[ ] " at the start of a list line, but in a list people type
+// the whole "- [ ] ", as they would in a file.
+export const listCheckboxInputRule = $inputRule(() => new InputRule(/^\s*[-+*]\s\[([ xX])\]\s$/, (state, match, start, end) => {
+  const $start = state.doc.resolve(start);
+  const depth = $start.depth - 1;
+  if (depth < 1 || $start.node(depth).type.name !== 'list_item' || $start.index(depth) !== 0) return null;
+  return state.tr
+    .delete(start, end)
+    .setNodeAttribute($start.before(depth), 'checked', match[1] !== ' ');
+}));
+
+// Milkdown's list item view remembers the caret when it is created and puts it
+// back one frame later. A letter typed within that frame was then left behind
+// the rest of the word ("book" became "ookb"). The editor state already has
+// the right caret, so that late selection is dropped. The view's other
+// transactions (ticking a checkbox) change the document and pass through.
+export const listItemCaretPlugin = (ctx) => async () => {
+  await ctx.wait(SchemaReady);
+  let original = null;
+  for (const [id, factory] of ctx.get(nodeViewCtx)) if (id === 'list_item') original = factory;
+  if (!original) return () => {};
+  const wrapped = (node, view, ...rest) => original(node, new Proxy(view, {
+    get(target, prop) {
+      if (prop === 'dispatch') return (tr) => { if (tr.docChanged) target.dispatch(tr); };
+      const value = Reflect.get(target, prop, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  }), ...rest);
+  ctx.update(nodeViewCtx, (views) => [...views, ['list_item', wrapped]]);
+  return () => ctx.update(nodeViewCtx, (views) => views.filter(([, f]) => f !== wrapped));
+};

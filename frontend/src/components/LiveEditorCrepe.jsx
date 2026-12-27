@@ -63,7 +63,7 @@ import {
   tocPlugin,
   LiveToolbar,
 } from './live-editor-plugins.jsx';
-import { linkInputRule } from './live-typing-rules.js';
+import { linkInputRule, listCheckboxInputRule, listItemCaretPlugin } from './live-typing-rules.js';
 
 import '@milkdown/crepe/theme/common/style.css';
 import '@milkdown/crepe/theme/frame-dark.css';
@@ -511,6 +511,8 @@ export default function LiveEditorCrepe({
     tryUse(composedMermaidPlugin, 'composedMermaidPlugin');
     tryUse(tableClickFixPlugin, 'tableClickFixPlugin');
     tryUse(linkInputRule, 'linkInputRule');
+    tryUse(listCheckboxInputRule, 'listCheckboxInputRule');
+    tryUse(listItemCaretPlugin, 'listItemCaretPlugin');
     if (collabPlugin) tryUse(collabPlugin, 'collab');
     // The same transactions the listener counts (it skips addToHistory:
     // false, which our own outside merges use).

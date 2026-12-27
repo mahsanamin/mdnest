@@ -68,6 +68,10 @@ All notable changes to mdnest are documented here.
 
 ### Fixed
 
+- **`- [ ]` typed inside a list did not make a checkbox.** In the Live editor it
+  now does, on any line of a list.
+- **The first letter on a new list line could jump to the end of the word.** When
+  you typed fast in the Live editor, "book" could be saved as "ookb".
 - **A link typed in the Live editor stayed plain text.** `[text](address)` now
   becomes a link when you type the closing bracket. Before, it was saved with
   backslashes and was not a link anywhere.

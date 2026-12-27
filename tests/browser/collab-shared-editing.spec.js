@@ -93,6 +93,36 @@ async function setup(browser) {
   return { a, b, pageA, pageB };
 }
 
+test('two people typing fast in one list both keep their lines', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const { a, b, pageA, pageB } = await setup(browser);
+  const file = `collab-list-${Date.now()}.md`;
+  await putNote(pageA, file, '* one\n* two\n* three\n');
+  await openInLive(pageA, file);
+  await openInLive(pageB, file);
+  for (const p of [pageA, pageB]) await expect(p.locator('.editor-wrapper')).toHaveAttribute('data-shared', 'bound', { timeout: 30_000 });
+  await caretAfter(pageA, 'one');
+  await caretAfter(pageB, 'three');
+  // No delay between the keys: each new line is drawn while letters come in,
+  // and while the other person's lines arrive.
+  const addLines = async (page, lines) => {
+    for (const line of lines) {
+      await page.keyboard.press('Enter');
+      await page.keyboard.type(line);
+    }
+  };
+  await Promise.all([
+    addLines(pageA, ['apple', 'avocado', '- [ ] apricot', 'almond']),
+    addLines(pageB, ['banana', 'blueberry', '- [ ] blackberry', 'beetroot']),
+  ]);
+  // The line after a checkbox is a checkbox too. The server may add its id line.
+  const whole = ['* one', '* apple', '* avocado', '* [ ] apricot', '* [ ] almond', '* two',
+    '* three', '* banana', '* blueberry', '* [ ] blackberry', '* [ ] beetroot'].join('\n');
+  const text = async () => (await readNote(pageA, file)).replace(/\n*<!-- mdnest:[0-9a-f-]+ -->\n*/g, '\n').trimEnd();
+  await expect.poll(text, { timeout: 20_000 }).toBe(whole);
+  await a.close(); await b.close();
+});
+
 test('two people typing into one note at once both keep their text', async ({ browser }) => {
   test.setTimeout(180_000);
   const { a, b, pageA, pageB } = await setup(browser);
