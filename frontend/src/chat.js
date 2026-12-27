@@ -6,6 +6,7 @@
 // polls it.
 
 import { escapeHtml, parseWikiLink } from './wikilink.js';
+import { approvalIdIn, withoutApprovalMarker } from './approvals.js';
 
 // isChatDoc mirrors the backend's IsChatNote: leading frontmatter with
 // `mdnest-chat: true`. Same frontmatter grammar as isMarpDoc (marp.js).
@@ -100,8 +101,12 @@ export function mergeMessages(current, incoming) {
 // plainPreview flattens a message for the one-line list preview: the list
 // shows text, not rendered markdown, so the emphasis/code markers would
 // otherwise appear literally ("**Shipping**").
+// An agent approval is a marker written like an image, with a line that says
+// the agent is waiting. The list keeps that line after somebody answered, so it
+// says "asked for approval", which stays true.
 export function plainPreview(text) {
-  return String(text || '')
+  const approval = approvalIdIn(text);
+  return (approval ? withoutApprovalMarker(text).replace(/ is waiting for approval\.\s*$/, ' asked for approval.') : String(text || ''))
     .replace(/```[\s\S]*?(```|$)/g, ' [code] ')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, '[image]')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')

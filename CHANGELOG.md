@@ -93,6 +93,10 @@ All notable changes to mdnest are documented here.
   no longer covers the message box of a chat beside the note.
 - **File search works from the keyboard.** Enter opens the first result, and
   the arrow keys move through the results.
+- **An approval in the chat list reads as plain words** *(optional, agent
+  approvals)*. The list said "[image] Baker is waiting for approval", also
+  after it was answered. It now says "Baker asked for approval", and other
+  people in the chat see whether it was answered, without the command.
 - **Notes First did not show what agents are doing** *(Notes First, optional
   preview)*. The line above the message box was only in the classic layout.
 - **Restoring an old version could lose the text you had.** The dialog

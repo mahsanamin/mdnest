@@ -2655,9 +2655,16 @@ createdAt}]}`.
 
 ### GET /api/approvals/{id}
 
-One request, owner only, with `state` (`pending`, `allowed`, `denied`,
+One request, for its owner, with `state` (`pending`, `allowed`, `denied`,
 `expired` or `closed`) and, once decided, `decidedBy`, `decidedAt` and
 `reason`.
+
+Another account gets `404`, except when the request posted a card in a chat
+that account may write. It then gets the state and nothing else:
+
+```json
+{"id":"<32 hex>","state":"allowed","question":false,"stateOnly":true}
+```
 
 ### GET /api/approvals/{id}/wait
 

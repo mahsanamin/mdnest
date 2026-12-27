@@ -518,7 +518,8 @@ The message in the chat holds only a marker and a line such as "Builder
 (Claude Code on build-box) is waiting for approval". The command is never
 written into the chat note, because a chat is a file every member reads and
 git keeps. Only the account the agent runs as sees the details and the
-buttons.
+buttons. Other people who can write in the chat see only whether it was
+answered.
 
 ### The card
 

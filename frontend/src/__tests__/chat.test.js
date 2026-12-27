@@ -141,6 +141,15 @@ describe('list preview', () => {
     expect(plainPreview('Thanks. **Shipping** at 5pm — `release/v4.6.0`.')).toBe('Thanks. Shipping at 5pm — release/v4.6.0.');
     expect(plainPreview('see [the doc](x.md)\n\n```js\nx()\n```')).toBe('see the doc [code]');
   });
+  // T-215: an approval is a marker written like an image, and the line under
+  // it stays in the list after somebody answered.
+  it('shows an approval as plain words that stay true after it is answered', () => {
+    const id = 'a'.repeat(32);
+    expect(plainPreview(`![approval](approval:${id})\n\nBaker (Claude Code on laptop) is waiting for approval.`))
+      .toBe('Baker (Claude Code on laptop) asked for approval.');
+    expect(plainPreview(`![approval](approval:${id})\n\nBaker has a question.`)).toBe('Baker has a question.');
+    expect(plainPreview('![photo](a.png) is waiting for approval.')).toBe('[image] is waiting for approval.');
+  });
 });
 
 describe('shell safety of the agent snippet', () => {
