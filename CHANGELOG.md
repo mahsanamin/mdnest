@@ -68,6 +68,10 @@ All notable changes to mdnest are documented here.
 
 ### Fixed
 
+- **Links to other notes did nothing in the Live editor when pressed.** A click or
+  a tap on a `[[note]]` link now shows a small bar with an Open button, also on
+  a phone. From the keyboard, press Ctrl/Cmd+Enter with the cursor in the link.
+  A link to a note that does not exist looks muted and says so.
 - **`- [ ]` typed inside a list did not make a checkbox.** In the Live editor it
   now does, on any line of a list.
 - **The first letter on a new list line could jump to the end of the word.** When

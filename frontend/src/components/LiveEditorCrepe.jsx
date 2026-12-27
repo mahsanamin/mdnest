@@ -48,11 +48,12 @@ import { getToken, uploadImage } from '../api.js';
 import { withDefaultImageTitle } from '../image-title-default.js';
 import { htmlToMarkdown, hasRichContent } from '../html-to-md.js';
 import { looksLikeMarkdown } from '../markdown-utils.js';
-import { parseWikiLink, resolveWikiLink, restoreWikilinks } from '../wikilink.js';
+import { resolveWikiLink, restoreWikilinks } from '../wikilink.js';
 import { restoreTocMarkers } from '../toc.js';
 import { splitFrontMatter, joinFrontMatter, frontMatterInner, withFrontMatterInner } from '../frontMatter.js';
 import MermaidBlock from './MermaidBlock.jsx';
 import MermaidViewer from './MermaidViewer.jsx';
+import WikilinkBar from './WikilinkBar.jsx';
 import {
   commentHighlightPlugin,
   commentHighlightKey,
@@ -60,6 +61,7 @@ import {
   clearEmptyBlockPlugin,
   tableCellCheckboxPlugin,
   wikilinkDecorationPlugin,
+  wikilinkDecorationKey,
   tocPlugin,
   LiveToolbar,
 } from './live-editor-plugins.jsx';
@@ -308,10 +310,6 @@ export default function LiveEditorCrepe({
   readOnlyRef.current = readOnly;
   const placeRef = useRef({ ns, currentPath });
   placeRef.current = { ns, currentPath };
-  const onWikiLinkRef = useRef(onWikiLink);
-  onWikiLinkRef.current = onWikiLink;
-  const wikiIndexRef = useRef(wikiIndex);
-  wikiIndexRef.current = wikiIndex;
   const flashTimerRef = useRef(null);
   // LiveToolbar needs the underlying Milkdown Editor instance. Track it in
   // state so the toolbar re-renders once crepe.create() resolves.
@@ -1153,30 +1151,18 @@ export default function LiveEditorCrepe({
     return () => el.removeEventListener('click', onClick);
   }, [onHighlightClick]);
 
-  // Ctrl/Cmd+Click on a decorated [[wikilink]] navigates to the target
-  // note. Plain click keeps its editing meaning (place the caret), so the
-  // modifier is the navigation affordance, mirroring how editors treat
-  // links in editable text.
+  // Tell the [[wikilink]] highlighting which links lead nowhere. An empty index
+  // is a file tree that has not loaded yet, not a workspace without notes.
   useEffect(() => {
-    const el = rootRef.current;
-    if (!el) return;
-    const onClick = (e) => {
-      if (!e.metaKey && !e.ctrlKey) return;
-      const target = e.target.closest && e.target.closest('.wikilink-live');
-      if (!target) return;
-      const inner = target.getAttribute('data-wikilink') || '';
-      const { page, heading } = parseWikiLink(inner);
-      const path = page ? resolveWikiLink(page, wikiIndexRef.current, currentPath) : currentPath;
-      // A link to this same note only does something when it names a heading.
-      if (!path || (path === currentPath && !heading)) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const cb = onWikiLinkRef.current;
-      if (cb) cb(path, heading);
-    };
-    el.addEventListener('click', onClick);
-    return () => el.removeEventListener('click', onClick);
-  }, [currentPath]);
+    if (!innerEditor || !wikiIndex?.paths.size) return;
+    const isBroken = (page) => !resolveWikiLink(page, wikiIndex, currentPath);
+    try {
+      innerEditor.action((ctx) => {
+        const view = ctx.get(editorViewCtx);
+        view.dispatch(view.state.tr.setMeta(wikilinkDecorationKey, { isBroken }));
+      });
+    } catch { /* editor not ready */ }
+  }, [innerEditor, wikiIndex, currentPath]);
 
   // Paste handler — ported from legacy LiveEditor with the v3.9.1 priority:
   //   1. Images → upload, insert ![](url)
@@ -1395,6 +1381,7 @@ export default function LiveEditorCrepe({
           />
         )}
         <div ref={rootRef} className="live-editor-crepe-root" />
+        <WikilinkBar rootRef={rootRef} editor={innerEditor} wikiIndex={wikiIndex} currentPath={currentPath} onOpen={onWikiLink} />
         {selectionPopup && !selectionPopup.hidden && onComment && (
           <button
             className="comment-selection-btn"
