@@ -96,6 +96,7 @@ import { nextConfig, offNotice, withSwitches } from './featureFlags.js';
 import { isTaskListPath, isTaskOnlyDoc } from './taskList.js';
 import { focusNewNote } from './focusNewNote.js';
 import { NEW_ITEMS, newItemPath, renamedTo, nodeAt, takenMessage } from './itemNames.js';
+import { createFolderFor } from './createTarget.js';
 import { isExcalidrawDoc } from './excalidraw.js';
 import { isSharedEligible } from './sharedEligible.js';
 import { TREE_POLL_MS, shouldPollTree } from './tree-refresh.js';
@@ -3149,16 +3150,19 @@ function App() {
     setCtxMenu((prev) => ({ ...prev, visible: false }));
   }, []);
 
+  // Where the sidebar buttons create: the folder the user last clicked, else
+  // the open note's folder, else the namespace root. People who may not write
+  // there get a folder they may write in; null hides the buttons.
+  const createFolderPath = createFolderFor({
+    wanted: (pickedFolder ?? noteFolder).replace(/\/$/, ''),
+    ns: selectedNs, grants: userInfo?.grants, tree, canWrite,
+  });
+  const canCreate = createFolderPath !== null;
+
   const getTargetDir = useCallback((target) => {
     // No explicit target means the sidebar buttons (the context menu always
-    // passes the node it was opened on). Use the folder the user last clicked,
-    // else the open note's folder, else the namespace root.
-    if (!target) {
-      const dir = pickedFolder !== null
-        ? pickedFolder
-        : (currentPath && currentPath.includes('/') ? currentPath.slice(0, currentPath.lastIndexOf('/')) : '');
-      return dir ? dir.replace(/\/$/, '') + '/' : '';
-    }
+    // passes the node it was opened on).
+    if (!target) return createFolderPath ? createFolderPath + '/' : '';
     if (target.type === 'folder') {
       const p = target.path || target.name;
       return p.replace(/\/$/, '') + '/';
@@ -3166,7 +3170,7 @@ function App() {
     const parts = (target.path || '').split('/');
     parts.pop();
     return parts.length > 0 ? parts.join('/') + '/' : '';
-  }, [currentPath, pickedFolder]);
+  }, [createFolderPath]);
 
   // + Note, + Drawing, + Tasks, + Folder and "New chat" all ask for a name in
   // the same dialog, which says where the item goes.
@@ -3914,13 +3918,14 @@ function App() {
         userInfo={userInfo}
         onLogout={handleLogout}
         onAdminPanel={isAdmin && isMulti ? () => setShowAdminPanel(true) : null}
-        onNewNote={canWrite('') ? () => askNewItem('note', null) : null}
-        onNewTaskList={taskBoardEnabled && canWrite('') ? () => askNewItem('tasks', null) : null}
-        onNewDrawing={excalidrawEnabled && canWrite('') ? () => askNewItem('drawing', null) : null}
-        onNewSlides={marpEnabled && canWrite('') ? () => doCreateSlides(null) : null}
+        onNewNote={canCreate ? () => askNewItem('note', null) : null}
+        onNewTaskList={taskBoardEnabled && canCreate ? () => askNewItem('tasks', null) : null}
+        onNewDrawing={excalidrawEnabled && canCreate ? () => askNewItem('drawing', null) : null}
+        onNewSlides={marpEnabled && canCreate ? () => doCreateSlides(null) : null}
+        createFolderPath={createFolderPath}
         pickedFolder={pickedFolder}
         onPickFolder={pickFolder}
-        onNewFolder={canWrite('') ? () => askNewItem('folder', null) : null}
+        onNewFolder={canCreate ? () => askNewItem('folder', null) : null}
         onRefreshTree={handleRefresh}
         onBeforeSync={flushPendingSave}
         isAdmin={isAdmin}
@@ -4398,10 +4403,10 @@ function App() {
                 />
               ) : (
                 <div className="empty-start">
-                  <p>{canWrite('') ? 'Select a note or create one to get started.' : 'Select a note to get started.'}</p>
+                  <p>{canCreate ? 'Select a note or create one to get started.' : 'Select a note to get started.'}</p>
                   <div className="modal-actions">
                     {isMobile && <button type="button" className="modal-btn" onClick={() => setSidebarVisible(true)}>Show notes</button>}
-                    {canWrite('') && <button type="button" className="modal-btn-primary" disabled={!selectedNs} onClick={() => askNewItem('note', null)}>New note</button>}
+                    {canCreate && <button type="button" className="modal-btn-primary" disabled={!selectedNs} onClick={() => askNewItem('note', null)}>New note</button>}
                   </div>
                 </div>
               )}
