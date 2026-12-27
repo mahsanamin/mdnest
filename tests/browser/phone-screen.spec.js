@@ -54,6 +54,19 @@ test('every button in the drawer header can be tapped', async ({ page }) => {
   await expect(page.getByRole('menuitem', { name: 'Shorten long names' })).toBeVisible();
 });
 
+test('the folder menu of the drawer is not cut off at the edge of the drawer', async ({ page }) => {
+  await page.locator('.toolbar-hamburger').click();
+  await expect(page.locator('.sidebar.sidebar-open')).toBeInViewport({ ratio: 1 });
+  await page.getByTestId('tree-options').click();
+  const menu = page.locator('.context-menu');
+  // Every corner of the menu can be tapped, once it stopped growing.
+  await expect.poll(() => menu.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return [[r.left + 10, r.top + 10], [r.right - 10, r.top + 10], [r.left + 10, r.bottom - 10], [r.right - 10, r.bottom - 10]]
+      .every(([x, y]) => el.contains(document.elementFromPoint(x, y)));
+  }), { timeout: 5000 }).toBe(true);
+});
+
 test('the name of the open note is readable, and what made room for it is in the ⋯ menu', async ({ page }) => {
   await openNote(page, 'Weekend plan.md', '# Weekend plan\n');
   const name = page.locator('.toolbar-path-base');

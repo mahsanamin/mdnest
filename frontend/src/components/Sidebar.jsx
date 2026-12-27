@@ -1,4 +1,5 @@
 import { useRef, useCallback, useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import AgentDenIcon from './AgentDenIcon.jsx';
 import ChatsIcon from './ChatsIcon.jsx';
 import ContextMenu from './ContextMenu.jsx';
@@ -476,7 +477,8 @@ function Sidebar({
             </>}
           </div>
         </div>
-        <ContextMenu
+        {/* On the body: the drawer of a phone moves and clips what is inside it. */}
+        {createPortal(<ContextMenu
           visible={!!treeMenu}
           trigger={treeMenu?.trigger}
           x={treeMenu?.x || 0}
@@ -489,7 +491,7 @@ function Sidebar({
           ]]}
           onAction={(action) => ({ expand: handleExpandAll, collapse: handleCollapseAll, names: toggleFullNames })[action]()}
           onClose={closeTreeMenu}
-        />
+        />, document.body)}
         {workspaceNav && (
           <nav className="nf-tabs" aria-label="Workspace">
             <button data-testid="nf-files" aria-pressed={!workspaceNav.chats} onClick={() => workspaceNav.select(false)}>

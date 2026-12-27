@@ -82,6 +82,8 @@ All notable changes to mdnest are documented here.
 - **Following a link closed a half-filled task form** *(optional task board)*.
   The form now stays open until you save or cancel it. Back closes an open
   dialog first, and a dialog with typed text stays open.
+- **On a phone, the folder menu in the drawer was cut off** *(Notes First,
+  optional preview)*. It could also close before you tapped an item.
 - **Enter no longer deletes a note for good.** The question before a delete
   opened with the delete button selected. It now opens with Cancel selected,
   also for a folder, a comment, a sticky, and a restore that would lose text.
