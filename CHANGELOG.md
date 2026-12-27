@@ -15,6 +15,9 @@ All notable changes to mdnest are documented here.
 
 ### Changed
 
+- **The connection sign says Connected or Not connected** *(needs team setup and
+  live collaboration)*. It said Live, the same word as the Live editor's button
+  next to it.
 - **Deleting says what you lose.** The question before a delete is now the
   app's own dialog. It says how many notes are in a folder and whether they
   can be brought back. When text is not in the version history yet, it says so
@@ -97,6 +100,24 @@ All notable changes to mdnest are documented here.
   approvals)*. The list said "[image] Baker is waiting for approval", also
   after it was answered. It now says "Baker asked for approval", and other
   people in the chat see whether it was answered, without the command.
+- **An empty line typed in the Live editor was saved as `<br />`.** It is now
+  saved as an empty line. Markdown keeps one empty line between two paragraphs,
+  so extra ones are gone when you open the note again. A `<br />` that is
+  already in a note stays until you type on that line or delete it.
+- **Links to other notes did nothing in the Live editor when pressed.** A click or
+  a tap on a `[[note]]` link now shows a small bar with an Open button, also on
+  a phone. From the keyboard, press Ctrl/Cmd+Enter with the cursor in the link.
+  A link to a note that does not exist looks muted and says so.
+- **`- [ ]` typed inside a list did not make a checkbox.** In the Live editor it
+  now does, on any line of a list.
+- **The first letter on a new list line could jump to the end of the word.** When
+  you typed fast in the Live editor, "book" could be saved as "ookb".
+- **A link typed in the Live editor stayed plain text.** `[text](address)` now
+  becomes a link when you type the closing bracket. Before, it was saved with
+  backslashes and was not a link anywhere.
+- **The Copy button of a Mermaid diagram was not in its bar.** In the Live
+  editor it sat near the top right of the page, out of sight. It is now next to
+  the other buttons above the diagram.
 - **Notes First did not show what agents are doing** *(Notes First, optional
   preview)*. The line above the message box was only in the classic layout.
 - **Restoring an old version could lose the text you had.** The dialog
@@ -209,6 +230,11 @@ All notable changes to mdnest are documented here.
 - **An empty task board spoke of "task-list items" and a "namespace"**
   *(optional task board)*. It now says that there are no tasks yet, and how to
   add one if you can.
+- **The cursor left the message box after each message** *(Notes First,
+  optional preview)*. The next message you typed was lost. The cursor now stays
+  in the box, and what you type while a message is being sent is kept.
+- **The classic layout called a new chat a "channel".** The field now says
+  "Chat name".
 
 ## v4.8.20: Notes First (optional preview), copy and paste in the file tree, and a quieter Live toolbar
 

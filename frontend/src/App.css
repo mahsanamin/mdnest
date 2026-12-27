@@ -2123,8 +2123,8 @@ pre:hover .code-copy-btn {
 }
 
 /* [[wikilink]] highlight in the Live editor (ProseMirror decoration:
-   the underlying markdown bytes stay literal [[...]]). Ctrl/Cmd+Click
-   navigates; plain click keeps placing the caret. */
+   the underlying markdown bytes stay literal [[...]]). A click places the
+   caret and shows .wikilink-bar; Ctrl/Cmd+Click opens the note. */
 .milkdown .wikilink-live {
   color: var(--accent);
   background: rgba(137, 180, 250, 0.12);
@@ -2134,6 +2134,50 @@ pre:hover .code-copy-btn {
 
 .milkdown .wikilink-live:hover {
   text-decoration: underline;
+}
+
+/* No such note: the same look as in Preview. */
+.milkdown .wikilink-live-broken {
+  color: var(--text-faint);
+  background: none;
+  border-bottom: 1px dashed var(--text-faint);
+}
+
+.wikilink-bar {
+  position: absolute;
+  z-index: 100;
+  max-width: calc(100% - 8px);
+  padding: 4px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  font-size: 0.82rem;
+}
+
+.wikilink-bar button,
+.wikilink-bar span {
+  display: block;
+  max-width: 100%;
+  padding: 6px 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-radius: 4px;
+}
+
+.wikilink-bar button {
+  background: none;
+  border: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.wikilink-bar button:hover {
+  background: var(--surface-2);
 }
 
 /* [TOC]: the table of contents drawn from the note's headings, in Preview

@@ -48,14 +48,15 @@ export function ThemeSwitch({ theme, onToggle }) {
   </button>;
 }
 
-// One quiet dot (v4.8.13): 'connected' is Live; 'down' (the socket has been
-// down for a couple of seconds) is Not live. Nothing else is said, because
+// One quiet dot (v4.8.13): 'connected' is Connected; 'down' (the socket has
+// been down for a couple of seconds) is Not connected. Never "Live": that is the
+// name of the editor, on a button in the same bar. Nothing else is said, because
 // nothing waits for the connection: changes save either way.
 function liveStatus(wsStatus) {
-  const statusLabel = wsStatus === 'connected' ? 'Live' : 'Not live';
+  const statusLabel = wsStatus === 'connected' ? 'Connected' : 'Not connected';
   const statusTitle = wsStatus === 'connected'
-    ? 'Live: others in this note see your changes as you type.'
-    : "Not live. Changes save normally; others won't see your typing until it reconnects.";
+    ? 'Connected: others in this note see your changes as you type.'
+    : "Not connected. Changes save normally; others won't see your typing until it reconnects.";
   return { statusLabel, statusTitle };
 }
 
