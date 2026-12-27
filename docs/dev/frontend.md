@@ -69,6 +69,8 @@ not change. `place.js` decides what a change does to the history. One effect in
   `panel: true` and is left alone.
 - **The Admin Panel has an address** (`#!admin/<tab>`). It is honored only for
   an admin of a team install, after `/api/me` has answered (`mayAdmin`).
+- **A history step cancels a reload that has not started.** When the sign-in ends
+  during a Back, `signInEnded` (`api.js`) therefore reloads again on `popstate`.
 - The address is not compared with the screen until the first screen is complete
   (`settled`), or a reload would drop the chat it is about to restore.
 

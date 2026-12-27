@@ -52,6 +52,9 @@ export function signInEnded(why = '') {
   if (getToken() && !/incorrect|invalid code/i.test(why)) markExpired();
   if (beforeEnd && beforeEnd() === false) return;
   clearToken();
+  // A step through the browser's history (Back) cancels a reload that has not
+  // started yet, and the page would stay up signed out. Reload again after it.
+  window.addEventListener('popstate', () => window.location.reload());
   window.location.reload();
 }
 
