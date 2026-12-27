@@ -7,6 +7,7 @@
 // choice made in the dialog never reaches the note, and that the note opens
 // as a deck.
 import { test, expect, request as pwRequest } from '@playwright/test';
+import { serverHas } from './server-config.js';
 
 const USER = process.env.MDNEST_USER || 'e2e';
 const PASS = process.env.MDNEST_PASSWORD || 'e2epass123';
@@ -58,7 +59,7 @@ test('+ Slides builds a deck from the theme slide templates', async ({ page, bas
   try {
     await signIn(page);
     const slidesBtn = page.locator('button:has-text("+ Slides")');
-    if (!(await slidesBtn.count())) test.skip(true, 'slides disabled (ENABLE_MARP)');
+    if (!(await serverHas(page, 'marp'))) test.skip(true, 'slides disabled (ENABLE_MARP)');
     await slidesBtn.click();
 
     const modal = page.getByTestId('new-deck-modal');
@@ -121,7 +122,7 @@ test('+ Slides on a theme without templates: title and content slides, 4:3 fits 
   test.setTimeout(90_000);
   await signIn(page);
   const slidesBtn = page.locator('button:has-text("+ Slides")');
-  if (!(await slidesBtn.count())) test.skip(true, 'slides disabled (ENABLE_MARP)');
+  if (!(await serverHas(page, 'marp'))) test.skip(true, 'slides disabled (ENABLE_MARP)');
   await slidesBtn.click();
 
   const modal = page.getByTestId('new-deck-modal');

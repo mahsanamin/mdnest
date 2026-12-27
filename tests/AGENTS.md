@@ -38,5 +38,12 @@ suite by suite, is `docs/dev/testing.md`.
   `page.emulateMedia()`.
 - A test that compares a duration with a fixed number is tagged `@budget`, and
   the code it times goes in `BUDGET_CODE_PAT` in `tests/check.sh`.
+- Every browser test runs in some suite. `tests/e2e-browser.sh` runs all of
+  `tests/browser/` in single mode; a spec that needs team mode goes in
+  `DEFAULT_SPECS` of `tests/e2e-collab-multi.sh`. The check fails on a test
+  that is skipped everywhere.
+- To skip when a feature is off, ask the server (`serverHas` in
+  `tests/browser/server-config.js`). Counting a button right after sign-in
+  skips the test every time, because the button is not drawn yet.
 - Run CLI tests with the repo's `./mdnest`, not an installed `mdnest`.
-- `tests/browser/` contains only specs; all output goes to `tests/browser-results/`.
+- `tests/browser/` contains only specs and their small helpers; all output goes to `tests/browser-results/`.
