@@ -1,9 +1,10 @@
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
+import './Popup.css';
 
 // A popup over a dimmed screen, for things that are looked at next to the
-// conversation (Work). On a phone it comes up from the bottom. The × button,
+// conversation (Work, Stickies, the Pages list). On a phone it comes up from the bottom. The × button,
 // Escape, a press outside and the browser's Back close it. Render it only
 // while it is open: a hidden dialog left in the page makes a side panel
 // behind it ignore Escape.
@@ -11,8 +12,9 @@ import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
 // It is drawn in the body, not in the chat: the chat is a size container, and
 // a fixed box inside one is placed against it instead of the window.
 //
+// tools: what sits beside the × button.
 // returnTo: a ref to what gets the focus back (default: what had it before).
-export default function Popup({ title, label = title, className = '', onClose, returnTo, children }) {
+export default function Popup({ title, label = title, className = '', onClose, returnTo, tools, children }) {
   const box = useRef(null);
   useEscapeToClose(onClose);
   useEffect(() => {
@@ -40,7 +42,7 @@ export default function Popup({ title, label = title, className = '', onClose, r
       onMouseDown={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); onClose(); } }}>
       <section ref={box} className={`popup ${className}`} role="dialog" aria-modal="true" aria-label={label}
         tabIndex={-1} onKeyDown={keepTabInside}>
-        <header className="popup-head"><h2>{title}</h2><CloseButton onClick={onClose} /></header>
+        <header className="popup-head"><h2>{title}</h2>{tools}<CloseButton onClick={onClose} /></header>
         {children}
       </section>
     </div>, document.body);

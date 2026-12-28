@@ -734,7 +734,7 @@ test('A chat beside a note comes back beside it after Stickies took the panel', 
     await page.getByRole('button', { name: 'Beside note', exact: true }).click();
     await page.locator('.sidebar .tree-row', { hasText: file }).click();
     await expect(page.getByTestId('chat-expand')).toBeVisible();
-    await page.getByTestId('toolbar-stickies').click();
+    await page.getByTestId('toolbar-outline').click();
     await expect(page.getByTestId('chat-expand')).toHaveCount(0);
     await page.getByTestId('nf-chats').click();
     await expect(page.getByTestId('chat-expand')).toBeVisible();

@@ -42,6 +42,10 @@ All notable changes to mdnest are documented here.
   everything that came in, then decide. With Notes First on it also explains
   the goal, Now, the queue and outcomes. **Show full instructions** and
   `mdnest docs agents` say the same.
+- **Stickies and the Pages list open over the screen** *(Notes First, optional
+  preview)*. They used to take the place of a chat beside a note. The full
+  stickies board is still one click away, and closing it brings the chat back.
+  Outline stays beside the note. The classic layout does not change.
 - **Work opens over the chat** *(Notes First, optional preview)*. It used to
   take the place of the chat on a phone and beside a note. The chat now stays
   behind it, at the same place and with your unfinished message. Links is now

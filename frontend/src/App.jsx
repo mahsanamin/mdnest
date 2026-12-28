@@ -529,6 +529,11 @@ function App() {
     const last = localStorage.getItem('mdnest_side_panel_tab');
     return last === 'chat' || last === 'pages' || last === 'outline' ? last : 'stickies';
   });
+  // Notes First shows Stickies and the Pages list as a popup over everything
+  // ('stickies' | 'pages' | null), so the chat never gives up its place.
+  const [sidePopup, setSidePopup] = useState(null);
+  // What was beside the note when the full board opened, for closing it.
+  const underBoard = useRef('closed');
   // On a phone the outline is a drawer over one note ("ns/path"), closed once
   // a heading is picked or another note opens. Not remembered.
   const [phoneOutline, setPhoneOutline] = useState(null);
@@ -772,6 +777,11 @@ function App() {
   // Chats never covers what fills the main area. With nothing there, the
   // main area says how to start (one line and New chat).
   const mainEmpty = !currentPath && !showTaskBoard && !pagesViewShown;
+  // A panel remembered from the classic layout counts as closed here.
+  useEffect(() => {
+    if (notesFirst) setSidePanel((v) => (v === 'stickies' || v === 'pages' ? 'closed' : v));
+    else setSidePopup(null);
+  }, [notesFirst]);
   const homeShown = notesFirst && chatList && !isMobile && !roomShown && !quote && sidePanel === 'closed' && mainEmpty;
   const chatInFront = homeShown || (roomShown && !splitRoom);
 
@@ -2775,7 +2785,7 @@ function App() {
   const chatCanDock = chatEnabled && !isMobile && canDockChat(viewportWidth, sidebarWidth);
   // On a phone the panel would cover the note, so one remembered from a wide
   // screen stays closed there (T-254). The outline has its own drawer below.
-  const dockedPanel = isMobile ? 'closed' : sidePanel;
+  const dockedPanel = isMobile || (notesFirst && (sidePanel === 'stickies' || sidePanel === 'pages')) ? 'closed' : sidePanel;
   const chatDocked = !notesFirst && dockedPanel === 'chat' && chatCanDock && !chatsOpen;
   featuresInUse.current = {
     chat: chatDocked || roomShown, // full-screen chats say it themselves
@@ -2840,10 +2850,11 @@ function App() {
     pagesEnabled && selectedNs && {
       id: 'pages',
       label: 'Pages',
-      title: pagesViewShown ? 'Close the Pages view' : pagesCanDock ? 'HTML pages, in the side panel' : 'HTML pages in this workspace',
+      title: pagesViewShown ? 'Close the Pages view' : notesFirst ? 'HTML pages in this workspace' : pagesCanDock ? 'HTML pages, in the side panel' : 'HTML pages in this workspace',
       active: pagesViewShown || pagesDocked,
       onClick: () => {
         if (pagesViewShown) { setPagesActive(false); return; }
+        if (notesFirst) { setSidePopup('pages'); return; }
         if (pagesDocked) { setSidePanel('closed'); return; }
         if (!pagesCanDock) { setPagesActive(true); return; }
         openSidePanel('pages');
@@ -2855,7 +2866,9 @@ function App() {
       title: 'Stickies, your private notes on this server',
       active: dockedPanel === 'stickies' || sidePanel === 'board',
       onClick: () => {
+        if (notesFirst && sidePanel !== 'board') { setSidePopup('stickies'); return; }
         move();
+        if (notesFirst) { closeBoard(); return; }
         if (dockedPanel === 'stickies' || sidePanel === 'board') { setSidePanel('closed'); return; }
         // A phone has no side panel: the stickies open full screen.
         openSidePanel(isMobile ? 'board' : 'stickies');
@@ -2876,6 +2889,13 @@ function App() {
     setShowComments(false); // comments own the same edge
     setSidePanel(tab);
   }, []);
+  // The full board covers the screen. In Notes First, closing it brings back
+  // the chat or the outline that was there.
+  const closeBoard = () => {
+    const under = underBoard.current;
+    underBoard.current = 'closed';
+    setSidePanel(notesFirst && (under === 'outline' || (under === 'discussion' && room)) ? under : 'closed');
+  };
   const resizePanel = (width) => {
     setChatPanelWidth(width);
     localStorage.setItem('mdnest_chat_panel_width', String(width));
@@ -4089,6 +4109,30 @@ function App() {
   const openAdminPanel = () => { move(); setAdminTab('people'); setShowAdminPanel(true); };
   const openSettings = () => { move(); setShowChangePassword(true); };
   const openFeatures = () => { move(); setShowFeatures(true); };
+  const openPagesView = (tab) => {
+    setPagesActive(true, tab);
+    if (!notesFirst) { setSidePanel('closed'); return; }
+    setSidePopup(null);
+    if (roomShown && !splitRoom) { if (onePane) hideRoom(); else setBesideNote(true); }
+  };
+  // The Pages list, in the side panel or, in Notes First, in the popup.
+  const pagesList = (pagesDocked || sidePopup === 'pages') && pagesEnabled && selectedNs && (
+    <ChunkErrorBoundary label="pages" resetKey={`panel-${selectedNs}`} onDismiss={() => (notesFirst ? setSidePopup(null) : setSidePanel('stickies'))} dismissLabel={notesFirst ? 'Close' : 'Show stickies'}>
+    <Suspense fallback={<div className="editor-loading">Loading pages...</div>}>
+      <PagesPanel
+        key={selectedNs}
+        ns={selectedNs}
+        inGit={!!appConfig?.pages?.inGit}
+        currentPath={pageHandleActive ? currentPath : null}
+        refreshKey={tree}
+        onOpen={(p) => { if (notesFirst) { setSidePopup(null); setPagesViewOpen(false); openLinkedNote(selectedNs, p); return; } setPagesViewOpen(false); setPickedFolder(null); openNote(p); }}
+        onReveal={(p) => { if (notesFirst) { setSidePopup(null); setChatList(false); } revealInTree(p); }}
+        onUpload={uploadPage}
+        onFullView={openPagesView}
+      />
+    </Suspense>
+    </ChunkErrorBoundary>
+  );
   const closeRoom = () => {
     move();
     setSidePanel('closed');
@@ -5035,23 +5079,7 @@ function App() {
             else setChatsActive(true);
           }}
           expandChatInPanel={!dockedChat}
-          pages={pagesDocked && (
-            <ChunkErrorBoundary label="pages" resetKey={`panel-${selectedNs}`} onDismiss={() => setSidePanel('stickies')} dismissLabel="Show stickies">
-            <Suspense fallback={<div className="editor-loading">Loading pages...</div>}>
-              <PagesPanel
-                key={selectedNs}
-                ns={selectedNs}
-                inGit={!!appConfig?.pages?.inGit}
-                currentPath={pageHandleActive ? currentPath : null}
-                refreshKey={tree}
-                onOpen={(p) => { setPagesViewOpen(false); setPickedFolder(null); openNote(p); }}
-                onReveal={(p) => revealInTree(p)}
-                onUpload={uploadPage}
-                onFullView={(t) => { setSidePanel('closed'); setPagesActive(true, t); }}
-              />
-            </Suspense>
-            </ChunkErrorBoundary>
-          )}
+          pages={pagesDocked && pagesList}
           {...(isMobile ? {} : {
             width: panelWidth,
             minWidth: panelBounds.min,
@@ -5093,12 +5121,30 @@ function App() {
           )}
         />
       )}
+      {notesFirst && (sidePopup === 'stickies' || pagesList) && (
+        <StickiesPanel
+          key={sidePopup}
+          popup
+          stickies={stickies}
+          onChange={updateStickies}
+          onClose={() => setSidePopup(null)}
+          onExpand={() => { move(); setSidePopup(null); underBoard.current = sidePanel; setSidePanel('board'); }}
+          saveState={stickySaveState}
+          loadState={stickiesLoad}
+          onRetry={loadStickies}
+          tab={sidePopup}
+          tabs={['stickies', 'pages']}
+          onTab={setSidePopup}
+          onExpandTab={() => openPagesView()}
+          pages={pagesList}
+        />
+      )}
       {sidePanel === 'board' && (
         <StickiesBoard
           stickies={stickies}
           onChange={updateStickies}
-          onCollapse={() => { move(); setSidePanel(isMobile ? 'closed' : 'stickies'); }}
-          onClose={() => { move(); setSidePanel('closed'); }}
+          onCollapse={() => { move(); if (notesFirst) { closeBoard(); setSidePopup('stickies'); } else setSidePanel(isMobile ? 'closed' : 'stickies'); }}
+          onClose={() => { move(); closeBoard(); }}
           saveState={stickySaveState}
           loadState={stickiesLoad}
           onRetry={loadStickies}
