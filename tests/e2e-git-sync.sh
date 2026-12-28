@@ -108,10 +108,11 @@ else
     -w /data/notes --entrypoint /bin/sh alpine/git:latest /sync.sh >/dev/null
   for _ in $(seq 1 20); do g rev-parse -q --verify origin/main >/dev/null 2>&1 && break; sleep 1; done
 fi
-docker stop -t 1 "$ID-sync" >/dev/null
-# The service does not hear the stop and is killed, now and then in the middle
-# of a git command. Nothing else runs yet, so a lock file here is left over.
-docker exec "$ID-be" rm -f /data/notes/work/.git/index.lock
+# Told to stop, the service finishes what it is on and leaves by itself. A kill
+# (exit code 137) could cut git off in the middle.
+docker stop -t 10 "$ID-sync" >/dev/null
+code="$(docker inspect -f '{{.State.ExitCode}}' "$ID-sync")"
+[ "$code" = 0 ] && ok "the service leaves by itself when it is stopped" || bad "the service leaves by itself when it is stopped" "exit code $code"
 save note-1.md "# Pressed" >/dev/null
 answer="$(press)"
 if g log -1 --format=%s -- note-1.md | grep -q '^mdnest sync$'; then
@@ -134,8 +135,58 @@ case "$status" in
   *) bad "a commit the service cannot make is reported to the app" "$status" ;;
 esac
 
+# ── Stopped or killed in the middle of a round ───────────────────────────────
+# A hook that takes a while holds a round open for as long as a case needs.
+in_repo() { docker exec "$ID-be" sh -c "cd /data/notes/work && $1"; }
+slow_commit() { in_repo "printf '#!/bin/sh\ntouch /data/notes/work/.git/in-hook\nsleep $1\n' > .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit"; }
+in_hook() { for _ in $(seq 1 60); do in_repo 'test -e .git/in-hook' && return; sleep 0.5; done; return 1; }
+# The first line of a note in the history; the app adds its id at the end.
+saved() { g show "HEAD:$1" 2>/dev/null | head -1; }
+hook_off() { in_repo 'rm -f .git/hooks/pre-commit .git/in-hook'; }
+# Seconds until the service had stopped, and its exit code.
+stop_took() { local t0=$SECONDS; docker stop -t 10 "$ID-sync" >/dev/null; echo "$((SECONDS - t0)) $(docker inspect -f '{{.State.ExitCode}}' "$ID-sync")"; }
+
+# The refused note is committed first, so the round held open is the one with note 3.
+for _ in $(seq 1 30); do [ -z "$(g status --porcelain)" ] && break; sleep 1; done
+slow_commit 3; save note-3.md "# Stopped in a round" >/dev/null; in_hook
+read -r took code <<<"$(stop_took)"; hook_off
+if [ "$code" = 0 ] && [ "$(saved note-3.md)" = "# Stopped in a round" ]; then
+  ok "stopped in the middle of a round, it finishes the round first (${took}s)"
+else
+  bad "stopped in the middle of a round, it finishes the round first" "exit code $code after ${took}s, history has: $(saved note-3.md)"
+fi
+
+slow_commit 60; docker start "$ID-sync" >/dev/null; save note-4.md "# Slow round" >/dev/null; in_hook
+read -r took code <<<"$(stop_took)"; hook_off
+[ "$code" = 0 ] && ok "a round that takes too long is ended before Docker kills it (${took}s)" \
+  || bad "a round that takes too long is ended before Docker kills it" "exit code $code after ${took}s"
+
+# Killed in a round, with the lock file git leaves when that happens in a write.
+slow_commit 60; docker start "$ID-sync" >/dev/null; save note-4.md "# Killed round" >/dev/null; in_hook
+docker kill "$ID-sync" >/dev/null; hook_off
+# It is new, so it stays until git is at work in the folder. Then it gets old.
+in_repo 'touch .git/index.lock'
+docker start "$ID-sync" >/dev/null
+docker exec -d -w /data/notes/work "$ID-sync" sh -c 'sleep 1000 | git cat-file --batch'
+for _ in $(seq 1 20); do docker exec "$ID-sync" pgrep git >/dev/null && break; sleep 0.5; done
+in_repo 'touch -d "2020-01-01 00:00:00" .git/index.lock'; sleep 4
+if docker exec "$ID-sync" pgrep -f cat-file >/dev/null && in_repo 'test -e .git/index.lock'; then
+  ok "a lock file stays while a git process works in the folder"
+else
+  bad "a lock file stays while a git process works in the folder" "$(docker logs --tail 3 "$ID-sync" 2>&1 | tr '\n' ' ')"
+fi
+docker exec "$ID-sync" pkill -f 'sleep 1000'
+for _ in $(seq 1 20); do [ "$(saved note-4.md)" = "# Killed round" ] && break; sleep 1; done
+said="$(docker logs "$ID-sync" 2>&1 | grep -m1 'removed .*index\.lock, left [0-9]*s ago')"
+if [ "$(saved note-4.md)" = "# Killed round" ] && [ -n "$said" ]; then
+  ok "after a kill the left-over lock file goes and sync works again"
+else
+  bad "after a kill the left-over lock file goes and sync works again" "$(docker logs --tail 3 "$ID-sync" 2>&1 | tr '\n' ' ')"
+fi
+
 # ── The two at the same time ─────────────────────────────────────────────────
 start="$(g rev-parse HEAD)"
+since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"  # the lock file above is in its log too
 echo "  both at once for ${SECS}s (press every ${PRESS}s, service every ${EVERY}s)"
 ( n=0; while [ ! -e "$LOGS/stop" ]; do n=$((n+1)); save "note-$((n % NOTES + 1)).md" "# Edit $n" >>"$LOGS/saves"; sleep 0.05; done ) &
 ( while [ ! -e "$LOGS/stop" ]; do press >>"$LOGS/presses"; sleep "$PRESS"; done ) &
@@ -150,8 +201,8 @@ sleep "$SECS"
 touch "$LOGS/stop"; wait
 docker rm -f "$ID-other" >/dev/null
 sleep 3; press >"$LOGS/last"; sleep 3
-docker stop -t 5 "$ID-sync" >/dev/null 2>&1
-docker logs "$ID-sync" >"$LOGS/service" 2>&1
+docker stop -t 10 "$ID-sync" >/dev/null 2>&1
+docker logs --since "$since" "$ID-sync" >"$LOGS/service" 2>&1
 docker cp -q "$ID-sync:/tmp/git-trace" "$LOGS/trace" >/dev/null
 
 commits="$(g rev-list --count "$start..HEAD")"
@@ -183,6 +234,12 @@ if grep -q 'maintenance run --auto' "$LOGS/trace" && ! grep -q -- '--detach' "$L
   ok "the service leaves no git cleanup running behind it"
 else
   bad "the service leaves no git cleanup running behind it" "$(grep -m1 'maintenance run' "$LOGS/trace")"
+fi
+
+if [ -z "$(g log --all --format= --name-only | grep -E 'mdnest-sync\.(running|lock)')" ]; then
+  ok "no commit holds the service's own marker or lock"
+else
+  bad "no commit holds the service's own marker or lock" "it is in the history"
 fi
 
 left="$(g status --porcelain | grep -v 'sync-status' | head -5)"

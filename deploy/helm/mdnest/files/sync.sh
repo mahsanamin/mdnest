@@ -218,21 +218,72 @@ ensure_excludes() {
   done
 }
 
+# How long a lock file must have been there before it may count as left over.
+LEFTOVER_AFTER=600
+
+# Seconds since the file changed. Fails when that cannot be read.
+file_age() {
+  changed=$(stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null)
+  case "$changed" in ''|*[!0-9]*) return 1 ;; esac
+  echo $(( $(date +%s) - changed ))
+}
+
+# Is a git process working on this repository? This sees the processes of this
+# container only, not somebody's git on the host.
+git_at_work_in() {
+  for p in /proc/[0-9]*; do
+    case "$(cat "$p/comm" 2>/dev/null)" in git*) ;; *) continue ;; esac
+    grep -q '^State:.*Z' "$p/status" 2>/dev/null && continue
+    # A folder that cannot be read counts as this one.
+    case "$(readlink "$p/cwd" 2>/dev/null)/" in "$1"/*|/) return 0 ;; esac
+    tr '\0' ' ' < "$p/cmdline" 2>/dev/null | grep -qF "$1" && return 0
+  done
+  return 1
+}
+
+# A git that is killed while it writes leaves index.lock behind, and every later
+# sync fails on it. Deleting one that is in use can damage the index, and the
+# age alone proves nothing: "git commit -a" on the host holds it for as long as
+# its editor is open. So it goes only when a round of this service was cut off
+# (the marker, which is written only when there was no index.lock), it is old,
+# and no git is at work here. The caller holds the shared lock, so no other
+# mdnest process is using the repository.
+remove_leftover_lock() {
+  [ -e "$2" ] && [ -e "$3" ] || return
+  age=$(file_age "$2") || return
+  [ "$age" -ge "$LEFTOVER_AFTER" ] || return
+  git_at_work_in "$(cd "$1" && pwd -P)" && return
+  rm -f "$2" && echo "git-sync [$(basename "$1")]: removed $2, left ${age}s ago by a sync that was cut off"
+}
+
 # The backend commits to the same repository when somebody presses Sync in the
 # app. Two programs using one git index at once can record every note as
 # deleted, so each takes this lock for its whole round (LockRepo in
 # backend/gitproc/lock.go: the same file, the same flock). It ends with the
-# process, so a crash leaves nothing behind.
+# process, so a crash leaves nothing of it behind.
 sync_repo_locked() {
   (
-    lock="$(cd "$1" && git rev-parse --absolute-git-dir)/mdnest-sync.lock"
+    gitdir="$(cd "$1" && git rev-parse --absolute-git-dir)"
+    lock="$gitdir/mdnest-sync.lock"
+    # There while a round runs, so one found at the start of a round was left
+    # by a round that never ended. Inside .git, so it is never committed.
+    marker="$gitdir/mdnest-sync.running"
+    marked=
     if touch "$lock" 2>/dev/null; then
       exec 9>>"$lock"
-      # Without file locks on this volume the backend refuses to write, so
-      # this stays the only writer.
-      flock 9 || echo "git-sync [$(basename "$1")]: no file locks here, the Sync button is off for it"
+      if flock 9; then
+        remove_leftover_lock "$1" "$gitdir/index.lock" "$marker"
+        # With an index.lock still there, an old marker stays for the next
+        # round, and a new one would claim a lock that is not ours.
+        [ -e "$gitdir/index.lock" ] || { touch "$marker" 2>/dev/null && marked=1; }
+      else
+        # Without file locks on this volume the backend refuses to write, so
+        # this stays the only writer.
+        echo "git-sync [$(basename "$1")]: no file locks here, the Sync button is off for it"
+      fi
     fi
     sync_repo "$1"
+    [ -z "$marked" ] || rm -f "$marker"
     # By hand: a git process still running in the background has a copy of
     # the descriptor, and would keep the lock.
     flock -u 9 2>/dev/null
@@ -296,10 +347,45 @@ sync_repo() {
   fi
 }
 
+# Told to stop, the service finishes the repository it is on and leaves. Docker
+# kills it 10 seconds after asking, so a round that needs longer than STOP_WAIT
+# is ended before that with the signal git cleans up after.
+STOP_WAIT=7
+STOP=
+IDLE=
+ROUND=
+
+end_tree() {
+  children=$(ps -o pid,ppid | awk -v parent="$1" '$2 == parent { print $1 }')
+  # The parent first, so it starts nothing new.
+  kill -TERM "$1" 2>/dev/null
+  for child in $children; do end_tree "$child"; done
+}
+
+on_stop() {
+  trap '' TERM INT
+  STOP=1
+  [ -z "$IDLE" ] || exit 0
+  [ -z "$ROUND" ] || { sleep "$STOP_WAIT"; end_tree "$ROUND"; } &
+}
+trap on_stop TERM INT
+
 while true; do
   for dir in /data/notes/*/; do
-    [ -d "$dir/.git" ] && sync_repo_locked "$dir"
+    [ -z "$STOP" ] || break
+    [ -d "$dir/.git" ] || continue
+    # In the background, because a shell hears a signal only between commands.
+    sync_repo_locked "$dir" &
+    ROUND=$!
+    wait "$ROUND"
+    # The signal ends the wait, not the round.
+    [ -z "$STOP" ] || wait "$ROUND"
+    ROUND=
   done
 
-  sleep "${SYNC_INTERVAL}"
+  IDLE=1
+  [ -z "$STOP" ] || { echo "git-sync: stopped"; exit 0; }
+  sleep "${SYNC_INTERVAL}" &
+  wait $!
+  IDLE=
 done

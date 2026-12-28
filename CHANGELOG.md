@@ -163,6 +163,15 @@ All notable changes to mdnest are documented here.
   you update and restart the git-sync service; text already lost this way does
   not come back.
 
+- **Sync could stay broken after a restart** *(optional git-sync service)*. A
+  restart cut the service off, sometimes while git was writing, and git then
+  left a lock file (`.git/index.lock`) that every later sync failed on until
+  somebody deleted it. The service now finishes the workspace it is on before
+  it stops, or ends git cleanly after 7 seconds. If it is killed anyway, it
+  removes the lock file it left once the file is 10 minutes old and no git
+  process it can see is using the folder. It does not remove any other lock file,
+  such as one from git on your own computer or one from before this version. Restart
+  the git-sync service after updating.
 - **The Sync button and the git-sync service could get in each other's way**
   *(optional git-sync service)*. Both commit to the same git repository. When
   they did so at the same moment, one of them could fail, and in a stress test
