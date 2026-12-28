@@ -57,6 +57,14 @@ test('Stickies and Pages open over a chat beside a note, and the chat stays', as
       await page.screenshot({ path: test.info().outputPath('pages.png') });
       await page.keyboard.press('Escape');
       await expect(pages).toHaveCount(0);
+      // The full view fills the note's place, not the chat's.
+      await page.getByTestId('toolbar-pages').click();
+      await pages.getByRole('button', { name: 'Open the full Pages view' }).click();
+      await expect(page.getByTestId('pages-view')).toBeVisible();
+      await expect(pages).toHaveCount(0);
+      await expect(page.getByTestId('chat-expand')).toBeVisible();
+      await page.getByTestId('pages-view-back').click();
+      await expect(page.getByTestId('pages-view')).toHaveCount(0);
     }
 
     // Outline is used while reading, so it stays beside the note.
