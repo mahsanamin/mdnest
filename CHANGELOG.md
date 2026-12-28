@@ -49,8 +49,9 @@ All notable changes to mdnest are documented here.
   already shorter still signs in, and the rule applies when they change it.
 
 - **A new task needs only a title** *(optional task board)*. The note is
-  already filled in: the board's default note, or `tasks.md`. After saving, the
-  board says which note the task went to and links to it.
+  already filled in: the board's default note, or `tasks.md`. With a folder
+  open on the board, it is a note inside that folder. After saving, the board
+  says which note the task went to and links to it.
 - **A shorter task form** *(optional task board)*. It shows the five main
   fields and keeps the rest under More. Save and Cancel stay in view while the
   form scrolls.
@@ -71,6 +72,22 @@ All notable changes to mdnest are documented here.
 
 ### Fixed
 
+- **A phone no longer opens with a side panel over the note.** A Pages or
+  Stickies panel left open on a wide screen covered the whole phone screen. It
+  now stays closed there, and the wide screen still remembers it. The Pages
+  search box on a phone is one line high again.
+- **On a phone, the count on Chats covered the end of the word** *(Notes First,
+  optional preview)*. It now stands next to it.
+- **Escape closes every side panel the same way.** Pages, Stickies, Outline and
+  Chats closed only after a click inside them. An open menu closes first, and
+  while you type in the note Escape does not close the panel.
+- **An error when leaving the Live editor** *(needs team setup)*. Switching to
+  Basic in a note with shared editing raised an error in the browser. No text
+  was lost.
+- **No Live, Basic and Preview buttons while no note is open** *(Notes First,
+  optional preview)*.
+- **Deleting a plain note no longer sends requests that fail.** Nothing wrong
+  was shown, but the browser logged two errors each time.
 - **The browser's Back button left mdnest.** Back now goes to the screen
   before: the last note, the task board, the workspace you came from, or the
   note under a chat. On a phone it also closes Settings and the other full

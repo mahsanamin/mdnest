@@ -525,7 +525,7 @@ The task board gathers every task-list item in a namespace and presents it as a 
 
 *(v4.8.15+)* Click a task on a milestone page to open it in full on the right of the page: edit it in place and **Save**, or just read it without write access. Milestones follow the board's scope: on a folder or a note only the milestones with tasks there are listed and their progress counts those tasks; over **All workspaces** each workspace's milestones show in their own section, and a card opens the milestone in its workspace.
 
-**Creating a task.** Click **+ New task** to open the editor: title, target note (filled in with the board's default note, or `tasks.md` when none is set; if you may not edit that one, with `tasks.md` in a folder you can edit), column, due date and assignee. **More** has the rest: priority, workload (any words you like), milestone, tags, links to other tasks, steps and a description. The task is appended to the chosen note (created if it doesn't exist), with who created it and when. Only the title is required. The board then says which note the task was saved in, with a link to it.
+**Creating a task.** Click **+ New task** to open the editor: title, target note (filled in with the board's default note, or `tasks.md` when none is set; with a folder open on the board, a note inside that folder; if you may not edit that one, `tasks.md` in a folder you can edit), column, due date and assignee. **More** has the rest: priority, workload (any words you like), milestone, tags, links to other tasks, steps and a description. The task is appended to the chosen note (created if it doesn't exist), with who created it and when. Only the title is required. The board then says which note the task was saved in, with a link to it.
 
 **Editing a task.** Click **✎ edit** on any card or list row to open the same editor pre-filled; saving rewrites the whole task in its note.
 
@@ -573,7 +573,8 @@ is showing looks pressed; clicking it again closes the panel.
   the chat list instead.
 - A chat docks only when there is room for it next to the editor. On smaller
   windows and phones there is no Pin button and Chats opens full screen.
-- Escape closes an open menu or popup first, then the panel. Links to a chat
+- Escape closes the side panel, whatever it shows. An open menu or popup closes
+  first, and while you type in the note Escape does not close the panel. Links to a chat
   still open it full screen.
 
 ## Image Upload

@@ -592,6 +592,23 @@ func TestRoutes_DeletedAndUnsavedStayInsideTheGrant(t *testing.T) {
 	}
 }
 
+// "No history" is an answer only for a person who may read the path.
+func TestRoutes_UnsavedWithoutHistoryChecksAccessFirst(t *testing.T) {
+	ts := newTestServer(t, true)
+	if err := os.RemoveAll(filepath.Join(ts.root, "alpha", ".git")); err != nil {
+		t.Fatal(err)
+	}
+	const url = "/api/note/unsaved?ns=alpha&path=Private/p.md"
+	if code, body := ts.get(jwtFor(t, uidOwen, "collaborator", nil), url); code != http.StatusOK || strings.TrimSpace(body) != "null" {
+		t.Errorf("reader: %d %s", code, body)
+	}
+	for who, uid := range map[string]int{"another folder only": uidPat, "stranger": 9999} {
+		if code, body := ts.get(jwtFor(t, uid, "collaborator", nil), url); code != http.StatusForbidden {
+			t.Errorf("%s: %d %s", who, code, body)
+		}
+	}
+}
+
 func TestRoutes_AttributionNeedsReadOnThePath(t *testing.T) {
 	ts := newTestServer(t, true)
 	code, _ := ts.get(jwtFor(t, uidPat, "collaborator", nil), "/api/note/attribution?ns=alpha&path=Private/p.md")

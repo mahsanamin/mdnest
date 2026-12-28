@@ -159,3 +159,12 @@ it('captures exact text and repeated occurrence in Basic, excluding other inputs
   expect(readPassage(host, input)).toMatchObject({ heading: 'Heading', selection: 'same ', rangeStart: 15, rangeEnd: 20 });
   expect(readPassage(document.createElement('div'), input)).toBeNull();
 });
+
+it('offers Live, Basic and Preview only while a note is open (T-258)', async () => {
+  history.replaceState(null, '', '/?notesFirst=1#notes/');
+  await start({ chat: true, notesFirst: true });
+  expect(find('.toolbar-path-none')).toBeTruthy();
+  expect(find('[data-testid="nf-mode"], [data-testid="nf-mode-select"]')).toBeNull();
+  await act(async () => { location.hash = '#notes/start.md'; window.dispatchEvent(new Event('hashchange')); });
+  expect([...find('[data-testid="nf-mode"]').children].map(b => b.textContent)).toEqual(['Live', 'Basic', 'Preview']);
+});
