@@ -43,6 +43,18 @@ export function useOpenDialog(onClose, { enabled = true, keep, panel = false } =
   return me;
 }
 
+// Whether Escape belongs to something other than an open side panel (`panel`
+// is its element): a menu or dialog over it closes first, and Escape while
+// typing in the note, or in another field outside the panel, belongs there.
+// Every side panel uses this one rule (docs/dev/frontend.md, "Escape").
+export function escapeIsElsewhere(panel) {
+  if (document.querySelector('[role="dialog"], [role="menu"], [class*="-backdrop"]:not(.sidebar-backdrop)')) return true;
+  const at = document.activeElement;
+  if (!at || panel?.contains(at)) return false;
+  return !!at.closest('.editor-wrapper, .excalidraw') || at.isContentEditable
+    || at.matches('textarea, select, input:not([type="checkbox"], [type="radio"])');
+}
+
 // useEscapeToClose closes the dialog on Escape, wherever the focus is (a
 // button that turns disabled drops the focus to the page). It does nothing
 // while `keep()` says the dialog holds typed input that closing would throw

@@ -2047,10 +2047,12 @@ function App() {
   // Remember the panel, not the board: the board has a URL, and restoring it
   // from storage as well would let a stale flag fight the address bar.
   useEffect(() => {
-    if (sidePanel === 'board' || sidePanel === 'discussion') return;
+    // A phone never shows the panel, so it does not change what is remembered
+    // for a wide screen.
+    if (isMobile || sidePanel === 'board' || sidePanel === 'discussion') return;
     localStorage.setItem('mdnest_stickies_open', sidePanel === 'closed' ? '0' : '1');
     if (sidePanel !== 'closed') localStorage.setItem('mdnest_side_panel_tab', sidePanel);
-  }, [sidePanel]);
+  }, [sidePanel, isMobile]);
   useEffect(() => {
     try {
       const v = serializeDockedChats(dockedChats);
@@ -2796,7 +2798,10 @@ function App() {
   // Pin button is offered. While full-screen chats are open the docked chat
   // is not shown, so the same chat is never mounted, and polled, twice.
   const chatCanDock = chatEnabled && !isMobile && canDockChat(viewportWidth, sidebarWidth);
-  const chatDocked = !notesFirst && sidePanel === 'chat' && chatCanDock && !chatsOpen;
+  // On a phone the panel would cover the note, so one remembered from a wide
+  // screen stays closed there (T-254). The outline has its own drawer below.
+  const dockedPanel = isMobile ? 'closed' : sidePanel;
+  const chatDocked = !notesFirst && dockedPanel === 'chat' && chatCanDock && !chatsOpen;
   featuresInUse.current = {
     chat: chatDocked || roomShown, // full-screen chats say it themselves
     notesFirst,
@@ -2806,15 +2811,15 @@ function App() {
   };
   // The Pages tab (HTML pages on): a compact list beside the note. A Pages
   // tab remembered from before pages were turned off shows Stickies.
-  const pagesDocked = sidePanel === 'pages' && pagesEnabled && !!selectedNs;
+  const pagesDocked = dockedPanel === 'pages' && pagesEnabled && !!selectedNs;
   // The Outline tab: the open note's headings. Only beside a note that shows
   // them, so it steps aside for the board, chats, pages, drawings and decks,
   // and comes back with the note.
   // A phone has no room beside the note: there it is a drawer from the ⋯ menu.
   const outlineAvailable = !!currentPath && !showTaskBoard && !chatsOpen && !pagesViewShown
     && !pageHandleActive && !excalidrawActive && !marpActive && (isMobile || canDockPages(viewportWidth, sidebarWidth));
-  const outlineDocked = outlineAvailable && (isMobile ? phoneOutline === `${selectedNs}/${currentPath}` : sidePanel === 'outline');
-  const panelShown = sidePanel === 'stickies' || chatDocked || sidePanel === 'pages' || outlineDocked;
+  const outlineDocked = outlineAvailable && (isMobile ? phoneOutline === `${selectedNs}/${currentPath}` : dockedPanel === 'outline');
+  const panelShown = dockedPanel === 'stickies' || chatDocked || dockedPanel === 'pages' || outlineDocked;
   const panelTabs = [outlineAvailable && 'outline', chatCanDock && !chatsOpen && 'chat', 'stickies', pagesEnabled && selectedNs && 'pages'].filter(Boolean);
   // Where the narrow Pages list fits beside the note (never on a phone).
   const pagesCanDock = !isMobile && canDockPages(viewportWidth, sidebarWidth);
@@ -2873,10 +2878,10 @@ function App() {
       id: 'stickies',
       label: 'Stickies',
       title: 'Stickies, your private notes on this server',
-      active: sidePanel === 'stickies' || sidePanel === 'board',
+      active: dockedPanel === 'stickies' || sidePanel === 'board',
       onClick: () => {
         move();
-        if (sidePanel === 'stickies' || sidePanel === 'board') { setSidePanel('closed'); return; }
+        if (dockedPanel === 'stickies' || sidePanel === 'board') { setSidePanel('closed'); return; }
         // A phone has no side panel: the stickies open full screen.
         openSidePanel(isMobile ? 'board' : 'stickies');
       },

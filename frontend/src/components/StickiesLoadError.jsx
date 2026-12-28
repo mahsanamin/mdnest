@@ -10,7 +10,7 @@ function StickiesLoadError({ onRetry }) {
     <div className="stickies-empty">
       <p>Couldn&rsquo;t load your stickies.</p>
       <p className="stickies-empty-note">
-        Nothing has been changed — your board is still on the server. Editing is
+        Nothing has been changed, and your board is still on the server. Editing is
         held until it loads, so a failed read can&rsquo;t overwrite it.
       </p>
       <button className="stickies-retry" onClick={onRetry}>Try again</button>

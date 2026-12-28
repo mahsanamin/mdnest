@@ -696,3 +696,52 @@ test('Back leaves the Pages view, and a reload keeps it', async ({ page }) => {
   await page.goBack();
   await expect(view).toBeVisible();
 });
+
+// A page of the test's own: a test above deletes OTHER.
+async function openOwnPage(page, request) {
+  const path = `${DIR}/side-panel.page.md`;
+  const r = await request.put(`/api/pages?ns=${NS}&path=${encodeURIComponent(path)}`, { headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'text/html' }, data: '<title>Side panel</title><p>made up</p>' });
+  expect(r.status(), await r.text()).toBe(200);
+  await page.goto(`/#${NS}/${path}`);
+  await expect(page.getByTestId('page-frame')).toBeVisible({ timeout: 15_000 });
+}
+
+test('a phone does not reopen the Pages panel over the note, and a wide screen still does (T-254)', async ({ page, request }) => {
+  test.skip(MODE !== 'static', 'the same in both modes');
+  await login(page);
+  await openOwnPage(page, request);
+  await panelButtonsReady(page);
+  const pages = page.getByTestId('toolbar-pages');
+  const panel = page.getByTestId('side-panel');
+  await pages.click();
+  await expect(panel).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await panelButtonsReady(page);
+  await expect(page.getByTestId('page-frame')).toBeVisible({ timeout: 15_000 });
+  await expect(panel).toHaveCount(0);
+  await expect(pages).toHaveAttribute('aria-pressed', 'false');
+  // The button opens the full view, whose search box is one line high.
+  await pages.click();
+  expect((await page.getByTestId('pages-search').boundingBox()).height).toBeLessThan(50);
+  await page.getByTestId('pages-view-back').click();
+  await expect(page.getByTestId('pages-view')).toHaveCount(0);
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.reload();
+  await expect(panel).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('side-panel-title')).toHaveText('Pages');
+});
+
+test('Escape closes the Pages panel right after it was opened (T-256)', async ({ page, request }) => {
+  test.skip(MODE !== 'static', 'the same in both modes');
+  await login(page);
+  await openOwnPage(page, request);
+  await panelButtonsReady(page);
+  await page.getByTestId('toolbar-pages').click();
+  const panel = page.getByTestId('pages-panel');
+  await expect(panel).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+});

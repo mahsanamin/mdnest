@@ -8423,8 +8423,8 @@ body.sidebar-resizing iframe {
   .note-bar .save-status { max-width: 104px; max-height: 3.6em; line-height: 1.2; white-space: normal; overflow-wrap: anywhere; }
   .notes-first .bar-switch { padding: 4px; }
   .notes-first .bar-switch button { padding-inline: 8px; }
-  /* A count sits on its icon, which leaves the name 20px more. */
-  .note-bar > .bar-tools > .bar-btn .mention-badge { position: absolute; top: 2px; right: 0; }
+  /* Without the word, a count sits on its icon, which leaves the name 20px more. */
+  .note-bar:not([data-fit="0"]) > .bar-tools > .bar-btn .mention-badge { position: absolute; top: 2px; right: 0; }
   .note-bar .ws-status.connected { display: none; }
   .note-bar .toolbar-more-menu button { min-height: 44px; }
 }

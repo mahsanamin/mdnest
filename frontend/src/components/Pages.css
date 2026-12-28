@@ -417,5 +417,5 @@
   .pages-view { padding: 0.75rem; }
   .pages-view-back { min-height: 40px; }
   .pages-view-tools { width: 100%; }
-  .pages-view-search { flex: 1; width: auto; }
+  .pages-view-tools .pages-view-search { flex: 1; width: auto; }
 }

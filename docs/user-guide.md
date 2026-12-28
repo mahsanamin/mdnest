@@ -573,7 +573,8 @@ is showing looks pressed; clicking it again closes the panel.
   the chat list instead.
 - A chat docks only when there is room for it next to the editor. On smaller
   windows and phones there is no Pin button and Chats opens full screen.
-- Escape closes an open menu or popup first, then the panel. Links to a chat
+- Escape closes the side panel, whatever it shows. An open menu or popup closes
+  first, and while you type in the note Escape does not close the panel. Links to a chat
   still open it full screen.
 
 ## Image Upload

@@ -226,7 +226,7 @@ function StickiesBoard({ stickies, onChange, onCollapse, onClose, saveState, loa
           <div className="stickies-empty">
             <p>No stickies yet.</p>
             <p className="stickies-empty-note">
-              Private to you and kept on this server only — stickies are never
+              Private to you and kept on this server only. Stickies are never
               synced to a git remote. Anything you need backed up belongs in a note.
             </p>
           </div>
