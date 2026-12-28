@@ -60,13 +60,12 @@ function liveStatus(wsStatus) {
   return { statusLabel, statusTitle };
 }
 
-function ClassicToolbar({ onShowFeatures, currentPath, onToggleSidebar, onRevealInTree, onChangePassword, onManageUsers, onHistory, onRename, onDelete, viewMode, onViewModeChange, editorMode, onEditorModeChange, onRefresh, wsStatus, commentCount, onToggleComments, onSetBoardActive, boardActive, onSetChatsActive, chatsActive, chatsBackLabel, marpLocked, liveLockReason, basicLockReason, mobileView, onMobileViewChange, drawingDoc, drawingSource, onDrawingSourceChange, theme, onToggleTheme, presence, approvalCount = 0, onShowApprovals, pageActive = false, pagesActive = false, panelButtons, onOpenAgents, agentsNamespace, saveStatus }) {
+function ClassicToolbar({ onShowFeatures, currentPath, onToggleSidebar, onRevealInTree, onChangePassword, onManageUsers, onHistory, onRename, onDelete, viewMode, onViewModeChange, editorMode, onEditorModeChange, onRefresh, wsStatus, commentCount, onToggleComments, onSetBoardActive, boardActive, onSetChatsActive, chatsActive, chatsBackLabel, marpLocked, liveLockReason, basicLockReason, mobileView, onMobileViewChange, drawingDoc, drawingSource, onDrawingSourceChange, theme, onToggleTheme, presence, approvalCount = 0, onShowApprovals, pageActive = false, pagesActive = false, panelButtons, onOpenAgents, agentsNamespace, saveStatus, moreOpen, setMoreOpen }) {
   const [refreshing, setRefreshing] = useState(false);
   // Phone overflow menu. On a phone the bar keeps only what is used per note
   // (sidebar, filename, comments, the mode switch); every other control lives
   // in this menu. On desktop the menu holds only theme, Settings and Manage
   // users (phone-only entries carry .more-phone / .more-file).
-  const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useRef(null);
   const moreBtnRef = useRef(null);
   // Agent Den renders only with Agents on and a workspace selected (App).
@@ -513,7 +512,11 @@ function ClassicToolbar({ onShowFeatures, currentPath, onToggleSidebar, onReveal
 }
 
 // Notes First has its own bar; the classic layout keeps the one it had.
-export default function Toolbar({ notesFirst, ...props }) {
+// Which one it is arrives after the page is usable, so whether the ⋯ menu is
+// open is kept here: inside the bars, the swap closed it under the person.
+export default function Toolbar({ notesFirst, ...rest }) {
+  const [moreOpen, setMoreOpen] = useState(false);
+  const props = { ...rest, moreOpen, setMoreOpen };
   return notesFirst
     ? <NoteBar {...props} {...liveStatus(props.wsStatus)} panelIcons={PANEL_ICONS} themeIcon={<ThemeIcon theme={props.theme} />} />
     : <ClassicToolbar {...props} />;
