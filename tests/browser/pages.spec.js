@@ -696,3 +696,15 @@ test('Back leaves the Pages view, and a reload keeps it', async ({ page }) => {
   await page.goBack();
   await expect(view).toBeVisible();
 });
+
+test('Escape closes the Pages panel right after it was opened (T-256)', async ({ page }) => {
+  test.skip(MODE !== 'static', 'the same in both modes');
+  await login(page);
+  await page.goto(`/#${NS}/${OTHER}`);
+  await panelButtonsReady(page);
+  await page.getByTestId('toolbar-pages').click();
+  const panel = page.getByTestId('pages-panel');
+  await expect(panel).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+});

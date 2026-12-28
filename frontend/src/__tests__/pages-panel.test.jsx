@@ -53,6 +53,29 @@ describe('side panel views', () => {
     expect(host.querySelector('[data-testid=pages-content]')).not.toBeNull();
     expect(host.querySelector('.stickies-add')).toBeNull();
   });
+  it.each(['pages', 'stickies', 'outline', 'chat'])('Escape closes it on %s wherever the focus is, but not while typing elsewhere or under a dialog (T-256)', async (tab) => {
+    const onClose = vi.fn();
+    await act(async () => { root.render(<StickiesPanel {...base} onClose={onClose} tab={tab} tabs={['outline', 'chat', 'stickies', 'pages']} onTab={() => {}} chat={<input />} pages={<input />} outline={<input />} />); });
+    const press = () => act(async () => { (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+    const outside = document.createElement('div');
+    document.body.append(outside);
+    try {
+      for (const html of ['<input>', '<textarea></textarea>', '<div class="editor-wrapper"><button></button></div>']) {
+        outside.innerHTML = html;
+        outside.querySelector('input, textarea, button').focus();
+        await press();
+      }
+      outside.innerHTML = '<div role="dialog"></div>';
+      await press();
+      expect(onClose).not.toHaveBeenCalled();
+      outside.innerHTML = '';
+      await press();
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally { outside.remove(); }
+    host.querySelector('.stickies-close').focus();
+    await press();
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
   it('shows Chat on the chat view and Stickies otherwise', async () => {
     await act(async () => { root.render(<StickiesPanel {...base} tab="chat" tabs={['chat', 'stickies']} onTab={() => {}} chat={<div data-testid="chat-content" />} />); });
     expect(title().textContent).toBe('Chat');

@@ -67,6 +67,12 @@ not change. `place.js` decides what a change does to the history. One effect in
   that holds typed text (`keep` in `useEscapeToClose`) stays open. A dialog that
   handles Escape itself registers with `useOpenDialog`. A side panel passes
   `panel: true` and is left alone.
+- **Escape works the same way in every side panel** (Chats, Pages, Stickies,
+  Outline, Comments): it closes the panel wherever the focus is, with two
+  exceptions. An open menu or dialog closes first and the panel stays. While
+  you type in the note, or in another field outside the panel, Escape belongs
+  there. The rule is `escapeIsElsewhere` (`DialogClose.jsx`); a new side panel
+  passes it as `keep` to `useEscapeToClose`, with `panel: true`.
 - **The Admin Panel has an address** (`#!admin/<tab>`). It is honored only for
   an admin of a team install, after `/api/me` has answered (`mayAdmin`).
 - **A history step cancels a reload that has not started.** When the sign-in ends

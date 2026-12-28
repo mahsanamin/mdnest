@@ -71,6 +71,9 @@ All notable changes to mdnest are documented here.
 
 ### Fixed
 
+- **Escape closes every side panel the same way.** Pages, Stickies, Outline and
+  Chats closed only after a click inside them. An open menu closes first, and
+  while you type in the note Escape does not close the panel.
 - **An error when leaving the Live editor** *(needs team setup)*. Switching to
   Basic in a note with shared editing raised an error in the browser. No text
   was lost.
