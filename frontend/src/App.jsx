@@ -153,6 +153,7 @@ import { initFirebase, signOutFirebase } from './firebase-config.js';
 import {
   resolveTheme,
   applyTheme,
+  currentTheme,
   osPrefersDark,
   cacheTheme,
   isTheme,
@@ -1120,7 +1121,11 @@ function App() {
   // --- Theme -----------------------------------------------------------
   // themePreference is what the USER chose ('auto' | 'dark' | 'light');
   // resolvedTheme is what is actually painted. They differ under 'auto'.
-  const [themePreference, setThemePreference] = useState('auto');
+  // A theme picked on this page wins over the stored one, which may still be
+  // on its way and was read before the pick.
+  const [storedTheme, setStoredTheme] = useState('auto');
+  const [pickedTheme, setPickedTheme] = useState(null);
+  const themePreference = pickedTheme ?? storedTheme;
   const [prefersDark, setPrefersDark] = useState(() => osPrefersDark());
 
   // Follow the OS while the preference is 'auto'. Without this listener a
@@ -1142,17 +1147,20 @@ function App() {
     let cancelled = false;
     fetchPreferences().then((prefs) => {
       if (cancelled) return;
-      if (isTheme(prefs?.theme)) setThemePreference(prefs.theme);
+      if (isTheme(prefs?.theme)) setStoredTheme(prefs.theme);
       setPrefsLoaded(true);
     });
     return () => { cancelled = true; };
   }, [authenticated]);
 
-  const resolvedTheme = resolveTheme({
+  // Ready once nothing still on its way can change the answer (see below).
+  // Until then the theme is the one on screen, so the switch offers the other.
+  const themeReady = !!pickedTheme || (!!appConfig && (!authenticated || prefsLoaded));
+  const resolvedTheme = themeReady ? resolveTheme({
     userPreference: themePreference,
     serverDefault: appConfig?.defaultTheme,
     prefersDark,
-  });
+  }) : currentTheme();
 
   // Paint, and remember for the next first paint.
   //
@@ -1164,7 +1172,7 @@ function App() {
   // reintroduce exactly the flash that script exists to prevent, only now
   // between two of our own paints. So wait for /api/config, and when there is
   // a session, for /api/preferences too.
-  const themeReady = !!appConfig && (!authenticated || prefsLoaded);
+  // A theme picked meanwhile is the answer, whatever the two say.
   useEffect(() => {
     if (!themeReady) return;
     applyTheme(resolvedTheme);
@@ -1176,7 +1184,7 @@ function App() {
   // and the next load falls back to the stored value.
   const changeTheme = useCallback((next) => {
     if (!isTheme(next)) return;
-    setThemePreference(next);
+    setPickedTheme(next);
     savePreferences({ theme: next }).catch(() => {});
   }, []);
 
