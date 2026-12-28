@@ -1072,8 +1072,8 @@ function App() {
   // cancelled the reload of what this person may do.
   const accessRefreshTimer = useRef(null);
 
-  // Determine write access for current namespace/path
-  const canWrite = useCallback((path) => {
+  // Determine write access for a path. canWrite asks about the current namespace.
+  const canWriteIn = useCallback((ns, path) => {
     if (!isMulti) return true;
     if (!userInfo) return false;
     // Superadmin bypasses everywhere; namespace-admin of the selected ns
@@ -1081,17 +1081,18 @@ function App() {
     // grants — namespace admins also get an auto-grant on '/' so this
     // is belt+suspenders.
     if (userInfo.is_super_admin) return true;
-    if (userInfo.role === 'admin' && selectedNs && (userInfo.admin_namespaces || []).includes(selectedNs)) return true;
-    if (!userInfo.grants || !selectedNs) return false;
+    if (userInfo.role === 'admin' && ns && (userInfo.admin_namespaces || []).includes(ns)) return true;
+    if (!userInfo.grants || !ns) return false;
     const checkPath = path ? '/' + path : '/';
     for (const g of userInfo.grants) {
-      if (g.namespace !== selectedNs) continue;
+      if (g.namespace !== ns) continue;
       if (g.permission !== 'write') continue;
       if (g.path === '/') return true;
       if (checkPath === g.path || checkPath.startsWith(g.path + '/')) return true;
     }
     return false;
-  }, [isMulti, userInfo, selectedNs]);
+  }, [isMulti, userInfo]);
+  const canWrite = useCallback((path) => canWriteIn(selectedNs, path), [canWriteIn, selectedNs]);
 
   const canWriteCurrent = canWrite(currentPath);
   // Namespace backups follow the server's root-write check. Global management
@@ -4543,7 +4544,8 @@ function App() {
             <Suspense fallback={<div className="editor-loading">Loading task board...</div>}>
               <TaskBoard
                 ns={selectedNs}
-                canWrite={canWrite('')}
+                canWriteIn={canWriteIn}
+                writableFolder={createFolderPath}
                 currentPath={currentPath}
                 currentUser={userInfo?.username}
                 refreshSignal={boardRefreshNonce}

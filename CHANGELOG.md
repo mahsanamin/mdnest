@@ -101,6 +101,10 @@ All notable changes to mdnest are documented here.
   A click on "Can edit" switched it to "Can view", and the small x removed the
   access at once. Can edit / Can view is now a list to choose from, and
   removing asks first, with Cancel selected.
+- **The task board works for a person who may edit one folder** *(optional task
+  board, needs team setup)*. They had no + New task, and could not tick, edit or
+  move a card, although they may change the notes. Each task now follows the
+  access to its own note, and a new task goes to a note in their folder.
 - **A folder could open to people from an older folder with the same name**
   *(needs team setup)*. Moving, renaming or copying onto such a name now
   removes the old access first. When you create something new where people

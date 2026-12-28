@@ -23,7 +23,7 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); host.remove(); });
 
 const show = (props = {}) => act(async () => {
-  root.render(<TaskBoard ns="alpha" canWrite currentPath={null} currentUser="mia" onOpenNote={() => {}} {...props} />);
+  root.render(<TaskBoard ns="alpha" canWriteIn={() => true} currentPath={null} currentUser="mia" onOpenNote={() => {}} {...props} />);
 });
 const button = (text) => [...host.querySelectorAll('button')].find((b) => b.textContent.trim() === text);
 const click = (el) => act(async () => { el.click(); });
@@ -139,7 +139,7 @@ describe('an empty board (T-096)', () => {
     expect(empty()).toBe('No tasks yet. Press + New task, or type - [ ] in a note.');
   });
   it('does not point a person who can only read at a button they do not have', async () => {
-    await show({ canWrite: false });
+    await show({ canWriteIn: () => false });
     expect(empty()).toBe('No tasks yet.');
   });
   it('that failed to load says so, and not that there are no tasks (T-089)', async () => {

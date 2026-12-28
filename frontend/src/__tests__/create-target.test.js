@@ -1,6 +1,6 @@
 // T-200: a person who may write in one folder can create there.
 import { describe, it, expect } from 'vitest';
-import { createFolderFor } from '../createTarget.js';
+import { createFolderFor, newTaskNote } from '../createTarget.js';
 
 const tree = [
   { name: 'Attic', path: 'Attic', type: 'folder', children: [] },
@@ -26,5 +26,22 @@ describe('where a new note goes', () => {
     expect(pick([grant('/Kitchen', 'write', 'other')])).toBeNull();
     expect(pick([grant('/Garden')])).toBeNull();
     expect(createFolderFor({ wanted: '', ns: 'shop', grants: undefined, tree: null, canWrite: () => false })).toBeNull();
+  });
+});
+
+describe('which note a new task goes to (T-170)', () => {
+  const note = (grants, over = {}) => newTaskNote({ notes: [null, 'Plans/todo.md'], folders: [null, 'Kitchen'], taskNotes: ['Attic/Box.md', 'Kitchen/Rota.md'], canWrite: may(grants), ...over });
+  it('is the note the board would use when they may write there', () => {
+    expect(note([grant('/')])).toBe('Plans/todo.md');
+    expect(note([grant('/')], { notes: ['Attic/Box.md', 'Plans/todo.md'] })).toBe('Attic/Box.md');
+    expect(note([grant('/')], { notes: [null, ''] })).toBe('tasks.md');
+  });
+  it('is tasks.md in the folder they were given', () => {
+    expect(note([grant('/Kitchen')])).toBe('Kitchen/tasks.md');
+    expect(note([grant('/Kitchen')], { folders: ['Kitchen/Rota', 'Kitchen'] })).toBe('Kitchen/Rota/tasks.md');
+  });
+  it('is the one note they were given, or nothing for a reader', () => {
+    expect(note([grant('/Kitchen/Rota.md')])).toBe('Kitchen/Rota.md');
+    expect(note([grant('/', 'read')])).toBeNull();
   });
 });

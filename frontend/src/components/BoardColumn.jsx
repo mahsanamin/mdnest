@@ -16,9 +16,11 @@ import TaskCard from './TaskCard';
 const PAGE = 100;
 
 // BoardColumn is one kanban column: a droppable target that lists its task
-// cards, with a collapse toggle and a live count.
-export default function BoardColumn({ column, tasks, canWrite, onOpen, onToggleStep, onEdit, resolve, milestoneTitle, onDelete, collapsed, onToggleCollapse }) {
-  const { setNodeRef, isOver } = useDroppable({ id: column.id, disabled: !canWrite });
+// cards, with a collapse toggle and a live count. mayWrite(task) decides card by
+// card: a card that may not be changed cannot be dragged, so any column may take
+// a drop.
+export default function BoardColumn({ column, tasks, mayWrite, onOpen, onToggleStep, onEdit, resolve, milestoneTitle, onDelete, collapsed, onToggleCollapse }) {
+  const { setNodeRef, isOver } = useDroppable({ id: column.id });
   // Deliberately not reset when the task list changes: a filter narrowing the
   // list can only shrink it below `shown`, which is harmless, and resetting on
   // every change would collapse the user's expansion each time they ticked a
@@ -42,7 +44,7 @@ export default function BoardColumn({ column, tasks, canWrite, onOpen, onToggleS
       {!collapsed && (
         <div className="tb-column-body">
           {tasks.slice(0, shown).map((t) => (
-            <TaskCard key={cardKey(t)} task={t} canWrite={canWrite} onOpen={onOpen} onToggleStep={onToggleStep} onEdit={onEdit} resolve={resolve} milestoneTitle={milestoneTitle} onDelete={onDelete} />
+            <TaskCard key={cardKey(t)} task={t} canWrite={mayWrite(t)} onOpen={onOpen} onToggleStep={onToggleStep} onEdit={onEdit} resolve={resolve} milestoneTitle={milestoneTitle} onDelete={onDelete} />
           ))}
           {tasks.length > shown && (
             <button
