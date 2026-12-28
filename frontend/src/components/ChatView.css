@@ -1161,6 +1161,10 @@
 .nf-work-hint { color: var(--text-secondary); }
 .nf-work .nf-work-edit { width: 100%; padding: 0; border: 0; font-weight: 400; }
 .nf-work .nf-work-edit textarea { width: 100%; box-sizing: border-box; padding: 10px; font: inherit; resize: vertical; }
+.nf-queue-text { margin: 0; white-space: pre-line; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
+.nf-work .chat-link-btn { justify-self: start; background: none; border: 0; padding: 4px 0; color: var(--text-secondary); font: inherit; font-size: .8rem; text-decoration: underline; cursor: pointer; }
+.nf-queue-mark { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; font-size: .75rem; color: var(--text-secondary); }
+.nf-work-count { margin-left: 6px; padding: 0 6px; border-radius: 9px; background: var(--accent-wash); color: var(--accent); font-size: .72rem; }
 .nf-work-stale { display: grid; gap: 6px; justify-items: start; padding: 10px; border-radius: 8px; background: var(--warning-wash); }
 /* The goal under the chat's header: one line, the whole text is in Work. */
 .nf-goal {

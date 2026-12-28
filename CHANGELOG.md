@@ -13,6 +13,11 @@ All notable changes to mdnest are documented here.
   Under Now, a short text says what is decided and what is open, with who
   wrote it and how many messages came after it. Agents can set both with
   `mdnest chat goal` and `mdnest chat now`, or with the MCP tool `chat_work`.
+- **A queue for a busy agent** *(Notes First, optional preview)*. A message
+  that names an agent waits in Work until the agent says it took it up, and
+  the message shows which of the two it is. You can add any message from its
+  menu, or remove one. For agents that use `mdnest chat queue` and
+  `mdnest chat take`, or the MCP tool `chat_work`.
 
 ### Changed
 

@@ -306,9 +306,17 @@ func (h *ChatHandler) read(w http.ResponseWriter, r *http.Request) {
 		for _, m := range msgs {
 			b.WriteString(formatChatMessageText(m))
 		}
+		// How much waits in the poller's queue. A person can queue an older
+		// message without posting, and this is how a waiting agent hears of it.
+		queue := readChatQueue(string(data), doc.Messages)
+		waiting := queue.waitingFor(exclude, doc.Messages)
+		if len(waiting) > 0 {
+			w.Header().Set("X-Chat-Queue", strconv.Itoa(len(waiting)))
+		}
 		// A waiting agent that is handed new messages is reminded of its
 		// saved role, last, so it is the freshest thing it reads.
 		if exclude != "" && len(msgs) > 0 {
+			b.WriteString(chatQueueReminder(exclude, waiting))
 			if trait := chatTraitFor(doc.Agents, exclude); trait != "" {
 				b.WriteString(chatTraitReminder(exclude, trait))
 			}
@@ -439,9 +447,14 @@ func (h *ChatHandler) post(w http.ResponseWriter, r *http.Request) {
 		h.applyTrait(w, r, ns, relPath, label, trait)
 		return
 	}
-	// "/goal ..." and "/now ..." save the chat's goal and where it stands.
+	// "/goal ..." and "/now ..." save the chat's goal and where it stands,
+	// "/take ID" takes a message out of the poster's queue.
 	if set, value, isWork := slashWork(text); isWork {
-		h.saveWork(w, r, ns, relPath, label, set, value)
+		if set == "take" {
+			h.changeQueue(w, r, ns, relPath, label, set, value)
+			return
+		}
+		h.saveWork(w, r, ns, relPath, label, via, set, value)
 		return
 	}
 
@@ -558,8 +571,13 @@ func (h *ChatHandler) appendChatLocked(r *http.Request, ns, relPath, label, via,
 	// fields existed: no metadata line, so the note on disk does not change
 	// format for people who never use them. Its ID is then the legacy one,
 	// which claims and acks accept the same way.
+	// A queued message gets a fixed id too: the queue points at it.
 	id := ""
-	if options.Type != "" || options.ReplyTo != "" || len(options.Meta) > 0 || c.MaxTurns > 0 {
+	earlier := ParseChat(content).Messages
+	before := len(earlier)
+	queue := readChatQueue(content, earlier)
+	queueFor := queue.addressed(text, label)
+	if options.Type != "" || options.ReplyTo != "" || len(options.Meta) > 0 || c.MaxTurns > 0 || len(queueFor) > 0 {
 		var err error
 		if id, err = newChatMessageID(); err != nil {
 			unlock()
@@ -568,8 +586,19 @@ func (h *ChatHandler) appendChatLocked(r *http.Request, ns, relPath, label, via,
 		boundary := strings.Index(block[1:], "\n") + 1
 		block = block[:boundary+1] + metadataLine(ChatMessage{ID: id, Type: options.Type, ReplyTo: options.ReplyTo, Meta: options.Meta}) + "\n" + block[boundary+1:]
 	}
-	before := len(ParseChat(content).Messages)
 	updated := AppendChatMessage(content, block)
+	stamp := at.UTC().Format(time.RFC3339)
+	for _, name := range queueFor {
+		queue.add(id, name, stamp)
+	}
+	// Answering a queued message says it was taken up.
+	answered := options.ReplyTo != "" && queueIndex(queue.Waiting, options.ReplyTo, label) >= 0
+	if answered {
+		queue.take(options.ReplyTo, label, stamp)
+	}
+	if len(queueFor) > 0 || answered {
+		updated = setChatQueue(updated, queue)
+	}
 	if crew {
 		if human {
 			c.Turns = 0

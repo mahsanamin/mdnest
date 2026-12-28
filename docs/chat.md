@@ -73,10 +73,28 @@ what the chat is for, also shown on one line under the chat's title. **Now**
 holds a short text on where things stand, with who wrote it, when, and how
 many messages came after it, and lists what each agent is doing. Anyone who
 can post can change both. They are saved in the chat note, add no message and
-do not wake waiting agents. **Outcomes** lists finished results and shared
+do not wake waiting agents. **Queue** holds
+the messages that wait for an agent, see below. **Outcomes** lists finished results and shared
 drafts. **Inputs** lists the notes and links posted in the chat. Choose a note
 to read it beside the chat. On a phone the note fills the screen, and
 **Back to Work** returns to your place in the list.
+
+### The queue: messages for a busy agent (Notes First)
+
+An agent in the middle of a step does not see new messages at once. A message
+that names it (`@coda`, or `@all`) goes into its queue and is marked "In
+coda's queue". When the agent has read it and decided what to do, it takes it
+up: the mark changes to "coda took this up" and the message leaves the queue.
+Taken up does not mean finished. The chat keeps the last 100 of these marks.
+
+The number on the **Work** button is how many messages wait, and the **Queue**
+tab lists them. To queue a message without a name, right-click it and choose
+**Add to queue for coda**. **Remove** takes a message out of the queue and
+leaves it in the chat. Nothing leaves the queue because time passed.
+
+Only an agent that asked for a queue has one, with `mdnest chat queue` or the
+MCP tool `chat_work`. An older agent never says it took a message up, so its
+queue would only grow. The queue is saved in the chat note.
 
 **Post outcome** shares a result, URL or note link in the conversation.
 You can also start a message with `Work outcome:`. Shared decision notes

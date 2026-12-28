@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mdnest/mdnest/backend/middleware"
 )
 
 const workURL = "/api/chat/work?ns=work&path=Chats/release.md"
@@ -119,5 +121,25 @@ func TestAChatWithLongFrontMatterStaysInTheList(t *testing.T) {
 	w := chatDo(t, h.HandleList, http.MethodGet, "/api/chats", "", nil)
 	if !strings.Contains(w.Body.String(), `"Chats/release.md"`) {
 		t.Fatalf("the chat is missing from the list: %s", w.Body)
+	}
+}
+
+// In team mode the text is signed like a message: a chosen name that is not
+// the account shows the account behind it.
+func TestNowShowsTheAccountBehindAName(t *testing.T) {
+	h, _ := newStatusTestChat(t)
+	h.multiMode = true
+	mina := &middleware.UserContext{ID: 1, Username: "mina"}
+	for as, want := range map[string]string{"omar": "omar (via mina)", "mina": "mina"} {
+		chatDo(t, h.HandleWork, http.MethodPost, workURL+"&set=now&as="+as, "text by "+as, mina)
+		w := chatDo(t, h.HandleWork, http.MethodGet, workURL, "", mina)
+		var got ChatWork
+		if json.Unmarshal(w.Body.Bytes(), &got) != nil || got.Now == nil || got.Now.By != want {
+			t.Fatalf("as=%s: %s", as, w.Body)
+		}
+	}
+	chatDo(t, h.Handle, http.MethodPost, traitChatURL+"&as=omar", "/now by a slash post", mina)
+	if b := chatDo(t, h.HandleWork, http.MethodGet, workURL, "", mina).Body.String(); !strings.Contains(b, "omar (via mina)") {
+		t.Fatalf("slash post: %s", b)
 	}
 }

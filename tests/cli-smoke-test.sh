@@ -321,6 +321,17 @@ if m chat new "$CHAT" "Smoke" >/dev/null 2>&1; then
   assert_fails "an empty goal is refused, not saved" -- m chat goal "$CHAT" "" --as smoke-agent
   assert_succeeds "chat goal --clear" -- m chat goal "$CHAT" --clear --as smoke-agent
   assert_contains "the goal is gone, the rest stays" "Goal: (not set)" "$(m chat goal "$CHAT" 2>&1)"
+  assert_contains "chat queue starts empty" "Nothing is waiting for smoke-agent" "$(m chat queue "$CHAT" --as smoke-agent 2>&1)"
+  m chat post "$CHAT" "@smoke-agent add the opening hours" --as human >/dev/null 2>&1
+  queue_out="$(m chat queue "$CHAT" --as smoke-agent 2>&1)"
+  assert_contains "a message that names the agent waits in its queue" "add the opening hours" "$queue_out"
+  queue_id="$(printf '%s\n' "$queue_out" | sed -n 's/^id: //p')"
+  m chat read "$CHAT" --as smoke-agent >/dev/null 2>&1
+  assert_contains "a wait that times out points at the queue" "1 waiting: mdnest chat queue" "$(m chat wait "$CHAT" --as smoke-agent --timeout 1 2>&1)"
+  assert_fails "take without an id is a usage error" -- m chat take "$CHAT" --as smoke-agent
+  assert_contains "chat take takes it up" "taken up: $queue_id" "$(m chat take "$CHAT" "$queue_id" --as smoke-agent 2>&1)"
+  assert_contains "the queue is empty again" "Nothing is waiting for smoke-agent" "$(m chat queue "$CHAT" --as smoke-agent 2>&1)"
+  assert_succeeds "chat leave" -- m chat leave "$CHAT" --as smoke-agent
   assert_fails "chat status without text is a usage error" -- m chat status "$CHAT" --as smoke-agent
   assert_succeeds "chat status --clear" -- m chat status "$CHAT" --clear --as smoke-agent
   role_out="$(m chat post "$CHAT" '/role Review the implementation' --as smoke-agent 2>&1)"

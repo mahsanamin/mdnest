@@ -2456,6 +2456,21 @@ started from (empty for none), and the answer is a `409` when another one was
 saved since. Both are kept in the note's front matter and add no message. A
 `POST /api/chat` whose body starts with `/goal` or `/now` does the same.
 
+The answer also has `queue`: `agents` (who has a queue), `waiting` and `taken`
+(the last 100), as `{"id":"m_…","for":"coda","at":"…"}`. More values of `set`
+change it, with message ids in the body, separated by spaces:
+
+| `set` | Does |
+|---|---|
+| `join`, `leave` | Starts or stops a queue for `as`. No body |
+| `take` | `as` took the messages up. Also `/take ID` as a post. `409` when one is not in its queue |
+| `queue`, `unqueue` | Adds the messages to the queue of `for=NAME`, or removes them |
+
+A post that names an agent with a queue is queued by the server, and a post by
+that agent with `reply_to=` takes the message up. `GET` with `format=text&as=NAME`
+adds NAME's queue, and `view=queue` prints only that. A `GET /api/chat` with
+`format=text&exclude=NAME` sends the number that waits as `X-Chat-Queue`.
+
 ### POST /api/chat/status?ns=&path=[&as=label]
 
 Needs write access (the same as posting). The body is one short line saying

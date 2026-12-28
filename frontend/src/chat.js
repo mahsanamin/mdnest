@@ -553,3 +553,16 @@ export function unreadMentions(list, scope, open) {
 }
 
 export const mentionsLabel = n => `${n} chat${n === 1 ? '' : 's'} with an unread mention of you`;
+
+// A chat's queue (chat_queue.go): which agents still wait to take a message
+// up, and which did. `queue` is missing on an older server.
+export function queueMarks(queue, id) {
+  const names = (items) => (items || []).filter((i) => i.id === id).map((i) => i.for);
+  return { waiting: names(queue?.waiting), taken: names(queue?.taken) };
+}
+// The agents a person can still queue this message for.
+export function queueChoices(queue, message) {
+  if (!message) return [];
+  const { waiting } = queueMarks(queue, message.id);
+  return (queue?.agents || []).filter((a) => !waiting.includes(a) && a !== message.author);
+}

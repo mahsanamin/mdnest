@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom';
 import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Marked } from 'marked';
-import { listChats, getChat, postChatMessage, convertToChat, listChatGifs, getToken, fetchPreferencesStrict, savePreferences, getChatMembers, addChatMember, removeChatMember, getNamespaceUsers, saveChatAgentRole, setChatColor, getTree } from '../api.js';
+import { listChats, getChat, postChatMessage, convertToChat, listChatGifs, getToken, fetchPreferencesStrict, savePreferences, getChatMembers, addChatMember, removeChatMember, getNamespaceUsers, saveChatAgentRole, setChatColor, getTree, changeChatQueue } from '../api.js';
 import { buildPathIndex, resolveWikiLink } from '../wikilink.js';
 import { resolveImgSrc } from '../img-src.js';
 import { sanitizeHtml } from '../sanitize.js';
@@ -12,7 +12,7 @@ import {
   highlightMentions, mentionsName, mentionsSomeone, participants, mentionQuery, completeMention,
   avatarFor, reactions, gifMarkdown, expandGifRefs, initialOf,
   pinKey, parsePins, togglePin, chatsForTab, MAX_CHAT_PINS_LENGTH,
-  roomSources, roomLink, roleFor, chatDeleteConsequences, loadDraft, saveDraft, rememberScroll, recallScroll, chatLinkRenderer, chatWikiLinks, readSeen, writeSeen,
+  roomSources, roomLink, roleFor, chatDeleteConsequences, loadDraft, saveDraft, rememberScroll, recallScroll, chatLinkRenderer, chatWikiLinks, readSeen, writeSeen, queueChoices,
 } from '../chat.js';
 import { copyPlainText } from '../mermaid-text.js';
 import { mdnestUri } from '../mdnestUri.js';
@@ -22,7 +22,7 @@ import ContextMenu from './ContextMenu.jsx';
 import ApprovalCard from './ApprovalCard.jsx';
 import AgentDenIcon from './AgentDenIcon.jsx';
 import { approvalIdIn, withoutApprovalMarker } from '../approvals.js';
-import { DecisionEditor, Discussion, NoteIcon, RoomComposer, SessionWork } from './RoomActions.jsx';
+import { DecisionEditor, Discussion, NoteIcon, QueueMark, RoomComposer, SessionWork } from './RoomActions.jsx';
 import './ChatView.css';
 import { NO_GRAMMAR_ASSIST } from '../noGrammarAssist.js';
 
@@ -1151,7 +1151,7 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, notesFirs
         setSharedColors(r.colors || null);
         setColorNames(r.colorNames || []);
         setWorking(r.working || []);
-        setWork({ goal: r.goal || '', now: r.now || null });
+        setWork({ goal: r.goal || '', now: r.now || null, queue: r.queue });
         setContexts(r.contexts || {});
         setAgents(r.agents || {});
         setAgentCalls(r.agentCalls || []);
@@ -1197,7 +1197,7 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, notesFirs
       countRef.current = Math.max(countRef.current, r.count);
       writeSeen(chat.ns, chat.path, countRef.current, scope);
       setWorking(sameOr(r.working || []));
-      setWork(sameOr({ goal: r.goal || '', now: r.now || null }));
+      setWork(sameOr({ goal: r.goal || '', now: r.now || null, queue: r.queue }));
       setContexts(sameOr(r.contexts || {}));
       setAgents(sameOr(r.agents || {}));
       setSharedColors(sameOr(r.colors || null));
@@ -1429,6 +1429,7 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, notesFirs
                   <Html className="chat-bubble" html={renderMessage(m.text, chat.ns, gifs)} />
                 </>
               )}
+              {notesFirst && <QueueMark queue={work.queue} id={m.id} />}
               {notesFirst && <div className="nf-links">
                 {roomSources(m.text, chat.ns).map(path => (
                   <button key={path} onClick={() => onOpenNote(chat.ns, path)}>{path}</button>
@@ -1444,7 +1445,7 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, notesFirs
           );
         })}
     </>
-  ), [colors, doc, error, messages.length, grouped, gifs, chat.ns, chat.path, account, effectiveAs, contexts, latestGroupOf, agents, agentUI, globalAgents, agentCalls, serverAlias, notesFirst, decisionRoom, quote, onOpenNote]);
+  ), [work.queue, colors, doc, error, messages.length, grouped, gifs, chat.ns, chat.path, account, effectiveAs, contexts, latestGroupOf, agents, agentUI, globalAgents, agentCalls, serverAlias, notesFirst, decisionRoom, quote, onOpenNote]);
   // @-completion: while the word at the caret starts with @, offer the
   // people in this chat (plus @all), most recent first.
   // More than the people who wrote (T-081): a private chat's members, or for
@@ -1559,6 +1560,10 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, notesFirs
       const msg = messages.find((x) => x.n === m.n);
       if (msg) copyPlainText(withoutApprovalMarker(msg.text).trim());
     }
+    if (action.startsWith('queue:')) {
+      const msg = messages.find((x) => x.n === m.n);
+      if (msg) changeChatQueue(chat.ns, chat.path, 'queue', action.slice(6), msg.id).then(setWork, (e) => setError(e.message));
+    }
     if (action === 'chat-members') onDialog?.('members');
     if (action === 'connect-agent') openAgents();
     if (action === 'open-note') onOpenNote(chat.ns, chat.path);
@@ -1585,6 +1590,7 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, notesFirs
           }]] : []),
           ...chatRoomMenuGroups({
             hasMessage: roomMenu?.n != null,
+            queueFor: notesFirst && doc?.canPost && roomMenu?.n != null ? queueChoices(work.queue, messages.find((x) => x.n === roomMenu.n)) : [],
             hasSelection: !!roomMenu?.selection,
             canDelete: !!onDialog && !!doc?.canDelete,
             canMembers: !!account && !!onDialog,
@@ -1616,7 +1622,7 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, notesFirs
         <div className="chat-room-tools">
           {notesFirst && doc && !gone && !quote && (
             <button type="button" ref={workToggle} className="chat-btn nf-work-toggle" aria-haspopup="dialog" aria-expanded={showWork}
-              onClick={() => setWorkOpen(true)} title="Goal, where things stand, outcomes and inputs">Work</button>
+              onClick={() => setWorkOpen(true)} title="Goal, where things stand, queue, outcomes and inputs">Work{!!work.queue?.waiting.length && <b className="nf-work-count" aria-label={`${work.queue.waiting.length} waiting`}>{work.queue.waiting.length}</b>}</button>
           )}
           {onDialog && !gone && (!notesFirst || doc) && (
             <button className="chat-btn chat-agents-btn" onClick={openAgents} title={decisionRoom ? 'Add agent' : 'Agents in this chat, and how to add one'} aria-label={decisionRoom ? 'Add agent' : 'Agents'} data-testid="chat-agents-toggle">

@@ -1934,6 +1934,8 @@ Usage:
   mdnest chat status @alias/namespace/path.md "what you are doing" [--as name]   (or --clear)
   mdnest chat goal @alias/namespace/path.md [text] [--as name]   (what the chat is for; --clear removes it)
   mdnest chat now  @alias/namespace/path.md [text|-] [--as name]   (where things stand; without a text, prints both)
+  mdnest chat queue @alias/namespace/path.md --as name   (messages that wait for you, with their ids)
+  mdnest chat take @alias/namespace/path.md MESSAGE_ID... --as name   (you read them and decided what to do)
   mdnest chat read @alias/namespace/path.md [--as name] [--after N]
   mdnest chat wait @alias/namespace/path.md [--as name] [--mentions] [--timeout SECONDS]
   mdnest chat leave @alias/namespace/path.md [--as name]
@@ -2724,6 +2726,30 @@ cmd_chat() {
         api GET "/chat?$CHAT_QS&after=2147483647"
       fi
       ;;
+    queue|take)
+      # The messages that wait for you, and taking them up. Asking for the
+      # queue also starts one for your name, so @your-name goes in it.
+      chat_target "${1:-}"; shift
+      local as="${MDNEST_CHAT_AS:-}" take_ids=""
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          --as) [ $# -ge 2 ] || { echo "Error: --as needs a name" >&2; return 1; }; as="$2"; shift 2 ;;
+          --as=*) as="${1#--as=}"; shift ;;
+          --*) echo "Unknown chat ${sub} option: $1" >&2; return 1 ;;
+          *) take_ids="$take_ids$1 "; shift ;;
+        esac
+      done
+      [ -n "$as" ] || { echo "Error: chat ${sub} needs --as name" >&2; return 1; }
+      if [ "$sub" = take ]; then
+        [ -n "$take_ids" ] || { echo "Error: say which message to take up: mdnest chat take CHAT MESSAGE_ID --as name" >&2; return 1; }
+        api POST "/chat/work?$CHAT_QS&set=take&as=$(urlencode "$as")" "$take_ids" >/dev/null || return 1
+        echo "taken up: ${take_ids% }"
+      else
+        [ -z "$take_ids" ] || { chat_usage; return 1; }
+        api POST "/chat/work?$CHAT_QS&set=join&as=$(urlencode "$as")" "" >/dev/null || return 1
+        api GET "/chat/work?$CHAT_QS&format=text&view=queue&as=$(urlencode "$as")" || return 1
+      fi
+      ;;
     goal|now)
       # What the chat is for, and where it stands. Without a text it prints
       # both. An empty text is refused rather than read from stdin or saved:
@@ -2902,9 +2928,16 @@ cmd_chat() {
       ;;
     leave)
       # Tells the keepalive hook this agent is done with the chat, so the
-      # next time it stops it is allowed to. Nothing is posted.
-      chat_target "${1:-}"
-      echo "Left ${1}. You can stop now; the keepalive hook will not send you back."
+      # next time it stops it is allowed to. Nothing is posted, and new
+      # messages are no longer queued for the name. Leaving must work when the
+      # chat is gone or the server is older, so that part may fail.
+      local leave_ref="${1:-}" as="${MDNEST_CHAT_AS:-}"
+      chat_target "$leave_ref"; shift
+      while [ $# -gt 0 ]; do
+        case "$1" in --as) as="${2:-}"; shift; [ $# -eq 0 ] || shift ;; --as=*) as="${1#--as=}"; shift ;; *) shift ;; esac
+      done
+      if [ -n "$as" ]; then (api POST "/chat/work?$CHAT_QS&set=leave&as=$(urlencode "$as")" "") >/dev/null 2>&1 || true; fi
+      echo "Left ${leave_ref}. You can stop now; the keepalive hook will not send you back."
       ;;
     status)
       # A short "working on it" line under the chat, so people see an agent is
@@ -3157,6 +3190,8 @@ cmd_chat() {
         fi
         if [ "$waited" -ge "$timeout" ]; then
           echo "No new messages within ${timeout}s (seen up to #${after}). Run wait again to keep listening." >&2
+          local queued; queued=$(chat_header x-chat-queue) || queued=""
+          if [ -n "$queued" ]; then echo "First look at your queue, ${queued} waiting: mdnest chat queue ${chat_arg} --as ${as}" >&2; fi
           exit 2
         fi
         chat_wait_hint "$poll"

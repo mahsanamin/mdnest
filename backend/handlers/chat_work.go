@@ -53,6 +53,8 @@ type ChatNow struct {
 type ChatWork struct {
 	Goal string   `json:"goal"`
 	Now  *ChatNow `json:"now,omitempty"`
+	// Queue is what waits for an agent (chat_queue.go).
+	Queue ChatQueue `json:"queue"`
 }
 
 // quotedFrontMatter reads a value written with strconv.Quote. A value someone
@@ -92,7 +94,7 @@ func setFrontMatter(content, key, value string) string {
 
 func readChatWork(content string, messages []ChatMessage) ChatWork {
 	fm, _, _ := splitFrontMatter(content)
-	work := ChatWork{Goal: quotedFrontMatter(fm, chatGoalKey)}
+	work := ChatWork{Goal: quotedFrontMatter(fm, chatGoalKey), Queue: readChatQueue(content, messages)}
 	if text := quotedFrontMatter(fm, chatNowKey); text != "" {
 		now := &ChatNow{Text: text, By: quotedFrontMatter(fm, chatNowByKey), At: quotedFrontMatter(fm, chatNowAtKey)}
 		// By time, not by number: deleting an old message renumbers the rest.
@@ -130,10 +132,11 @@ func cleanWorkText(s string) string {
 	return strings.TrimSpace(strings.Join(lines, "\n"))
 }
 
-// slashWork recognises a post that is a /goal or /now command and returns
-// which one and its text ("" removes it). "/goals" is an ordinary message.
+// slashWork recognises a post that is a /goal, /now or /take command and
+// returns which one and its text ("" removes a goal or a now text). "/goals"
+// is an ordinary message.
 func slashWork(text string) (set, value string, ok bool) {
-	for _, set := range []string{"goal", "now"} {
+	for _, set := range []string{"goal", "now", "take"} {
 		rest, found := strings.CutPrefix(text, "/"+set)
 		if found && (rest == "" || strings.ContainsAny(rest[:1], " \t\n")) {
 			return set, strings.TrimSpace(rest), true
@@ -144,7 +147,9 @@ func slashWork(text string) (set, value string, ok bool) {
 
 // HandleWork: GET /api/chat/work?ns=&path=[&format=text] reads the goal and
 // where things stand; POST with set=goal or set=now saves the body as one of
-// them, and an empty body removes it. Reading needs what reading the chat
+// them, and an empty body removes it. The other values of set change the queue
+// (changeQueue), and GET with ?as=NAME adds NAME's queue to the text, or with
+// view=queue prints only that. Reading needs what reading the chat
 // needs, saving what posting needs.
 func (h *ChatHandler) HandleWork(w http.ResponseWriter, r *http.Request) {
 	ns, relPath, ok := h.chatTarget(w, r)
@@ -167,17 +172,24 @@ func (h *ChatHandler) HandleWork(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		work := readChatWork(string(data), doc.Messages)
-		if r.URL.Query().Get("format") == "text" {
+		if q := r.URL.Query(); q.Get("format") == "text" {
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-			io.WriteString(w, chatWorkText(work))
+			if q.Get("view") != "queue" {
+				io.WriteString(w, chatWorkText(work))
+			}
+			if name := q.Get("as"); name != "" {
+				io.WriteString(w, chatQueueText(name, work.Queue.waitingFor(name, doc.Messages)))
+			}
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(work)
 	case http.MethodPost:
 		set := r.URL.Query().Get("set")
-		if set != "goal" && set != "now" {
-			chatJSONError(w, http.StatusBadRequest, "set must be goal or now")
+		switch set {
+		case "goal", "now", "join", "leave", "take", "queue", "unqueue":
+		default:
+			chatJSONError(w, http.StatusBadRequest, "set must be goal, now, join, leave, take, queue or unqueue")
 			return
 		}
 		body, err := io.ReadAll(io.LimitReader(r.Body, 16<<10+1))
@@ -189,12 +201,16 @@ func (h *ChatHandler) HandleWork(w http.ResponseWriter, r *http.Request) {
 			chatJSONError(w, http.StatusRequestEntityTooLarge, "text is too long")
 			return
 		}
-		label, _, ok := h.author(r)
+		label, via, ok := h.author(r)
 		if !ok {
 			chatJSONError(w, http.StatusForbidden, "cannot attribute this change to a user")
 			return
 		}
-		h.saveWork(w, r, ns, relPath, label, set, string(body))
+		if set != "goal" && set != "now" {
+			h.changeQueue(w, r, ns, relPath, label, set, string(body))
+			return
+		}
+		h.saveWork(w, r, ns, relPath, label, via, set, string(body))
 	default:
 		chatJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
@@ -224,7 +240,7 @@ func chatWorkText(work ChatWork) string {
 // saveWork answers the request itself. ?was= is the time of the text the
 // writer started from: when someone saved another one meanwhile, theirs is
 // kept and the writer is told (409).
-func (h *ChatHandler) saveWork(w http.ResponseWriter, r *http.Request, ns, relPath, label, set, raw string) {
+func (h *ChatHandler) saveWork(w http.ResponseWriter, r *http.Request, ns, relPath, label, via, set, raw string) {
 	text := cleanWorkText(raw)
 	limit, what := maxChatNow, "where things stand"
 	if set == "goal" {
@@ -235,70 +251,85 @@ func (h *ChatHandler) saveWork(w http.ResponseWriter, r *http.Request, ns, relPa
 		chatJSONError(w, http.StatusBadRequest, fmt.Sprintf("%s can be at most %d characters (this is %d)", what, limit, n))
 		return
 	}
-	unlock := lockNote(ns, relPath)
-	data, err := h.store.ReadFile(r.Context(), ns, relPath)
-	if errors.Is(err, storage.ErrNotExist) {
-		unlock()
-		chatJSONError(w, http.StatusNotFound, "chat not found")
-		return
-	} else if err != nil {
-		unlock()
-		chatJSONError(w, http.StatusInternalServerError, "failed to read chat")
-		return
-	}
-	content := string(data)
-	doc := ParseChat(content)
-	if !doc.IsChat {
-		unlock()
-		chatJSONError(w, http.StatusBadRequest, "this note is not a chat")
-		return
-	}
-	updated := content
-	if set == "goal" {
-		updated = setFrontMatter(updated, chatGoalKey, text)
-	} else {
+	updated, doc, ok := h.changeChat(w, r, ns, relPath, func(content string, _ ChatDoc) (string, int, string) {
+		if set == "goal" {
+			return setFrontMatter(content, chatGoalKey, text), 0, ""
+		}
 		if q := r.URL.Query(); q.Has("was") {
-			now := readChatWork(content, nil).Now
 			at := ""
-			if now != nil {
+			if now := readChatWork(content, nil).Now; now != nil {
 				at = now.At
 			}
 			if at != q.Get("was") {
-				unlock()
-				chatJSONError(w, http.StatusConflict, "this text was changed while you were writing")
-				return
+				return "", http.StatusConflict, "this text was changed while you were writing"
 			}
 		}
-		by, at := label, h.now().UTC().Format(time.RFC3339)
+		// Signed like a message: a name that is not the account shows it.
+		by, at := chatSignature(label, via), h.now().UTC().Format(time.RFC3339)
 		if text == "" {
 			by, at = "", ""
 		}
-		updated = setFrontMatter(updated, chatNowKey, text)
-		updated = setFrontMatter(updated, chatNowByKey, by)
-		updated = setFrontMatter(updated, chatNowAtKey, at)
-	}
-	if len(updated) > maxNoteSize {
-		unlock()
-		chatJSONError(w, http.StatusRequestEntityTooLarge, "chat is full (10MB), start a new one")
+		content = setFrontMatter(content, chatNowKey, text)
+		content = setFrontMatter(content, chatNowByKey, by)
+		return setFrontMatter(content, chatNowAtKey, at), 0, ""
+	})
+	if !ok {
 		return
-	}
-	if updated != content {
-		if err := h.store.WriteFile(r.Context(), ns, relPath, []byte(updated)); err != nil {
-			unlock()
-			chatJSONError(w, http.StatusInternalServerError, "failed to write chat")
-			return
-		}
-	}
-	unlock()
-	if updated != content {
-		h.notify(r, ns, relPath, updated)
 	}
 	status := set + " saved"
 	if text == "" {
 		status = set + " removed"
 	}
-	// count keeps an older CLI's "posted #N" line meaningful when this
-	// arrived as a /goal or /now post.
+	answerWork(w, status, updated, doc)
+}
+
+// answerWork: count keeps an older CLI's "posted #N" line meaningful when the
+// change arrived as a slash post.
+func answerWork(w http.ResponseWriter, status, content string, doc ChatDoc) {
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{"status": status, "count": len(doc.Messages), "work": readChatWork(updated, doc.Messages)})
+	json.NewEncoder(w).Encode(map[string]any{"status": status, "count": len(doc.Messages), "work": readChatWork(content, doc.Messages)})
+}
+
+// changeChat rewrites a chat note under its lock and tells open pages. change
+// returns the new content, or a status and a reason to refuse. On any error
+// the request is already answered and ok is false.
+func (h *ChatHandler) changeChat(w http.ResponseWriter, r *http.Request, ns, relPath string, change func(string, ChatDoc) (string, int, string)) (string, ChatDoc, bool) {
+	fail := func(status int, msg string) (string, ChatDoc, bool) {
+		chatJSONError(w, status, msg)
+		return "", ChatDoc{}, false
+	}
+	content, updated, doc, status, msg := func() (string, string, ChatDoc, int, string) {
+		defer lockNote(ns, relPath)()
+		data, err := h.store.ReadFile(r.Context(), ns, relPath)
+		if errors.Is(err, storage.ErrNotExist) {
+			return "", "", ChatDoc{}, http.StatusNotFound, "chat not found"
+		} else if err != nil {
+			return "", "", ChatDoc{}, http.StatusInternalServerError, "failed to read chat"
+		}
+		content := string(data)
+		doc := ParseChat(content)
+		if !doc.IsChat {
+			return "", "", doc, http.StatusBadRequest, "this note is not a chat"
+		}
+		updated, status, msg := change(content, doc)
+		if status != 0 {
+			return "", "", doc, status, msg
+		}
+		if len(updated) > maxNoteSize {
+			return "", "", doc, http.StatusRequestEntityTooLarge, "chat is full (10MB), start a new one"
+		}
+		if updated != content {
+			if err := h.store.WriteFile(r.Context(), ns, relPath, []byte(updated)); err != nil {
+				return "", "", doc, http.StatusInternalServerError, "failed to write chat"
+			}
+		}
+		return content, updated, doc, 0, ""
+	}()
+	if status != 0 {
+		return fail(status, msg)
+	}
+	if updated != content {
+		h.notify(r, ns, relPath, updated)
+	}
+	return updated, doc, true
 }

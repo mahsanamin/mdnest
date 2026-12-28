@@ -270,13 +270,19 @@ func sanitizeChatLabel(s string) string {
 	return strings.TrimSpace(s)
 }
 
+// chatSignature names a poster, with the account behind a label of its own
+// choice, so a label cannot pass for another account.
+func chatSignature(author, via string) string {
+	if via != "" && via != author {
+		return author + " (via " + via + ")"
+	}
+	return author
+}
+
 // RenderChatMessage renders one message block, with a leading blank line so
 // it can be appended to any document.
 func RenderChatMessage(author, via string, at time.Time, text string) string {
-	label := author
-	if via != "" && via != author {
-		label = author + " (via " + via + ")"
-	}
+	label := chatSignature(author, via)
 	text = strings.Trim(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	return "\n#### " + label + " · " + at.UTC().Format("2006-01-02T15:04:05Z") + "\n\n" + escapeChatBody(text) + "\n"
 }

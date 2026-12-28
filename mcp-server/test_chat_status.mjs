@@ -61,7 +61,7 @@ async function run() {
 
   r = await callTool("chat_work", { namespace: "ws", path: "Chats/r.md", now: "Soups agreed", as: "codxu" });
   const saved = seen.filter((q) => q.path === "/api/chat/work");
-  ok("chat_work saves what it was given, then reads both", !r.isError && saved.length === 2 && saved[0].query.set === "now" && saved[0].query.as === "codxu" && saved[0].body === "Soups agreed" && saved[1].method === "GET", JSON.stringify(saved));
+  ok("chat_work saves what it was given, then reads both", !r.isError && saved.length === 3 && saved[1].query.set === "join" && saved[0].query.set === "now" && saved[0].query.as === "codxu" && saved[0].body === "Soups agreed" && saved[2].method === "GET" && saved[2].query.as === "codxu", JSON.stringify(saved));
 
   // T-115: chats switched off is not a deleted chat.
   offPolls = 1;

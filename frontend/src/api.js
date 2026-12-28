@@ -1324,6 +1324,17 @@ export async function saveChatWork(ns, path, set, text, was) {
   return (await res.json()).work;
 }
 
+// Put a message in an agent's queue ('queue'), take it out ('unqueue'), or
+// stop queueing for an agent ('leave', without a message).
+export async function changeChatQueue(ns, path, set, name, id = '') {
+  const who = `${set === 'leave' ? 'as' : 'for'}=${encodeURIComponent(name)}`;
+  const res = await request(`/chat/work?ns=${encodeURIComponent(ns)}&path=${encodeURIComponent(path)}&set=${set}&${who}`, {
+    method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: id,
+  });
+  if (!res.ok) throw await chatError(res, 'Failed to change the queue');
+  return (await res.json()).work;
+}
+
 // The namespace's chat images (ChatGifs/): reactions and avatar-NAME files.
 export async function listChatGifs(ns) {
   const res = await request(`/chat/gifs?ns=${encodeURIComponent(ns)}`);

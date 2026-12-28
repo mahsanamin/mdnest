@@ -1,9 +1,9 @@
 import { useMemo, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { getTree, request, saveChatWork } from '../api.js';
+import { getTree, request, saveChatWork, changeChatQueue } from '../api.js';
 import { sessionWork } from '../sessionWork.js';
 import Popup from './Popup.jsx';
-import { completeMention, formatChatTime, mentionQuery, mentionsName, roomSources, workingLine } from '../chat.js';
+import { completeMention, formatChatTime, mentionQuery, mentionsName, queueMarks, roomSources, workingLine } from '../chat.js';
 import { NO_GRAMMAR_ASSIST } from '../noGrammarAssist.js';
 import AgentDenIcon from './AgentDenIcon.jsx';
 
@@ -308,7 +308,7 @@ export function RoomComposer({ chat, onOpenDen, writers = [], readersOpen = fals
 // Work: what came out of the chat and what it starts from, in a popup over it.
 // It stays mounted while closed, so the tab, the scroll position and the typed
 // text are kept.
-const WORK_TABS = [['now', 'Now'], ['outcomes', 'Outcomes'], ['inputs', 'Inputs']];
+const WORK_TABS = [['now', 'Now'], ['queue', 'Queue'], ['outcomes', 'Outcomes'], ['inputs', 'Inputs']];
 const WORK_EMPTY = {
   outcomes: ['No outcomes yet', 'Finished results belong here: a decision, a file or a link. A message that starts with “Work outcome:” is listed too.'],
   inputs: ['No inputs yet', 'Notes and links the work starts from belong here. Post one in the chat and it is listed.'],
@@ -352,6 +352,48 @@ function WorkText({ chat, set, value, was, name, placeholder, hint, max, rows, c
   </form>;
 }
 
+// The mark under a message that is, or was, in an agent's queue.
+export function QueueMark({ queue, id }) {
+  const { waiting, taken } = queueMarks(queue, id);
+  if (!waiting.length && !taken.length) return null;
+  return <div className="nf-queue-mark" data-testid="nf-queue-mark">
+    {waiting.map(name => <span key={'w' + name}>In {name}’s queue</span>)}
+    {taken.map(name => <span key={'t' + name}>{name} took this up</span>)}
+  </div>;
+}
+
+function QueueList({ chat, queue, messages, canEdit, onChanged, onMessage }) {
+  const { busy, error, submit } = useSubmit();
+  const change = (...args) => submit(() => changeChatQueue(chat.ns, chat.path, ...args), onChanged);
+  const waiting = queue?.waiting || [];
+  // An agent that left may still have messages nobody took up.
+  const names = [...new Set([...(queue?.agents || []), ...waiting.map(item => item.for)])];
+  if (!names.length) return <div className="nf-work-empty"><strong>Nothing is waiting</strong>
+    <span>A message that names an agent waits here until the agent takes it up. This works for agents that joined with “mdnest chat join”.</span></div>;
+  return <>
+    {error && <div className="chat-error" role="alert">{error}</div>}
+    {names.map(name => {
+      const items = waiting.filter(item => item.for === name)
+        .map(item => messages.find(m => m.id === item.id)).filter(Boolean);
+      return <section key={name} aria-label={`Queue of ${name}`}>
+        <h4>For {name}</h4>
+        {!items.length && <p className="nf-work-hint">Nothing is waiting.</p>}
+        {items.map(m => <article key={m.id}>
+          <p className="nf-queue-text">{m.text}</p>
+          <small>{m.author} · {formatChatTime(m.time)}</small>
+          <div className="nf-buttons">
+            <button className="chat-btn" onClick={() => onMessage(m.n)}>View message</button>
+            {canEdit && <button className="chat-btn" disabled={busy} title="The message stays in the chat"
+              onClick={() => change('unqueue', name, m.id)}>Remove</button>}
+          </div>
+        </article>)}
+        {canEdit && queue.agents.includes(name) && <button className="chat-link-btn" disabled={busy}
+          title={`Use this when ${name} is gone. New messages wait again when it joins again.`} onClick={() => change('leave', name)}>Stop queueing for {name}</button>}
+      </section>;
+    })}
+  </>;
+}
+
 export function SessionWork({ work, onWork, refresh, working, account, canEdit, chat, messages, canPost, onPosted, onOpenNote, onJump, onClose, open, returnTo, currentNote, restore, workSnapshot }) {
   const { outcomes, links, drafts } = useMemo(() => sessionWork(messages, chat.ns), [messages, chat.ns]);
   const [tab, setTab] = useState(restore?.tab || 'now');
@@ -376,7 +418,7 @@ export function SessionWork({ work, onWork, refresh, working, account, canEdit, 
   const inputs = tab === 'inputs';
   const outcomesTab = tab === 'outcomes';
   const items = inputs ? links : outcomesTab ? outcomes : [];
-  const counts = { outcomes: outcomes.length, inputs: links.length };
+  const counts = { queue: work.queue?.waiting.length || 0, outcomes: outcomes.length, inputs: links.length };
   const people = workingLine(working, account, '')?.title;
   const texts = set => ({ chat, set, canEdit, refresh, onSaved: onWork,
     edit: edits[set], onEdit: edit => setEdits(all => ({ ...all, [set]: edit })) });
@@ -418,7 +460,8 @@ export function SessionWork({ work, onWork, refresh, working, account, canEdit, 
         <section aria-label="Agents"><h4>What agents are doing</h4>
           <p className={people ? 'nf-work-text' : 'nf-work-hint'}>{people || 'No agent is in this chat right now.'}</p></section>
       </>}
-      {tab !== 'now' && !items.length && <div className="nf-work-empty"><strong>{WORK_EMPTY[tab][0]}</strong><p>{WORK_EMPTY[tab][1]}</p></div>}
+      {tab === 'queue' && <QueueList chat={chat} queue={work.queue} messages={messages} canEdit={canEdit} onChanged={onWork} onMessage={onJump} />}
+      {(inputs || outcomesTab) && !items.length && <div className="nf-work-empty"><strong>{WORK_EMPTY[tab][0]}</strong><p>{WORK_EMPTY[tab][1]}</p></div>}
       {items.map(item => <article key={item.key}>
         {inputs && item.path ? <NoteIcon /> : <small>{item.host || (item.path ? 'Note' : 'Outcome')}</small>}
         {item.href ? <a href={item.href} target="_blank" rel="noopener noreferrer">{item.title} ↗</a>
