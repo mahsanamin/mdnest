@@ -238,6 +238,9 @@ All notable changes to mdnest are documented here.
 - **The sidebar said "Not a git repo" on an install without git.** That line is
   gone where there is no git backup to report on.
 
+- **Settings, MCP listed nine tools although there are over sixty.** It now
+  lists all of them by group, such as chats, comments, tasks and pages, and
+  says which ones need a feature turned on.
 - **Opening a note could wait a long time for the live connection** *(needs
   team setup and live collaboration)*. When the connection had failed for a
   while, the next try could be 30 seconds away. Opening a note now tries at
