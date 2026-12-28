@@ -217,6 +217,9 @@ override: `MDNEST_SKIP_E2E=1`.
   denied case checked against the disk. The multi-mode counterpart of the unit
   fakes; not in the pre-push hook (it needs Postgres), run it when touching
   either endpoint or the permission checker.
+- `tests/e2e-signin-limit.sh`: **the sign-in limit behind the real nginx**. Two
+  visitors through nginx, and a client that talks to the backend directly and
+  fakes `X-Real-IP`. Single mode, no database.
 - `tests/e2e-access-follows-multi.sh`: **access follows a rename or move
   (v4.8.21).** Postgres + the backend from the working tree, four people with
   access in different ways (folder, note, folder below, group) and the CLI.

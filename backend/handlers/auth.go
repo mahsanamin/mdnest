@@ -37,6 +37,7 @@ type AuthHandler struct {
 	// Shared
 	secret []byte
 	tries  *passwordTries // wrong tries of the current password
+	signIn *signInTries   // wrong tries at sign-in, shared with the code step
 
 	// Multi mode fields (nil in single mode)
 	userStore  store.UserStore
@@ -111,6 +112,7 @@ func NewAuthHandler(username, password, jwtSecret, secretsDir string) *AuthHandl
 		secret:          []byte(jwtSecret),
 		secretsPath:     filepath.Join(secretsDir, "auth.json"),
 		tries:           currentPasswordTries,
+		signIn:          allSignInTries,
 	}
 
 	// Ensure secrets directory exists
@@ -130,6 +132,7 @@ func NewMultiAuthHandler(jwtSecret string, userStore store.UserStore, totpStore 
 		totpStore:  totpStore,
 		require2FA: require2FA,
 		tries:      currentPasswordTries,
+		signIn:     allSignInTries,
 	}
 }
 
@@ -240,10 +243,14 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	address := h.signIn.address(r)
+	if !h.signIn.start(w, req.Username, address) {
+		return
+	}
 	if h.IsMultiMode() {
-		h.loginMulti(w, req)
+		h.loginMulti(w, req, address)
 	} else {
-		h.loginSingle(w, req)
+		h.loginSingle(w, req, address)
 	}
 }
 
@@ -317,11 +324,12 @@ func (h *AuthHandler) loginFirebase(w http.ResponseWriter, r *http.Request, idTo
 	h.issueFullToken(w, user, false, rememberMe)
 }
 
-func (h *AuthHandler) loginSingle(w http.ResponseWriter, req loginRequest) {
+func (h *AuthHandler) loginSingle(w http.ResponseWriter, req loginRequest, address string) {
 	if !h.checkCredentials(req.Username, req.Password) {
 		http.Error(w, `{"error":"invalid credentials"}`, http.StatusUnauthorized)
 		return
 	}
+	h.signIn.right(req.Username, address)
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
 		"sub": req.Username,
@@ -339,7 +347,7 @@ func (h *AuthHandler) loginSingle(w http.ResponseWriter, req loginRequest) {
 	json.NewEncoder(w).Encode(loginResponse{Token: tokenString})
 }
 
-func (h *AuthHandler) loginMulti(w http.ResponseWriter, req loginRequest) {
+func (h *AuthHandler) loginMulti(w http.ResponseWriter, req loginRequest, address string) {
 	user, err := h.userStore.GetUserByUsername(req.Username)
 	if err != nil {
 		log.Printf("login error: %v", err)
@@ -393,6 +401,8 @@ func (h *AuthHandler) loginMulti(w http.ResponseWriter, req loginRequest) {
 		})
 		return
 	}
+
+	h.signIn.right(req.Username, address) // no code to guess after this
 
 	// Check if 2FA is required by admin but user hasn't set it up yet
 	if h.require2FA && !totpEnabled {
