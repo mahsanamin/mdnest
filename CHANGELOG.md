@@ -71,6 +71,12 @@ All notable changes to mdnest are documented here.
 
 ### Fixed
 
+- **A phone no longer opens with a side panel over the note.** A Pages or
+  Stickies panel left open on a wide screen covered the whole phone screen. It
+  now stays closed there, and the wide screen still remembers it. The Pages
+  search box on a phone is one line high again.
+- **On a phone, the count on Chats covered the end of the word** *(Notes First,
+  optional preview)*. It now stands next to it.
 - **Escape closes every side panel the same way.** Pages, Stickies, Outline and
   Chats closed only after a click inside them. An open menu closes first, and
   while you type in the note Escape does not close the panel.
