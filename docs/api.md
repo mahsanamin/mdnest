@@ -1408,7 +1408,7 @@ Say which files at a path have text that is in no commit yet, so deleting them w
 
 **Response** (200 OK): `{"count":2,"paths":["Trips/Plan.md","Trips/New.md"]}`. `count` is the full number; `paths` holds at most 20 names.
 
-Both answer 404 `{"error":"git-sync is not configured for this namespace"}` when the namespace has no `.git/`.
+When the namespace has no `.git/`, `unsaved` answers 200 with `null`, and `deleted` answers 404 `{"error":"git-sync is not configured for this namespace"}`. Access is checked first: a caller who may not read the path gets 403.
 
 ---
 

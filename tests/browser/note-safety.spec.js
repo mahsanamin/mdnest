@@ -399,3 +399,17 @@ test('without version history, deleting says it cannot be brought back', async (
   await expect(page.getByTestId('deleted-notes').getByRole('alert')).toContainText('no version history');
   await page.keyboard.press('Escape');
 });
+
+test('the delete question for a plain note sends no request that fails (T-257)', async ({ page }) => {
+  await folder(page, { 'Plain.md': 'just text\n' });
+  const failed = [];
+  page.on('response', (r) => { if (r.url().includes('/api/') && r.status() >= 400) failed.push(`${r.status()} ${new URL(r.url()).pathname}`); });
+  await menu(page, row(page, 'Plain.md'), 'Delete');
+  const dialog = page.getByTestId('confirm-dialog');
+  await expect(dialog).toContainText('no version history');
+  await dialog.getByRole('button', { name: 'Delete for good' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('.tree-row', { hasText: 'Plain.md' })).toHaveCount(0);
+  expect(failed).toEqual([]);
+  expect((await api(page, 'GET', noteUrl(`${dir}/Plain.md`))).status).toBe(404);
+});

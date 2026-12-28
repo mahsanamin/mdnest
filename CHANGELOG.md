@@ -72,6 +72,22 @@ All notable changes to mdnest are documented here.
 
 ### Fixed
 
+- **A phone no longer opens with a side panel over the note.** A Pages or
+  Stickies panel left open on a wide screen covered the whole phone screen. It
+  now stays closed there, and the wide screen still remembers it. The Pages
+  search box on a phone is one line high again.
+- **On a phone, the count on Chats covered the end of the word** *(Notes First,
+  optional preview)*. It now stands next to it.
+- **Escape closes every side panel the same way.** Pages, Stickies, Outline and
+  Chats closed only after a click inside them. An open menu closes first, and
+  while you type in the note Escape does not close the panel.
+- **An error when leaving the Live editor** *(needs team setup)*. Switching to
+  Basic in a note with shared editing raised an error in the browser. No text
+  was lost.
+- **No Live, Basic and Preview buttons while no note is open** *(Notes First,
+  optional preview)*.
+- **Deleting a plain note no longer sends requests that fail.** Nothing wrong
+  was shown, but the browser logged two errors each time.
 - **The browser's Back button left mdnest.** Back now goes to the screen
   before: the last note, the task board, the workspace you came from, or the
   note under a chat. On a phone it also closes Settings and the other full

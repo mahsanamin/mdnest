@@ -19,8 +19,11 @@ const when = (unixTs) => new Date(unixTs * 1000).toLocaleString();
 //   saved    it is the newest version
 //   older    it is an older version (restored, and not synced since)
 //   unsaved  it is in no version
-export async function savedState(ns, path) {
-  const [{ text, etag }, commits] = await Promise.all([getNote(ns, path), getNoteHistory(ns, path)]);
+export async function savedState(ns, path, note = getNote(ns, path)) {
+  // Asked first because it can say "no history here"; the history request
+  // answers 404 for that, which the browser logs as an error.
+  const [{ text, etag }, unsaved] = await Promise.all([note, getUnsaved(ns, path)]);
+  const commits = unsaved && await getNoteHistory(ns, path);
   if (!commits) return { state: 'none', text, etag };
   let last = null;
   for (const c of commits.slice(0, COMPARED)) {
@@ -42,9 +45,17 @@ const STUCK = 'What you typed last could not be saved, so it is only in this tab
 
 export async function noteDeleteFacts(ns, path, mine = null) {
   const name = path.split('/').pop();
+  const gone = `"${name}" will be deleted.`;
+  if (/\.page\.md$/i.test(path)) {
+    return { lost: true, lines: [gone, 'The HTML page it shows is deleted with it, for good.'] };
+  }
   // A chat gets the same warning as in the chats view: deleting it ends the
   // conversation for everyone in it, agents included.
-  const chat = /\.md$/i.test(path) ? await getChat(ns, path, Number.MAX_SAFE_INTEGER).catch(() => null) : null;
+  // The text says whether it is a chat; asking the chat service about a plain
+  // note is refused. If the text cannot be read, savedState below reports it.
+  const reading = getNote(ns, path);
+  const isChat = isChatDoc((await reading.catch(() => null))?.text);
+  const chat = isChat ? await getChat(ns, path, Number.MAX_SAFE_INTEGER).catch(() => null) : null;
   if (chat && !chat.canDelete) {
     return {
       refused: true,
@@ -53,13 +64,9 @@ export async function noteDeleteFacts(ns, path, mine = null) {
   }
   if (chat) return { title: `Delete the chat "${chat.title || name}" for everyone?`, lost: true, lines: chatDeleteConsequences(chat.count) };
 
-  const gone = `"${name}" will be deleted.`;
-  if (/\.page\.md$/i.test(path)) {
-    return { lost: true, lines: [gone, 'The HTML page it shows is deleted with it, for good.'] };
-  }
   let s;
   try {
-    s = await savedState(ns, path);
+    s = await savedState(ns, path, reading);
   } catch {
     return { lost: true, lines: [gone, 'mdnest could not check the version history, so take it that the note cannot be brought back.'] };
   }

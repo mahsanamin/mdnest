@@ -211,3 +211,28 @@ test('with the side panel open on a small laptop the toolbar stays one row; the 
   await expect(page.getByRole('menuitemradio', { name: /Preview only/ })).toHaveAttribute('aria-checked', 'true');
   await page.getByRole('menuitemradio', { name: /Editor only/ }).click();
 });
+
+test('Escape closes Stickies and Outline, but not from the note or under a menu (T-256)', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signIn(page);
+  await panelButtonsReady(page);
+  const panel = page.getByTestId('side-panel');
+  for (const id of ['toolbar-stickies', 'toolbar-outline']) {
+    await page.getByTestId(id).click();
+    await expect(panel).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+  }
+  await page.getByTestId('toolbar-outline').click();
+  // The open menu closes first and leaves the panel.
+  await page.locator('.toolbar-more-btn').click();
+  await expect(page.locator('.toolbar-more-menu')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.toolbar-more-menu')).toHaveCount(0);
+  await expect(panel).toBeVisible();
+  // While typing in the note, Escape belongs to the editor.
+  await page.locator('.editor-mode-toggle button:has-text("Basic")').click();
+  await page.locator('.editor-textarea').click();
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeVisible();
+});

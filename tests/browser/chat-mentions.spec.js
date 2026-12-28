@@ -120,3 +120,20 @@ test('A mention in a chat you cannot read tells you nothing', async ({ page, bro
     for (const path of made) await page.request.delete('/api/note?' + new URLSearchParams({ ns, path }), { headers: aliceHeaders });
   }
 });
+
+// T-254: the count sat on the last letter of "Chats".
+test('On a phone the mention count does not cover the word Chats', async ({ page }) => {
+  await page.route(/\/api\/chats\?/, (route) => route.fulfill({ json: { chats: [
+    { ns, path: 'made-up.md', title: 'Made up', count: 3, mentionedAt: 3 },
+  ] } }));
+  await signIn(page, process.env.MDNEST_USER || 'alice', process.env.MDNEST_PASSWORD || 'alicepass123');
+  for (const width of [390, 700]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto(`/?notesFirst=1&w=${width}#${ns}/`);
+    const button = page.getByTestId('toolbar-chats');
+    await expect(button.locator('.mention-badge')).toHaveText('1');
+    await expect(button.locator('.bar-label')).toBeVisible();
+    const [label, badge] = await Promise.all([button.locator('.bar-label').boundingBox(), button.locator('.mention-badge').boundingBox()]);
+    expect(badge.x).toBeGreaterThanOrEqual(label.x + label.width);
+  }
+});

@@ -2,6 +2,7 @@ import { useRef, useEffect, useCallback } from 'react';
 import StickyCard from './StickyCard.jsx';
 import { useDeleteSticky } from './useDeleteSticky.jsx';
 import StickiesLoadError from './StickiesLoadError.jsx';
+import { escapeIsElsewhere, useEscapeToClose } from './DialogClose.jsx';
 import {
   newSticky,
   addSticky,
@@ -134,20 +135,14 @@ function StickiesPanel({
     if (node) node.focus();
   }, [stickies]);
 
-  // Escape closes the panel, but only once nothing smaller is open: a popup
-  // or a menu closes first (they handle Escape themselves), then the panel.
-  const onKeyDown = (e) => {
-    if (e.key !== 'Escape' || e.defaultPrevented) return;
-    if (document.querySelector('.context-menu, .chat-dialog-backdrop')) return;
-    e.stopPropagation();
-    onClose();
-  };
+  const panelRef = useRef(null);
+  useEscapeToClose(onClose, { panel: true, keep: () => escapeIsElsewhere(panelRef.current) });
 
   return (<>
     <div
       className={`stickies-panel${showChat ? ' side-panel-chat' : ''}${showPages ? ' side-panel-pages' : ''}${showOutline ? ' side-panel-outline' : ''}`}
       style={width ? { width } : undefined}
-      onKeyDown={onKeyDown}
+      ref={panelRef}
       data-testid="side-panel"
     >
       {onWidthChange && <PanelResizeHandle {...{ width, minWidth, maxWidth, onWidthChange }} />}
@@ -226,7 +221,7 @@ function StickiesPanel({
                     in mdnest where content is deliberately not backed up, and the
                     moment to know that is before you paste something into it. */}
                 <p className="stickies-empty-note">
-                  Private to you and kept on this server only — stickies are never
+                  Private to you and kept on this server only. Stickies are never
                   synced to a git remote. Anything you need backed up belongs in a note.
                 </p>
               </div>
