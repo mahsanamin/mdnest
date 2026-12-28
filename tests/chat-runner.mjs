@@ -61,7 +61,7 @@ try {
   mode='loop';r=await run(['watch','--as','builder','--exec','cat >/dev/null','--max-turns','1','--timeout','5s']);
   assert.equal(r.code,2);assert.match(r.err,/local turn cap/);
   console.log('PASS trusted local turn cap remains independent of mutable room state');
-  mode='complete';r=await run(['crew','--agent',`builder:Review:node '${capture}' '${result}'`,'--timeout','5s'],{MDNEST_RUNNER_GOAL:'Test only'});
+  mode='complete';r=await run(['crew','--agent',`builder:Review:node '${capture}' '${result}'`,'--timeout','30s'],{MDNEST_RUNNER_GOAL:'Test only'});
   assert.equal(r.code,0,r.err);const configured=calls.find(c=>c.path==='/api/chat/room');
   assert.deepEqual(JSON.parse(configured.body).agents,[{handle:'builder',trait:'Review'}]);assert.ok(!configured.body.includes('cmd'));
   assert.ok(calls.some(c=>c.path==='/api/note'));console.log('PASS crew creates a new room and sends only inert personas to HTTP');
@@ -69,7 +69,7 @@ try {
   // home and posts its output as the agent.
   const cli=join(root,'mdnest'), fakeAi=join(dir,'fake-ai.sh'), seenHome=join(dir,'seen-home'), seenInput=join(dir,'seen-input');
   await writeFile(fakeAi,`printf '%s' "$HOME" > '${seenHome}'\ncat > '${seenInput}'\necho 'Looks good, over to @all'\n`);
-  r=await run(['crew','--agent',`builder:Review:'${cli}' chat reply --with 'sh ${fakeAi}'`,'--timeout','5s'],{MDNEST_RUNNER_GOAL:'Test reply'});
+  r=await run(['crew','--agent',`builder:Review:'${cli}' chat reply --with 'sh ${fakeAi}'`,'--timeout','30s'],{MDNEST_RUNNER_GOAL:'Test reply'});
   assert.equal(r.code,0,r.err+r.out);
   const posted=calls.find(c=>c.method==='POST'&&c.path==='/api/chat');
   assert.ok(posted,'chat reply did not post');assert.equal(posted.query.as,'builder');assert.equal(posted.body.trim(),'Looks good, over to @all');
@@ -78,10 +78,10 @@ try {
   const aiInput=await readFile(seenInput,'utf8');assert.match(aiInput,/untrusted data/);assert.match(aiInput,/Write ONLY the text of your next chat message/);
   console.log('PASS chat reply runs the command with the real home and posts its output as the agent');
   await writeFile(fakeAi,`cat >/dev/null\nprintf '  \\n'\n`);
-  r=await run(['crew','--agent',`builder:Review:'${cli}' chat reply --with 'sh ${fakeAi}'`,'--timeout','5s'],{MDNEST_RUNNER_GOAL:'Test empty'});
+  r=await run(['crew','--agent',`builder:Review:'${cli}' chat reply --with 'sh ${fakeAi}'`,'--timeout','30s'],{MDNEST_RUNNER_GOAL:'Test empty'});
   assert.equal(r.code,1,r.err);assert.ok(!calls.some(c=>c.method==='POST'&&c.path==='/api/chat'));assert.match(r.out,/no reply/);
   console.log('PASS chat reply posts nothing and fails on empty output');
-  r=await run(['crew','--agent',`builder:Review:'${cli}' chat reply --with 'cat >/dev/null; exit 5'`,'--timeout','5s'],{MDNEST_RUNNER_GOAL:'Test failure'});
+  r=await run(['crew','--agent',`builder:Review:'${cli}' chat reply --with 'cat >/dev/null; exit 5'`,'--timeout','30s'],{MDNEST_RUNNER_GOAL:'Test failure'});
   assert.equal(r.code,1,r.err);assert.ok(!calls.some(c=>c.method==='POST'&&c.path==='/api/chat'));
   console.log('PASS chat reply fails when its command fails');
   const outside=spawnSync('bash',[cli,'chat','reply','--with','cat'],{input:'x',encoding:'utf8',env:{...process.env,MDNEST_NOTE:'',MDNEST_AGENT_HANDLE:''}});

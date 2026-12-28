@@ -70,7 +70,7 @@ test('A saved agent is there in another chat, in my order, and a hidden one is n
     expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
     await dialog.getByRole('button', { name: 'Delete menu-checker' }).click();
     await dialog.getByRole('button', { name: 'Really delete menu-checker' }).click();
-    await expect(rows).toHaveCount(12);
+    await expect(rows).toHaveCount(11); // the hidden one is not shown
   } finally {
     await page.waitForTimeout(500);
     await page.request.patch('/api/preferences', { headers, data: { saved_agents: '[]' } });
