@@ -221,7 +221,7 @@ function StickiesPanel({
                     in mdnest where content is deliberately not backed up, and the
                     moment to know that is before you paste something into it. */}
                 <p className="stickies-empty-note">
-                  Private to you and kept on this server only — stickies are never
+                  Private to you and kept on this server only. Stickies are never
                   synced to a git remote. Anything you need backed up belongs in a note.
                 </p>
               </div>

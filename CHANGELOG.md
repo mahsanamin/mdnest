@@ -77,6 +77,8 @@ All notable changes to mdnest are documented here.
 - **An error when leaving the Live editor** *(needs team setup)*. Switching to
   Basic in a note with shared editing raised an error in the browser. No text
   was lost.
+- **No Live, Basic and Preview buttons while no note is open** *(Notes First,
+  optional preview)*.
 - **Deleting a plain note no longer sends requests that fail.** Nothing wrong
   was shown, but the browser logged two errors each time.
 - **The browser's Back button left mdnest.** Back now goes to the screen

@@ -23,6 +23,7 @@ vi.mock('../stickies.js', async (orig) => orig());
 
 const { PagesPanel } = await import('../components/Pages.jsx');
 const { default: StickiesPanel } = await import('../components/StickiesPanel.jsx');
+const { default: StickiesBoard } = await import('../components/StickiesBoard.jsx');
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 let host, root;
@@ -75,6 +76,14 @@ describe('side panel views', () => {
     host.querySelector('.stickies-close').focus();
     await press();
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+  it('has no long dash in the text of an empty board (T-258)', async () => {
+    for (const loadState of ['ready', 'error']) {
+      await act(async () => { root.render(<StickiesPanel {...base} loadState={loadState} />); });
+      expect(host.textContent).not.toMatch(/[\u2013\u2014]/);
+      await act(async () => { root.render(<StickiesBoard {...base} loadState={loadState} onCollapse={() => {}} />); });
+      expect(host.textContent).not.toMatch(/[\u2013\u2014]/);
+    }
   });
   it('shows Chat on the chat view and Stickies otherwise', async () => {
     await act(async () => { root.render(<StickiesPanel {...base} tab="chat" tabs={['chat', 'stickies']} onTab={() => {}} chat={<div data-testid="chat-content" />} />); });
