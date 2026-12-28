@@ -97,6 +97,10 @@ All notable changes to mdnest are documented here.
   refused with a reason. Old rows are corrected on upgrade: people get the
   folder they were given. Where the same access was also given without the
   slash, that one stays as it is.
+- **One click could change or remove somebody's access** *(needs team setup)*.
+  A click on "Can edit" switched it to "Can view", and the small x removed the
+  access at once. Can edit / Can view is now a list to choose from, and
+  removing asks first, with Cancel selected.
 - **A folder could open to people from an older folder with the same name**
   *(needs team setup)*. Moving, renaming or copying onto such a name now
   removes the old access first. When you create something new where people

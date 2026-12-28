@@ -207,3 +207,41 @@ for (const early of [false, true]) test(`Back skips a workspace the person can n
     fs.rmSync(folder, { recursive: true, force: true });
   }
 });
+
+// T-217: one click on "Can edit" changed it, and one click on the x removed the
+// access. Read back through the API: the list on screen is not the proof.
+test('access changes only when chosen, and Enter does not remove it', async ({ page, request }) => {
+  if (!ADMIN) test.skip(true, 'needs multi mode and an admin');
+  const tok = (await (await request.post('/api/auth/login', { data: { username: ADMIN, password: ADMIN_PASS } })).json()).token;
+  const headers = { Authorization: `Bearer ${tok}` };
+  const who = `access${Date.now()}`;
+  const u = await (await request.post('/api/admin/invite', { headers, data: { email: `${who}@e2e.local`, username: who, password: 'tempPass123', role: 'collaborator' } })).json();
+  await request.post('/api/admin/grants', { headers, data: { user_id: u.id, namespace: 'testing_workspace', path: '/Garden', permission: 'write' } });
+  const stored = async () => (await (await request.get('/api/admin/grants', { headers })).json()).filter((g) => g.user_id === u.id).map((g) => `${g.path} ${g.permission}`);
+
+  await login(page, ADMIN, ADMIN_PASS);
+  await page.locator('.toolbar-more-btn').first().click();
+  await page.getByRole('menuitem', { name: 'Manage users & access' }).click();
+  const person = page.locator('[data-testid="adm-person"]', { hasText: who });
+  await person.locator('.grants-user-header').click();
+  const pick = person.getByRole('combobox', { name: `Access of ${who}` });
+  await expect(pick).toHaveValue('write');
+  await pick.click();
+  await page.keyboard.press('Escape');
+  expect(await stored()).toEqual(['/Garden write']);
+  await pick.selectOption({ label: 'Can view' });
+  await expect.poll(stored).toEqual(['/Garden read']);
+  await expect(pick).toHaveValue('read');
+
+  const dialog = page.getByRole('dialog', { name: 'Remove this access?' });
+  await person.getByRole('button', { name: 'Remove this access' }).click();
+  await expect(dialog).toContainText(`${who} loses “Can view” on testing_workspace/Garden.`);
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(dialog).toHaveCount(0);
+  expect(await stored()).toEqual(['/Garden read']);
+  await person.getByRole('button', { name: 'Remove this access' }).click();
+  await dialog.getByRole('button', { name: 'Remove access' }).click();
+  await expect.poll(stored).toEqual([]);
+  await expect(dialog).toHaveCount(0);
+});
