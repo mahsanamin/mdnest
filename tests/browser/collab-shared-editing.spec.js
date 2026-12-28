@@ -13,6 +13,7 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
+import { chooseMode } from './note-mode.js';
 
 const USER = process.env.MDNEST_USER || 'e2e';
 const PASS = process.env.MDNEST_PASSWORD || 'e2epass123';
@@ -343,4 +344,39 @@ test('empty lines in a shared note are saved without a tag, and a tag in the fil
   const text = async () => (await readNote(pageA, file)).replace(/\n*<!-- mdnest:[0-9a-f-]+ -->\n*/g, '\n').trimEnd();
   await expect.poll(text, { timeout: 20_000 }).toBe('one more\n\n<br />\n\ntwo\n\nthree');
   await a.close(); await b.close();
+});
+
+// T-255: the editor was destroyed while still joined to the shared room, and
+// a caret update already on its way then reached an editor without a state.
+test('switching to Basic right after typing in a shared note throws nothing and keeps the text', async ({ page }) => {
+  test.setTimeout(180_000);
+  await login(page, USER, PASS);
+  test.skip(!(await collabEnabled(page)), 'live collab disabled');
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const files = [];
+  try {
+    for (let i = 0; i < 20; i += 1) {
+      const file = `collab-leave-${Date.now()}-${i}.md`;
+      files.push(file);
+      await putNote(page, file, '');
+      await page.goto(`/#${NS}/${file}`);
+      await expect(page.locator('.toolbar-path')).toContainText(file, { timeout: 20_000 });
+      await chooseMode(page, 'Live');
+      await expect(page.locator('.editor-wrapper')).toHaveAttribute('data-shared', 'bound', { timeout: 30_000 });
+      await page.locator('.editor-wrapper .ProseMirror').last().click();
+      await page.keyboard.type(`typed ${i} just now`);
+      await page.waitForTimeout((i % 5) * 60);
+      await chooseMode(page, 'Basic');
+      await expect(page.locator('.editor-textarea')).toHaveValue(new RegExp(`typed ${i} just now`));
+      const saved = () => page.evaluate(async (u) => (await fetch(u, { headers: { Authorization: 'Bearer ' + localStorage.getItem('mdnest_token') } })).text(),
+        `/api/note?ns=${NS}&path=${file}`);
+      await expect.poll(async () => (await saved()).trim(), { timeout: 15_000 }).toBe(`typed ${i} just now`);
+    }
+    expect(errors).toEqual([]);
+  } finally {
+    await page.goto('about:blank');
+    await page.goto('/');
+    for (const f of files) await page.evaluate((u) => fetch(u, { method: 'DELETE', headers: { Authorization: 'Bearer ' + localStorage.getItem('mdnest_token') } }), `/api/note?ns=${NS}&path=${f}`);
+  }
 });

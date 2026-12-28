@@ -611,6 +611,10 @@ export default function LiveEditorCrepe({
     return () => {
       if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
       setInnerEditor(null);
+      // Leave the shared room while the editor still works. The effect that
+      // joined it cleans up after this one, and a caret update already queued
+      // by then would reach an editor without a state (T-255).
+      sharedRef.current?.detachEditor();
       try {
         crepe.destroy();
       } catch {
