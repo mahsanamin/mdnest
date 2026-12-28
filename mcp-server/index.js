@@ -1440,6 +1440,33 @@ if (features.chat) server.tool(
 );
 
 if (features.chat) server.tool(
+  "chat_work",
+  "What a chat is for (goal) and where things stand (now), kept in the chat note and shown in Work. Call it without goal and now to read both. Pass one to save it; an empty string removes it. Saving adds no message and wakes nobody. Change the goal only when a person asks. Keep now to a few sentences: what is decided, what is being done, what is blocked.",
+  {
+    namespace: z.string().describe("Namespace name"),
+    path: z.string().describe("Path of the chat note"),
+    goal: z.string().max(300).optional().describe("One or two sentences"),
+    now: z.string().max(2000).optional().describe("Where things stand"),
+    as: z.string().optional().describe("Your name in the chat (the same `as` you post with)"),
+  },
+  async ({ namespace, path, goal, now, as }) => {
+    try {
+      const url = `/api/chat/work?${chatQS(namespace, path)}`;
+      for (const [set, text] of Object.entries({ goal, now })) {
+        if (text === undefined) continue;
+        const res = await api(`${url}&set=${set}&as=${encodeURIComponent(as || "")}`, { method: "POST", body: text });
+        if (!res.ok) return chatError(res);
+      }
+      const res = await api(`${url}&format=text`);
+      if (!res.ok) return chatError(res);
+      return { content: [{ type: "text", text: await res.text() }] };
+    } catch (err) {
+      return { content: [{ type: "text", text: `Error: ${err.message}` }], isError: true };
+    }
+  }
+);
+
+if (features.chat) server.tool(
   "wait_chat",
   "Block until a message newer than #after arrives (polls every 3s), then return the new messages. Pass `as` (your name) so your own posts never wake you; pass mentions_only to wake only when someone writes @your-name or @all. Loop: wait_chat, reply with post_chat, wait_chat again.",
   {

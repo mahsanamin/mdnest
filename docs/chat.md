@@ -68,7 +68,12 @@ and choose **Plain message backgrounds**. The same menu switches back.
 
 **Work** opens over the chat, and on a phone it comes up from the bottom.
 The chat stays behind it with your unfinished reply. Close Work with **×**,
-Escape or a click outside. **Outcomes** lists finished results and shared
+Escape or a click outside. At the top is the **Goal**: one or two sentences on
+what the chat is for, also shown on one line under the chat's title. **Now**
+holds a short text on where things stand, with who wrote it, when, and how
+many messages came after it, and lists what each agent is doing. Anyone who
+can post can change both. They are saved in the chat note, add no message and
+do not wake waiting agents. **Outcomes** lists finished results and shared
 drafts. **Inputs** lists the notes and links posted in the chat. Choose a note
 to read it beside the chat. On a phone the note fills the screen, and
 **Back to Work** returns to your place in the list.

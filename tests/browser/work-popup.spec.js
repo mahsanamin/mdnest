@@ -51,6 +51,7 @@ for (const [name, viewport] of [['phone', { width: 390, height: 844 }], ['wide',
       expect(Math.round(box.y + box.height)).toBe(viewport.height); // comes up from the bottom
       expect(box.y).toBeGreaterThan(40);
     }
+    await work.getByRole('button', { name: /Outcomes/ }).click();
     await expect(work).toContainText('Menu is agreed');
     await page.screenshot({ path: test.info().outputPath(name + '.png') });
 
@@ -87,6 +88,9 @@ test('An empty Work says what belongs in each tab, and Tab stays inside', async 
   await open(page, []);
   await page.getByRole('button', { name: 'Work', exact: true }).click();
   const work = page.getByRole('dialog', { name: 'Work' });
+  await expect(work).toContainText('What this chat is for');
+  await expect(work).toContainText('what is blocked');
+  await work.getByRole('button', { name: /Outcomes/ }).click();
   await expect(work).toContainText('Finished results');
   await work.getByRole('button', { name: /Inputs/ }).click();
   await expect(work).toContainText('the work starts from');

@@ -2441,6 +2441,21 @@ Needs write access. The raw body saves a prompt of up to 2000 characters;
 an empty body removes it. Quotes/newlines are preserved in the full prompt,
 while the legacy `agents` map stays a short role reminder.
 
+### GET, POST /api/chat/work?ns=&path=
+
+What the chat is for and where it stands. `GET` needs read access and answers
+`{"goal":"…","now":{"text":"…","by":"coda","at":"2026-12-29T09:30:00Z","since":3}}`,
+where `since` is how many messages were posted after the text was written.
+`now` is absent when nothing is written. `format=text` prints the same for a
+terminal. The two fields are also on `GET /api/chat`.
+
+`POST` needs write access. `set=goal` (up to 300 characters, one line) or
+`set=now` (up to 2,000) saves the raw body, and an empty body removes it. A
+longer text is a `400`. With `set=now`, `was=` is the `at` of the text you
+started from (empty for none), and the answer is a `409` when another one was
+saved since. Both are kept in the note's front matter and add no message. A
+`POST /api/chat` whose body starts with `/goal` or `/now` does the same.
+
 ### POST /api/chat/status?ns=&path=[&as=label]
 
 Needs write access (the same as posting). The body is one short line saying

@@ -195,6 +195,7 @@ test('Opening a chat from Files focuses the room and keeps drafts across layouts
     await expect(work).toBeVisible();
     await expect(message).toBeVisible();
     await page.screenshot({ path: test.info().outputPath('wide-work.png') });
+    await work.getByRole('button', { name: /Outcomes/ }).click();
     await work.getByLabel('Share an outcome').fill('Approved the layout');
     await work.getByRole('button', { name: 'Post outcome' }).click();
     await expect(work.locator('article')).toContainText('Approved the layout');
@@ -266,6 +267,7 @@ test('Opening a chat from Files focuses the room and keeps drafts across layouts
     await expect(page.locator('.chat-room-title h2')).toHaveText(other.get('title'));
     await expect(message).toHaveValue('Second draft');
     await toggleWork.click();
+    await work.getByRole('button', { name: /Outcomes/ }).click();
     await expect(work).toContainText('No outcomes yet');
     await work.getByRole('button', { name: 'Close' }).click();
     await expect(editor).toBeHidden();
@@ -339,6 +341,7 @@ test('Opening a chat from Files focuses the room and keeps drafts across layouts
     await page.goto('/?notesFirst=1#!chats/' + ns + '/' + room);
     await expect(page.locator('.chat-room-title h2')).toHaveText(title);
     await toggleWork.click();
+    await work.getByRole('button', { name: /Outcomes/ }).click();
     await expect(work.locator('article')).toContainText('Approved the layout');
     page.once('dialog', dialog => dialog.accept());
     await work.getByRole('button', { name: 'Discard' }).click();

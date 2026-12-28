@@ -1310,6 +1310,20 @@ export async function saveChatAgentRole(ns, path, name, role) {
   return res.json();
 }
 
+// Save what a chat is for (set 'goal') or where it stands ('now'); an empty
+// text removes it. `was` is the time of the text you started from: the server
+// answers 409 when somebody saved another one since.
+export async function saveChatWork(ns, path, set, text, was) {
+  const from = was === undefined ? '' : `&was=${encodeURIComponent(was)}`;
+  const res = await request(`/chat/work?ns=${encodeURIComponent(ns)}&path=${encodeURIComponent(path)}&set=${set}${from}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain' },
+    body: text,
+  });
+  if (!res.ok) throw await chatError(res, 'Failed to save');
+  return (await res.json()).work;
+}
+
 // The namespace's chat images (ChatGifs/): reactions and avatar-NAME files.
 export async function listChatGifs(ns) {
   const res = await request(`/chat/gifs?ns=${encodeURIComponent(ns)}`);

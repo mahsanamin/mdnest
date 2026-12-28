@@ -1038,6 +1038,7 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, notesFirs
   const [roomMenu, setRoomMenu] = useState(null);
   const goneFrom = (e) => (e?.featureOff ? 'off' : e?.status === 404 ? 'deleted' : e?.status === 403 ? 'removed' : null);
   const [working, setWorking] = useState([]); // who said they are busy, from the server
+  const [work, setWork] = useState({}); // the chat's goal and where it stands
   const [contexts, setContexts] = useState({}); // each agent's last /context report, by name
   const askAgent = agentsEnabled ? doc?.askAgent || '' : ''; // the one agent of an ask-chat
   const askDirect = !!askAgent && doc.askPrivate; // your own ask-chat: no @name needed
@@ -1150,6 +1151,7 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, notesFirs
         setSharedColors(r.colors || null);
         setColorNames(r.colorNames || []);
         setWorking(r.working || []);
+        setWork({ goal: r.goal || '', now: r.now || null });
         setContexts(r.contexts || {});
         setAgents(r.agents || {});
         setAgentCalls(r.agentCalls || []);
@@ -1195,6 +1197,7 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, notesFirs
       countRef.current = Math.max(countRef.current, r.count);
       writeSeen(chat.ns, chat.path, countRef.current, scope);
       setWorking(sameOr(r.working || []));
+      setWork(sameOr({ goal: r.goal || '', now: r.now || null }));
       setContexts(sameOr(r.contexts || {}));
       setAgents(sameOr(r.agents || {}));
       setSharedColors(sameOr(r.colors || null));
@@ -1613,7 +1616,7 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, notesFirs
         <div className="chat-room-tools">
           {notesFirst && doc && !gone && !quote && (
             <button type="button" ref={workToggle} className="chat-btn nf-work-toggle" aria-haspopup="dialog" aria-expanded={showWork}
-              onClick={() => setWorkOpen(true)} title="Outcomes, drafts and inputs">Work</button>
+              onClick={() => setWorkOpen(true)} title="Goal, where things stand, outcomes and inputs">Work</button>
           )}
           {onDialog && !gone && (!notesFirst || doc) && (
             <button className="chat-btn chat-agents-btn" onClick={openAgents} title={decisionRoom ? 'Add agent' : 'Agents in this chat, and how to add one'} aria-label={decisionRoom ? 'Add agent' : 'Agents'} data-testid="chat-agents-toggle">
@@ -1675,6 +1678,11 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, notesFirs
 
       <div className="chat-panes">
       <div className="chat-thread">
+      {notesFirst && doc && !gone && !quote && work.goal && (
+        <button type="button" className="nf-goal" data-testid="nf-goal" title={work.goal} onClick={() => setWorkOpen(true)}>
+          <b>Goal</b> <span>{work.goal}</span>
+        </button>
+      )}
       {askAgent && <p className="chat-ask-banner" data-testid="chat-ask-banner">{askDirect ? 'Private chat' : 'Chat'} with {askAgent}. Other agents do not answer here.</p>}
       <div className="chat-messages-wrap">
         <div className="chat-messages" ref={scrollRef} onScroll={onScroll} onClick={(e) => {
@@ -1817,7 +1825,8 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, notesFirs
       </>)}
       </div>
       {notesFirst && workOpen !== null && doc && !gone && <SessionWork chat={chat} messages={messages}
-        open={showWork} returnTo={workToggle} currentNote={currentNote} restore={restoreWork} workSnapshot={workSnapshot}
+        work={work} onWork={setWork} refresh={poll} working={working} account={account}
+        canEdit={doc.canPost} open={showWork} returnTo={workToggle} currentNote={currentNote} restore={restoreWork} workSnapshot={workSnapshot}
         canPost={decisionRoom && doc.canPost && !doc.crew} onPosted={posted} onOpenNote={onOpenNote}
         onClose={() => closeWork()} onJump={closeWork} />}
       </div>

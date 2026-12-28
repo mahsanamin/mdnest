@@ -1,9 +1,9 @@
 import { useMemo, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { getTree, request } from '../api.js';
+import { getTree, request, saveChatWork } from '../api.js';
 import { sessionWork } from '../sessionWork.js';
 import Popup from './Popup.jsx';
-import { completeMention, mentionQuery, mentionsName, roomSources } from '../chat.js';
+import { completeMention, formatChatTime, mentionQuery, mentionsName, roomSources, workingLine } from '../chat.js';
 import { NO_GRAMMAR_ASSIST } from '../noGrammarAssist.js';
 import AgentDenIcon from './AgentDenIcon.jsx';
 
@@ -308,20 +308,60 @@ export function RoomComposer({ chat, onOpenDen, writers = [], readersOpen = fals
 // Work: what came out of the chat and what it starts from, in a popup over it.
 // It stays mounted while closed, so the tab, the scroll position and the typed
 // text are kept.
+const WORK_TABS = [['now', 'Now'], ['outcomes', 'Outcomes'], ['inputs', 'Inputs']];
 const WORK_EMPTY = {
   outcomes: ['No outcomes yet', 'Finished results belong here: a decision, a file or a link. A message that starts with “Work outcome:” is listed too.'],
   inputs: ['No inputs yet', 'Notes and links the work starts from belong here. Post one in the chat and it is listed.'],
 };
 
-export function SessionWork({ chat, messages, canPost, onPosted, onOpenNote, onJump, onClose, open, returnTo, currentNote, restore, workSnapshot }) {
+// One saved text of Work (the goal, or where things stand) with its editor.
+// The unfinished edit lives in SessionWork, so closing Work does not lose it.
+function WorkText({ chat, set, value, was, name, placeholder, hint, max, rows, canEdit, edit, onEdit, onSaved, refresh, children }) {
+  const { busy, error, submit, clear } = useSubmit();
+  const editing = edit != null;
+  const save = text => submit(async () => {
+    try {
+      return await saveChatWork(chat.ns, chat.path, set, text, edit.stale ? was : edit.was);
+    } catch (e) {
+      if (e.status !== 409) throw e;
+      // Somebody saved another text meanwhile. Show it; saving again replaces it.
+      await refresh();
+      onEdit({ ...edit, stale: true });
+      return null;
+    }
+  }, work => { if (work) { onSaved(work); onEdit(null); } });
+  if (!editing) return <>
+    {value ? <p className="nf-work-text">{value}</p> : <p className="nf-work-hint">{hint}</p>}
+    {children}
+    {canEdit && <button className="chat-btn" onClick={() => onEdit({ text: value, was })}>{value ? 'Edit' : 'Write'} {name}</button>}
+  </>;
+  return <form className="nf-work-edit" onSubmit={e => { e.preventDefault(); save(edit.text.trim()); }}>
+    {edit.stale && <div className="nf-work-stale" role="alert">
+      <b>Somebody changed this while you were writing. It now says:</b>
+      <p className="nf-work-text">{value || '(nothing)'}</p>
+      <button type="button" className="chat-btn" onClick={() => onEdit(null)}>Keep theirs</button>
+    </div>}
+    <textarea {...NO_GRAMMAR_ASSIST} className="chat-input" aria-label={name[0].toUpperCase() + name.slice(1)} autoFocus rows={rows} maxLength={max}
+      placeholder={placeholder} value={edit.text} disabled={busy}
+      onChange={e => onEdit({ ...edit, text: e.target.value })} />
+    {error && <div className="chat-error" role="alert">{error}</div>}
+    <div className="nf-buttons">
+      <button type="button" className="chat-btn" disabled={busy} onClick={() => { clear(); onEdit(null); }}>Cancel</button>
+      <button className="chat-btn chat-btn-primary" disabled={busy || edit.text.trim() === value}>{edit.stale ? 'Replace it' : 'Save'}</button>
+    </div>
+  </form>;
+}
+
+export function SessionWork({ work, onWork, refresh, working, account, canEdit, chat, messages, canPost, onPosted, onOpenNote, onJump, onClose, open, returnTo, currentNote, restore, workSnapshot }) {
   const { outcomes, links, drafts } = useMemo(() => sessionWork(messages, chat.ns), [messages, chat.ns]);
-  const [tab, setTab] = useState(restore?.tab || 'outcomes');
+  const [tab, setTab] = useState(restore?.tab || 'now');
   const [text, setText] = useState(restore?.text || '');
+  const [edits, setEdits] = useState(restore?.edits || {});
   const [openError, setOpenError] = useState('');
   const list = useRef(null);
   const scrolled = useRef(restore?.scrollTop || 0);
   useImperativeHandle(workSnapshot, () => open
-    ? () => ({ tab, text, scrollTop: scrolled.current }) : null, [open, tab, text]);
+    ? () => ({ tab, text, edits, scrollTop: scrolled.current }) : null, [open, tab, text, edits]);
   useLayoutEffect(() => {
     if (open) list.current.scrollTop = scrolled.current;
   }, [open]);
@@ -334,7 +374,12 @@ export function SessionWork({ chat, messages, canPost, onPosted, onOpenNote, onJ
     if (await onOpenNote(chat.ns, path, setOpenError)) onClose();
   }
   const inputs = tab === 'inputs';
-  const items = inputs ? links : outcomes;
+  const outcomesTab = tab === 'outcomes';
+  const items = inputs ? links : outcomesTab ? outcomes : [];
+  const counts = { outcomes: outcomes.length, inputs: links.length };
+  const people = workingLine(working, account, '')?.title;
+  const texts = set => ({ chat, set, canEdit, refresh, onSaved: onWork,
+    edit: edits[set], onEdit: edit => setEdits(all => ({ ...all, [set]: edit })) });
   const record = value => submit(() => post(chat, { action: 'message', text: value }), () => {
     if (value.startsWith('Work outcome:')) setText('');
     onPosted();
@@ -345,9 +390,14 @@ export function SessionWork({ chat, messages, canPost, onPosted, onOpenNote, onJ
     }
   }
   return <Popup title="Work" className="nf-work" onClose={onClose} returnTo={returnTo}>
+    <section className="nf-work-goal" aria-label="Goal">
+      <h3>Goal</h3>
+      <WorkText {...texts('goal')} value={work.goal || ''} name="goal" max={300} rows={2}
+        placeholder="One or two sentences" hint="What this chat is for, in one or two sentences." />
+    </section>
     <nav aria-label="Work views">
-      <button aria-pressed={!inputs} onClick={() => pickTab('outcomes')}>Outcomes <b>{outcomes.length}</b></button>
-      <button aria-pressed={inputs} onClick={() => pickTab('inputs')}>Inputs <b>{links.length}</b></button>
+      {WORK_TABS.map(([key, name]) => <button key={key} aria-pressed={tab === key} onClick={() => pickTab(key)}>
+        {name}{key in counts && <b>{counts[key]}</b>}</button>)}
     </nav>
     {openError && <div className="nf-link-error" role="alert">
       <span>{openError}</span>
@@ -355,7 +405,20 @@ export function SessionWork({ chat, messages, canPost, onPosted, onOpenNote, onJ
     </div>}
     <div ref={list} className={inputs ? 'nf-work-items nf-references' : 'nf-work-items'}
       onScroll={e => { scrolled.current = e.currentTarget.scrollTop; }}>
-      {!items.length && <div className="nf-work-empty"><strong>{WORK_EMPTY[tab][0]}</strong><p>{WORK_EMPTY[tab][1]}</p></div>}
+      {tab === 'now' && <>
+        <section aria-label="Where things stand">
+          <h4>Where things stand</h4>
+          <WorkText {...texts('now')} value={work.now?.text || ''} was={work.now?.at || ''} name="where things stand" max={2000} rows={7}
+            placeholder="What is decided, what is being done, what is blocked"
+            hint="A few sentences belong here: what is decided, what is being done and what is blocked.">
+            {work.now && <small>{[work.now.by, work.now.at && formatChatTime(work.now.at),
+              work.now.since === 1 ? '1 message since' : work.now.since + ' messages since'].filter(Boolean).join(' · ')}</small>}
+          </WorkText>
+        </section>
+        <section aria-label="Agents"><h4>What agents are doing</h4>
+          <p className={people ? 'nf-work-text' : 'nf-work-hint'}>{people || 'No agent is in this chat right now.'}</p></section>
+      </>}
+      {tab !== 'now' && !items.length && <div className="nf-work-empty"><strong>{WORK_EMPTY[tab][0]}</strong><p>{WORK_EMPTY[tab][1]}</p></div>}
       {items.map(item => <article key={item.key}>
         {inputs && item.path ? <NoteIcon /> : <small>{item.host || (item.path ? 'Note' : 'Outcome')}</small>}
         {item.href ? <a href={item.href} target="_blank" rel="noopener noreferrer">{item.title} ↗</a>
@@ -365,12 +428,12 @@ export function SessionWork({ chat, messages, canPost, onPosted, onOpenNote, onJ
         <footer><button onClick={() => onJump(item.n)}>View message · {item.author}</button>
           {!inputs && canPost && <button disabled={busy} onClick={() => discard(item)}>Discard</button>}</footer>
       </article>)}
-      {!inputs && !!drafts.length && <section><h4>Drafts</h4>
+      {outcomesTab && !!drafts.length && <section><h4>Drafts</h4>
         {drafts.map(d => <button className="nf-work-note" key={d.n} onClick={() => onJump(d.n)}>{d.title}</button>)}
       </section>}
     </div>
     {error && <div className="chat-error" role="alert">{error}</div>}
-    {!inputs && canPost && <form onSubmit={e => {
+    {outcomesTab && canPost && <form onSubmit={e => {
       e.preventDefault();
       if (text.trim()) record('Work outcome: ' + text.trim());
     }}>

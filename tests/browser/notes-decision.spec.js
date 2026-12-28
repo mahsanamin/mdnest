@@ -67,6 +67,7 @@ test('Discuss a passage, save a decision, then explicitly share its link', async
     await expect(editor).toBeHidden();
     await page.getByRole('button', { name: 'Work', exact: true }).click();
     const work = page.getByRole('dialog', { name: 'Work' });
+    await work.getByRole('button', { name: /Outcomes/ }).click();
     await expect(work.locator('article')).toContainText(saved);
     await work.getByLabel('Share an outcome').fill('Still considering this');
     await page.locator('.nf-work article .nf-work-note').filter({ hasText: saved }).click();

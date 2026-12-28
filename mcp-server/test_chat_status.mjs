@@ -12,6 +12,7 @@ let passed = 0, failed = 0;
 const ok = (name, cond, extra = "") => { (cond ? passed++ : failed++); console.log(`${cond ? "PASS" : "FAIL"}  ${name}${extra ? "  -> " + extra : ""}`); };
 
 let last = null;
+const seen = [];
 let offPolls = 0; // how many /api/chat reads still answer "chats are off"
 const backend = createServer((req, res) => {
   const url = new URL(req.url, "http://x");
@@ -21,6 +22,7 @@ const backend = createServer((req, res) => {
     const send = (code, text) => { res.writeHead(code, { "Content-Type": "application/json" }); res.end(text); };
     if (url.pathname === "/api/config") return send(200, JSON.stringify({ authMode: "single", chat: true }));
     last = { method: req.method, path: url.pathname, query: Object.fromEntries(url.searchParams), body };
+    seen.push(last);
     if (url.pathname === "/api/chat" && req.method === "GET") {
       if (url.searchParams.get("path") === "Chats/gone.md") return send(404, JSON.stringify({ error: "not found" }));
       if (offPolls-- > 0) return send(404, JSON.stringify({ error: "Chats is turned off on this server.", featureOff: "chat" }));
@@ -56,6 +58,10 @@ async function run() {
 
   r = await callTool("set_chat_status", { namespace: "ws", path: "Private/room.md", text: "x", as: "codxu" });
   ok("a refusal is a tool error", r.isError && r.text.includes("403"), r.text);
+
+  r = await callTool("chat_work", { namespace: "ws", path: "Chats/r.md", now: "Soups agreed", as: "codxu" });
+  const saved = seen.filter((q) => q.path === "/api/chat/work");
+  ok("chat_work saves what it was given, then reads both", !r.isError && saved.length === 2 && saved[0].query.set === "now" && saved[0].query.as === "codxu" && saved[0].body === "Soups agreed" && saved[1].method === "GET", JSON.stringify(saved));
 
   // T-115: chats switched off is not a deleted chat.
   offPolls = 1;

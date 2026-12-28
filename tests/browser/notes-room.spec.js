@@ -73,6 +73,7 @@ test('Work links keep their place through a phone note visit and a failed open',
   await page.goto('/?notesFirst=1#!chats/' + ns + '/' + path);
   await page.getByRole('button', { name: 'Work', exact: true }).click();
   const work = page.getByRole('dialog', { name: 'Work' });
+  await work.getByRole('button', { name: /Outcomes/ }).click();
   await work.getByLabel('Share an outcome').fill('Hold this thought');
   const links = work.getByRole('button', { name: /Inputs 14/ });
   await links.click();

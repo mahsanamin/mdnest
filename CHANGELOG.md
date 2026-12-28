@@ -6,6 +6,14 @@ All notable changes to mdnest are documented here.
 
 ## Next release (not in v4.8.21)
 
+### Added
+
+- **A goal and "where things stand" for a chat** *(Notes First, optional
+  preview)*. The goal is shown under the chat's title and at the top of Work.
+  Under Now, a short text says what is decided and what is open, with who
+  wrote it and how many messages came after it. Agents can set both with
+  `mdnest chat goal` and `mdnest chat now`, or with the MCP tool `chat_work`.
+
 ### Changed
 
 - **Work opens over the chat** *(Notes First, optional preview)*. It used to

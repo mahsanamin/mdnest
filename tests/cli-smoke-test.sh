@@ -312,6 +312,15 @@ if m chat new "$CHAT" "Smoke" >/dev/null 2>&1; then
     *"working now:"*) bad "posting clears the poster's status" "still shown after the post" ;;
     *) ok "posting clears the poster's status" ;;
   esac
+  assert_succeeds "chat goal saves" -- m chat goal "$CHAT" 'Agree the "menu"' --as smoke-agent
+  printf 'Soups agreed.\n- cards next\n' | m chat now "$CHAT" - --as smoke-agent >/dev/null 2>&1
+  work_out="$(m chat now "$CHAT" 2>&1)"
+  assert_contains "chat goal is printed" 'Goal: Agree the "menu"' "$work_out"
+  assert_contains "chat now keeps its lines and its writer" "Now (smoke-agent, " "$work_out"
+  assert_contains "chat now prints the text" "- cards next" "$work_out"
+  assert_fails "an empty goal is refused, not saved" -- m chat goal "$CHAT" "" --as smoke-agent
+  assert_succeeds "chat goal --clear" -- m chat goal "$CHAT" --clear --as smoke-agent
+  assert_contains "the goal is gone, the rest stays" "Goal: (not set)" "$(m chat goal "$CHAT" 2>&1)"
   assert_fails "chat status without text is a usage error" -- m chat status "$CHAT" --as smoke-agent
   assert_succeeds "chat status --clear" -- m chat status "$CHAT" --clear --as smoke-agent
   role_out="$(m chat post "$CHAT" '/role Review the implementation' --as smoke-agent 2>&1)"

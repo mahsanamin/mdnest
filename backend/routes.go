@@ -198,6 +198,7 @@ func registerContentRoutes(mux *http.ServeMux, c contentRoutes) {
 			// nothing is written, so no search invalidation.
 			mux.Handle("/api/chat/status", when(auth(perms.RequireWrite(http.HandlerFunc(c.chat.HandleStatus))), handlers.FeatureChat))
 			mux.Handle("/api/chat/agents", when(auth(perms.RequireWrite(http.HandlerFunc(c.chat.HandleAgents))), handlers.FeatureChat))
+			mux.Handle("/api/chat/work", when(auth(perms.ReadWriteRouter(invalidateSearch(http.HandlerFunc(c.chat.HandleWork)))), handlers.FeatureChat))
 			mux.Handle("/api/chat/stream", when(auth(perms.RequireRead(http.HandlerFunc(c.chat.HandleStream))), handlers.FeatureChat))
 			// A name's color is display state, not note content: reading the
 			// chat is enough, and the handler checks who owns the name.
@@ -249,6 +250,7 @@ func registerContentRoutes(mux *http.ServeMux, c contentRoutes) {
 			mux.Handle("/api/chat/convert", when(auth(invalidateSearch(http.HandlerFunc(c.chat.HandleConvert))), handlers.FeatureChat))
 			mux.Handle("/api/chat/status", when(auth(http.HandlerFunc(c.chat.HandleStatus)), handlers.FeatureChat))
 			mux.Handle("/api/chat/agents", when(auth(http.HandlerFunc(c.chat.HandleAgents)), handlers.FeatureChat))
+			mux.Handle("/api/chat/work", when(auth(invalidateSearch(http.HandlerFunc(c.chat.HandleWork))), handlers.FeatureChat))
 			mux.Handle("/api/chat/stream", when(auth(http.HandlerFunc(c.chat.HandleStream)), handlers.FeatureChat))
 			mux.Handle("/api/chat/colors", when(auth(http.HandlerFunc(c.chat.HandleColors)), handlers.FeatureChat))
 			mux.Handle("/api/chat/claim", when(auth(invalidateSearch(http.HandlerFunc(c.chat.HandleClaim))), handlers.FeatureChat))

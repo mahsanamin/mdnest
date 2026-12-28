@@ -1932,6 +1932,8 @@ Usage:
   mdnest chat join @alias/namespace/path.md --as name [--job "what you do here"]   (read, avatar, job, and the chat rules)
   mdnest chat post @alias/namespace/path.md <text|-> [--as name]
   mdnest chat status @alias/namespace/path.md "what you are doing" [--as name]   (or --clear)
+  mdnest chat goal @alias/namespace/path.md [text] [--as name]   (what the chat is for; --clear removes it)
+  mdnest chat now  @alias/namespace/path.md [text|-] [--as name]   (where things stand; without a text, prints both)
   mdnest chat read @alias/namespace/path.md [--as name] [--after N]
   mdnest chat wait @alias/namespace/path.md [--as name] [--mentions] [--timeout SECONDS]
   mdnest chat leave @alias/namespace/path.md [--as name]
@@ -2721,6 +2723,32 @@ cmd_chat() {
       else
         api GET "/chat?$CHAT_QS&after=2147483647"
       fi
+      ;;
+    goal|now)
+      # What the chat is for, and where it stands. Without a text it prints
+      # both. An empty text is refused rather than read from stdin or saved:
+      # removing needs --clear.
+      chat_target "${1:-}"; shift
+      local as="${MDNEST_CHAT_AS:-}" work_arg="" work_mode=show work_text=""
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          --as) [ $# -ge 2 ] || { echo "Error: --as needs a name" >&2; return 1; }; as="$2"; shift 2 ;;
+          --as=*) as="${1#--as=}"; shift ;;
+          --clear) work_mode=clear; shift ;;
+          *) [ "$work_mode" = show ] || { chat_usage; return 1; }; work_mode=save; work_arg="$1"; shift ;;
+        esac
+      done
+      case "$work_mode" in
+        show) api GET "/chat/work?$CHAT_QS&format=text" || return 1 ;;
+        clear)
+          api POST "/chat/work?$CHAT_QS&set=${sub}&as=$(urlencode "$as")" "" >/dev/null || return 1
+          echo "${sub} removed" ;;
+        save)
+          if [ -n "$work_arg" ]; then work_text=$(read_content "$work_arg") || return 1; fi
+          if [ -z "$work_text" ]; then echo "Error: the text is empty. To remove it use --clear" >&2; return 1; fi
+          api POST "/chat/work?$CHAT_QS&set=${sub}&as=$(urlencode "$as")" "$work_text" >/dev/null || return 1
+          echo "${sub} saved" ;;
+      esac
       ;;
     list)
       if [ -n "${1:-}" ]; then parse_path "$1"; fi
