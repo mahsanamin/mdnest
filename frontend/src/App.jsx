@@ -2994,7 +2994,7 @@ function App() {
       const snapshot = workSnapshot.current?.();
       const discussion = {
         key: preferenceKey, ns: room.ns, path: room.path, hash: location.hash, split: splitRoom,
-        work: snapshot ? { tab: snapshot.tab, scrollTop: snapshot.scrollTop } : null,
+        work: snapshot ? { open: snapshot.open, tab: snapshot.tab, scrollTop: snapshot.scrollTop } : null,
       };
       try { sessionStorage.setItem('mdnest_room_reload', JSON.stringify(discussion)); } catch { /* private window */ }
     }
@@ -4367,7 +4367,7 @@ function App() {
         }
       >
         <Toolbar
-          backToRoom={notesFirst && returnRoom && room && !roomShown && <button className="bar-btn nf-back" data-testid="nf-back" title={returnRoom.work ? 'Back to Work' : 'Back to chat'} aria-label={returnRoom.work ? 'Back to Work' : 'Back to chat'} onClick={() => { move(); showDiscussion({ ...room, openAgents: false }, undefined, returnRoom.work); }}><span aria-hidden="true">←</span><span className="nf-back-label">Back to {returnRoom.work ? 'Work' : 'chat'}</span></button>}
+          backToRoom={notesFirst && returnRoom && room && !roomShown && <button className="bar-btn nf-back" data-testid="nf-back" title={returnRoom.work?.open ? 'Back to Work' : 'Back to chat'} aria-label={returnRoom.work?.open ? 'Back to Work' : 'Back to chat'} onClick={() => { move(); showDiscussion({ ...room, openAgents: false }, undefined, returnRoom.work); }}><span aria-hidden="true">←</span><span className="nf-back-label">Back to {returnRoom.work?.open ? 'Work' : 'chat'}</span></button>}
           notesFirst={notesFirst}
           isPhone={isMobile}
           previewActions={currentPath && !showTaskBoard && !pagesViewShown && !pageHandleActive && !excalidrawActive && !marpActive && !largeNote

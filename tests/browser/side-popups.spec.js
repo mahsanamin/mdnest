@@ -50,7 +50,8 @@ test('Stickies and Pages open over a chat beside a note, and the chat stays', as
     await expect(message).toHaveValue('Half a sentence');
 
     if (config.pages?.enabled) {
-      await page.getByTestId('toolbar-pages').click();
+      await page.locator('.main .toolbar-more-btn').click();
+      await page.getByTestId('more-pages').click();
       const pages = page.getByRole('dialog', { name: 'Pages' });
       await expect(pages.getByTestId('pages-panel')).toBeVisible();
       await expect(page.getByTestId('chat-expand')).toBeVisible();
@@ -58,7 +59,8 @@ test('Stickies and Pages open over a chat beside a note, and the chat stays', as
       await page.keyboard.press('Escape');
       await expect(pages).toHaveCount(0);
       // The full view fills the note's place, not the chat's.
-      await page.getByTestId('toolbar-pages').click();
+      await page.locator('.main .toolbar-more-btn').click();
+      await page.getByTestId('more-pages').click();
       await pages.getByRole('button', { name: 'Open the full Pages view' }).click();
       await expect(page.getByTestId('pages-view')).toBeVisible();
       await expect(pages).toHaveCount(0);

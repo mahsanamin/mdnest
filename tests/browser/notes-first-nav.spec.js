@@ -308,6 +308,7 @@ test('Opening a chat from Files focuses the room and keeps drafts across layouts
     await expect(message).toHaveValue('Can we try the new layout?');
     await list.locator('.chat-list-item', { hasText: title }).click({ button: 'right' });
     await page.getByRole('menuitem', { name: /Agents/ }).click();
+    await dialog.getByRole('button', { name: 'New agent' }).click();
     await expect(agentName).toBeFocused();
     await dialog.locator('.chat-agent-close').click();
     await page.setViewportSize({ width: 390, height: 844 });
@@ -317,6 +318,7 @@ test('Opening a chat from Files focuses the room and keeps drafts across layouts
     await expect(header.getByRole('button', { name: 'Back', exact: true })).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: test.info().outputPath('phone-header.png') });
     await addAgent.click();
+    await dialog.getByRole('button', { name: 'New agent' }).click();
     await expect(agentName).toBeFocused();
     await agentName.fill('OnPhone');
     await expect(copy).toBeInViewport({ ratio: 1 });

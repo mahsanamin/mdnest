@@ -1132,7 +1132,7 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, notesFirs
   });
   // Work opens over the chat. It is mounted on first use and then stays, so
   // its tab, scroll position and typed text are there the next time.
-  const [workOpen, setWorkOpen] = useState(restoreWork ? true : null);
+  const [workOpen, setWorkOpen] = useState(restoreWork ? restoreWork.open !== false : null);
   const workToggle = useRef(null);
   const roomRef = useRef(null);
   const showWork = !!(workOpen && doc && !gone && !quote);

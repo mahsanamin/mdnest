@@ -233,7 +233,7 @@ it('keeps Work open until the note it opens is there, and keeps its tab and the 
   openNote.mockResolvedValue(true); // this time it opens
   await act(async () => document.querySelector('.nf-work-note').click());
   expect(document.querySelector('.nf-work')).toBe(null);
-  expect(workSnapshot.current).toBe(null);
+  expect(workSnapshot.current()).toMatchObject({ open: false, tab: 'inputs' });
   expect(find('textarea').value).toBe('Unsent');
   await act(async () => find('.nf-work-toggle').click());
   expect(document.querySelector('.nf-work nav button:last-child').getAttribute('aria-pressed')).toBe('true');

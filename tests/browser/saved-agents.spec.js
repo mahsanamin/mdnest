@@ -61,7 +61,7 @@ test('A saved agent is there in another chat, in my order, and a hidden one is n
     await dialog.getByRole('button', { name: 'Show hidden (1)' }).click();
     await expect(rows).toHaveCount(13);
     await dialog.getByRole('button', { name: 'Use menu-checker' }).click();
-    await expect(dialog.getByText('Check every dish for its allergens.').first()).toBeVisible();
+    await expect(dialog.getByTestId('chat-agent-prompt')).toContainText('Your job: Check every dish for its allergens.');
     await dialog.getByRole('button', { name: 'Back to agents' }).click();
 
     await page.setViewportSize({ width: 390, height: 760 });

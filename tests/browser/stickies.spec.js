@@ -162,10 +162,11 @@ test.describe('stickies', () => {
     // Clear everything the browser keeps, so what comes back can only have
     // come from the server.
     await page.evaluate(() => {
-      const t = localStorage.getItem('mdnest_token');
+      // The sign-in and the choice of layout stay: Notes First shows a popup.
+      const keep = ['mdnest_token', 'mdnest_notes_first:null'].map((k) => [k, localStorage.getItem(k)]);
       localStorage.clear();
       sessionStorage.clear();
-      localStorage.setItem('mdnest_token', t);
+      for (const [k, v] of keep) if (v !== null) localStorage.setItem(k, v);
     });
     await page.reload();
     await openPanel(page);

@@ -402,8 +402,9 @@ export function SessionWork({ work, onWork, refresh, working, account, canEdit, 
   const [openError, setOpenError] = useState('');
   const list = useRef(null);
   const scrolled = useRef(restore?.scrollTop || 0);
-  useImperativeHandle(workSnapshot, () => open
-    ? () => ({ tab, text, edits, scrollTop: scrolled.current }) : null, [open, tab, text, edits]);
+  // Taken when the chat leaves the screen, also with Work closed: what was
+  // typed in it must be there again.
+  useImperativeHandle(workSnapshot, () => () => ({ open, tab, text, edits, scrollTop: scrolled.current }), [open, tab, text, edits]);
   useLayoutEffect(() => {
     if (open) list.current.scrollTop = scrolled.current;
   }, [open]);

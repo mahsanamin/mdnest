@@ -93,9 +93,12 @@ test('Work links keep their place through a phone note visit and a failed open',
   await expect(links).toHaveAttribute('aria-pressed', 'true');
   await expect(source).toBeInViewport();
   await page.screenshot({ path: test.info().outputPath('phone-work.png') });
+  // Work covers the chat, so it is closed first. It reopens where it was.
+  await work.getByRole('button', { name: 'Close' }).click();
   await page.getByRole('button', { name: 'Back to note' }).click();
-  await expect(back).toContainText('Back to Work');
   await back.click();
+  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  await expect(links).toHaveAttribute('aria-pressed', 'true');
   await expect(source).toBeInViewport();
   await work.getByRole('button', { name: /Outcomes/ }).click();
   await expect(work.getByLabel('Share an outcome')).toHaveValue('Hold this thought');
