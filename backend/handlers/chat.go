@@ -328,8 +328,10 @@ func (h *ChatHandler) read(w http.ResponseWriter, r *http.Request) {
 	var agentCalls []AgentCallState
 	var canPost *bool
 	askAgent, askPrivate := "", false
+	working := h.status.list(ns, relPath, h.now())
 	if h.globalAgents != nil {
 		agentCalls = h.globalAgents.CallStates(r, ns, relPath)
+		working = append(h.globalAgents.Working(ns, relPath), working...)
 		askAgent = askChatOwner(string(data))
 		askPrivate = h.globalAgents.ownAskChat(r, ns, relPath, string(data))
 		allowed := middleware.UserFromContext(r.Context()) == nil
@@ -341,7 +343,7 @@ func (h *ChatHandler) read(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(chatResponse{Namespace: ns, Path: relPath, Title: chatTitle(doc, relPath),
 		Description: doc.Description, Count: len(doc.Messages), Messages: msgs, You: you,
-		Working: h.status.list(ns, relPath, h.now()), Contexts: h.status.contexts(ns, relPath, h.now()),
+		Working: working, Contexts: h.status.contexts(ns, relPath, h.now()),
 		Agents: agentsOrEmpty(doc.Agents), Prompts: ChatPrompts(string(data)), ChatWork: readChatWork(string(data), doc.Messages), Owner: ChatOwner(string(data)), CanDelete: mayRemoveChat(r, ns, string(data)), Room: coordination, AgentCalls: agentCalls, CanPost: canPost, AskAgent: askAgent, AskPrivate: askPrivate, Colors: h.chatColors(ns, doc), ColorNames: h.editableColors(r, ns, doc)})
 }
 

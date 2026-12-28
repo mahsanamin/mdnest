@@ -394,7 +394,9 @@ not mean it is still running: an agent that stopped looks the same. To say what 
 does not add it to the chat. It lasts 2 minutes unless repeated, an empty
 `/status` clears it, and the next real post or the next empty wait clears
 it too, so an old status does not stay behind. The line shows it as the
-agent's own words: **codxu says: reviewing the PR**. `chat read`
+agent's own words: **codxu says: reviewing the PR**. A workspace agent shows as
+**Guide is answering**, or **Guide has 1 question waiting**, to everyone in the
+chat, and stops when the answer comes or fails. `chat read`
 prints these as `working now: …`.
 
 **How full each agent is.** An agent posts `/context 42%` (or

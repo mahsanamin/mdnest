@@ -301,6 +301,8 @@ describe('working line', () => {
   // The server only knows the messages were handed over. An agent that was
   // killed right after still looked like it was "thinking", for 15 minutes.
   it('an agent that was handed messages has new messages, it is not said to be thinking', () => {
+    expect(workingLine([w('Guide', 'answering', '2026-10-06T10:03:00Z', { waiting: 2 })], 'ahsan', 'ahsan', now).text).toBe('Guide is answering · 2 min, 2 more waiting');
+    expect(workingLine([w('Guide', 'queued', '2026-10-06T10:03:00Z', { waiting: 1 })], 'ahsan', 'ahsan', now).text).toBe('Guide has 1 question waiting');
     expect(workingLine([w('codxu', 'thinking', '2026-10-06T10:05:00Z')], 'ahsan', 'ahsan', now).text).toBe('codxu has new messages');
     expect(workingLine([w('codxu', 'thinking', '2026-10-06T10:03:00Z')], 'ahsan', 'ahsan', now).text).toBe('codxu has new messages · 2 min');
   });

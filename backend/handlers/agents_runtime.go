@@ -252,6 +252,61 @@ func (h *AgentsHandler) CallStates(r *http.Request, ns, p string) []AgentCallSta
 	return out
 }
 
+// Working is what the workspace agents of one chat are doing, for the presence
+// line everyone in it sees: who is answering, and how many questions wait. A
+// call that ends in any way stops counting at once, because this reads the
+// calls themselves. It never says who asked: a failed Ask agent question is
+// not posted. A Manual call waits for a person, so it is not listed.
+func (h *AgentsHandler) Working(ns, p string) []ChatStatus {
+	byHandle := map[string]*ChatStatus{}
+	order := []string{}
+	add := func(handle, kind string, since time.Time) {
+		key := strings.ToLower(handle)
+		s := byHandle[key]
+		if s == nil {
+			s = &ChatStatus{Author: handle, Kind: statusQueued, Since: since}
+			byHandle[key] = s
+			order = append(order, key)
+		}
+		if kind == statusQueued {
+			s.Waiting++
+		} else {
+			s.Kind, s.Since = kind, since
+		}
+	}
+	if h.runtime != nil {
+		h.runtime.mu.Lock()
+		for _, id := range h.runtime.order {
+			j := h.runtime.jobs[id]
+			if j == nil || j.test || j.ns != ns || j.path != p {
+				continue
+			}
+			switch j.State {
+			case "queued":
+				add(j.Handle, statusQueued, j.created)
+			case "running", "finishing":
+				started := j.started
+				if started.IsZero() {
+					started = j.created
+				}
+				add(j.Handle, statusAnswering, started)
+			}
+		}
+		h.runtime.mu.Unlock()
+	}
+	h.guideBusy.Range(func(_, v any) bool {
+		if ask := v.(guideInFlight); ask.ns == ns && ask.room == p {
+			add(ask.handle, statusAnswering, ask.started)
+		}
+		return true
+	})
+	out := []ChatStatus{}
+	for _, key := range order {
+		out = append(out, *byHandle[key])
+	}
+	return out
+}
+
 // Re-run auth rather than trusting the token or grant snapshot from enqueue time.
 // The new request has no old user/checker/agent-lock values in its context.
 type agentResponse struct {

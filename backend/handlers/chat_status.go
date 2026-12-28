@@ -50,6 +50,10 @@ const (
 	statusWorking   = "working"
 	statusThinking  = "thinking"
 	statusListening = "listening"
+
+	// Workspace agents, read from their calls (AgentsHandler.Working).
+	statusAnswering = "answering"
+	statusQueued    = "queued" // only questions that wait
 )
 
 // ChatStatus is one poster's current presence as the chat view shows it.
@@ -59,6 +63,8 @@ type ChatStatus struct {
 	Kind   string    `json:"kind"`
 	Text   string    `json:"text,omitempty"` // only for "working"
 	Since  time.Time `json:"since"`
+	// Waiting is how many questions wait for a workspace agent.
+	Waiting int `json:"waiting,omitempty"`
 	// Context is the poster's last /context report, if any (chat_context.go).
 	Context *ChatContext `json:"context,omitempty"`
 }
