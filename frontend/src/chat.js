@@ -562,7 +562,7 @@ export const mentionsLabel = n => `${n} chat${n === 1 ? '' : 's'} with an unread
 // up, and which did. `queue` is missing on an older server.
 export function queueMarks(queue, id) {
   const names = (items) => (items || []).filter((i) => i.id === id).map((i) => i.for);
-  return { waiting: names(queue?.waiting), taken: names(queue?.taken) };
+  return { waiting: names(queue?.waiting), taken: (queue?.taken || []).filter((i) => i.id === id) };
 }
 // The agents a person can still queue this message for.
 export function queueChoices(queue, message) {

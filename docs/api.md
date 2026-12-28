@@ -2460,7 +2460,8 @@ saved since. Both are kept in the note's front matter and add no message. A
 `POST /api/chat` whose body starts with `/goal` or `/now` does the same.
 
 The answer also has `queue`: `agents` (who has a queue), `waiting` and `taken`
-(the last 100), as `{"id":"m_…","for":"coda","at":"…"}`. More values of `set`
+(the last 100), as `{"id":"m_…","for":"coda","at":"…"}`, with `via` for the account
+behind the name that took it up. More values of `set`
 change it, with message ids in the body, separated by spaces:
 
 | `set` | Does |

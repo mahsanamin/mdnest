@@ -1,11 +1,14 @@
 package handlers
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mdnest/mdnest/backend/middleware"
 )
 
 func queued(q ChatQueue) string {
@@ -107,6 +110,28 @@ func TestAQueuedMessageStaysUntilItIsTakenUp(t *testing.T) {
 		t.Fatalf("after leaving: %+v", q)
 	}
 	work("queue", "&for=coda&as=mina", plain, 409)
+}
+
+// In team mode the mark shows whose account took a message up in an agent's
+// name, by command and by reply.
+func TestATakenMessageShowsTheAccount(t *testing.T) {
+	h, _ := newStatusTestChat(t)
+	h.multiMode = true
+	omar, mina := &middleware.UserContext{ID: 1, Username: "omar"}, &middleware.UserContext{ID: 2, Username: "mina"}
+	chatDo(t, h.HandleWork, http.MethodPost, workURL+"&set=join&as=coda", "", omar)
+	read := func() chatResponse {
+		var got chatResponse
+		json.Unmarshal(chatDo(t, h.Handle, http.MethodGet, traitChatURL, "", mina).Body.Bytes(), &got)
+		return got
+	}
+	chatDo(t, h.Handle, http.MethodPost, traitChatURL, "@coda one", mina)
+	chatDo(t, h.Handle, http.MethodPost, traitChatURL, "@coda two", mina)
+	m := read().Messages
+	chatDo(t, h.HandleWork, http.MethodPost, workURL+"&set=take&as=coda", m[0].ID, mina)
+	chatDo(t, h.Handle, http.MethodPost, traitChatURL+"&as=coda&reply_to="+m[1].ID, "done", omar)
+	if taken := read().Queue.Taken; len(taken) != 2 || taken[0].Via != "mina" || taken[1].Via != "omar" {
+		t.Fatalf("taken: %+v", taken)
+	}
 }
 
 // The messages a waiting agent is handed come with the ids to take up.

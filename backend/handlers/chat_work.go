@@ -207,7 +207,7 @@ func (h *ChatHandler) HandleWork(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if set != "goal" && set != "now" {
-			h.changeQueue(w, r, ns, relPath, label, set, string(body))
+			h.changeQueue(w, r, ns, relPath, label, via, set, string(body))
 			return
 		}
 		h.saveWork(w, r, ns, relPath, label, via, set, string(body))

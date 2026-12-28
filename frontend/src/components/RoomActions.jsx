@@ -358,7 +358,7 @@ export function QueueMark({ queue, id }) {
   if (!waiting.length && !taken.length) return null;
   return <div className="nf-queue-mark" data-testid="nf-queue-mark">
     {waiting.map(name => <span key={'w' + name}>In {name}’s queue</span>)}
-    {taken.map(name => <span key={'t' + name}>{name} took this up</span>)}
+    {taken.map(t => <span key={'t' + t.for}>{t.for}{t.via && ` (via ${t.via})`} took this up</span>)}
   </div>;
 }
 

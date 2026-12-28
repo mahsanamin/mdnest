@@ -453,7 +453,7 @@ func (h *ChatHandler) post(w http.ResponseWriter, r *http.Request) {
 	// "/take ID" takes a message out of the poster's queue.
 	if set, value, isWork := slashWork(text); isWork {
 		if set == "take" {
-			h.changeQueue(w, r, ns, relPath, label, set, value)
+			h.changeQueue(w, r, ns, relPath, label, via, set, value)
 			return
 		}
 		h.saveWork(w, r, ns, relPath, label, via, set, value)
@@ -596,7 +596,7 @@ func (h *ChatHandler) appendChatLocked(r *http.Request, ns, relPath, label, via,
 	// Answering a queued message says it was taken up.
 	answered := options.ReplyTo != "" && queueIndex(queue.Waiting, options.ReplyTo, label) >= 0
 	if answered {
-		queue.take(options.ReplyTo, label, stamp)
+		queue.take(options.ReplyTo, label, via, stamp)
 	}
 	if len(queueFor) > 0 || answered {
 		updated = setChatQueue(updated, queue)

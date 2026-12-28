@@ -33,6 +33,8 @@ type ChatQueueItem struct {
 	ID  string `json:"id"`
 	For string `json:"for"`
 	At  string `json:"at,omitempty"`
+	// Via is the account that took it up, when the name is not the account.
+	Via string `json:"via,omitempty"`
 }
 
 // ChatQueue is the queue of every agent in a chat.
@@ -121,11 +123,11 @@ func (q *ChatQueue) remove(id, name string) bool {
 
 // take moves a message out of the queue and remembers it for the mark in the
 // chat. Taking it twice is fine: a retried command must not fail.
-func (q *ChatQueue) take(id, name, at string) bool {
+func (q *ChatQueue) take(id, name, via, at string) bool {
 	if !q.remove(id, name) {
 		return queueIndex(q.Taken, id, name) >= 0
 	}
-	q.Taken = append(q.Taken, ChatQueueItem{ID: id, For: name, At: at})
+	q.Taken = append(q.Taken, ChatQueueItem{ID: id, For: name, At: at, Via: via})
 	if extra := len(q.Taken) - maxQueueTaken; extra > 0 {
 		q.Taken = q.Taken[extra:]
 	}
@@ -213,8 +215,10 @@ func chatQueueReminder(name string, waiting []ChatMessage) string {
 //	set=take             the caller took up the messages in the body
 //	set=queue, unqueue   put the messages in the queue of ?for=, or remove them
 //
-// The body holds message ids, separated by spaces or lines.
-func (h *ChatHandler) changeQueue(w http.ResponseWriter, r *http.Request, ns, relPath, label, set, body string) {
+// The body holds message ids, separated by spaces or lines. Anyone who may post
+// may do all of this, as they could by editing the note. The account behind a
+// take is recorded, the way a message shows it.
+func (h *ChatHandler) changeQueue(w http.ResponseWriter, r *http.Request, ns, relPath, label, via, set, body string) {
 	name := label
 	if set == "queue" || set == "unqueue" {
 		name = r.URL.Query().Get("for")
@@ -260,7 +264,7 @@ func (h *ChatHandler) changeQueue(w http.ResponseWriter, r *http.Request, ns, re
 			}
 			switch set {
 			case "take":
-				if !q.take(id, name, at) {
+				if !q.take(id, name, via, at) {
 					return "", http.StatusConflict, id + " is not in the queue of " + name
 				}
 			case "unqueue":
