@@ -1466,3 +1466,22 @@
   background: var(--accent-wash-2);
   border-radius: 6px;
 }
+
+/* Add agent in Notes First: the person's own list, then the form. */
+.nf-agents { margin-bottom: 14px; }
+.nf-agents-head { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.nf-agents ul { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 12px; overflow: auto; max-height: min(46vh, 420px); }
+.nf-agents li { display: flex; align-items: center; gap: 4px; }
+.nf-agents li + li { border-top: 1px solid var(--border); }
+.nf-agents li[draggable=true] { cursor: grab; padding: 4px 8px 4px 12px; }
+.nf-agents li.is-dragged { opacity: .5; }
+.nf-agents li.is-hidden strong { color: var(--text-secondary); }
+.nf-agents small { color: var(--text-secondary); }
+.nf-agents-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.nf-agents-name small { margin-left: 8px; }
+.nf-agents-use { width: 100%; min-height: 44px; padding: 8px 12px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.nf-agents-use small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nf-agents-use:is(:hover, :focus-visible) { background: var(--accent-wash); }
+@media (max-width: 768px) {
+  .nf-agents li .chat-btn { min-width: 44px; min-height: 44px; padding-inline: 8px; }
+}

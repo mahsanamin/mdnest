@@ -17,6 +17,8 @@ import {
 import { copyPlainText } from '../mermaid-text.js';
 import { mdnestUri } from '../mdnestUri.js';
 import { JOB_PRESETS, SOFTWARE_TEAM, applyJob, jobLine } from '../chatRoles.js';
+import { MAX_JOB, changeSavedAgents, loadSavedAgents, newAgentId, parseSavedAgents, saveAgent } from '../savedAgents.js';
+import SavedAgents from './SavedAgents.jsx';
 import { chatMenuGroups, chatRoomMenuGroups } from '../contextMenuItems.js';
 import ContextMenu from './ContextMenu.jsx';
 import ApprovalCard from './ApprovalCard.jsx';
@@ -628,7 +630,7 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
   const [messages, setMessages] = useState([]);
   const [den, setDen] = useState(workspaceAgents); // [] when Agents is off, otherwise the latest catalogue
   const [MascotForAgent, setMascot] = useState(() => AgentMascot); // lazy agents chunk, only when enabled
-  const [adding, setAdding] = useState(decisionRoom ? 'session' : '');
+  const [adding, setAdding] = useState('');
   const [infoOpen, setInfoOpen] = useState(''); // '' | 'workspace' | 'session'
   const [agentName, setAgentName] = useState('');
   const hue = agentName && chat.colors ? chat.colors.get(agentName) ?? unusedHue(agentName, new Set(chat.colors.values())) : null;
@@ -641,8 +643,41 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  // The person's own agents (Notes First). savedId is the one in the form.
+  const [saved, setSaved] = useState(() => parseSavedAgents(''));
+  const [savedReady, setSavedReady] = useState(false);
+  const [savedId, setSavedId] = useState('');
+  const savedQueue = useRef(Promise.resolve());
   const nameRef = useRef(null);
   const mounted = useRef(false);
+  useEffect(() => {
+    if (!decisionRoom) return;
+    let live = true;
+    loadSavedAgents().then((list) => { if (live) { setSaved(list); setSavedReady(true); } })
+      .catch((e) => { if (live) setError(e.message); }); // the built-in ones still work
+    return () => { live = false; };
+  }, [decisionRoom]);
+  // Shown at once, saved one after the other: several taps on an arrow must not
+  // overtake each other.
+  const changeSaved = (change) => {
+    const run = savedQueue.current = savedQueue.current.then(async () => {
+      try {
+        const list = await changeSavedAgents(change);
+        if (mounted.current && run === savedQueue.current) { setSaved(list); setError(''); }
+        return true;
+      } catch (e) {
+        const list = await loadSavedAgents().catch(() => null);
+        if (mounted.current) { if (list) setSaved(list); setError(e.message); }
+        return false;
+      }
+    });
+    try { setSaved(change); } catch { /* the save reports it */ }
+    return run;
+  };
+  const fillSession = (agent) => {
+    setAdding('session'); setError(''); setWaitingAfter(null);
+    setAgentName(agent?.name || ''); setAgentJob(agent?.job || ''); setSavedId(agent?.own ? agent.id : ''); setJobId(''); setJobOpen(!agent);
+  };
   const generation = useRef(0);
   const loadChat = useCallback(async () => {
     const current = ++generation.current;
@@ -690,7 +725,7 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
     catch (e) { setError(e.message); return false; }
     finally { setSaving(false); }
   };
-  const editSession = (name) => { setAdding('session'); setAgentName(name); setAgentJob(prompts[name] ?? roles[name] ?? ''); setJobId(''); setJobOpen(true); setTimeout(() => nameRef.current?.focus(), 0); };
+  const editSession = (name) => { setAdding('session'); setAgentName(name); setAgentJob(prompts[name] ?? roles[name] ?? ''); setSavedId(''); setJobId(''); setJobOpen(true); setTimeout(() => nameRef.current?.focus(), 0); };
 
   // Who takes part: workspace agents that posted or were directly mentioned
   // here, then sessions with a saved job (and not a workspace agent of the
@@ -775,14 +810,15 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
       </div>
       {decisionRoom ? <p className="chat-agent-sub">Copy the prompt into Claude or Codex to join <b>{chat.title || chat.path}</b>.</p>
         : <p className="chat-agent-sub">In <b>{chat.title || chat.path}</b>. {adding === 'session' ? 'Bring your own session into this chat.' : askAgent && chat.askDirect ? `Type a question and ${askAgent} answers. No @name needed.` : <>Mention an agent with <code>@name</code> to ask it something.</>}</p>}
-      {!decisionRoom && adding === 'session' && <button type="button" className="chat-btn chat-agent-back" onClick={() => setAdding('')}><span aria-hidden="true">← </span>Back to agents</button>}
+      {adding === 'session' && <button type="button" className="chat-btn chat-agent-back" onClick={() => setAdding('')}><span aria-hidden="true">← </span>Back to agents</button>}
       {isPrivate && !askAgent && (
         <p className="chat-agent-private" data-testid="chat-agent-private">
           This chat is private. Run <code>mdnest whoami</code> in the agent session to check that it is signed in as a member.
         </p>
       )}
 
-      {adding !== 'session' && agentList}
+      {decisionRoom && !askAgent && adding !== 'session' && <SavedAgents agents={saved} ready={savedReady} onUse={fillSession} onNew={() => fillSession(null)} onChange={changeSaved} />}
+      {adding !== 'session' && (!decisionRoom || here.length > 0) && agentList}
 
       {askAgent && <p className="chat-agent-hint" data-testid="chat-agent-only">This chat is only for {askAgent}, so no other agent can be added. Mention other agents in an ordinary chat.</p>}
       {!decisionRoom && adding !== 'session' && !askAgent && <section className="chat-agents-add" aria-label="Add an agent">
@@ -832,21 +868,22 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
           </div>
           {jobId && <p className="chat-agent-hint chat-agent-job-line">{jobLine(agentJob)}</p>}
           <details className="chat-agent-job" open={jobOpen} onToggle={(e) => setJobOpen(e.currentTarget.open)}>
-            <summary>{decisionRoom ? 'Job and presets (optional)' : 'Edit job'}</summary>
-            {decisionRoom && presets}
+            <summary>{decisionRoom ? 'Job (optional)' : 'Edit job'}</summary>
             <textarea
               {...NO_GRAMMAR_ASSIST}
               className="chat-input chat-agent-intent"
               placeholder="What should this session do here? e.g. Review the API pull requests and flag anything touching auth."
               value={agentJob}
               onChange={(e) => setAgentJob(e.target.value)}
-              maxLength={2000}
+              maxLength={MAX_JOB}
               rows={3}
               aria-label="Job"
             />
           </details>
           {(!decisionRoom || jobOpen) && <button type="button" className="chat-btn" disabled={saving || !agentName || !agentJob.trim()}
-            onClick={() => saveJob(agentName, agentJob)}>{saving ? 'Saving...' : 'Save job'}</button>}
+            onClick={() => saveJob(agentName, agentJob)}>{saving ? 'Saving...' : decisionRoom ? 'Save job in this chat' : 'Save job'}</button>}
+          {decisionRoom && savedReady && agentName && agentJob.trim() && !saved.some((a) => a.name === agentName && a.job === agentJob) && <button type="button" className="chat-btn"
+            onClick={() => { const id = savedId || newAgentId(); changeSaved(saveAgent({ id, name: agentName, job: agentJob })).then((ok) => { if (ok) setSavedId(id); }); }}>{savedId ? 'Save changes to my agents' : 'Save to my agents'}</button>}
           <div className="chat-agent-step">{decisionRoom ? 'Join prompt' : 'Paste this into your Claude or Codex session'}</div>
           <pre data-testid="chat-agent-prompt">{decisionRoom && !agentName ? 'Enter a name to generate the prompt.' : prompt}</pre>
           <button type="button" className="chat-btn chat-agent-full" onClick={() => setFullPrompt((v) => !v)} aria-pressed={fullPrompt}>
@@ -881,7 +918,6 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
           </div>
         </section>
       )}
-      {decisionRoom && here.length > 0 && agentList}
       {error && <div className="chat-error">{error}</div>}
     </div>
   );

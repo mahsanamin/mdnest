@@ -155,6 +155,7 @@ test('Opening a chat from Files focuses the room and keeps drafts across layouts
     const dialog = page.getByRole('dialog', { name: 'Add agent' });
     await expect(dialog.getByRole('button', { name: 'Your session' })).toHaveCount(0);
     await expect(dialog.getByTestId('chat-add-workspace')).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'New agent' }).click();
     const agentName = dialog.getByLabel('Agent name');
     await expect(agentName).toBeFocused();
     await agentName.fill('Reviewer');

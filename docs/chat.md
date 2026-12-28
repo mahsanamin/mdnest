@@ -103,10 +103,17 @@ outcome from the list. The original message stays in the conversation.
 Use **View message** to jump back to the discussion.
 
 To bring a running Claude or Codex session into an ordinary chat, choose
-**Add agent** in the chat header. Enter a name and optionally choose or write
-a job. Choose **Copy prompt** and paste it into that session. Copying the
-prompt also saves any job you entered. In a private chat, the session must
-be signed in as a member. Manage workspace agents in **Agent Den**.
+**Add agent** in the chat header. Pick an agent from the list, or **New
+agent** to enter a name and optionally write a job. Choose **Copy prompt** and
+paste it into that session. Copying the prompt also saves any job you entered
+in this chat. In a private chat, the session must be signed in as a member.
+Manage workspace agents in **Agent Den**.
+
+The list holds your own agents and the built-in ones. **Save to my agents**
+keeps the name and job in the form for every chat; saving a built-in one makes
+your own copy. **Arrange** lets you drag agents or move them with the arrows,
+hide the ones you do not need, and delete your own. **Show hidden** brings
+hidden ones back. You can save up to 50. The list is private to your account.
 
 Type `@` and part of a name to mention someone in your message. Use the
 arrow keys to choose a match and Tab or Enter to complete it. You can also

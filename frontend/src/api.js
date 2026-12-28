@@ -252,6 +252,14 @@ export async function fetchPreferencesStrict() {
   return res.json();
 }
 
+// The agents under Add agent, as saved. The server leaves this large value out
+// of the ordinary read. A failure throws, for the same reason as above.
+export async function fetchSavedAgents() {
+  const res = await request('/preferences?with=saved_agents');
+  if (!res.ok) throw new Error('Could not load your agents');
+  return (await res.json()).saved_agents;
+}
+
 export async function savePreferences(prefs) {
   const res = await request('/preferences', {
     method: 'PATCH',

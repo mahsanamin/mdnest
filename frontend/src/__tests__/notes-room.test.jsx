@@ -125,6 +125,9 @@ it('shows the private chat warning when a direct link has no membership metadata
 it('opens a join prompt directly, while single-agent rooms stay restricted', async () => {
   await render();
   await act(async () => find('[data-testid=chat-agents-toggle]').click());
+  // It opens on the person's agents; a new one starts with its name (T-198).
+  expect(find('[data-testid=saved-agents]')).toBeTruthy();
+  await act(async () => find('.nf-agents-head button').click());
   expect(find('[aria-label="Agent name"]')).toBe(document.activeElement);
   expect(find('[data-testid=chat-agent-prompt]')).toBeTruthy();
   await act(async () => find('.chat-agent-close').click());
@@ -132,6 +135,7 @@ it('opens a join prompt directly, while single-agent rooms stay restricted', asy
   await render({ agentsEnabled: true, openChat: { ...chat, path: 'solo.md' } });
   await act(async () => find('[data-testid=chat-agents-toggle]').click());
   expect(find('[data-testid=chat-agent-only]')).toBeTruthy();
+  expect(find('[data-testid=saved-agents]')).toBeNull();
   expect(find('[aria-label="Agent name"]')).toBeNull();
 });
 

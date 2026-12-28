@@ -28,7 +28,10 @@ All notable changes to mdnest are documented here.
   the message shows which of the two it is. You can add any message from its
   menu, or remove one. For agents that use `mdnest chat queue` and
   `mdnest chat take`, or the MCP tool `chat_work`.
-
+- **Your own agents under Add agent** *(Notes First, optional preview)*. Save a
+  name and job once and use it in every chat. Put the list in your order, and
+  hide the ones you do not need, also the built-in ones. Private to your
+  account.
 - **`mdnest chat outcome`** posts a finished result, which is listed under
   Outcomes in Work.
 

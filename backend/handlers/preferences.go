@@ -63,7 +63,7 @@ func (h *PreferencesHandler) Handle(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
 	case http.MethodGet:
-		h.get(w, uid)
+		h.get(w, uid, r.URL.Query().Get("with") == store.SavedAgentsKey)
 	case http.MethodPatch:
 		h.patch(w, r, uid)
 	default:
@@ -71,7 +71,9 @@ func (h *PreferencesHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (h *PreferencesHandler) get(w http.ResponseWriter, userID int) {
+// get leaves the saved agents out unless they are asked for: every page load
+// reads the preferences, and only the Add agent popup needs that list.
+func (h *PreferencesHandler) get(w http.ResponseWriter, userID int, withAgents bool) {
 	prefs, err := h.store.Get(userID)
 	if err != nil {
 		http.Error(w, `{"error":"failed to read preferences"}`, http.StatusInternalServerError)
@@ -79,6 +81,9 @@ func (h *PreferencesHandler) get(w http.ResponseWriter, userID int) {
 	}
 	if prefs == nil {
 		prefs = store.Preferences{}
+	}
+	if !withAgents {
+		delete(prefs, store.SavedAgentsKey)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(prefs)
@@ -89,9 +94,9 @@ func (h *PreferencesHandler) get(w http.ResponseWriter, userID int) {
 // written by another tab is not wiped by a theme toggle here.
 func (h *PreferencesHandler) patch(w http.ResponseWriter, r *http.Request, userID int) {
 	var incoming store.Preferences
-	// Room for the largest value (chat_pins) after JSON escaping, which can
+	// Room for the largest value (saved_agents) after JSON escaping, which can
 	// double it; each value's own cap is still checked below.
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 3*store.MaxChatPinsValue)).Decode(&incoming); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 3*store.MaxSavedAgentsValue)).Decode(&incoming); err != nil {
 		http.Error(w, `{"error":"invalid JSON"}`, http.StatusBadRequest)
 		return
 	}
@@ -114,5 +119,5 @@ func (h *PreferencesHandler) patch(w http.ResponseWriter, r *http.Request, userI
 		http.Error(w, `{"error":"failed to save preferences"}`, http.StatusInternalServerError)
 		return
 	}
-	h.get(w, userID)
+	h.get(w, userID, false)
 }

@@ -98,10 +98,11 @@ func TestPreferencesAreScopedToTheUser(t *testing.T) {
 // alone) keeps a 200 from meaning "some of what you sent was saved".
 func TestPreferencesRejectsUnknownAndOversized(t *testing.T) {
 	cases := map[string]string{
-		"unknown key":     `{"wallpaper":"cats.png"}`,
-		"oversized value": `{"theme":"` + strings.Repeat("x", store.MaxPreferenceValue+1) + `"}`,
-		"empty object":    `{}`,
-		"oversized pins":  `{"chat_pins":"` + strings.Repeat("x", store.MaxChatPinsValue+1) + `"}`,
+		"unknown key":      `{"wallpaper":"cats.png"}`,
+		"oversized value":  `{"theme":"` + strings.Repeat("x", store.MaxPreferenceValue+1) + `"}`,
+		"empty object":     `{}`,
+		"oversized pins":   `{"chat_pins":"` + strings.Repeat("x", store.MaxChatPinsValue+1) + `"}`,
+		"oversized agents": `{"saved_agents":"` + strings.Repeat("x", store.MaxSavedAgentsValue+1) + `"}`,
 		// theme keeps its own small cap even though chat_pins is larger
 		"theme past its cap": `{"theme":"` + strings.Repeat("x", 100) + `"}`,
 		"not an object":      `["theme"]`,
@@ -169,6 +170,45 @@ func TestPreferencesChatPinsAtTheCap(t *testing.T) {
 	json.Unmarshal(w.Body.Bytes(), &got)
 	if got["chat_pins"] != value || got["theme"] != "dark" {
 		t.Fatalf("a theme save must keep the pins: %d bytes of pins, theme %q", len(got["chat_pins"]), got["theme"])
+	}
+}
+
+// T-198: a full list of saved agents fits, is private to the account, survives
+// another setting being saved, and is only sent to a client that asks for it.
+func TestPreferencesSavedAgents(t *testing.T) {
+	s := store.NewFilePreferenceStore(t.TempDir())
+	var agents []map[string]string
+	for i := 0; i < 50; i++ {
+		agents = append(agents, map[string]string{"id": "own-0123456789abcdef", "name": strings.Repeat("n", 40), "job": strings.Repeat("نے", 1000)})
+	}
+	list, _ := json.Marshal(agents)
+	body, _ := json.Marshal(map[string]string{"saved_agents": string(list)})
+	w := handlerOn(s, http.MethodPatch, string(body), 1)
+	if w.Code != http.StatusOK {
+		t.Fatalf("50 agents (%d bytes): %d %s", len(list), w.Code, w.Body)
+	}
+	if strings.Contains(w.Body.String(), "saved_agents") {
+		t.Error("saving must not send the whole list back")
+	}
+	handlerOn(s, http.MethodPatch, `{"theme":"dark"}`, 1)
+	read := func(query string, user int) map[string]string {
+		h := NewPreferencesHandler(s, true)
+		r := httptest.NewRequest(http.MethodGet, "/api/preferences"+query, nil)
+		r = middleware.WithUser(r, &middleware.UserContext{ID: user, Username: "u", Role: "collaborator"})
+		w := httptest.NewRecorder()
+		h.Handle(w, r)
+		var got map[string]string
+		json.Unmarshal(w.Body.Bytes(), &got)
+		return got
+	}
+	if got := read("", 1); got["theme"] != "dark" || got["saved_agents"] != "" {
+		t.Errorf("a page load gets the theme without the agents, got %d bytes of agents", len(got["saved_agents"]))
+	}
+	if got := read("?with=saved_agents", 1); got["saved_agents"] != string(list) {
+		t.Errorf("the list came back changed: %d bytes, want %d", len(got["saved_agents"]), len(list))
+	}
+	if got := read("?with=saved_agents", 2); got["saved_agents"] != "" {
+		t.Error("another account sees the list")
 	}
 }
 
