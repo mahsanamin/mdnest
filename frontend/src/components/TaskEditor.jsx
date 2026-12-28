@@ -1,8 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import './TaskBoard.css';
 import { buildRelationLookup, toRef, relLabel, isKnownOption } from '../relations';
 import { NO_GRAMMAR_ASSIST } from '../noGrammarAssist.js';
 import { formatCreated, sortMilestones } from '../milestones';
+import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
+import BoardOffNotice, { useUnsaved } from './BoardOffNotice.jsx';
 
 // RelationField edits one relation kind (depends-on / blocked-by / related-to)
 // as a list of removable chips plus an add-input: picking a datalist suggestion
@@ -40,7 +42,7 @@ function RelationField({ icon, label, values, listId, isOption, labelFor, onAdd,
 // emits a spec the backend renders to markdown, so the note stays the source of
 // truth. `inline` draws it as a side panel (the milestone page's task detail)
 // instead of a dialog; `readOnly` shows the task without letting it change.
-export default function TaskEditor({ board, task, defaultNote, defaultColumn, notePaths, currentUser, users, tagSuggestions, taskTitles, taskRefs, onSave, onCancel, onOpenNote, inline = false, readOnly = false }) {
+export default function TaskEditor({ board, task, defaultNote, defaultColumn, notePaths, currentUser, users, tagSuggestions, taskTitles, taskRefs, onSave, onCancel, onOpenNote, inline = false, readOnly = false, boardOff = false, onUnsaved }) {
   const isNew = !task;
   const cols = board?.columns || [];
   const [title, setTitle] = useState(task?.text || '');
@@ -70,6 +72,10 @@ export default function TaskEditor({ board, task, defaultNote, defaultColumn, no
   const [steps, setSteps] = useState((task?.steps || []).map((s) => ({ text: s.text, checked: s.checked })));
   const [notes, setNotes] = useState(task?.notes || '');
   const [err, setErr] = useState(null);
+
+  // The fields few tasks use are folded under More, unless this task uses one.
+  const [usesMore] = useState(() => !!task && !!(task.priority || task.workload || task.milestone || task.tags?.length
+    || task.dependsOn?.length || task.blockedBy?.length || task.relatedTo?.length || task.defaultExpanded || task.steps?.length || task.notes));
 
   const addStep = () => setSteps((s) => [...s, { text: '', checked: false }]);
   const updateStep = (i, patch) => setSteps((s) => s.map((st, j) => (j === i ? { ...st, ...patch } : st)));
@@ -108,7 +114,9 @@ export default function TaskEditor({ board, task, defaultNote, defaultColumn, no
   const addRel = (setter) => (raw) => { const tok = resolveRef(raw); setter((cur) => (cur.includes(tok) ? cur : [...cur, tok])); };
   const removeRel = (setter) => (i) => setter((cur) => cur.filter((_, j) => j !== i));
 
+  const saving = useRef(false); // a second Enter or click must not make a second task
   const submit = () => {
+    if (saving.current) return;
     if (!title.trim()) { setErr('A title is required'); return; }
     const spec = {
       title: title.trim(),
@@ -126,16 +134,34 @@ export default function TaskEditor({ board, task, defaultNote, defaultColumn, no
       steps: steps.map((s) => ({ text: s.text.trim(), checked: !!s.checked })).filter((s) => s.text),
       notes: notes.replace(/\s+$/, ''),
     };
-    Promise.resolve(onSave(spec, isNew ? note.trim() : task.path)).catch((e) => setErr(e?.message || 'Failed to save task'));
+    saving.current = true;
+    Promise.resolve(onSave(spec, isNew ? (note.trim() || defaultNote) : task.path))
+      .catch((e) => setErr(e?.message || 'Failed to save task'))
+      .finally(() => { saving.current = false; });
   };
+
+  // As a dialog (not the inline detail panel), Escape closes it unless
+  // something was changed.
+  const snapshot = JSON.stringify([title, note, column, due, priority, workload, assignee, milestone, tags, dependsOn, blockedBy, relatedTo, defaultExpanded, steps, notes]);
+  const [initial] = useState(snapshot);
+  useEscapeToClose(onCancel, { enabled: !inline, keep: () => snapshot !== initial });
+  useUnsaved(onUnsaved, snapshot !== initial);
+  // What was typed, for when it cannot be saved (BoardOffNotice).
+  const asText = () => [
+    `- [ ] ${title.trim()}`,
+    ...[['due', due], ['priority', priority], ['workload', workload], ['assignee', assignee], ['tags', tags]].filter(([, v]) => v).map(([k, v]) => `  ${k}: ${v}`),
+    ...steps.filter((s) => s.text.trim()).map((s) => `  - [${s.checked ? 'x' : ' '}] ${s.text.trim()}`),
+    ...(notes.trim() ? ['', notes.trimEnd()] : []),
+  ].join('\n');
 
   const heading = isNew ? 'New task' : (inline ? 'Task' : 'Edit task');
   const form = (
       <div className={`tb-modal tb-editor${inline ? ' tb-editor-inline' : ''}`} onClick={(e) => e.stopPropagation()}
-        role={inline ? 'complementary' : undefined} aria-label={inline ? 'Task detail' : undefined}>
+        role={inline ? 'complementary' : 'dialog'} aria-modal={inline ? undefined : true} aria-label={inline ? 'Task detail' : heading}>
         <div className="tb-editor-head">
           <h3>{heading}</h3>
           {inline && <button type="button" className="tb-editor-close" onClick={onCancel} aria-label="Close task detail" title="Close">✕</button>}
+          {!inline && <CloseButton onClick={onCancel} />}
         </div>
         {!isNew && (task.createdBy || task.created) && (
           <div className="tb-provenance" data-testid="task-provenance">
@@ -148,7 +174,8 @@ export default function TaskEditor({ board, task, defaultNote, defaultColumn, no
 
         <fieldset className="tb-editor-fields" disabled={readOnly}>
         <label className="tb-modal-field">Title
-          <input className="tb-col-title" autoFocus={!inline} value={title} onChange={(e) => setTitle(e.target.value)} />
+          <input className="tb-col-title" autoFocus={!inline} value={title} onChange={(e) => setTitle(e.target.value)}
+            onKeyDown={(e) => { if (isNew && e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }} />
         </label>
 
         {isNew && (
@@ -157,7 +184,7 @@ export default function TaskEditor({ board, task, defaultNote, defaultColumn, no
               className="tb-col-title"
               value={note}
               list="tb-editor-notes"
-              placeholder={board?.defaultNote ? `default: ${board.defaultNote}` : 'tasks.md'}
+              placeholder={defaultNote}
               onChange={(e) => setNote(e.target.value)}
             />
             <datalist id="tb-editor-notes">
@@ -172,6 +199,20 @@ export default function TaskEditor({ board, task, defaultNote, defaultColumn, no
               {cols.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
             </select>
           </label>
+          <label className="tb-modal-field">Due
+            <input type="date" value={due} onChange={(e) => setDue(e.target.value)} />
+          </label>
+          <label className="tb-modal-field">Assignee
+            <select value={assignee} onChange={(e) => setAssignee(e.target.value)}>
+              <option value="">—</option>
+              {assigneeOptions.map((u) => <option key={u} value={u}>{u}</option>)}
+            </select>
+          </label>
+        </div>
+
+        <details className="tb-editor-more" open={usesMore}>
+        <summary>More <span>priority, tags, steps, notes and links to other tasks</span></summary>
+        <div className="tb-editor-grid">
           <label className="tb-modal-field">Priority
             <select value={priority} onChange={(e) => setPriority(e.target.value)}>
               <option value="">—</option>
@@ -180,17 +221,11 @@ export default function TaskEditor({ board, task, defaultNote, defaultColumn, no
               <option value="low">low</option>
             </select>
           </label>
-          <label className="tb-modal-field">Due
-            <input type="date" value={due} onChange={(e) => setDue(e.target.value)} />
-          </label>
           <label className="tb-modal-field">Workload
-            <input value={workload} placeholder="easy / medium / hard" onChange={(e) => setWorkload(e.target.value)} />
-          </label>
-          <label className="tb-modal-field">Assignee
-            <select value={assignee} onChange={(e) => setAssignee(e.target.value)}>
-              <option value="">—</option>
-              {assigneeOptions.map((u) => <option key={u} value={u}>{u}</option>)}
-            </select>
+            <input value={workload} list="tb-editor-workloads" placeholder="Any words, like easy or 2 days" onChange={(e) => setWorkload(e.target.value)} />
+            <datalist id="tb-editor-workloads">
+              {['easy', 'medium', 'hard'].map((w) => <option key={w} value={w} />)}
+            </datalist>
           </label>
           {milestoneOptions.length > 0 && (
             <label className="tb-modal-field">Milestone
@@ -223,7 +258,7 @@ export default function TaskEditor({ board, task, defaultNote, defaultColumn, no
 
         <label className="tb-check-field">
           <input type="checkbox" checked={defaultExpanded} onChange={(e) => setDefaultExpanded(e.target.checked)} />
-          Expanded by default
+          Always show the whole card on the board
         </label>
 
         <div className="tb-modal-field">Relations
@@ -257,18 +292,22 @@ export default function TaskEditor({ board, task, defaultNote, defaultColumn, no
         <label className="tb-modal-field">Notes
           <textarea {...NO_GRAMMAR_ASSIST} rows={4} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </label>
+        </details>
         </fieldset>
 
-        {err && <div className="tb-error">{err}</div>}
-        <div className="tb-modal-actions">
-          <button onClick={onCancel}>{readOnly ? 'Close' : 'Cancel'}</button>
-          {!readOnly && <button className="primary" onClick={submit}>{isNew ? 'Create' : 'Save'}</button>}
+        {/* Stays in view however long the form is, with whatever went wrong. */}
+        <div className="tb-editor-foot">
+          {boardOff ? <BoardOffNotice text={asText()} /> : err && <div className="tb-error">{err}</div>}
+          <div className="tb-modal-actions">
+            <button onClick={onCancel}>{readOnly ? 'Close' : 'Cancel'}</button>
+            {!readOnly && <button className="primary" onClick={submit} disabled={boardOff}>{isNew ? 'Create' : 'Save'}</button>}
+          </div>
         </div>
       </div>
   );
   if (inline) return form;
   return (
-    <div className="tb-modal-backdrop" onClick={onCancel}>
+    <div className="tb-modal-backdrop" onClick={boardOff ? undefined : onCancel}>
       {form}
     </div>
   );

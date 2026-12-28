@@ -16,6 +16,18 @@ export function noteOpenError(e, ns, path) {
   return `Could not open ${name}.`;
 }
 
+// What the person in a note reads when someone renamed or moved it and their
+// screen went along. `by` is empty when it was their own other tab.
+export function movedText(from, to, by) {
+  const cut = (p) => [p.split('/').slice(0, -1).join('/'), p.split('/').pop()];
+  const [fromDir, fromName] = cut(from);
+  const [toDir, toName] = cut(to);
+  const who = by ? ` by ${by}` : '';
+  if (fromDir === toDir) return `Renamed to ${toName}${who}`;
+  if (fromName === toName) return `Moved to ${toDir || 'the top folder'}${who}`;
+  return `Moved to ${to}${who}`;
+}
+
 export function workspaceLinkError(ns) {
   return `You don't have access to the workspace "${ns}", or it does not exist.`;
 }

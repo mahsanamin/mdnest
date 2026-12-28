@@ -7,7 +7,7 @@ import { useMemo } from 'react';
 //      #sso_token=<jwt> (or #sso_error=<code>) in the URL fragment.
 //   3. App.jsx's bootstrap reads the fragment, stashes the token in
 //      localStorage under mdnest_token, and reloads without the hash.
-function LoginSSO({ providerLabel, errorCode }) {
+function LoginSSO({ providerLabel, errorCode, notice }) {
   const fromPath = useMemo(() => {
     // Preserve the current hash so the user lands back where they wanted.
     const { pathname, search, hash } = window.location;
@@ -25,6 +25,7 @@ function LoginSSO({ providerLabel, errorCode }) {
       <div className="login-box">
         <h1>mdnest</h1>
         <p className="login-subtitle">Sign in with your corporate account.</p>
+        {notice && <div className="login-notice" role="status">{notice}</div>}
         {errorCode && <div className="login-error">{ssoErrorMessage(errorCode)}</div>}
         <button type="button" className="google-signin-btn" onClick={handleSignIn}>
           Sign in with {providerLabel || 'SSO'}

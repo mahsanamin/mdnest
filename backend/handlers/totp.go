@@ -10,6 +10,7 @@ import (
 	"log"
 	"math/big"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -27,7 +28,8 @@ type TOTPHandler struct {
 	secret    []byte
 	userStore store.UserStore
 	totpStore store.TOTPStore
-	issuer    string // TOTP issuer name shown in authenticator app
+	tries     *passwordTries // wrong tries of the current password, shared with the change form
+	issuer    string         // TOTP issuer name shown in authenticator app
 }
 
 // NewTOTPHandler creates a new TOTP handler.
@@ -39,6 +41,7 @@ func NewTOTPHandler(jwtSecret string, userStore store.UserStore, totpStore store
 		secret:    []byte(jwtSecret),
 		userStore: userStore,
 		totpStore: totpStore,
+		tries:     currentPasswordTries,
 		issuer:    issuer,
 	}
 }
@@ -211,10 +214,14 @@ func (h *TOTPHandler) HandleDisableTOTP(w http.ResponseWriter, r *http.Request) 
 
 	// Only verify password if one exists on the account (local-mode users).
 	if user.PasswordHash != "" {
+		if !h.tries.start(w, strconv.Itoa(user.ID)) {
+			return
+		}
 		if !store.CheckPassword(user, req.Password) {
 			http.Error(w, `{"error":"incorrect password"}`, http.StatusUnauthorized)
 			return
 		}
+		h.tries.right(strconv.Itoa(user.ID))
 	}
 
 	if err := h.totpStore.Disable(user.ID); err != nil {

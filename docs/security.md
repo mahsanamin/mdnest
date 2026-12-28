@@ -295,6 +295,22 @@ twice ends the session. The web UI never gets a refresh token.
 
 The JWT is **signed**, not encrypted. Anyone with the token can read its claims. `MDNEST_JWT_SECRET` is the HMAC key — keep it secret, rotate it if you suspect compromise (rotating invalidates every active session immediately).
 
+### Wrong tries of the current password
+
+Changing your password, and turning off two-factor sign-in, ask for the current password.
+After 5 wrong tries in a row the server refuses more for that account for 15 minutes (`429`), also with the right password.
+The count is kept in memory: a restart clears it, and with several app replicas each one counts for itself.
+The sign-in endpoint has no such limit, so a password can still be guessed there. On a public hostname, put a limit on `POST /api/auth/login` in the reverse proxy.
+
+### Unsaved text when a sign-in ends
+
+When a sign-in expires, or the page is reloaded, text that is not saved yet is put in that browser tab's `sessionStorage`: the note's workspace and path, the version it was typed on, the text, and a salted hash that marks the account (not its name, not its token).
+It is removed as soon as it is read, at the next signed-in load in that tab: the same account gets it back, and for any other account it is dropped.
+Signing out removes it, and so does closing the tab.
+
+The sign-in itself is kept per browser, so every tab shares it.
+A tab remembers whose page it is: when another tab signs in as a different account, it sends no more requests, closes its live connection, and offers its unsaved text to copy until it is reloaded.
+
 ### API tokens
 
 For headless callers (CLI, MCP server, scripts):
@@ -373,7 +389,10 @@ The rules:
   `/decide` refuses a token with `403`. A test drives this through the real
   middleware and fails if the check is removed.
 - **Only the owner account** can see a request's command or decide it. Other
-  accounts, superadmins included, get `404`.
+  accounts, superadmins included, get `404`. The one exception is the state:
+  when the request posted a card in a chat, an account that may write that
+  chat can read whether it is pending, allowed, denied, closed or expired. It
+  gets nothing else, not the command, the folder, the reason or who decided.
 - **Typed text never approves anything.** A "yes" in a chat is a message.
 - **The command shown is the one that runs.** It is taken from the hook's
   `tool_input`, not from the model's description. The hook input is parsed
@@ -467,7 +486,7 @@ When mdnest is upgraded from a pre-v3.5.0 install, migration `007_namespace_admi
 |---|---|
 | `/api/note`, `/api/tasks`, `/api/chat` | read for GET, write otherwise, on `?path=` |
 | `/api/board` | read on `?path=` for GET; changing the namespace's columns needs write on the namespace root |
-| `/api/note/history`, `/api/note/at`, `/api/note/attribution`, `/api/comments` (all methods) | read on `?path=` |
+| `/api/note/history`, `/api/note/at`, `/api/note/unsaved` (each name it lists is read-checked too), `/api/note/attribution`, `/api/comments` (all methods) | read on `?path=` |
 | `/api/folder`, `/api/upload` (plus the file actually written), `/api/chat/convert` | write on `?path=` |
 | `/api/chat/colors` | read on `?path=` (the chat); the handler then allows only the caller's own account name, or any name for an admin of that workspace |
 | `/api/chat/decision`, `/api/agents/guide` (optional, Notes First) | write on `?path=` (the chat); the handler then checks read on every source note and write on the destination, and compares who can read each of them with who can read the chat |
@@ -475,6 +494,7 @@ When mdnest is upgraded from a pre-v3.5.0 install, migration `007_namespace_admi
 | `/api/move` | write on both `from` and `to`; `from` also checks the private chats inside a folder |
 | `/api/files/<ns>/<path>` | read, in the handler |
 | `/api/search`, `/api/chat/gifs`, `/api/admin/sync-status` | namespace access, then **each result** read-checked |
+| `/api/note/deleted` | namespace access, then **each deleted note** read-checked by its old path; chats are never listed |
 | `/api/tasks/all`, `/api/chats` | namespace filter, then **each task / chat** read-checked by its note |
 | `/api/tree` | grant-filtered listing (names only) |
 | `/api/ws` (live collaboration) | read on the note for every `join` (and for the older per-note handshake); only writers' edits and cursors are relayed |
@@ -520,6 +540,44 @@ take effect at once. For an immediate cut-off regardless of source, block the us
 or rotate `MDNEST_JWT_SECRET`.
 
 Group management (`/api/admin/groups*`) is superadmin-only.
+
+### When a folder or note with access on it moves *(v4.8.21+)*
+
+Access given to a person or a group is a database row that names a path. This is
+what happens to those rows when the path changes in the app, the CLI, the MCP
+server or the API:
+
+- **Renamed, or moved inside its workspace:** the access on it, and on anything
+  below it, follows. If the move fails, nothing changes.
+- **Moved to another workspace:** access does not follow, because anyone who can
+  write in both workspaces could otherwise bring people into one whose admins
+  never let them in. The old rows are removed. Before you confirm, the move
+  dialog says how many people and groups lose access. Only a superadmin or an
+  admin of the source workspace sees their names.
+- **Copied:** the copy starts without the access of the original.
+- **Moved, renamed or copied onto a name that still has access rows** from an
+  earlier folder: those rows are removed first, so a folder nobody could read
+  does not open to other people.
+- **Deleted:** the rows stay, so a restored note gets its access back.
+- **Something new made at a path that already has access rows:** the rows are
+  kept, and the person who creates it is told how many people and groups can
+  open it. The app shows this with a Manage access button for admins, the CLI
+  prints it, and MCP tools return it.
+
+Each row that is removed is a line in the server log, starting with
+`access removed:`. Read it with `./mdnest-server logs backend`.
+
+Not covered:
+
+- **A rename outside mdnest**, on the disk or by git-sync. The rows stay on the
+  old path, so people lose access at the new one until an admin gives it again.
+- **A folder made on the disk, or by git-sync, with a name that still has access
+  rows.** Those people can open it, and nobody is told. Remove access you no
+  longer want under Manage access or in the admin panel.
+- **A server that stops in the moment between moving the files and saving the
+  new paths.** The files are then at the new path and the access at the old
+  one, so people lose access and nobody gains any. Move the folder back and
+  repeat the move, or give the access again.
 
 ### Grant depth limit (v3.5.0+)
 
@@ -891,12 +949,32 @@ When a namespace mirrors to its own repository (Admin → Namespaces → Git bac
 | `SSO_CLIENT_SECRET` | `mdnest.conf` | If the IdP-issued secret leaks. Generate a new one in the IdP's admin console, swap in `mdnest.conf`, `./mdnest-server reload`. |
 | Git deploy keys | `git-sync/keys/` | If a key leaks; rotation also requires updating the key in the git provider. |
 
+### Feature switches
+
+A superadmin can turn seven optional features on and off from the Features
+screen (see [setup.md](setup.md#settings-you-can-also-change-from-the-web-app)).
+
+- The check is in the handler of `/api/admin/features`, not only in the screen.
+  A workspace admin or a collaborator gets 403, and so does their API token. A
+  superadmin's API token can switch, like the rest of the admin API.
+- A feature that is off is off on the server: its routes answer 404 before
+  sign-in is even looked at, open chat streams end, and an agent cannot post
+  into a chat.
+- Each change is logged with the feature, the new value and who made it.
+- Agent approvals is one of the seven, so read
+  [its added risk](#agent-approvals-experimental-off-by-default) before turning
+  it on. Each machine still has to opt in with its own policy file.
+- Named agents, live collaboration, HTML pages and the MCP server have no
+  switch. They stay in the config file.
+
 ### What gets logged
 
 The backend logs to stdout (captured by Docker):
 
 - Every login (`local login: ahsan (id=2)`, `sso login: chooza (id=4)`).
 - Every admin action (invite, role change, grant create/delete, namespace_admin promote/demote, 2FA reset, git sync).
+- Every access row removed because a folder or note moved (`access removed: user "felix" no longer has "write" on "/Garden" ...`).
+- Every feature switch change (`feature switch: taskBoard set to true by "sam"`).
 - Every `INSECURE_DEV_LOGIN` token mint (with the email).
 - Migrations on startup.
 - Failed login attempts (no rate limit; rely on the network boundary).

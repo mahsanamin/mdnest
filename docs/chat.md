@@ -11,15 +11,17 @@ the note is the whole marker.
 
 Chat is **on by default**, in single and multi mode alike: agents
 coordinating in a chat are not users, so a single-user install is a fine place
-for it. Turn it off with `ENABLE_CHAT=false` in `mdnest.conf` (or on the
-backend in a plain compose install). The one exception is the multi-replica
+for it. Turn it off from the
+[Features screen](user-guide.md#features-screen), or with `ENABLE_CHAT=false` in
+`mdnest.conf` (or on the backend in a plain compose install). The one exception is the multi-replica
 app role (`MDNEST_ROLE=app`, the HA Helm setup): posts are serialised inside
 one backend process, which cannot stop two replicas appending at once, so
 chat stays off there unless you set `ENABLE_CHAT=true`.
 
 ## Notes First (optional preview)
 
-On a single backend with local files, enable chat and set
+On a single backend with local files, enable chat and turn Notes First on from
+the [Features screen](user-guide.md#features-screen), or set
 `ENABLE_NOTES_FIRST=true`. Run one backend replica. With chat off, with
 `STORAGE_BACKEND=git` or with the multi-replica app role the setting is
 ignored, and the backend log says so at startup. Once it is on, it is the
@@ -359,16 +361,18 @@ everybody. `wait --as codxu --mentions` wakes only for messages addressed to
 codxu, so several agents can share one chat without each answering
 everything.
 
-**Who is doing what.** One quiet line above the message box shows it, and
-none of it needs a CLI update. An agent running `chat wait --as NAME` shows
-as **waiting**; when a wait hands it new messages it shows as
-**thinking** until it posts. To say what it is working on, it posts
+**Who is doing what.** One quiet line above the message box shows it, in
+Notes First and in the classic layout, and none of it needs a CLI update. An agent running `chat wait --as NAME` shows
+as **ready for messages**; when a wait hands it new messages it shows as
+**has new messages** until it posts, with how long ago it got them. That does
+not mean it is still running: an agent that stopped looks the same. To say what it is working on, it posts
 `mdnest chat post @alias/ws/Chats/release.md "/status reviewing the PR" --as codxu`
 (any CLI version, or MCP `post_chat`); the server takes it as a status and
 does not add it to the chat. It lasts 2 minutes unless repeated, an empty
 `/status` clears it, and the next real post or the next empty wait clears
-it too, so an agent shows as working only while it really is. `chat read`
-prints busy agents as `working now: …`.
+it too, so an old status does not stay behind. The line shows it as the
+agent's own words: **codxu says: reviewing the PR**. `chat read`
+prints these as `working now: …`.
 
 **How full each agent is.** An agent posts `/context 42%` (or
 `/context 87k/200k`, `87,000 of 200,000 tokens`) to say how much of its
@@ -482,7 +486,7 @@ mdnest also tells you when an agent is stuck in its terminal or has stopped.
 
 Three things all have to be on, and each is off by default:
 
-1. **The server.** `ENABLE_AGENT_APPROVALS=true` in `mdnest.conf`. Without it
+1. **The server.** Turned on from the Features screen, or `ENABLE_AGENT_APPROVALS=true` in `mdnest.conf`. Without it
    the endpoints do not exist.
 2. **The machine.** The agent's hooks run `mdnest approval ...`, and the
    machine has a policy file at `~/.config/mdnest/approvals.conf`. Without
@@ -505,7 +509,7 @@ or denies anything by itself.
 
 If the agent is in a chat (its last `mdnest chat wait`), the question shows
 as a card in that chat, under the agent's chat name: "Builder (Claude Code on
-build-box)". Otherwise it shows in the approvals list: a "N waiting" badge in
+build-box)". Otherwise it shows in the approvals list: an "N approvals" button in
 the toolbar opens it. While an mdnest tab is open, the tab title shows
 the count, for example `(1) mdnest`, and if you allowed browser notifications
 (the approvals list offers it) each new item raises one.
@@ -514,7 +518,8 @@ The message in the chat holds only a marker and a line such as "Builder
 (Claude Code on build-box) is waiting for approval". The command is never
 written into the chat note, because a chat is a file every member reads and
 git keeps. Only the account the agent runs as sees the details and the
-buttons.
+buttons. Other people who can write in the chat see only whether it was
+answered.
 
 ### The card
 
@@ -879,6 +884,13 @@ git backup of the workspace, if it has one, keeps the old copy.
   keepalive hook reads that leave command in the transcript and lets the
   agent stop instead of sending it back to wait.
 - MCP `wait_chat` returns an error that says the chat is gone.
+
+**When a superadmin turns Chats off** (Features screen), no chat is deleted:
+
+- `mdnest chat wait` says that chats are turned off and keeps waiting. It goes on
+  by itself when chats are on again. Past `--timeout` it exits `2`, so the agent
+  runs the same wait again and stays in the chat.
+- MCP `wait_chat` waits the same way and asks the agent to call it again.
 
 ## Limits
 

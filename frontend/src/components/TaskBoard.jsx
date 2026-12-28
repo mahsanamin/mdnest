@@ -9,7 +9,7 @@ import {
 } from '@dnd-kit/core';
 import { getTasks, patchTask, saveBoard, createTask, getNamespaceUsers, getAllTasks, deleteTask } from '../api';
 import { sortTasks, SORT_MODES } from '../task-sort.js';
-import { matchesTaskFilters } from '../taskFilters';
+import { matchesTaskFilters, isOverdue } from '../taskFilters';
 import { buildRelationLookup, resolveTask } from '../relations';
 import { laneAt, edgeScrollStep } from '../boardLanes';
 import { pageGroups, LIST_PAGE } from '../listPage';
@@ -21,7 +21,9 @@ import TaskEditor from './TaskEditor';
 import MilestonesView from './MilestonesView';
 import { milestoneLabel, sortMilestones } from '../milestones';
 import { effectiveScope as scopeIn, scopeTasks, workspaceGroups, sameTask } from '../taskScope';
+import { newTaskNote } from '../createTarget.js';
 import './TaskBoard.css';
+import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
 
 // Drop target = the column lane under the pointer (see boardLanes.js), so a
 // release below a short column's cards or on the collapsed Done strip still
@@ -49,7 +51,11 @@ function makeLaneCollision(livePointer) {
 // data — the notes themselves — so a change in one is reflected in the other.
 // focusFolder ({ path, n }) comes from the tree: a folder path shows that
 // folder's tasks, '' the whole workspace; `n` makes a repeated pick count.
-export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPath, currentUser, refreshSignal, focusNote = null, focusFolder = null, milestoneRoute = null, onMilestoneRoute, onOpenWorkspaceMilestone }) {
+// canWriteIn(ns, path) says what this person may change. A task is a line in a
+// note, so everything about a task asks for THAT note; only the board settings
+// and the milestones, one file for the workspace, need the whole workspace.
+// writableFolder is where the app would make a new note for them (null: nowhere).
+export default function TaskBoard({ ns, canWriteIn, writableFolder = null, onOpenNote, onClose, currentPath, currentUser, refreshSignal, focusNote = null, focusFolder = null, milestoneRoute = null, onMilestoneRoute, onOpenWorkspaceMilestone, boardOff = false, onUnsaved }) {
   const [board, setBoard] = useState(null);
   // Each workspace's own board, on the all-workspaces view (milestones by workspace).
   const [boards, setBoards] = useState(null);
@@ -108,6 +114,9 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
     if (typeof milestoneRoute === 'string') {
       setMode('milestones');
       setSelectedMilestone(milestoneRoute);
+    } else {
+      // Back from the milestones: the view that was there before.
+      setMode((m) => (m === 'milestones' ? localStorage.getItem('mdnest_taskboard_mode') || 'board' : m));
     }
   }, [milestoneRoute]);
   // Done tasks are hidden by default so the views focus on active work; a
@@ -128,6 +137,8 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
   // included: on a folder or a note it counts the tasks there.
   const effectiveScope = scopeIn(scope, { currentPath, folder });
   const isGlobal = effectiveScope === 'global';
+  const canWrite = canWriteIn(ns, '');
+  const mayWrite = useCallback((task) => canWriteIn(task.namespace || ns, task.path), [canWriteIn, ns]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } })
@@ -237,6 +248,7 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
   // before doing it rather than appearing to hang — but let people who know
   // what it costs turn the warning off for good.
   const [confirmGlobal, setConfirmGlobal] = useState(false);
+  useEscapeToClose(() => setConfirmGlobal(false), { enabled: confirmGlobal });
   const [dontWarnAgain, setDontWarnAgain] = useState(false);
   const GLOBAL_WARN_KEY = 'mdnest_taskboard_skip_global_warning';
   const chooseGlobalScope = useCallback(() => {
@@ -332,13 +344,24 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
     }
   }, [ns, reload]);
 
+  // Where the task just created went, with a link to the note: that note can be
+  // new, or outside the folder the board shows.
+  const [savedIn, setSavedIn] = useState(null);
+  useEffect(() => {
+    if (!savedIn) return undefined;
+    const t = setTimeout(() => setSavedIn(null), 10_000);
+    return () => clearTimeout(t);
+  }, [savedIn]);
+  useEffect(() => { setSavedIn(null); }, [ns]);
+
   // Create (append) or replace a whole task from the editor's spec.
   const handleEditorSave = useCallback(async (spec, note) => {
     try {
       if (editorTask) {
         await patchTask(editorTask.namespace || ns, editorTask.path, { line: editorTask.line, raw: editorTask.raw, replace: spec });
       } else {
-        await createTask(ns, { note: note || undefined, ...spec });
+        const made = await createTask(ns, { note: note || undefined, ...spec });
+        setSavedIn({ path: made?.path || note });
       }
       setEditorOpen(false);
       await reload();
@@ -448,9 +471,8 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
     const toColumn = laneAt(livePointer.current, lanes) ?? event.over?.id;
     setActiveTask(null);
     const { active } = event;
-    if (toColumn == null || !canWrite) return;
     const task = active.data?.current?.task;
-    if (!task || task.column === toColumn) return;
+    if (toColumn == null || !task || task.column === toColumn || !mayWrite(task)) return;
     const key = cardKey(task);
     // Optimistic move so the card lands instantly.
     setTasks((cur) => cur.map((t) => (cardKey(t) === key ? { ...t, column: toColumn } : t)));
@@ -495,7 +517,7 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
         if (pendingMoves.current === 0) reload({ silent: true, force: true, afterDrop: true });
       }
     });
-  }, [ns, canWrite, applyUpdated, reload, fetchTasks]);
+  }, [ns, mayWrite, applyUpdated, reload, fetchTasks]);
 
   const columns = board?.columns || [];
 
@@ -503,6 +525,13 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
   // relations still resolve against every loaded task (a dependency can live
   // outside the folder).
   const scopedTasks = useMemo(() => scopeTasks(tasks, effectiveScope, folder), [tasks, effectiveScope, folder]);
+  // The note the New task form starts with; null when they may write nowhere.
+  const newNote = useMemo(() => (isGlobal ? null : newTaskNote({
+    notes: [effectiveScope === 'note' && currentPath, board?.defaultNote],
+    folders: [effectiveScope === 'folder' ? folder : null, writableFolder],
+    taskNotes: [currentPath, ...tasks.map((t) => t.path)],
+    canWrite: (path) => canWriteIn(ns, path),
+  })), [isGlobal, effectiveScope, currentPath, board, folder, writableFolder, tasks, canWriteIn, ns]);
   // Column ids that count as "done" — used to hide finished tasks by default.
   const doneColumnIds = useMemo(
     () => columns.filter((c) => c.done || c.id === 'done').map((c) => c.id),
@@ -716,12 +745,12 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>
           </button>
           <div className={`tb-actions${actionsOpen ? ' open' : ''}`}>
-            {canWrite && !isGlobal && (
+            {newNote && (
               <button className="tb-btn" onClick={() => { setActionsOpen(false); openCreate(); }} title="New task">+ New task</button>
             )}
             <button className="tb-btn" onClick={() => { setActionsOpen(false); reload({ force: true }); }} title="Re-scan every note now">&#8635;<span className="tb-btn-label"> Rescan</span></button>
             {canWrite && !isGlobal && (
-              <button className="tb-btn" onClick={() => { setActionsOpen(false); setEditingColumns(true); }} title="Edit columns">Columns…</button>
+              <button className="tb-btn" onClick={() => { setActionsOpen(false); setEditingColumns(true); }} title="Columns and the default note for new tasks">Board settings</button>
             )}
           </div>
         </div>
@@ -856,9 +885,19 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
       )}
 
       {error && <div className="tb-error">{error}</div>}
+      <div role="status">
+        {savedIn && (
+          <div className="tb-saved">
+            Task saved in <button type="button" className="tb-link-btn" onClick={() => onOpenNote(savedIn.path)}>{savedIn.path}</button>
+          </div>
+        )}
+      </div>
 
       {loading ? (
         <div className="tb-loading">Loading tasks…</div>
+      ) : error && !board ? (
+        // Nothing was loaded, so "no tasks" would be a guess: the error says it.
+        null
       ) : mode === 'milestones' ? (
         <div className={`tb-ms-split${detailTask ? ' with-detail' : ''}`}>
           <MilestonesView
@@ -882,6 +921,8 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
             scopeHint={effectiveScope === 'folder' ? `Counting the tasks in 📁 ${folder}` : effectiveScope === 'note' ? `Counting the tasks in ${currentPath}` : ''}
             groups={isGlobal ? workspaceGroups(boards, tasks) : null}
             onOpenWorkspaceMilestone={openWorkspaceMilestone}
+            boardOff={boardOff}
+            onUnsaved={onUnsaved}
           />
           {detailTask && (
             <div className="tb-ms-detail">
@@ -889,7 +930,7 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
                 // Per opening, not per line: a line shift must not reset the form.
                 key={detailAt.seq}
                 inline
-                readOnly={!canWrite}
+                readOnly={!mayWrite(detailTask)}
                 board={board}
                 task={detailTask}
                 defaultNote={detailTask.path}
@@ -902,6 +943,8 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
                 onSave={handleDetailSave}
                 onCancel={() => setDetailAt(null)}
                 onOpenNote={onOpenNote}
+                boardOff={boardOff}
+                onUnsaved={onUnsaved}
               />
             </div>
           )}
@@ -909,12 +952,14 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
       ) : scopedTasks.length === 0 && effectiveScope === 'note' ? (
         <div className="tb-empty">
           No tasks in this note yet.
-          {canWrite && <> <button type="button" className="tb-link-btn" onClick={openCreate}>Add the first task</button></>}
+          {canWriteIn(ns, currentPath) && <> <button type="button" className="tb-link-btn" onClick={openCreate}>Add the first task</button></>}
         </div>
       ) : scopedTasks.length === 0 && effectiveScope === 'folder' ? (
-        <div className="tb-empty">No task-list items in 📁 {folder} or its sub-folders.</div>
+        <div className="tb-empty">No tasks in 📁 {folder} or its sub-folders.</div>
       ) : scopedTasks.length === 0 ? (
-        <div className="tb-empty">No task-list items found in this namespace. Add <code>- [ ] something</code> to a note.</div>
+        <div className="tb-empty">
+          No tasks yet.{newNote && <> Press <strong>+ New task</strong>, or type <code>- [ ]</code> in a note.</>}
+        </div>
       ) : filteredTasks.length === 0 ? (
         <div className="tb-empty">No tasks match the current filters. <button type="button" className="tb-link-btn" onClick={clearFilters}>Clear filters</button></div>
       ) : mode === 'board' ? (
@@ -937,7 +982,7 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
                 key={col.id}
                 column={col}
                 tasks={tasksByColumn[col.id] || []}
-                canWrite={canWrite}
+                mayWrite={mayWrite}
                 onOpen={onOpenNote}
                 onToggleStep={handleToggleStep}
                 onEdit={openEdit}
@@ -977,17 +1022,22 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
                       <input
                         type="checkbox"
                         checked={t.checked}
-                        disabled={!canWrite}
+                        disabled={!mayWrite(t)}
                         onChange={() => handleToggle(t)}
                       />
                       <span className="tb-list-text">{t.text || <em>(empty)</em>}</span>
                     </label>
-                    {canWrite && (
-                      <button type="button" className="tb-expand" onClick={() => openEdit(t)} title="Edit task">✎</button>
-                    )}
-                    {canWrite && (
-                      <button type="button" className="tb-card-delete" title="Delete task"
-                        onClick={() => { if (confirm(`Delete task “${t.text || '(empty)'}”? This removes it from ${t.path}.`)) handleDelete(t); }}>🗑</button>
+                    <span className="tb-list-meta">
+                      {t.due && <span className={`tb-due${isOverdue(t) ? ' overdue' : ''}`} title="Due date">📅 {t.due}{isOverdue(t) ? ' overdue' : ''}</span>}
+                      {t.assignee && <span className="tb-chip" title="Assignee">👤 {t.assignee}</span>}
+                      <span className="tb-chip" title="Column">{columns.find((c) => c.id === t.column)?.title || t.column}</span>
+                    </span>
+                    {mayWrite(t) && (
+                      <span className="tb-list-actions">
+                        <button type="button" className="tb-list-btn" onClick={() => openEdit(t)} title="Edit task" aria-label="Edit task">✎</button>
+                        <button type="button" className="tb-list-btn danger" title="Delete task" aria-label="Delete task"
+                          onClick={() => { if (confirm(`Delete task “${t.text || '(empty)'}”? This removes it from ${t.path}.`)) handleDelete(t); }}>🗑</button>
+                      </span>
                     )}
                   </li>
                 ))}
@@ -1006,6 +1056,7 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
       {confirmGlobal && (
         <div className="tb-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="tb-global-title">
           <div className="tb-modal">
+            <CloseButton corner onClick={() => setConfirmGlobal(false)} />
             <h3 id="tb-global-title">Search every workspace?</h3>
             <p className="tb-modal-body">
               This reads every note in every workspace you have access to. On a
@@ -1031,16 +1082,16 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
       {editingColumns && (
         <BoardColumnsEditor
           board={board}
+          boardOff={boardOff}
+          onUnsaved={onUnsaved}
           onCancel={() => setEditingColumns(false)}
           onSave={async (next) => {
-            try {
-              const saved = await saveBoard(ns, next);
-              setBoard(saved);
-              setEditingColumns(false);
-              await reload();
-            } catch (e) {
-              setError(e.message);
-            }
+            // A failure is shown in the window (BoardColumnsEditor), not here:
+            // the board's own message is behind it.
+            const saved = await saveBoard(ns, next);
+            setBoard(saved);
+            setEditingColumns(false);
+            await reload();
           }}
         />
       )}
@@ -1048,15 +1099,17 @@ export default function TaskBoard({ ns, canWrite, onOpenNote, onClose, currentPa
         <TaskEditor
           board={board}
           task={editorTask}
-          defaultNote={editorTask ? editorTask.path : ((effectiveScope === 'note' && currentPath) || board?.defaultNote || '')}
+          defaultNote={editorTask ? editorTask.path : newNote}
           defaultColumn={editorTask ? editorTask.column : ''}
-          notePaths={[...new Set(tasks.map((t) => t.path))]}
+          notePaths={[...new Set(tasks.map((t) => t.path))].filter((path) => canWriteIn(ns, path))}
           currentUser={currentUser}
           users={nsUsers}
           tagSuggestions={allTags}
           taskTitles={taskTitles}
           taskRefs={taskRefs}
           onSave={handleEditorSave}
+          boardOff={boardOff}
+          onUnsaved={onUnsaved}
           onCancel={() => setEditorOpen(false)}
         />
       )}

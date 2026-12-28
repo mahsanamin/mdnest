@@ -5,7 +5,7 @@ import {
   mentionsName, highlightMentions, participants, mentionQuery, completeMention,
   avatarFor, reactions, gifMarkdown, expandGifRefs, initialOf, roleFor,
 } from '../chat.js';
-import { chatDeleteConsequences, chatDeleteWarning, loadDraft, saveDraft } from '../chat.js';
+import { chatDeleteConsequences, loadDraft, saveDraft } from '../chat.js';
 
 describe('chat naming', () => {
   it('slugifies a channel name into a shell-safe filename', () => {
@@ -140,6 +140,15 @@ describe('list preview', () => {
   it('shows text, not markdown markers', () => {
     expect(plainPreview('Thanks. **Shipping** at 5pm — `release/v4.6.0`.')).toBe('Thanks. Shipping at 5pm — release/v4.6.0.');
     expect(plainPreview('see [the doc](x.md)\n\n```js\nx()\n```')).toBe('see the doc [code]');
+  });
+  // T-215: an approval is a marker written like an image, and the line under
+  // it stays in the list after somebody answered.
+  it('shows an approval as plain words that stay true after it is answered', () => {
+    const id = 'a'.repeat(32);
+    expect(plainPreview(`![approval](approval:${id})\n\nBaker (Claude Code on laptop) is waiting for approval.`))
+      .toBe('Baker (Claude Code on laptop) asked for approval.');
+    expect(plainPreview(`![approval](approval:${id})\n\nBaker has a question.`)).toBe('Baker has a question.');
+    expect(plainPreview('![photo](a.png) is waiting for approval.')).toBe('[image] is waiting for approval.');
   });
 });
 
@@ -285,13 +294,15 @@ describe('thumbnails', () => {
 describe('working line', () => {
   const now = Date.parse('2026-10-06T10:05:30Z');
   const w = (author, kind, since, extra = {}) => ({ author, kind, since, ...extra });
-  it('a /status reads as working on something, with minutes once it runs long', () => {
+  it('a /status is shown in the words of the agent, with minutes once it runs long', () => {
     const line = workingLine([w('codxu', 'working', '2026-10-06T10:02:00Z', { text: 'reviewing the PR' })], 'ahsan', 'ahsan', now);
-    expect(line.text).toBe('codxu is working: reviewing the PR · 3 min');
-    expect(line.busy).toBe(true);
+    expect(line.text).toBe('codxu says: reviewing the PR · 3 min');
   });
-  it('an agent that just got new messages is thinking', () => {
-    expect(workingLine([w('codxu', 'thinking', '2026-10-06T10:05:00Z')], 'ahsan', 'ahsan', now).text).toBe('codxu is thinking');
+  // The server only knows the messages were handed over. An agent that was
+  // killed right after still looked like it was "thinking", for 15 minutes.
+  it('an agent that was handed messages has new messages, it is not said to be thinking', () => {
+    expect(workingLine([w('codxu', 'thinking', '2026-10-06T10:05:00Z')], 'ahsan', 'ahsan', now).text).toBe('codxu has new messages');
+    expect(workingLine([w('codxu', 'thinking', '2026-10-06T10:03:00Z')], 'ahsan', 'ahsan', now).text).toBe('codxu has new messages · 2 min');
   });
   it('waiting agents are named together, after the busy ones', () => {
     const line = workingLine([
@@ -299,12 +310,14 @@ describe('working line', () => {
       w('codxu', 'thinking', '2026-10-06T10:05:00Z'),
       w('lead-qa', 'listening', '2026-10-06T10:05:20Z'),
     ], 'ahsan', 'ahsan', now);
-    expect(line.text).toBe('codxu is thinking  ·  qa-1 and lead-qa are waiting');
-    expect(line.title.split('\n')).toEqual(['codxu is thinking', 'qa-1 is waiting', 'lead-qa is waiting']);
+    expect(line.text).toBe('codxu has new messages  ·  qa-1 and lead-qa are ready for messages');
+    expect(line.title.split('\n')).toEqual(['codxu has new messages', 'qa-1 is ready for messages', 'lead-qa is ready for messages']);
   });
+  // Not "is waiting": next to "is waiting for approval" that read as if the
+  // agent needed something from you (T-220).
   it('one waiting agent alone; three get a comma list', () => {
-    expect(workingLine([w('codxu', 'listening', '2026-10-06T10:05:20Z')], 'ahsan', 'ahsan', now).text).toBe('codxu is waiting');
-    expect(workingLine(['a', 'b', 'c'].map((n) => w(n, 'listening', '2026-10-06T10:05:20Z')), 'me', 'me', now).text).toBe('a, b and c are waiting');
+    expect(workingLine([w('codxu', 'listening', '2026-10-06T10:05:20Z')], 'ahsan', 'ahsan', now).text).toBe('codxu is ready for messages');
+    expect(workingLine(['a', 'b', 'c'].map((n) => w(n, 'listening', '2026-10-06T10:05:20Z')), 'me', 'me', now).text).toBe('a, b and c are ready for messages');
   });
   // The reported bug: three idle bots read "is working: undefined". Only an
   // entry with status text is working; anything else, including a kind this
@@ -316,9 +329,9 @@ describe('working line', () => {
       w('codxuVerifier', undefined, '2026-10-06T10:05:20Z'),
       w('qa-1', 'working', '2026-10-06T10:05:20Z'),
     ], 'ahsan', 'ahsan', now);
-    expect(line.text).toBe('AhsanSideKick, MaintContextAgent, codxuVerifier and qa-1 are waiting');
-    expect(line.text).not.toMatch(/working|undefined/);
-    expect(line.busy).toBe(false);
+    expect(line.text).toBe('AhsanSideKick, MaintContextAgent, codxuVerifier and qa-1 are ready for messages');
+    expect(line.text).not.toMatch(/working|says|undefined/);
+    expect(line.active).toBe(false);
   });
   it('the prompt tells agents to say working only while working', () => {
     const s = agentInstructions('mini', 'notes', 'Chats/team.md', 'codxu');
@@ -333,7 +346,7 @@ describe('working line', () => {
   });
   it('an agent on my token under its own name is someone else, not me', () => {
     const line = workingLine([w('claude-a', 'thinking', '2026-10-06T10:05:00Z', { via: 'ahsan' })], 'ahsan', 'ahsan', now);
-    expect(line.text).toContain('claude-a is thinking');
+    expect(line.text).toContain('claude-a has new messages');
   });
 });
 
@@ -355,7 +368,7 @@ describe('context size', () => {
       { author: 'codxu', kind: 'listening', since: '2026-10-06T10:05:20Z', context: { pct: 44 } },
       { author: 'qa-1', kind: 'thinking', since: '2026-10-06T10:05:20Z', context: { pct: 91 } },
     ], 'ahsan', 'ahsan', now);
-    expect(line.text).toBe('qa-1 (91%) is thinking  ·  codxu (44%) is waiting');
+    expect(line.text).toBe('qa-1 (91%) has new messages  ·  codxu (44%) is ready for messages');
   });
   it('the prompt tells agents to report it', () => {
     const s = agentInstructions('mini', 'notes', 'Chats/team.md', 'codxu');
@@ -365,8 +378,7 @@ describe('context size', () => {
 
 describe('the warning before a chat is deleted', () => {
   it('says it is for everyone, what happens to agents, and that it cannot be undone', () => {
-    const w = chatDeleteWarning('Release room', 12);
-    expect(w).toMatch(/^Delete the chat "Release room" for everyone\?/);
+    const w = chatDeleteConsequences(12).join('\n');
     expect(w).toContain('All 12 messages are deleted');
     expect(w).toContain('agents waiting in it are told it is gone');
     expect(w).toContain('cannot be undone');

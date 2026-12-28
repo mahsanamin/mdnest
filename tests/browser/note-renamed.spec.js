@@ -1,0 +1,236 @@
+// Someone renames or moves the note you have open.
+//
+// Everyone in it used to be told "This note is no longer here ... Your latest
+// edits were not saved", also when they had typed nothing, and never where it
+// went (T-107). Now the screen goes along and says who renamed it; only people
+// who may open the note at its new place learn the new path.
+//
+// Several accounts and live collaboration: tests/e2e-collab-multi.sh.
+// Elsewhere it skips.
+import { test, expect } from '@playwright/test';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const USER = process.env.MDNEST_USER || 'e2e';
+const PASS = process.env.MDNEST_PASSWORD || 'e2epass123';
+const USER2 = process.env.MDNEST_USER2 || '';
+const PASS2 = process.env.MDNEST_PASSWORD2 || '';
+const ADMIN = process.env.MDNEST_ADMIN_USER || '';
+const ADMIN_PASS = process.env.MDNEST_ADMIN_PASSWORD || '';
+const NOTES_DIR = process.env.MDNEST_NOTES_DIR || '';
+const NS = 'testing_workspace';
+const LIVE = '.editor-wrapper .ProseMirror';
+const BASIC = '.editor-wrapper textarea';
+const GONE = '[data-testid=missing-note-banner]';
+
+test.skip(!USER2 || !NOTES_DIR, 'needs a second account (tests/e2e-collab-multi.sh)');
+
+async function login(browser, u, p) {
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  await page.goto('/');
+  await page.fill('input[name=username]', u);
+  await page.fill('input[name=password]', p);
+  await page.click('button:has-text("Sign in")');
+  await expect(page.locator('.ns-label, .ns-select')).toBeVisible({ timeout: 20_000 });
+  return page;
+}
+
+async function call(page, method, url, body) {
+  return page.evaluate(async ([m, u, b]) => {
+    const r = await fetch(`/api${u}`, {
+      method: m,
+      headers: { Authorization: 'Bearer ' + localStorage.getItem('mdnest_token'), ...(b && b.startsWith('{') ? { 'Content-Type': 'application/json' } : {}) },
+      body: b, cache: 'no-store',
+    });
+    return { status: r.status, text: await r.text() };
+  }, [method, url, body]);
+}
+const note = (file, ns = NS) => `/note?ns=${ns}&path=${encodeURIComponent(file)}`;
+async function make(page, file, text, ns) { expect((await call(page, 'POST', note(file, ns), text)).status).toBe(201); }
+async function move(page, from, to) {
+  expect((await call(page, 'POST', `/move?ns=${NS}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`)).status).toBe(200);
+}
+const onDisk = (file, ns = NS) => { try { return fs.readFileSync(path.join(NOTES_DIR, ns, file), 'utf8'); } catch { return null; } };
+
+const text = async (page) => {
+  if (await page.locator(BASIC).count()) return page.locator(BASIC).inputValue();
+  return (await page.locator(LIVE).count()) ? page.locator(LIVE).innerText() : '';
+};
+async function open(page, file, marker) {
+  await page.evaluate((h) => { window.location.hash = h; }, `#${NS}/${file}`);
+  await expect.poll(() => text(page), { timeout: 20_000 }).toContain(marker);
+}
+const inRoom = (page) => expect(page.locator('.editor-wrapper[data-shared=bound]')).toBeVisible({ timeout: 20_000 });
+async function caretAfter(page, words) {
+  if (await page.locator(BASIC).count()) {
+    await page.locator(BASIC).evaluate((el, t) => { const at = el.value.indexOf(t) + t.length; el.focus(); el.setSelectionRange(at, at); }, words);
+  } else {
+    await page.locator(`${LIVE} p`, { hasText: words }).first().click();
+    await page.keyboard.press('End');
+  }
+}
+const at = (page, file) => expect.poll(() => page.evaluate(() => decodeURIComponent(window.location.hash)), { timeout: 15_000 }).toBe(`#${NS}/${file}`);
+
+for (const mode of ['live', 'basic']) {
+  test(`${mode}: a rename by someone else takes the reader along, mid-sentence`, async ({ browser }) => {
+    test.setTimeout(120_000);
+    const alice = await login(browser, USER, PASS);
+    const bob = await login(browser, USER2, PASS2);
+    const dir = `e2e-ren-${Date.now()}`;
+    try {
+      await make(alice, `${dir}/OldName.md`, '# Plan\n\nfirst line\n\nlast line\n');
+      await open(alice, `${dir}/OldName.md`, 'first line');
+      if (mode === 'live') await inRoom(alice);
+      else {
+        // The app opens every note in Live; Basic is one click away.
+        await alice.locator('.toolbar button', { hasText: /^Basic$/ }).click();
+        await expect(alice.locator(BASIC)).toBeVisible({ timeout: 15_000 });
+      }
+      await caretAfter(alice, 'first line');
+      // Typing through the rename, without touching the mouse again.
+      const words = ' one two three four five six seven eight nine ten';
+      const typing = alice.keyboard.type(words, { delay: 60 });
+      await alice.waitForTimeout(1200);
+      await move(bob, `${dir}/OldName.md`, `${dir}/NewName.md`);
+      await typing;
+      await at(alice, `${dir}/NewName.md`);
+      await expect(alice.getByText(`Renamed to NewName.md by ${USER2}`)).toBeVisible();
+      await expect(alice.locator(GONE)).toHaveCount(0);
+      await expect.poll(() => onDisk(`${dir}/NewName.md`), { timeout: 20_000 }).toContain(`first line${words}`);
+      expect(onDisk(`${dir}/NewName.md`)).toContain('last line');
+      expect(onDisk(`${dir}/OldName.md`)).toBe(null);
+      expect(await text(alice)).toContain(`first line${words}`);
+      await expect(alice.locator('[data-testid=save-status]:visible')).toHaveCount(0, { timeout: 10_000 });
+    } finally {
+      await call(bob, 'DELETE', note(dir));
+      await alice.context().close(); await bob.context().close();
+    }
+  });
+}
+
+test('both people keep editing together after the folder was moved', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const alice = await login(browser, USER, PASS);
+  const bob = await login(browser, USER2, PASS2);
+  const dir = `e2e-ren-${Date.now()}`;
+  try {
+    await make(alice, `${dir}/a/note.md`, '# Plan\n\nfirst line\n\nlast line\n');
+    for (const p of [alice, bob]) { await open(p, `${dir}/a/note.md`, 'first line'); await inRoom(p); }
+    await move(bob, `${dir}/a`, `${dir}/b`);
+    for (const p of [alice, bob]) { await at(p, `${dir}/b/note.md`); await inRoom(p); }
+    await caretAfter(alice, 'first line');
+    await alice.keyboard.type(' from alice', { delay: 20 });
+    await expect.poll(() => text(bob), { timeout: 15_000 }).toContain('first line from alice');
+    await caretAfter(bob, 'last line');
+    await bob.keyboard.type(' from bob', { delay: 20 });
+    await expect.poll(() => text(alice), { timeout: 15_000 }).toContain('last line from bob');
+    await expect.poll(() => onDisk(`${dir}/b/note.md`), { timeout: 20_000 }).toContain('last line from bob');
+    const file = onDisk(`${dir}/b/note.md`);
+    for (const w of ['from alice', 'from bob', 'first line', 'last line']) expect(file.split(w).length - 1, w).toBe(1);
+    expect(onDisk(`${dir}/a/note.md`)).toBe(null);
+  } finally {
+    await call(bob, 'DELETE', note(dir));
+    await alice.context().close(); await bob.context().close();
+  }
+});
+
+test('a person who may not open the new place is told the note is gone, and no path', async ({ browser, request }) => {
+  test.setTimeout(120_000);
+  test.skip(!ADMIN, 'needs the admin account');
+  // The admin hands out access; the notes are made and moved by people who
+  // have it (an admin has none of their own).
+  const admin = await login(browser, ADMIN, ADMIN_PASS);
+  const bob = await login(browser, USER2, PASS2);
+  const dir = `e2e-ren-${Date.now()}`;
+  const dana = `dana${Date.now()}`;
+  let page;
+  try {
+    await make(bob, `${dir}/open/plan.md`, '# Plan\n\nfirst line\n');
+    await make(bob, `${dir}/board/x.md`, 'x\n');
+    expect((await call(admin, 'POST', '/admin/invite', JSON.stringify({ email: `${dana}@e2e.local`, username: dana, password: 'danatemp123', role: 'collaborator' }))).status).toBeLessThan(300);
+    const users = JSON.parse((await call(admin, 'GET', '/admin/users')).text);
+    const id = (Array.isArray(users) ? users : users.users).find((u) => u.username === dana).id;
+    expect((await call(admin, 'POST', '/admin/grants', JSON.stringify({ user_id: id, namespace: NS, path: `/${dir}/open`, permission: 'write' }))).status).toBeLessThan(300);
+    const first = await (await request.post('/api/auth/login', { data: { username: dana, password: 'danatemp123' } })).json();
+    if (first.tempToken) await request.post('/api/auth/change-password-forced', { data: { tempToken: first.tempToken, newPassword: 'danapass123' } });
+    page = await login(browser, dana, first.tempToken ? 'danapass123' : 'danatemp123');
+    const heard = [];
+    page.on('websocket', (ws) => ws.on('framereceived', (f) => heard.push(String(f.payload))));
+    await page.reload(); // so that the socket is one we listen to
+    await open(page, `${dir}/open/plan.md`, 'first line');
+    await inRoom(page);
+    await move(bob, `${dir}/open/plan.md`, `${dir}/board/redundancies.md`);
+    await expect(page.locator(GONE)).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator(GONE)).toContainText('This note is no longer here');
+    // Nothing was typed, so nothing is said about edits.
+    await expect(page.locator(GONE)).not.toContainText('edits');
+    await page.waitForTimeout(2000);
+    expect(heard.length).toBeGreaterThan(0);
+    expect(heard.join('\n')).not.toContain('redundancies');
+    expect(await page.content()).not.toContain('redundancies');
+  } finally {
+    await call(bob, 'DELETE', note(dir));
+    if (page) await page.context().close();
+    await admin.context().close(); await bob.context().close();
+  }
+});
+
+test('a note deleted under unsaved typing says the edits were not saved, and offers them', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const alice = await login(browser, USER, PASS);
+  const bob = await login(browser, USER2, PASS2);
+  const file = `e2e-ren-${Date.now()}.md`;
+  try {
+    await make(alice, file, '# Plan\n\nfirst line\n');
+    await open(alice, file, 'first line');
+    await inRoom(alice);
+    await alice.route('**/api/note?**', (r) => (r.request().method() === 'PUT' ? r.fulfill({ status: 502, body: 'x' }) : r.fallback()));
+    await caretAfter(alice, 'first line');
+    await alice.keyboard.type(' only on my screen', { delay: 20 });
+    await alice.waitForTimeout(1500);
+    await call(bob, 'DELETE', note(file));
+    await expect(alice.locator(GONE)).toContainText('Your latest edits were not saved.', { timeout: 15_000 });
+    await alice.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await alice.locator(GONE).getByRole('button', { name: 'Copy text' }).click();
+    expect(await alice.evaluate(() => navigator.clipboard.readText())).toContain('first line only on my screen');
+    expect(onDisk(file)).toBe(null);
+  } finally {
+    await alice.context().close(); await bob.context().close();
+  }
+});
+
+test('a move to another workspace says where it went, one click away', async ({ browser }) => {
+  test.setTimeout(120_000);
+  test.skip(!ADMIN, 'needs the admin account');
+  // A folder in the notes root is a workspace; both people get access to it.
+  const other = `second_ws_${Date.now()}`;
+  fs.mkdirSync(path.join(NOTES_DIR, other));
+  fs.chmodSync(path.join(NOTES_DIR, other), 0o777);
+  const admin = await login(browser, ADMIN, ADMIN_PASS);
+  const users = JSON.parse((await call(admin, 'GET', '/admin/users')).text);
+  for (const name of [USER, USER2]) {
+    const id = (Array.isArray(users) ? users : users.users).find((u) => u.username === name).id;
+    expect((await call(admin, 'POST', '/admin/grants', JSON.stringify({ user_id: id, namespace: other, path: '/', permission: 'write' }))).status).toBeLessThan(300);
+  }
+  await admin.context().close();
+  const reader = await login(browser, USER, PASS);
+  const mover = await login(browser, USER2, PASS2);
+  const file = `e2e-ren-${Date.now()}.md`;
+  try {
+    await make(reader, file, '# Plan\n\nfirst line\n');
+    await open(reader, file, 'first line');
+    await inRoom(reader);
+    const r = await call(mover, 'POST', '/transfer', JSON.stringify({ mode: 'move', from: { ns: NS, path: file }, to: { ns: other, path: file } }));
+    expect(r.status, r.text).toBe(200);
+    await expect(reader.locator(GONE)).toContainText(`This note is now in ${other}: ${file}, moved by ${USER2}.`, { timeout: 15_000 });
+    await reader.locator(GONE).getByRole('button', { name: 'Open it there' }).click();
+    await expect.poll(() => reader.evaluate(() => decodeURIComponent(window.location.hash)), { timeout: 15_000 }).toBe(`#${other}/${file}`);
+    await expect.poll(() => text(reader), { timeout: 15_000 }).toContain('first line');
+    await expect(reader.locator(GONE)).toHaveCount(0);
+  } finally {
+    await call(mover, 'DELETE', note(file, other));
+    await reader.context().close(); await mover.context().close();
+    fs.rmSync(path.join(NOTES_DIR, other), { recursive: true, force: true });
+  }
+});

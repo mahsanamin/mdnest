@@ -9,7 +9,7 @@
 //   create    New note / folder / drawing / slides / chat, Paste text as note (folder, root)
 //   organize  Rename, Move to…, Copy, Paste here, Copy to…
 //   share     Download, Copy file contents, Copy browser link, Copy path for CLI
-//   info      History, Authors (files); Task board (folder, root)
+//   info      History, Authors (files); Task board, Deleted notes (folder, root)
 //   admin     Manage access
 //   danger    Delete
 //
@@ -26,7 +26,7 @@ export function canPasteItem(item, ns, folder) {
 }
 
 export function contextMenuGroups({
-  target, copiedItem, selectedNs, hasWrite = true, isAdmin = false, multi = false, excalidraw = false, marp = false, chat = false, taskBoard = false,
+  target, copiedItem, selectedNs, hasWrite = true, canRename = hasWrite, isAdmin = false, multi = false, excalidraw = false, marp = false, chat = false, taskBoard = false,
 }) {
   const isFolder = !!target && (target.type === 'folder' || target.type === 'directory');
   const isFile = !!target && !isFolder && !!target.path;
@@ -49,7 +49,9 @@ export function contextMenuGroups({
     organize.push({ label: 'Open as note', action: 'open-chat-source', icon: 'note', hint: 'View the Markdown behind this chat' });
   }
   if ((isFile || isFolder) && hasWrite) {
-    organize.push({ label: 'Rename', action: 'rename', icon: 'rename' });
+    // A new name is a new path in the folder above, so that folder has to be
+    // writable too (T-202).
+    if (canRename) organize.push({ label: 'Rename', action: 'rename', icon: 'rename' });
     organize.push({ label: 'Move to…', action: 'move', icon: 'move' });
   }
   // Copy needs only read access here: the picker's dry run checks write on
@@ -91,6 +93,11 @@ export function contextMenuGroups({
   // The task board (List, Kanban, Milestones) over the tasks of this folder.
   if ((isFolder || isRoot) && taskBoard) {
     info.push({ label: 'Task board', action: 'task-board', icon: 'board', hint: isFolder ? 'Tasks of this folder and its sub-folders' : 'Tasks of the whole workspace' });
+  }
+
+  // Lists what the git history still has; the dialog explains when there is none.
+  if (isFolder || isRoot) {
+    info.push({ label: 'Deleted notes', action: 'deleted-notes', icon: 'history', hint: isFolder ? 'Notes deleted from this folder recently' : 'Notes deleted from this workspace recently' });
   }
 
   const admin = [];

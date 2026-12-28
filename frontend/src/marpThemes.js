@@ -11,10 +11,19 @@ import { getMarpThemes } from './api.js';
 
 let themeCache = null;
 let themePromise = null;
+const listeners = new Set();
 
 export function clearMarpThemeCache() {
   themeCache = null;
   themePromise = null;
+  for (const fn of listeners) fn();
+}
+
+// onThemesCleared runs fn after every clear, so a deck that is already open
+// loads the catalog again. Returns the function that stops it.
+export function onThemesCleared(fn) {
+  listeners.add(fn);
+  return () => { listeners.delete(fn); };
 }
 
 // cachedThemes returns the catalog if it has loaded, else null.
@@ -25,9 +34,11 @@ export function cachedThemes() {
 export function loadThemes() {
   if (themeCache) return Promise.resolve(themeCache);
   if (!themePromise) {
-    themePromise = getMarpThemes()
-      .then((t) => { themeCache = Array.isArray(t) ? t : []; return themeCache; })
-      .catch(() => { themeCache = []; return themeCache; });
+    // An answer that arrives after a clear is for the state before it.
+    const asked = getMarpThemes()
+      .then((t) => (Array.isArray(t) ? t : []), () => [])
+      .then((t) => { if (themePromise === asked) themeCache = t; return t; });
+    themePromise = asked;
   }
   return themePromise;
 }

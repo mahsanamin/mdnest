@@ -6,6 +6,7 @@ import {
   BUILTIN_THEMES, SLIDE_SIZES, buildDeck, deckPath, themeClasses, titleFromName,
   parseTemplates, genericTemplates, variantClasses, frontmatterValue,
 } from '../newDeck.js';
+import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
 
 // The preview is the deck viewer itself, so it shows exactly what the note
 // will look like. It carries the Marp engine and loads only with the dialog.
@@ -191,6 +192,7 @@ export default function NewDeckModal({ namespace, dir, onClose, onCreated }) {
         aria-label="New slides"
         data-testid="new-deck-modal"
       >
+        <CloseButton corner onClick={onClose} disabled={busy} />
         <div className="newdeck-head">
           <h3>New slides</h3>
           <div className="newdeck-where">In <code>{namespace}:/{dir}</code></div>

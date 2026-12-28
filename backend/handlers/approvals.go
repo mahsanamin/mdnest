@@ -105,6 +105,7 @@ type approval struct {
 	updatedInput json.RawMessage // set when a question is answered
 	allSession   bool            // allowed for this session
 	answerText   string          // the answers, for the decided card
+	inChat       bool            // its card was posted in ChatNS/ChatPath
 }
 
 // ApprovalView is what the UI reads.
@@ -188,6 +189,34 @@ func ApprovalsEnabled(setting, role string) bool {
 	return false
 }
 
+// Waiting counts the requests, of every account, that still need an answer.
+func (h *ApprovalHandler) Waiting() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n := 0
+	for _, a := range h.items {
+		if h.stateLocked(a) == ApprovalPending {
+			n++
+		}
+	}
+	return n
+}
+
+// Reset drops every request and notice, as a restart does. Each waiting agent
+// is answered "gone" and asks in its own terminal instead.
+func (h *ApprovalHandler) Reset() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for id, a := range h.items {
+		if h.stateLocked(a) == ApprovalPending {
+			a.state = ApprovalExpired
+			close(a.changed)
+		}
+		delete(h.items, id)
+	}
+	clear(h.notices)
+}
+
 func approvalJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
@@ -249,7 +278,7 @@ func (h *ApprovalHandler) Handle(w http.ResponseWriter, r *http.Request) {
 			approvalError(w, http.StatusMethodNotAllowed, "method not allowed")
 			return
 		}
-		h.get(w, parts[0], owner)
+		h.get(w, r, parts[0], owner)
 	case len(parts) == 2 && parts[1] == "wait":
 		if r.Method != http.MethodGet {
 			approvalError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -664,7 +693,12 @@ func (h *ApprovalHandler) postCard(r *http.Request, a *approval) {
 	if as == "" {
 		as = a.Agent
 	}
-	h.chat.PostNotice(r, a.ChatNS, a.ChatPath, as, text)
+	if h.chat.PostNotice(r, a.ChatNS, a.ChatPath, as, text) != nil {
+		return
+	}
+	h.mu.Lock()
+	a.inChat = true
+	h.mu.Unlock()
 }
 
 func (h *ApprovalHandler) list(w http.ResponseWriter, owner string) {
@@ -683,11 +717,24 @@ func (h *ApprovalHandler) list(w http.ResponseWriter, owner string) {
 	approvalJSON(w, http.StatusOK, map[string]any{"approvals": out, "notices": notices})
 }
 
-func (h *ApprovalHandler) get(w http.ResponseWriter, id, owner string) {
+func (h *ApprovalHandler) get(w http.ResponseWriter, r *http.Request, id, owner string) {
 	h.mu.Lock()
 	a := h.lookupLocked(id, owner)
 	if a == nil {
-		h.mu.Unlock()
+		other := h.items[id]
+		if other != nil && other.inChat {
+			ns, path, state, question := other.ChatNS, other.ChatPath, h.stateLocked(other), other.questions != nil
+			h.mu.Unlock()
+			// The card is in a chat this account works in too, so it may know
+			// how the request stands. Nothing else: not the command, the
+			// folder, the reason or who decided.
+			if h.canWrite(r, ns, path) {
+				approvalJSON(w, http.StatusOK, map[string]any{"id": id, "state": state, "question": question, "stateOnly": true})
+				return
+			}
+		} else {
+			h.mu.Unlock()
+		}
 		approvalError(w, http.StatusNotFound, "no such approval request (it may have expired, or the server restarted)")
 		return
 	}

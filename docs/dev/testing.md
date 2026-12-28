@@ -172,6 +172,14 @@ override: `MDNEST_SKIP_E2E=1`.
   shorten the app's poll intervals: the slow specs (`collab-idle`
   and `cli-vs-typing`) exist to prove behaviour across those real
   intervals.
+  No browser test may be skipped everywhere (T-173: 12 tests were, and every
+  check still passed). `e2e-browser.sh` runs all of `tests/browser/`, and a
+  test that needs team mode skips itself there, so its spec must be named in
+  `DEFAULT_SPECS` of `e2e-collab-multi.sh` (or in `e2e-pages.sh`). Two checks
+  hold this: `tests/e2e-lib-unit.sh`, in every push, finds a spec that reads a
+  team-mode setting and is on no list; and a full `e2e-browser.sh` run fails
+  when it skipped a test whose spec no other suite names. Neither looks inside
+  a named spec for one test that both suites skip.
   Timing-budget tests (a fixed millisecond limit, like chat.spec.js "typing
   stays fast in a long chat") carry `{ tag: '@budget' }`. The shards skip
   them and one stack runs them alone afterwards (`MDNEST_E2E_BUDGET`:
@@ -200,7 +208,7 @@ override: `MDNEST_SKIP_E2E=1`.
   pre-push hook (needs Postgres); run it when touching chat membership or the
   permission checker. The route-by-route coverage is
   `backend/routes_chat_members_test.go`, against an in-memory store.
-- `tests/e2e-collab-multi.sh`: **shared editing (v4.8.10).** Postgres + backend + nginx from the working tree, two accounts with write on testing_workspace, runs `tests/browser/collab-shared-editing.spec.js` (two contexts typing at once, open-and-leave keeps the bytes, saver closing mid-debounce, outside PUT merging in, front matter kept, folder move closes the room, Basic switching to Live), `collab-cli.spec.js` (the REAL ./mdnest, logged in with API tokens in throwaway HOMEs, at a note open in a browser: write/append/prepend/edit show live, a disk write shows via the saver's 20 s check, CLI changes during typing merge), `collab-idle.spec.js` (a note left open a minute: no remount, no change inside the editor, no reconnect), `cli-vs-typing.spec.js` (one person typing past the 60 s poll while the CLI appends: the CLI line must reach disk; prints a RESULT line per run) and `presence.spec.js`. `MDNEST_BUILD_ROOT=<checkout>` builds the app from another tree (an older tag in a throwaway worktree) with today's specs and CLI; `MDNEST_E2E_BACKEND_ENV="SHARED_EDITING=false"` adds backend settings. That is how v4.8.9 was shown to lose CLI text and v4.8.10 not. The notes dir is on the host so specs check disk bytes. Not in the pre-push hook (needs Postgres); run it when touching collab, App's save paths or the Live editor.
+- `tests/e2e-collab-multi.sh`: **shared editing (v4.8.10).** Postgres + backend + nginx from the working tree, two accounts with write on testing_workspace, runs `tests/browser/collab-shared-editing.spec.js` (two contexts typing at once, open-and-leave keeps the bytes, saver closing mid-debounce, outside PUT merging in, front matter kept, folder move closes the room, Basic switching to Live), `collab-cli.spec.js` (the REAL ./mdnest, logged in with API tokens in throwaway HOMEs, at a note open in a browser: write/append/prepend/edit show live, a disk write shows via the saver's 20 s check, CLI changes during typing merge), `collab-note-safety.spec.js` (typing into a new shared note at once; a restore while someone else types says their text is lost until a version has it), `collab-idle.spec.js` (a note left open a minute: no remount, no change inside the editor, no reconnect), `cli-vs-typing.spec.js` (one person typing past the 60 s poll while the CLI appends: the CLI line must reach disk; prints a RESULT line per run) and `presence.spec.js`. `MDNEST_BUILD_ROOT=<checkout>` builds the app from another tree (an older tag in a throwaway worktree) with today's specs and CLI; `MDNEST_E2E_BACKEND_ENV="SHARED_EDITING=false"` adds backend settings. That is how v4.8.9 was shown to lose CLI text and v4.8.10 not. The notes dir is on the host so specs check disk bytes. Not in the pre-push hook (needs Postgres); run it when touching collab, App's save paths or the Live editor.
 - `tests/release-gate.sh`: **the release gate (v4.8.12), now the ship level of `tests/check.sh`.** Run on the release commit before pushing it. It builds the e2e images once, then runs two lanes side by side: the browser lane (`e2e-browser.sh`, then `e2e-collab-multi.sh`, each sharded) and the other lane (the pre-push hook's release tier inline with `MDNEST_GATE_SUITES_OUTSIDE=1`, so the hook leaves its end-to-end suites to the gate; inside a push, GitHub dropped the SSH connection after 10 minutes; Go vet + `go test -race` with a real Redis (host Go or Docker), shellcheck (host or Docker), `e2e-docker`, `e2e-sec-multi`, `backend-image-init`, and the suites picked by the files changed since `origin/main` (`MDNEST_GATE_ALL=1` runs them all)). `MDNEST_GATE_LANES=1` runs the lanes one after the other. On success it writes the tested tree to `.git/mdnest-release-gate`; the hook refuses a `release/*` or `main` push of any other tree. It refuses to run with uncommitted tracked changes, since the record must name the tree it tested.
 - `tests/e2e-ha-durability.sh`: **issue #147.** Redis + one `MDNEST_ROLE=writer` + one `MDNEST_ROLE=app` from the working tree (or `MDNEST_BUILD_ROOT=<checkout>`): a burst of appends must land on the writer's disk with the durability stream back at 0 entries, and a writer whose lock is taken away while Redis is at maxmemory must win it back and apply the next save without a restart. Against v4.8.10 it fails 4 of 9. The unit layer is `backend/storage/redis_queue_test.go`, which needs `MDNEST_TEST_REDIS_URL` (CI's backend job runs a Redis service for it; locally the tests skip without it). Not in the pre-push hook; run it when touching the queue, writer or leader.
 - `tests/e2e-transfer-multi.sh` — **issue #114.** Postgres + the backend from
@@ -209,6 +217,12 @@ override: `MDNEST_SKIP_E2E=1`.
   denied case checked against the disk. The multi-mode counterpart of the unit
   fakes; not in the pre-push hook (it needs Postgres), run it when touching
   either endpoint or the permission checker.
+- `tests/e2e-access-follows-multi.sh`: **access follows a rename or move
+  (v4.8.21).** Postgres + the backend from the working tree, four people with
+  access in different ways (folder, note, folder below, group) and the CLI.
+  Changes on the disk go through `docker exec`, because a delete made on a Mac
+  can reach the container late. Not in the pre-push hook (it needs Postgres);
+  run it when touching move, transfer, creation or the access tables.
 - `tests/setup-download-limits.sh` — `DOWNLOAD_MAX_*` reach `.env`, defaults
   are written, a non-number is refused at setup, a shell export cannot leak
   in (it did, before the reset at the top of `setup.sh`).

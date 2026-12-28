@@ -9,7 +9,8 @@ import { activeIndex, outlineContent, scanOutline } from '../outline.js';
 // getContainer: the split view holding both panes. Every change under it
 // (typing, a re-render, a pane switch) re-reads the outline, a little later.
 // getScroller: the pane to read and follow (outline.js outlineScroller).
-function OutlinePanel({ getContainer, getScroller, refreshKey }) {
+// onPick: called after a heading was picked (a phone closes the drawer).
+function OutlinePanel({ getContainer, getScroller, refreshKey, onPick }) {
   const [items, setItems] = useState([]);
   const [active, setActive] = useState(-1);
   const [hasPane, setHasPane] = useState(true);
@@ -83,6 +84,7 @@ function OutlinePanel({ getContainer, getScroller, refreshKey }) {
     if (!it?.el?.isConnected) return;
     it.el.scrollIntoView({ block: 'start', behavior: 'smooth' });
     setActive(i);
+    onPick?.();
   };
 
   if (!hasPane) {

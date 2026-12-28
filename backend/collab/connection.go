@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"strings"
 	"sync"
 	"time"
 
@@ -187,6 +188,30 @@ func (c *Conn) noteLeftLocked(ns, path, reason string) {
 		return
 	}
 	c.sendNoteMsg(noteMsg{Type: "note-left", Ns: ns, Path: path, Reason: reason})
+}
+
+// noteMoved says where the connection's note went, if it is one that moved and
+// the person may open it at the new place.
+func (c *Conn) noteMoved(ns string, item movedItem) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.joined || c.ns != ns || c.Authorize == nil {
+		return
+	}
+	rest, ok := strings.CutPrefix(c.path, item.From)
+	if !ok || (rest != "" && rest[0] != '/') {
+		return
+	}
+	path, _, code := c.Authorize(item.ToNs, item.To+rest)
+	if code != "" {
+		return
+	}
+	data, err := json.Marshal(movedMsg{
+		Type: "note-moved", Ns: ns, Path: c.path, ToNs: item.ToNs, ToPath: path, Username: item.By,
+	})
+	if err == nil {
+		c.SendReliable(data)
+	}
 }
 
 // recheck takes the connection out of its note when Authorize no longer

@@ -2,14 +2,17 @@ import { useMemo, useState } from 'react';
 import { milestoneStats, sortMilestones, milestoneId, dueLabel, formatCreated } from '../milestones';
 import { milestonesInScope } from '../taskScope';
 import { NO_GRAMMAR_ASSIST } from '../noGrammarAssist.js';
+import BoardOffNotice, { useUnsaved } from './BoardOffNotice.jsx';
 import './TaskBoard.css';
 
 const EMPTY = { title: '', start: '', due: '', description: '' };
 const initials = (name) => name.split(/[\s._@-]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 
 // MilestoneForm adds or edits a milestone (title, period, description).
-function MilestoneForm({ initial, busy, onSubmit, onCancel, submitLabel }) {
-  const [form, setForm] = useState(initial || EMPTY);
+function MilestoneForm({ initial, busy, onSubmit, onCancel, submitLabel, boardOff, onUnsaved }) {
+  const [start] = useState(initial || EMPTY);
+  const [form, setForm] = useState(start);
+  useUnsaved(onUnsaved, JSON.stringify(form) !== JSON.stringify(start));
   const [err, setErr] = useState(null);
   const submit = () => {
     if (!form.title.trim()) { setErr('A title is required'); return; }
@@ -32,10 +35,10 @@ function MilestoneForm({ initial, busy, onSubmit, onCancel, submitLabel }) {
       <label className="tb-modal-field">Description
         <textarea {...NO_GRAMMAR_ASSIST} rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
       </label>
-      {err && <div className="tb-error">{err}</div>}
+      {boardOff ? <BoardOffNotice text={[form.title, form.start, form.due, form.description].filter(Boolean).join('\n')} /> : err && <div className="tb-error">{err}</div>}
       <div className="tb-modal-actions">
         <button type="button" onClick={onCancel} disabled={busy}>Cancel</button>
-        <button type="button" className="primary" onClick={submit} disabled={busy}>{submitLabel}</button>
+        <button type="button" className="primary" onClick={submit} disabled={busy || boardOff}>{submitLabel}</button>
       </div>
     </div>
   );
@@ -115,7 +118,7 @@ function TaskRow({ task, today, selected, onOpenTask, onOpenNote }) {
 
 // MilestonePage is one milestone in full: dates and status, progress against
 // time, scope, what needs attention, participants, and its tasks by column.
-function MilestonePage({ milestone, stats, columns, today, canWrite, busy, scopeHint, onBack, onUpdate, onDelete, onShowOnBoard, onOpenTask, isSelectedTask, onOpenNote }) {
+function MilestonePage({ milestone, stats, columns, today, canWrite, busy, scopeHint, onBack, onUpdate, onDelete, onShowOnBoard, onOpenTask, isSelectedTask, onOpenNote, boardOff, onUnsaved }) {
   const [editing, setEditing] = useState(false);
   const attention = [...new Set([...stats.overdue, ...stats.blocked])];
   const row = (t) => (
@@ -127,7 +130,7 @@ function MilestonePage({ milestone, stats, columns, today, canWrite, busy, scope
       {scopeHint && <div className="tb-ms-scope-hint">{scopeHint}</div>}
       {editing ? (
         <MilestoneForm initial={{ title: milestone.title, start: milestone.start || '', due: milestone.due || '', description: milestone.description || '' }}
-          busy={busy} submitLabel="Save" onCancel={() => setEditing(false)}
+          busy={busy} boardOff={boardOff} onUnsaved={onUnsaved} submitLabel="Save" onCancel={() => setEditing(false)}
           onSubmit={(fields) => onUpdate({ ...milestone, ...fields }).then(() => setEditing(false))} />
       ) : (
         <>
@@ -287,7 +290,7 @@ function WorkspaceMilestones({ groups, isBlocked, onOpenWorkspaceMilestone }) {
 // `milestone: <id>`. The board's scope decides which tasks count: on a folder
 // or a note, only the milestones with tasks there are listed. Over every
 // workspace (`groups`), each workspace's milestones show in their own section.
-export default function MilestonesView({ milestones, tasks, columns, doneColumns, isBlocked, canWrite, selected, onSelect, onSave, onShowOnBoard, onOpenTask, isSelectedTask = () => false, onOpenNote, scope = 'workspace', scopeHint = '', groups = null, onOpenWorkspaceMilestone }) {
+export default function MilestonesView({ milestones, tasks, columns, doneColumns, isBlocked, canWrite, selected, onSelect, onSave, onShowOnBoard, onOpenTask, isSelectedTask = () => false, onOpenNote, scope = 'workspace', scopeHint = '', groups = null, onOpenWorkspaceMilestone, boardOff = false, onUnsaved }) {
   const [creating, setCreating] = useState(false);
   const [showClosed, setShowClosed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -328,7 +331,7 @@ export default function MilestonesView({ milestones, tasks, columns, doneColumns
         {err && <div className="tb-error">{err}</div>}
         <MilestonePage milestone={current.m} stats={current.s} columns={columns} today={today} canWrite={canWrite} busy={busy} scopeHint={scopeHint}
           onBack={() => onSelect('')} onUpdate={update} onDelete={remove} onShowOnBoard={onShowOnBoard}
-          onOpenTask={onOpenTask} isSelectedTask={isSelectedTask} onOpenNote={onOpenNote} />
+          onOpenTask={onOpenTask} isSelectedTask={isSelectedTask} onOpenNote={onOpenNote} boardOff={boardOff} onUnsaved={onUnsaved} />
       </div>
     );
   }
@@ -356,7 +359,7 @@ export default function MilestonesView({ milestones, tasks, columns, doneColumns
       </div>
       {creating && (
         <div className="tb-ms-card tb-ms-new">
-          <MilestoneForm busy={busy} submitLabel="Add milestone" onCancel={() => setCreating(false)}
+          <MilestoneForm busy={busy} boardOff={boardOff} onUnsaved={onUnsaved} submitLabel="Add milestone" onCancel={() => setCreating(false)}
             onSubmit={(fields) => {
               const id = milestoneId(fields.title, milestones.map((m) => m.id));
               save([...milestones, { id, ...fields }]).then(() => { setCreating(false); onSelect(id); }).catch(() => {});

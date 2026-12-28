@@ -62,6 +62,23 @@ grep -q "ran 2" "$T/out" && ok "every shard's log is printed" || bad "every shar
 e2e_run_shards 3 "$L" one_fails >"$T/out" && bad "one failing shard fails the run" || ok "one failing shard fails the run"
 grep -q "shard 2 of 3 FAILED" "$T/out" && ok "the failing shard is named" || bad "the failing shard is named"
 
+echo "every browser test runs somewhere"
+S="$T/specs"; mkdir -p "$S"
+printf '%s\n' '# Usage: MDNEST_E2E_SPECS=solo.spec.js' 'DEFAULT_SPECS="team.spec.js"' >"$T/harness.sh"
+echo "test.skip(!process.env.MDNEST_USER2)" >"$S/team.spec.js"
+echo "test('x')" >"$S/plain.spec.js"
+check "a listed team spec and a plain spec are fine" "$(e2e_unlisted_specs "$S" "$T/harness.sh")" ""
+echo "test.skip(!process.env.MDNEST_USER2)" >"$S/solo.spec.js"
+check "a team spec only a comment names is reported" "$(e2e_unlisted_specs "$S" "$T/harness.sh")" "solo.spec.js is named by no suite"
+rm "$S/solo.spec.js" "$S/team.spec.js"
+check "a listed spec that does not exist is reported" "$(e2e_unlisted_specs "$S" "$T/harness.sh")" "team.spec.js is named by a suite but does not exist"
+printf '%s\n' '  ✓    1 [chromium] › plain.spec.js:3:5 › runs (1.2s)' '  -    2 [chromium] › team.spec.js:4:5 › needs two people' >"$T/run.log"
+check "a skipped test of a listed spec is fine" "$(e2e_unrun_tests "$T/run.log" "$T/harness.sh")" ""
+echo '  -   13 [chromium] › plain.spec.js:9:5 › group › never runs' >>"$T/run.log"
+check "a skipped test nothing else runs is reported" "$(e2e_unrun_tests "$T/run.log" "$T/harness.sh")" "plain.spec.js:9:5 › group › never runs"
+left="$(e2e_unlisted_specs "$REPO_ROOT/tests/browser" "$REPO_ROOT/tests/e2e-collab-multi.sh" "$REPO_ROOT/tests/e2e-pages.sh")"
+check "every spec in tests/browser is in a suite that can run it" "$left" ""
+
 echo "notes sweep"
 N="$T/notes"; mkdir -p "$N"
 dead=999999; while kill -0 "$dead" 2>/dev/null; do dead=$((dead - 1)); done

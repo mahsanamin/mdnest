@@ -5,7 +5,8 @@
 // format); this module only decides how the web UI names, colours, groups and
 // polls it.
 
-import { escapeHtml } from './wikilink.js';
+import { escapeHtml, parseWikiLink } from './wikilink.js';
+import { approvalIdIn, withoutApprovalMarker } from './approvals.js';
 
 // isChatDoc mirrors the backend's IsChatNote: leading frontmatter with
 // `mdnest-chat: true`. Same frontmatter grammar as isMarpDoc (marp.js).
@@ -100,8 +101,12 @@ export function mergeMessages(current, incoming) {
 // plainPreview flattens a message for the one-line list preview: the list
 // shows text, not rendered markdown, so the emphasis/code markers would
 // otherwise appear literally ("**Shipping**").
+// An agent approval is a marker written like an image, with a line that says
+// the agent is waiting. The list keeps that line after somebody answered, so it
+// says "asked for approval", which stays true.
 export function plainPreview(text) {
-  return String(text || '')
+  const approval = approvalIdIn(text);
+  return (approval ? withoutApprovalMarker(text).replace(/ is waiting for approval\.\s*$/, ' asked for approval.') : String(text || ''))
     .replace(/```[\s\S]*?(```|$)/g, ' [code] ')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, '[image]')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
@@ -203,6 +208,32 @@ export const chatLinkRenderer = {
     const titleAttr = title ? ` title="${escapeHtml(title)}"` : '';
     return `<a href="${escapeHtml(href)}"${titleAttr} target="_blank" rel="noopener noreferrer">${text}</a>`;
   },
+};
+
+// chatWikiLinks renders [[note]] in a message as a link (T-083). A chat does
+// not hold the workspace's file list, so the link carries the page as typed
+// and the click resolves it with the same rule as a note's wikilinks.
+// [[#heading]] alone has no note to open in a chat and stays text.
+export const chatWikiLinks = {
+  extensions: [{
+    name: 'wikilink',
+    level: 'inline',
+    start(src) {
+      const i = src.indexOf('[[');
+      return i === -1 ? undefined : i;
+    },
+    tokenizer(src) {
+      const m = /^\[\[([^[\]\n]+)\]\]/.exec(src);
+      if (!m) return undefined;
+      const parsed = parseWikiLink(m[1]);
+      if (!parsed.page) return undefined;
+      return { type: 'wikilink', raw: m[0], ...parsed };
+    },
+    renderer(token) {
+      const heading = token.heading ? ` data-heading="${escapeHtml(token.heading)}"` : '';
+      return `<a class="wikilink" href="#" data-wiki="${escapeHtml(token.page)}"${heading}>${escapeHtml(token.display)}</a>`;
+    },
+  }],
 };
 
 // highlightMentions wraps @name in a span before the markdown is rendered.
@@ -348,37 +379,39 @@ export function contextTitle(c, now = Date.now()) {
 // workingLine turns the chat's presence into the one quiet line under the
 // conversation. The server infers most of it from the polls agents already
 // make (chat_status.go), so it needs no CLI update:
-//   working    codxu is working: reviewing the PR · 3 min   (a /status)
-//   thinking   codxu is thinking                            (got new messages)
+//   working    codxu says: reviewing the PR · 3 min   (its own /status)
+//   thinking   codxu has new messages · 2 min         (handed over, no post since)
 //   waiting    lead-qa and qa-1 are waiting                 (kind "listening")
-// Busy posters come first; waiting ones are named together at the end. Only
-// an entry with status text reads as working: anything else, including a
+// It says only what the server knows. Being handed messages does not prove an
+// agent is thinking: one that was killed right after looks the same.
+// Those come first; waiting ones are named together at the end. Only
+// an entry with status text reads as saying something: anything else, including a
 // kind this page does not know yet, reads as waiting, so an older page and a
-// newer server never show "is working: undefined". Your own presence (the
+// newer server never show "says: undefined". Your own presence (the
 // same author/via rule as isOwnMessage) is left out. A name with a /context
-// report carries it: "codxu (44%) is waiting". `title` lists everyone
+// report carries it: "codxu (44%) is ready for messages". `title` lists everyone
 // for the tooltip. Returns null when nobody else is here.
 export function workingLine(working, account, postingAs, now = Date.now()) {
   const others = (working || []).filter((w) => !isOwnMessage(w, account, postingAs));
   if (others.length === 0) return null;
   const mins = (w) => Math.floor((now - Date.parse(w.since)) / 60000);
   const after = (w) => (mins(w) >= 1 ? ` · ${mins(w)} min` : '');
-  const busy = [];
+  const active = [];
   const waiting = [];
   const who = (w) => (contextLabel(w.context) ? `${w.author} (${contextLabel(w.context)})` : w.author);
   for (const w of others) {
-    if (w.kind === 'thinking') busy.push(`${who(w)} is thinking${after(w)}`);
-    else if (w.kind !== 'listening' && w.text) busy.push(`${who(w)} is working: ${w.text}${after(w)}`);
+    if (w.kind === 'thinking') active.push(`${who(w)} has new messages${after(w)}`);
+    else if (w.kind !== 'listening' && w.text) active.push(`${who(w)} says: ${w.text}${after(w)}`);
     else waiting.push(who(w));
   }
   const names = (list) => (list.length <= 2 ? list.join(' and ') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`);
-  const parts = [...busy];
-  if (waiting.length) parts.push(`${names(waiting)} ${waiting.length === 1 ? 'is' : 'are'} waiting`);
+  const parts = [...active];
+  if (waiting.length) parts.push(`${names(waiting)} ${waiting.length === 1 ? 'is' : 'are'} ready for messages`);
   return {
     text: parts.join('  ·  '),
-    title: [...busy, ...waiting.map((n) => `${n} is waiting`)].join('\n'),
+    title: [...active, ...waiting.map((n) => `${n} is ready for messages`)].join('\n'),
     count: others.length,
-    busy: busy.length > 0,
+    active: active.length > 0,
   };
 }
 
@@ -414,7 +447,7 @@ export function roleFor(agents, name) {
 }
 
 // What deleting a chat does, in the words of the warning shown before it
-// (the chats view's popup, and the file tree's confirm for a chat note). Only
+// (the chats view, and the file tree's delete of a chat note). Only
 // the owner or an admin gets this far: the server refuses everyone else.
 export function chatDeleteConsequences(count) {
   const n = Number(count) || 0;
@@ -424,10 +457,6 @@ export function chatDeleteConsequences(count) {
     'Anyone with it open sees that it was deleted, and agents waiting in it are told it is gone and stop.',
     'This cannot be undone here. A git backup of the workspace, if it has one, keeps the old copy.',
   ];
-}
-
-export function chatDeleteWarning(title, count) {
-  return [`Delete the chat "${title}" for everyone?`, '', ...chatDeleteConsequences(count).map((l) => `- ${l}`)].join('\n');
 }
 
 // Unsent drafts, one per chat. Switching to another chat unmounts the open
@@ -499,3 +528,28 @@ export function roomLink(href, ns) {
     return /\.md$/i.test(path) && !path.split('/').some(p => !p || p === '.' || p === '..') ? path : null;
   } catch { return null; }
 }
+
+// How many messages of a chat this browser has shown, per person in Notes
+// First (scope: the account, null in single mode) or per chat in the classic
+// layout (scope undefined). The chat list's unread counts and the unread
+// mention count (T-080) both compare against it.
+const seenKey = (ns, path, scope) => scope !== undefined
+  ? 'mdnest_room_seen:' + JSON.stringify([scope, ns, path])
+  : `mdnest_chat_seen:${ns}/${path}`;
+
+export function readSeen(ns, path, scope) {
+  try { return parseInt(localStorage.getItem(seenKey(ns, path, scope)) || '0', 10) || 0; } catch { return 0; }
+}
+export function writeSeen(ns, path, n, scope) {
+  try { localStorage.setItem(seenKey(ns, path, scope), String(n)); } catch { /* storage blocked: unread badges just stay */ }
+}
+
+// unreadMentions: the chats in list with a message addressing you that you
+// have not seen, leaving out the one open in front of you.
+export function unreadMentions(list, scope, open) {
+  return (list || []).filter(c => c.mentionedAt > 0
+    && !(open && open.ns === c.ns && open.path === c.path)
+    && c.mentionedAt > readSeen(c.ns, c.path, scope)).length;
+}
+
+export const mentionsLabel = n => `${n} chat${n === 1 ? '' : 's'} with an unread mention of you`;

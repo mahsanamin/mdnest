@@ -1,0 +1,47 @@
+import { useState } from 'react';
+import { createPortal } from 'react-dom';
+import ConfirmDialog from './ConfirmDialog.jsx';
+
+export const permLabel = (permission) => (permission === 'write' ? 'Can edit' : 'Can view');
+
+const place = ({ namespace, path }) => (!path || path === '/' ? `everything in ${namespace}` : `${namespace}/${path.replace(/^\/+/, '')}`);
+
+// What one person or group may do: a list to choose from. It was a button that
+// flipped on one click, which looked like a label (T-217).
+export function PermSelect({ permission, who, onChange }) {
+  return (
+    <select
+      className={`share-perm-select ${permission}`}
+      value={permission}
+      aria-label={`Access of ${who}`}
+      onChange={(e) => onChange(e.target.value)}
+    >
+      <option value="write">{permLabel('write')}</option>
+      <option value="read">{permLabel('read')}</option>
+    </select>
+  );
+}
+
+// Asks before access is removed. Cancel has the focus, so Enter removes
+// nothing. Returns [ask, dialog]: ask({ who, namespace, path, permission,
+// remove }). The dialog is drawn on the page itself, over whatever asked.
+export function useAskRemoveAccess() {
+  const [asked, setAsked] = useState(null);
+  const dialog = asked && createPortal((
+    <ConfirmDialog
+      title="Remove this access?"
+      load={async () => ({
+        lines: [
+          `${asked.who} loses “${permLabel(asked.permission)}” on ${place(asked)}.`,
+          'Access from a group or from a folder above it stays.',
+        ],
+      })}
+      confirmLabel="Remove access"
+      busyLabel="Removing…"
+      danger
+      onConfirm={async () => { await asked.remove(); setAsked(null); }}
+      onClose={() => setAsked(null)}
+    />
+  ), document.body);
+  return [setAsked, dialog];
+}

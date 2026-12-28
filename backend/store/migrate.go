@@ -408,6 +408,19 @@ var migrations = []struct {
 			);
 		`,
 	},
+	{
+		// Feature switches saved from the Features screen
+		// (store/feature_settings.go). No row means the config file decides.
+		name: "023_create_feature_settings",
+		sql: `
+			CREATE TABLE IF NOT EXISTS feature_settings (
+				key        TEXT PRIMARY KEY,
+				is_on      BOOLEAN NOT NULL,
+				updated_by TEXT NOT NULL DEFAULT '',
+				updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+			);
+		`,
+	},
 }
 
 // Migrate runs all pending migrations. Safe to call on every startup.
@@ -451,6 +464,10 @@ func (db *DB) Migrate() error {
 
 	if err := db.lowerChatMemberKeys(); err != nil {
 		return fmt.Errorf("lowercase chat member keys: %w", err)
+	}
+
+	if _, err := db.trimAccessPaths(); err != nil {
+		return fmt.Errorf("access paths that end in a slash: %w", err)
 	}
 
 	log.Println("database schema is up to date")
@@ -508,4 +525,55 @@ func (db *DB) lowerChatMemberKeys() error {
 		log.Printf("chat members: lowered %d key(s)", len(todo))
 	}
 	return nil
+}
+
+// trimAccessPaths corrects access rows stored with a slash at the end
+// ("/Garden/"), from before CleanGrantPath: they matched nothing, so the
+// person or group never got the folder (T-183). It returns how many rows it
+// changed or removed.
+//
+// When the same owner also has a row that works for that path, that row is the
+// access in force: it stays as it is and the dead one goes, so nobody ends up
+// with more than an admin can see working today. Of several dead rows for one
+// path the one with the least access stays. A row of only slashes is left
+// alone: it would open the whole namespace.
+//
+// Runs on every start, so a row written by an older server during a rolling
+// upgrade is corrected too. Both tables change in one transaction, and with no
+// such rows it is one cheap query.
+func (db *DB) trimAccessPaths() (int64, error) {
+	const dead = `path ~ '[^/]/+$'`
+	var any bool
+	if err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM access_grants WHERE ` + dead + `)
+		OR EXISTS(SELECT 1 FROM access_group_grants WHERE ` + dead + `)`).Scan(&any); err != nil || !any {
+		return 0, err
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	// Nobody may add a row between the two statements below.
+	if _, err := tx.Exec(`LOCK TABLE access_grants, access_group_grants IN SHARE ROW EXCLUSIVE MODE`); err != nil {
+		return 0, err
+	}
+	var total int64
+	for _, tbl := range accessTables {
+		removed, err := tx.Exec(fmt.Sprintf(`DELETE FROM %[1]s d USING %[1]s k
+			WHERE d.%[3]s AND k.id <> d.id AND k.%[2]s = d.%[2]s AND k.namespace = d.namespace
+			  AND k.path ~ '[^/]' AND btrim(k.path, '/') = btrim(d.path, '/')
+			  AND (k.path !~ '/$' OR (k.permission, k.id) < (d.permission, d.id))`, tbl.name, tbl.owner, dead))
+		if err != nil {
+			return 0, fmt.Errorf("%s: %w", tbl.name, err)
+		}
+		changed, err := tx.Exec(fmt.Sprintf(`UPDATE %s SET path = '/' || btrim(path, '/') WHERE %s`, tbl.name, dead))
+		if err != nil {
+			return 0, fmt.Errorf("%s: %w", tbl.name, err)
+		}
+		r, _ := removed.RowsAffected()
+		c, _ := changed.RowsAffected()
+		total += r + c
+		log.Printf("%s: corrected %d path(s) that ended in a slash, removed %d that repeated another row", tbl.name, c, r)
+	}
+	return total, tx.Commit()
 }

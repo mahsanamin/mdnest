@@ -10,6 +10,7 @@
 //  2. The sidebar's "+ Note" / "+ Drawing" always created at the namespace
 //     root, even with a folder selected in the tree.
 import { test, expect } from '@playwright/test';
+import { answerName } from './name-dialog.js';
 
 const USER = process.env.MDNEST_USER || 'e2e';
 const PASS = process.env.MDNEST_PASSWORD || 'e2epass123';
@@ -57,8 +58,8 @@ test.afterEach(async ({ page }) => {
 
 async function create(page, label, name) {
   made.push(name);
-  page.once('dialog', (d) => d.accept(name));
   await btn(page, label).click();
+  await answerName(page, name);
 }
 
 test('a new note lands in the folder selected in the tree', async ({ page }) => {
@@ -178,4 +179,22 @@ test('a file can be dragged out of a folder back to the root', async ({ page }) 
   const f = (after.children || []).find((c) => c.name === folder);
   expect((f?.children || []).map((c) => c.name), 'file is still in the folder')
     .not.toContain(note);
+});
+
+test('a new folder made inside a closed folder shows up', async ({ page }) => {
+  await login(page);
+  const folder = `closed-${Date.now()}`;
+  await create(page, '+ Folder', folder);
+  const row = page.locator(`.tree-row[data-path="${folder}"]`);
+  await expect(row).toBeVisible();
+  // Aim at the folder, and leave it closed.
+  await row.click();
+  const inner = page.locator(`.tree-row[data-path="${folder}/Ideas"]`);
+  await create(page, '+ Folder', 'Ideas');
+  await expect(inner).toBeVisible();
+  await row.click();
+  await expect(inner).toHaveCount(0);
+  await create(page, '+ Folder', 'Later');
+  await expect(page.locator(`.tree-row[data-path="${folder}/Later"]`)).toBeVisible();
+  made = [folder];
 });

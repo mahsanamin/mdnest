@@ -42,7 +42,7 @@ async function settings(page) {
   await page.locator('.ns-select').selectOption(NS);
   await page.click('.toolbar-more-btn');
   await page.click('.toolbar-more-settings');
-  await page.locator('.settings-tabs').getByRole('button', { name: 'Pages', exact: true }).click();
+  await page.locator('.settings-tabs').getByRole('tab', { name: 'Pages', exact: true }).click();
   await expect(page.getByTestId('settings-pages')).toBeVisible();
 }
 

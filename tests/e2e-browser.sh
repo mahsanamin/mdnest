@@ -310,7 +310,7 @@ pw_run() {
     MDNEST_MERMAID_FILE="$MERMAID_FILE" MDNEST_MERMAID_LABEL="$MERMAID_LABEL" \
     MDNEST_MERMAID_PALE="$MERMAID_PALE" MDNEST_MERMAID_EDGE="$MERMAID_EDGE" \
     MDNEST_BOARD_FILE="$BOARD_FILE" MDNEST_BOARD_TASK="$BOARD_TASK" \
-    MDNEST_NOTES_DIR="${NOTES[$i]}" \
+    MDNEST_NOTES_DIR="${NOTES[$i]}" MDNEST_E2E_JWT_SECRET=e2e-test-secret \
     npx playwright test "$@" ${MDNEST_E2E_ARGS:-} ${MDNEST_E2E_SPECS:-}
 }
 # shellcheck disable=SC2046
@@ -319,6 +319,17 @@ rc=0
 if [ "$BUDGET" != only ]; then
   log "Running the browser suite on $SHARDS shard(s): ${BASES[*]}"
   e2e_run_shards "$SHARDS" "$LOGDIR" run_shard || rc=1
+  if [ -z "${MDNEST_E2E_SPECS:-}${MDNEST_E2E_ARGS:-}" ]; then
+    # The whole suite ran, so a test skipped here must run in another suite.
+    cat "$LOGDIR"/shard-*.log >"$LOGDIR/all-shards.log"
+    unrun="$(e2e_unrun_tests "$LOGDIR/all-shards.log" tests/e2e-collab-multi.sh tests/e2e-pages.sh)"
+    if [ -n "$unrun" ]; then
+      fail "these tests were skipped and no other suite runs them:"
+      printf '%s\n' "$unrun"
+      echo "Give this stack what they need, or name the spec in the harness that has it (docs/dev/testing.md)."
+      rc=1
+    fi
+  fi
 fi
 if [ "$BUDGET" = after ] || [ "$BUDGET" = only ]; then
   # The timing-budget tests, alone on the first stack, with nothing else from

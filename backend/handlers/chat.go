@@ -37,6 +37,9 @@ import (
 const maxChatMessage = 64 << 10 // 64KB — a message, not a document
 
 type ChatHandler struct {
+	access               *PathAccess // nil in single-user mode
+	enabled              func() bool // nil = always on; see SetSwitches
+	notesFirstOn         func() bool // nil = on once SetNotesFirst was called
 	notesFirst           *decisionService
 	store                storage.Storage
 	nsFilter             func(r *http.Request, namespaces []string) []string
@@ -58,6 +61,9 @@ type ChatHandler struct {
 // NewChatHandler: nsFilter and canRead are REQUIRED. /api/chats spans
 // namespaces and cannot sit behind the single-namespace route guard, so those
 // two functions are its only access control. A nil one denies everything.
+// SetPathAccess lets the handler say who already has access to what it creates.
+func (h *ChatHandler) SetPathAccess(a *PathAccess) { h.access = a }
+
 func NewChatHandler(stg storage.Storage, nsFilter func(*http.Request, []string) []string,
 	canRead func(*http.Request, string, string) bool, singleUser string, multiMode bool) *ChatHandler {
 	return &ChatHandler{store: stg, nsFilter: nsFilter, canRead: canRead, singleUser: singleUser, multiMode: multiMode,
@@ -251,8 +257,8 @@ func (h *ChatHandler) read(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// A poll that names its poster (exclude=NAME: every `chat wait --as`) is
-	// presence: NAME is listening, and thinking if this poll handed it new
-	// messages. Inferred here so it works with any CLI that can wait.
+	// presence: NAME is listening, or has new messages if this poll handed it
+	// some. Inferred here so it works with any CLI that can wait.
 	if exclude != "" && exclude != "~" {
 		if label, via, ok := h.authorFor(r, exclude); ok {
 			h.status.polled(ns, relPath, label, via, len(msgs) > 0, h.now())
@@ -492,6 +498,12 @@ func (h *ChatHandler) appendStructuredMessage(r *http.Request, ns, relPath, labe
 
 // appendChatLocked takes ownership of unlock so notifications run outside the note lock.
 func (h *ChatHandler) appendChatLocked(r *http.Request, ns, relPath, label, via, text string, options chatPostOptions, unlock func()) (ChatDoc, int, string) {
+	// Chat may have been turned off since the caller started: an agent's
+	// answer or an approval card must not land in it any more.
+	if !h.Enabled() {
+		unlock()
+		return ChatDoc{}, http.StatusNotFound, "chat is turned off on this server"
+	}
 	ctx := r.Context()
 	data, err := h.store.ReadFile(ctx, ns, relPath)
 	if errors.Is(err, storage.ErrNotExist) {
@@ -781,6 +793,32 @@ func ChatEnabled(setting, role string) bool {
 	return role != "app"
 }
 
+// SetSwitches lets chat and Notes First be turned on and off while the server
+// runs. Each func is asked on every use.
+func (h *ChatHandler) SetSwitches(chat, notesFirst func() bool) {
+	h.enabled, h.notesFirstOn = chat, notesFirst
+}
+
+// Enabled reports whether chat is on now.
+func (h *ChatHandler) Enabled() bool { return h.enabled == nil || h.enabled() }
+
+// decisions is the Notes First state, or nil while Notes First is off.
+func (h *ChatHandler) decisions() *decisionService {
+	if h.notesFirstOn != nil && !h.notesFirstOn() {
+		return nil
+	}
+	return h.notesFirst
+}
+
+// colorStore is the shared name colors, or nil while Notes First is off:
+// only its layout shows them, so nothing is stored or read without it.
+func (h *ChatHandler) colorStore() store.ChatColorStore {
+	if h.notesFirstOn != nil && !h.notesFirstOn() {
+		return nil
+	}
+	return h.colors
+}
+
 // HandleConvert makes a note a chat, creating it when it does not exist —
 // which is also how a brand-new chat is started.
 func (h *ChatHandler) HandleConvert(w http.ResponseWriter, r *http.Request) {
@@ -815,6 +853,10 @@ func (h *ChatHandler) HandleConvert(w http.ResponseWriter, r *http.Request) {
 	if !created && r.Context().Value(agentSelectionCreateKey{}) != nil {
 		chatJSONError(w, http.StatusConflict, "the ask-chat path already exists")
 		return
+	}
+	var already *AccessNote
+	if created && r.URL.Query().Get("private") != "1" { // a private chat is open to its members only
+		already = h.access.onCreate(r, ns, relPath)
 	}
 	if created {
 		if dir := path.Dir(relPath); dir != "." {
@@ -913,8 +955,8 @@ func (h *ChatHandler) HandleConvert(w http.ResponseWriter, r *http.Request) {
 	if created {
 		w.WriteHeader(http.StatusCreated)
 	}
-	json.NewEncoder(w).Encode(map[string]string{"status": status, "ns": ns, "path": relPath,
-		"title": chatTitle(ParseChat(out), relPath)})
+	json.NewEncoder(w).Encode(already.addTo(map[string]any{"status": status, "ns": ns, "path": relPath,
+		"title": chatTitle(ParseChat(out), relPath)}))
 }
 
 // ChatSummary is one row of the "all chats" list.
@@ -926,6 +968,14 @@ type ChatSummary struct {
 	LastAuthor string `json:"lastAuthor,omitempty"`
 	LastTime   string `json:"lastTime,omitempty"`
 	LastText   string `json:"lastText,omitempty"`
+	// MentionedAt is the position (1 = first message) of the latest message
+	// that addresses the person asking, by @name or @all, written by someone
+	// else. 0: none. Compared with the messages they have seen, it tells the
+	// app there is an unread mention without loading every chat (T-080).
+	MentionedAt int `json:"mentionedAt,omitempty"`
+	// mentions: per message with an @, who wrote it and the names it
+	// addresses (lowercased). Kept in the index, never sent.
+	mentions []chatMentionRec
 	// Private is true for a chat with a member list (chat_members.go). Only
 	// members ever see a private chat in the list.
 	Private bool `json:"private,omitempty"`
@@ -944,6 +994,33 @@ type ChatSummary struct {
 type chatIndex struct {
 	mu      sync.Mutex
 	entries map[string]chatIndexEntry
+}
+
+type chatMentionRec struct {
+	at     int
+	author string
+	names  []string
+}
+
+// mentionedAt is the position of the latest message that addresses name and
+// was not written by name, or 0.
+func (c ChatSummary) mentionedAt(name string) int {
+	name = strings.ToLower(strings.TrimSpace(name))
+	if name == "" {
+		return 0
+	}
+	for i := len(c.mentions) - 1; i >= 0; i-- {
+		m := c.mentions[i]
+		if strings.EqualFold(m.author, name) {
+			continue
+		}
+		for _, got := range m.names {
+			if got == name || got == "all" || got == "everyone" {
+				return m.at
+			}
+		}
+	}
+	return 0
 }
 
 type chatIndexEntry struct {
@@ -998,6 +1075,9 @@ func (h *ChatHandler) HandleList(w http.ResponseWriter, r *http.Request) {
 			if h.canRead(r, ns, "/"+c.Path) {
 				_, c.Private = private[strings.ToLower("/"+c.Path)] // keys are lowercased
 				c.CanDelete = mayRemoveOwnedBy(r, ns, c.Owner)
+				if uc := middleware.UserFromContext(r.Context()); uc != nil {
+					c.MentionedAt = c.mentionedAt(uc.Username)
+				}
 				if h.globalAgents == nil {
 					c.AskAgent = ""
 				}
@@ -1091,6 +1171,15 @@ func (h *ChatHandler) summarize(ctx context.Context, ns, relPath string) (ChatSu
 	if n := len(doc.Messages); n > 0 {
 		last := doc.Messages[n-1]
 		sum.LastAuthor, sum.LastTime, sum.LastText = last.Author, last.Time, chatPreview(last.Text)
+	}
+	for i, m := range doc.Messages {
+		var names []string
+		for _, found := range chatMentionRe.FindAllStringSubmatch(m.Text, -1) {
+			names = append(names, strings.ToLower(strings.TrimRight(found[1], ".-")))
+		}
+		if len(names) > 0 {
+			sum.mentions = append(sum.mentions, chatMentionRec{at: i + 1, author: m.Author, names: names})
+		}
 	}
 	return sum, true
 }

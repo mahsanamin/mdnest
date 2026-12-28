@@ -161,7 +161,7 @@ func (h *AgentsHandler) runnable(ns string, a Agent) Agent {
 		if status["trusted"] == true {
 			a.WhyNot = "the trusted runner has no signed-in Codex CLI. Whoever runs it needs to sign in to Codex on that machine."
 		}
-	case h.chat == nil:
+	case !h.chatOn():
 		a.WhyNot = agentNoChat
 	case a.CLI == "claude" && status["trusted"] != true && claudeModelProblem(a) != "":
 		// A trusted runner does not pass the model on, so it can still answer.
@@ -300,8 +300,13 @@ func (h *AgentsHandler) asCaller(j *agentCall, fn func(*http.Request) error) err
 	}
 	return result
 }
+
+// chatOn reports whether agents can use chat now. Chat can be turned off
+// while the server runs.
+func (h *AgentsHandler) chatOn() bool { return h.chat != nil && h.chat.Enabled() }
+
 func (h *AgentsHandler) systemFailure(j *agentCall, reason string) {
-	if h.chat == nil || j.test {
+	if !h.chatOn() || j.test {
 		return
 	}
 	_ = h.asCaller(j, func(r *http.Request) error {
@@ -526,7 +531,7 @@ func (h *AgentsHandler) HandleManualReply(w http.ResponseWriter, r *http.Request
 		chatJSONError(w, 400, "invalid chat path")
 		return
 	}
-	if h.runtime == nil || h.chat == nil || !agentCanRead(r, ns, p) {
+	if h.runtime == nil || !h.chatOn() || !agentCanRead(r, ns, p) {
 		middleware.DenyJSON(w)
 		return
 	}
@@ -653,7 +658,7 @@ func (h *AgentsHandler) call(r *http.Request, ns, p string, m ChatMessage, a Age
 // agent-to-agent turns from one human message. It always uses the original
 // caller's credentials (caller), so a hand-off never widens access.
 func (h *AgentsHandler) dispatchHandOff(caller *http.Request, j *agentCall, reply ChatMessage) {
-	if h.runtime == nil || h.chat == nil {
+	if h.runtime == nil || !h.chatOn() {
 		return
 	}
 	data, err := h.store.ReadFile(caller.Context(), j.ns, j.path)
@@ -1074,7 +1079,7 @@ func (h *AgentsHandler) HandleAsk(w http.ResponseWriter, r *http.Request) {
 		chatJSONError(w, 405, "method not allowed")
 		return
 	}
-	if h.chat == nil || !agentCanRead(r, ns, p) {
+	if !h.chatOn() || !agentCanRead(r, ns, p) {
 		middleware.DenyJSON(w)
 		return
 	}

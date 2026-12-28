@@ -41,11 +41,16 @@ trap cleanup EXIT
 
 cat > "$WORK/fake_backend.py" <<'PY'
 """/api/chat that answers "nothing new" twice, then GONE_STATUS for good:
-the chat was deleted (404) or this account removed from it (403) mid-wait."""
+the chat was deleted (404) or this account removed from it (403) mid-wait.
+GONE_STATUS=off: chats are switched off for OFF_POLLS polls instead, then on
+again with a new message."""
 import os
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-GONE = int(os.environ.get("GONE_STATUS", "404"))
+OFF = os.environ.get("GONE_STATUS") == "off"
+OFF_POLLS = int(os.environ.get("OFF_POLLS", "2"))
+QUIET = int(os.environ.get("QUIET_POLLS", "2"))
+GONE = 404 if OFF else int(os.environ.get("GONE_STATUS", "404"))
 seen = {"n": 0}
 
 class H(BaseHTTPRequestHandler):
@@ -62,9 +67,15 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith("/api/config"):
             return self.send(200, '{"version":"9.9.9-test","authMode":"single"}')
+        if OFF and self.path.startswith("/api/chat/stream"):
+            return self.send(404, "")
         seen["n"] += 1
-        if seen["n"] <= 2:
+        if seen["n"] <= QUIET:
             return self.send(200, "", {"X-Chat-Count": "1", "Content-Type": "text/plain"})
+        if OFF and seen["n"] <= QUIET + OFF_POLLS:
+            return self.send(404, '{"error":"Chats is turned off on this server. Nothing was deleted.","featureOff":"chat"}\n', {"Content-Type": "application/json"})
+        if OFF:
+            return self.send(200, "[#2] ann \u00b7 now\nback again\n", {"X-Chat-Count": "2", "Content-Type": "text/plain; charset=utf-8"})
         msg = "not found" if GONE == 404 else "access denied"
         return self.send(GONE, '{"error":"%s"}' % msg, {"Content-Type": "application/json"})
 
@@ -97,6 +108,34 @@ for status in 404 403; do
   contains "it prints the leave command" "$ERR" "mdnest chat leave @t/ns/Chats/room.md --as bot"
   stop_server
 done
+
+# T-115: a switch on the Features screen is not a deleted chat. The agent keeps
+# waiting and goes on by itself when chats are on again.
+off_wait() { # off_wait QUIET_POLLS OFF_POLLS TIMEOUT
+  export QUIET_POLLS="$1" OFF_POLLS="$2"
+  start_server off
+  OUT="$(MDNEST_CHAT_POLL=1 "$CLI" chat wait @t/ns/Chats/room.md --as bot --timeout "$3" 2>"$WORK/err")"; RC=$?
+  ERR="$(cat "$WORK/err")"
+}
+echo "── chats are switched off mid-wait, then on again ──"
+off_wait 2 2 30
+eq "the wait goes on and ends with the new message" "0" "$RC"
+contains "it prints the message" "$OUT" "back again"
+contains "it says chats are off" "$ERR" "Chats is turned off on this server"
+case "$ERR$OUT" in *"chat is gone"*|*"chat leave"*) bad "it must not send the agent away" "$ERR" ;; *) ok "it does not send the agent away" ;; esac
+stop_server
+echo "── chats are off when the wait starts, then on again ──"
+rm -rf "$WORK/home-off"
+off_wait 0 1 30
+contains "it waits instead of failing" "$ERR" "Chats is turned off on this server"
+case "$RC" in 0|2) ok "exit $RC, which agents answer by waiting again" ;; *) bad "exit code" "$RC: $ERR" ;; esac
+stop_server
+echo "── chats stay off past the timeout ──"
+off_wait 1 999 2
+eq "exit 2: run the same wait again" "2" "$RC"
+contains "it says why" "$ERR" "Chats is turned off on this server"
+stop_server
+export QUIET_POLLS=2
 
 # The keepalive hook decides from the transcript. A transcript whose last chat
 # command is a wait gets the agent sent back; once the wait's "gone" output is

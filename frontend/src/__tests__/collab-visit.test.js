@@ -148,4 +148,62 @@ describe('CollabClient: one socket per visit', () => {
     vi.advanceTimersByTime(2000);
     expect(FakeSocket.all[2].url).toMatch(/\?token=tok$/);
   });
+
+  // Refuses every try until the wait between two of them is `ms` long.
+  function refuseUntilWaiting(c, ms) {
+    while (true) {
+      FakeSocket.all.at(-1).serverClose();
+      const tries = FakeSocket.all.length;
+      vi.advanceTimersByTime(ms - 1);
+      if (FakeSocket.all.length === tries) return;
+    }
+  }
+
+  it('opening a note during a long wait tries at once, with the URL an older server takes', () => {
+    const { c, status } = client();
+    c.connect(); // signed in, no note open yet
+    refuseUntilWaiting(c, 16_000);
+    const before = FakeSocket.all.length;
+    c.setNote('ns', 'a.md');
+    expect(FakeSocket.all).toHaveLength(before + 1);
+    expect(FakeSocket.all.at(-1).url).toMatch(/&ns=ns&path=a\.md$/);
+    FakeSocket.all.at(-1).open();
+    FakeSocket.all.at(-1).msg({ type: 'presence', users: [] });
+    expect(c.inNote).toBe(true);
+    expect(status.at(-1)).toBe('connected');
+    vi.advanceTimersByTime(60_000); // the wait it replaced does not fire too
+    expect(FakeSocket.all).toHaveLength(before + 1);
+  });
+
+  it('a server that was there before is asked again on the visit socket', () => {
+    const { c } = client();
+    c.connect();
+    FakeSocket.all[0].open();
+    FakeSocket.all[0].serverClose();
+    c.setNote('ns', 'a.md');
+    expect(FakeSocket.all).toHaveLength(2);
+    expect(FakeSocket.all[1].url).toMatch(/\?token=tok$/);
+  });
+
+  it.each([['on the visit socket', true], ['with one socket per note', false]])(
+    'opening notes while the server is down is one try each, and the wait still grows, %s', (_, openedBefore) => {
+      const { c } = client();
+      c.connect();
+      if (openedBefore) FakeSocket.all[0].open();
+      FakeSocket.all[0].serverClose();
+      for (let i = 1; i <= 10; i++) {
+        const before = FakeSocket.all.length;
+        c.setNote('ns', `n${i}.md`);
+        expect(FakeSocket.all).toHaveLength(before + 1);
+        c.setNote('ns', `m${i}.md`); // while that try is still under way
+        expect(FakeSocket.all.length).toBeLessThanOrEqual(before + 2);
+        FakeSocket.all.at(-1).serverClose();
+      }
+      // Ten opens later the wait is the longest one, not back at a second.
+      const tries = FakeSocket.all.length;
+      vi.advanceTimersByTime(29_999);
+      expect(FakeSocket.all).toHaveLength(tries);
+      vi.advanceTimersByTime(1);
+      expect(FakeSocket.all).toHaveLength(tries + 1);
+    });
 });

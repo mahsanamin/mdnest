@@ -1,12 +1,15 @@
 import ApprovalCard from './ApprovalCard.jsx';
+import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
 
 // The approvals list: every request waiting for this account, from any chat
 // or none, and the notices about agents that are stuck or stopped. Opened
 // from the badge in the sidebar footer.
 function ApprovalsPanel({ approvals, notices, onClose, onRefresh, onDismiss, notifyState, onEnableNotifications }) {
+  useEscapeToClose(onClose);
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal approvals-panel" role="dialog" aria-label="Agent approvals" onClick={(e) => e.stopPropagation()}>
+      <div className="modal approvals-panel" role="dialog" aria-modal="true" aria-label="Agent approvals" onClick={(e) => e.stopPropagation()}>
+        <CloseButton corner onClick={onClose} />
         <h3>Agent approvals</h3>
         {approvals.length === 0 && notices.length === 0 && <p className="approvals-empty">Nothing is waiting for you.</p>}
         <div className="approvals-list">
@@ -34,7 +37,7 @@ function ApprovalsPanel({ approvals, notices, onClose, onRefresh, onDismiss, not
           </button>
         )}
         <div className="modal-actions">
-          <button type="button" className="modal-btn" onClick={onClose}>Close</button>
+          <button type="button" className="modal-btn" onClick={onClose}>Done</button>
         </div>
       </div>
     </div>

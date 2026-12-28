@@ -179,6 +179,14 @@ function ApprovalCard({ id, initial, onDecided }) {
     return <div className="approval-card loading" data-testid="approval-card" data-state="loading">Loading the approval request…</div>;
   }
 
+  if (a.stateOnly) {
+    return (
+      <div className="approval-card gone" data-testid="approval-card" data-state={a.state}>
+        <div className="approval-card-state">{stateText(a)}</div>
+      </div>
+    );
+  }
+
   const isQuestion = Array.isArray(a.questions) && a.questions.length > 0;
   const who = a.label || a.agentName || a.agent;
   return (

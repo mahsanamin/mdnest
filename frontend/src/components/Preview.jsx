@@ -175,7 +175,9 @@ function scrollToHeading(el, heading) {
   return false;
 }
 
-function Preview({ content, currentPath, ns, onCheckboxToggle, pathIndex, onWikiLink }) {
+// actionsRef: Notes First has these three actions in the toolbar's ⋯ menu, so
+// the preview hands them over there instead of drawing a row of its own.
+function Preview({ content, currentPath, ns, onCheckboxToggle, pathIndex, onWikiLink, actionsRef }) {
   const containerRef = useRef(null);
   const [viewerSvg, setViewerSvg] = useState(null);
 
@@ -597,10 +599,15 @@ function Preview({ content, currentPath, ns, onCheckboxToggle, pathIndex, onWiki
     }
   }, []);
 
+  useEffect(() => {
+    if (!actionsRef) return undefined;
+    actionsRef.current = { expandAll: expandAllHeadings, collapseAll: collapseAllHeadings, exportPdf: handleExportPdf };
+    return () => { actionsRef.current = null; };
+  }, [actionsRef, expandAllHeadings, collapseAllHeadings, handleExportPdf]);
 
   return (
     <div className="preview-pane-wrapper">
-      <div className="preview-toolbar">
+      {!actionsRef && <div className="preview-toolbar">
         <button className="preview-fold-btn" onClick={expandAllHeadings} title="Expand all sections">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="6 9 12 15 18 9"/><line x1="6" y1="4" x2="18" y2="4"/></svg>
         </button>
@@ -610,7 +617,7 @@ function Preview({ content, currentPath, ns, onCheckboxToggle, pathIndex, onWiki
         <button className="preview-export-btn" onClick={handleExportPdf} title="Export as PDF">
           Export PDF
         </button>
-      </div>
+      </div>}
       <div className="preview-pane" ref={containerRef} />
       {viewerSvg && (
         <MermaidViewer svgContent={viewerSvg} onClose={() => setViewerSvg(null)} />

@@ -147,7 +147,7 @@ func (h *AgentsHandler) openRouterRunnable(a Agent) Agent {
 		a.WhyNot = p.unavailable + agentFixServer
 	case !p.models[a.Model]:
 		a.WhyNot = "its model " + agentModelText(a.Model) + " is not on this server's list. An admin can pick another in the Agent Den."
-	case h.chat == nil:
+	case !h.chatOn():
 		a.WhyNot = agentNoChat
 	default:
 		a.Runnable = true

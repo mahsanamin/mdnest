@@ -641,7 +641,9 @@ func TestYjsStuckSaverLosesTheRole(t *testing.T) {
 // returning tab gets the role and saves it.
 func TestYjsStuckSaverHandsOverToAWriterWhoComesBack(t *testing.T) {
 	defer func(i, s time.Duration) { yjsSaverIdle, yjsSaverStuck = i, s }(yjsSaverIdle, yjsSaverStuck)
-	yjsSaverIdle, yjsSaverStuck = time.Hour, 80*time.Millisecond
+	// No check may run before the writer has left, however slow the machine:
+	// it would give that writer the role.
+	yjsSaverIdle, yjsSaverStuck = time.Hour, time.Hour
 	h := sharedHub()
 	ghost, tab := newTestConn(1, "a"), newTestConn(1, "a")
 	hello(h, ghost)
@@ -649,13 +651,48 @@ func TestYjsStuckSaverHandsOverToAWriterWhoComesBack(t *testing.T) {
 	h.HandleMessage("ns", "a.md", ghost, true, upd(1))
 	h.HandleMessage("ns", "a.md", tab, true, upd(2))
 	h.YjsLeave("ns", "a.md", tab)
-	time.Sleep(3 * yjsSaverStuck)
+
+	h.ymu.Lock()
+	h.saverStuck = 80 * time.Millisecond
+	r := h.rooms[noteKey("ns", "a.md")]
+	first := r.stuckTimer
+	first.Reset(h.saverStuck)
+	h.ymu.Unlock()
+	// A check that found nobody to hand the role to set a new timer.
+	waitUntil(t, "no check of the saver ran while nobody else was there", func() bool {
+		h.ymu.Lock()
+		defer h.ymu.Unlock()
+		return r.stuckTimer != nil && r.stuckTimer != first
+	})
+	if st, _ := h.roomStats("ns", "a.md"); st.Saver != ghost {
+		t.Fatal("the stuck saver lost the role with nobody to take it")
+	}
+
 	back := newTestConn(1, "a")
 	hello(h, back)
-	drain(back)
-	time.Sleep(3 * yjsSaverStuck)
-	if _, saver, got := roles(func() []yjsControl { _, c := drain(back); return c }()); !got || !saver {
-		t.Fatal("the returning writer never got the role to save the unsaved text")
+	var told []bool
+	waitUntil(t, "the returning writer never got the role to save the unsaved text", func() bool {
+		_, ctrl := drain(back)
+		for _, m := range ctrl {
+			if m.Type == "yjs-role" {
+				told = append(told, m.Saver)
+			}
+		}
+		return len(told) > 0 && told[len(told)-1]
+	})
+	if len(told) != 2 {
+		t.Fatalf("want not the saver on joining, then the saver from a later check; got %v", told)
+	}
+}
+
+// waitUntil waits for something that happens on its own time. The limit is only
+// there to end a test that would never pass.
+func waitUntil(t *testing.T, failure string, done func() bool) {
+	t.Helper()
+	for end := time.Now().Add(30 * time.Second); !done(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal(failure)
+		}
 	}
 }
 

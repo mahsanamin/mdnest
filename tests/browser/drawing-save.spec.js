@@ -10,6 +10,8 @@
 // This asserts on the stored bytes, not the canvas, so it fails if the write
 // never reaches the server.
 import { test, expect, request as pwRequest } from '@playwright/test';
+import { answerName } from './name-dialog.js';
+import { serverHas } from './server-config.js';
 
 const USER = process.env.MDNEST_USER || 'e2e';
 const PASS = process.env.MDNEST_PASSWORD || 'e2epass123';
@@ -25,11 +27,11 @@ test('a drawing survives switching to another file immediately after drawing', a
   await expect(page.locator('.ns-label, .ns-select')).toBeVisible({ timeout: 20_000 });
 
   const drawingBtn = page.locator('button:has-text("+ Drawing")');
-  if (!(await drawingBtn.count())) test.skip(true, 'drawings disabled (ENABLE_EXCALIDRAW)');
+  if (!(await serverHas(page, 'excalidraw'))) test.skip(true, 'drawings disabled (ENABLE_EXCALIDRAW)');
 
   const name = `savetest-${Date.now()}`;
-  page.once('dialog', (d) => d.accept(name));
   await drawingBtn.click();
+  await answerName(page, name);
 
   const canvas = page.locator('.excalidraw canvas').first();
   await expect(canvas).toBeVisible({ timeout: 30_000 });

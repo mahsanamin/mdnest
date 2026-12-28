@@ -223,11 +223,11 @@ test('deleting a chat from the file tree gives the chat warning', async ({ page 
     await page.goto('/');
     const row = page.locator('.sidebar .tree-row', { hasText: chat }).first();
     await row.click({ button: 'right' });
-    let message = '';
-    page.once('dialog', (d) => { message = d.message(); d.dismiss(); });
     await page.locator('.context-menu-item', { hasText: /^Delete$/ }).click();
-    await expect.poll(() => message).toContain('for everyone');
-    expect(message).toContain('agents waiting in it are told it is gone');
+    const dialog = page.getByTestId('confirm-dialog');
+    await expect(dialog).toContainText('for everyone?');
+    await expect(dialog).toContainText('agents waiting in it are told it is gone');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
     expect((await api(page, 'GET', `/api/note?ns=${NS}&path=${encodeURIComponent(chat)}`)).status).toBe(200);
   } finally {
     await cleanup(page, plain, chat);
@@ -513,7 +513,7 @@ test('an agent\'s working status shows on one quiet line, and its post clears it
     const qs = `ns=${NS}&path=${encodeURIComponent(chat)}`;
     expect((await api(page, 'POST', `/api/chat/status?${qs}&as=codxu`, 'reviewing the API PR')).status).toBe(200);
     // The view polls every few seconds.
-    await expect(line).toContainText('codxu is working: reviewing the API PR', { timeout: 10_000 });
+    await expect(line).toContainText('codxu says: reviewing the API PR', { timeout: 10_000 });
     // Same height busy or idle, so the conversation never jumps.
     expect((await line.boundingBox()).height).toBe(heightIdle);
 
@@ -674,7 +674,7 @@ test('typing stays fast in a long chat', { tag: '@budget' }, async ({ page }) =>
   await page.evaluate(async ([ns, p]) => { await fetch(`/api/note?ns=${ns}&path=${encodeURIComponent(p)}`, { method: 'DELETE', headers: { Authorization: 'Bearer ' + localStorage.getItem('mdnest_token') } }); }, [NS, chat]);
 });
 
-test('presence comes from the polls an agent already makes: waiting, thinking, working', async ({ page }) => {
+test('presence comes from the polls an agent already makes: waiting, new messages, its own status', async ({ page }) => {
   test.setTimeout(90_000);
   await signIn(page);
   const { plain, chat, title } = await seed(page);
@@ -687,31 +687,31 @@ test('presence comes from the polls an agent already makes: waiting, thinking, w
     const poll = async (after) => api(page, 'GET', `/api/chat?${qs}&after=${after}&format=text&exclude=bot`);
 
     await poll(99);
-    await expect(line).toContainText('bot is waiting', { timeout: 10_000 });
+    await expect(line).toContainText('bot is ready for messages', { timeout: 10_000 });
     await expect(line.locator('.chat-listening-dot')).toHaveCount(1);
 
     await api(page, 'POST', `/api/chat?${qs}&as=ahsan`, 'bot, can you check this?');
     await poll(0); // the poll hands bot the new message
-    await expect(line).toContainText('bot is thinking', { timeout: 10_000 });
-    await expect(line.locator('.chat-working-dots')).toHaveCount(1);
+    await expect(line).toContainText('bot has new messages', { timeout: 10_000 });
+    await expect(line.locator('.chat-listening-dot')).toHaveCount(0);
 
     // A /status post (works from any CLI and MCP post_chat) is not a message.
     const before = await page.locator('.chat-bubble').count();
     const r = await api(page, 'POST', `/api/chat?${qs}&as=bot`, '/status reading the logs');
     expect(r.status).toBe(200);
-    await expect(line).toContainText('bot is working: reading the logs', { timeout: 10_000 });
+    await expect(line).toContainText('bot says: reading the logs', { timeout: 10_000 });
     expect(await page.locator('.chat-bubble').count()).toBe(before);
 
     await api(page, 'POST', `/api/chat?${qs}&as=bot`, 'found it: a typo');
-    await expect(line).toContainText('bot is waiting', { timeout: 10_000 });
+    await expect(line).toContainText('bot is ready for messages', { timeout: 10_000 });
     await expect(page.locator('.chat-bubble').last()).toContainText('found it: a typo');
 
-    // Back to wait without posting: waiting again, not still working.
+    // Back to wait without posting: waiting again, the status is gone.
     await api(page, 'POST', `/api/chat?${qs}&as=bot`, '/status running tests');
-    await expect(line).toContainText('bot is working: running tests', { timeout: 10_000 });
+    await expect(line).toContainText('bot says: running tests', { timeout: 10_000 });
     await poll(99);
-    await expect(line).toContainText('bot is waiting', { timeout: 10_000 });
-    await expect(line).not.toContainText('working');
+    await expect(line).toContainText('bot is ready for messages', { timeout: 10_000 });
+    await expect(line).not.toContainText('says');
   } finally {
     await cleanup(page, plain, chat);
   }

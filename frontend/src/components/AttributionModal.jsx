@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { getNoteAttribution } from '../api.js';
+import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
 
 // AttributionModal — mdnest's internal "blame": who created, last edited, and
 // contributed to a note. Reads GET /api/note/attribution, which is backed by
@@ -31,9 +32,12 @@ export default function AttributionModal({ ns, path, onClose }) {
   const filename = path.split('/').pop();
   const hasAny = data && (data.created || data.last_edited || (data.contributors && data.contributors.length));
 
+  useEscapeToClose(onClose);
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal attribution-modal" onClick={(e) => e.stopPropagation()}>
+      <div className="modal attribution-modal" role="dialog" aria-modal="true" aria-label="Authors" onClick={(e) => e.stopPropagation()}>
+        <CloseButton corner onClick={onClose} />
         <h3>Authors — <code>{filename}</code></h3>
 
         {error && <div className="admin-error">{error}</div>}

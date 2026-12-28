@@ -84,7 +84,7 @@ it('keeps the classic layout for a browser that chose it, and for one visit with
 });
 it('keeps one editor and one room on denied links and flushes before leaving', async () => {
   await start({ chat: true, notesFirst: true });
-  await click('.nf-modes button:nth-child(2)');
+  await click('[data-testid="nf-mode"] button:nth-child(2)');
   const editor = find('.editor-textarea');
   await click('[data-testid="nf-chats"]');
   await click('#choose');
@@ -107,7 +107,7 @@ it('keeps one editor and one room on denied links and flushes before leaving', a
 // App render made each keystroke in the note re-render every chat message.
 it('hands the room the same note opener while the note is edited', async () => {
   await start({ chat: true, notesFirst: true });
-  await click('.nf-modes button:nth-child(2)');
+  await click('[data-testid="nf-mode"] button:nth-child(2)');
   const editor = find('.editor-textarea');
   await click('[data-testid="nf-chats"]');
   await click('#choose');
@@ -127,7 +127,7 @@ it('hands the room the same note opener while the note is edited', async () => {
 });
 it('offers only Discuss without agents or comments and passes the exact selection to the list', async () => {
   await start({ chat: true, notesFirst: true });
-  await click('.nf-modes button:nth-child(2)');
+  await click('[data-testid="nf-mode"] button:nth-child(2)');
   const editor = find('.editor-textarea');
   await act(async () => {
     editor.focus();

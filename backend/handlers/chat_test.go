@@ -555,3 +555,77 @@ func TestChat_PostCannotGiveAChatAnIdentity(t *testing.T) {
 		t.Fatalf("a posted marker became the chat's id:\n%s", b)
 	}
 }
+
+// T-080: the list tells each person where the latest message that addresses
+// them is, so the app can show an unread mention without opening the chat.
+func TestChatListReportsTheCallersLatestMention(t *testing.T) {
+	h, _ := newChatTestHandler(t)
+	noah := &middleware.UserContext{ID: 2, Username: "noah"}
+	priya := &middleware.UserContext{ID: 3, Username: "priya"}
+	chatDo(t, h.HandleConvert, http.MethodPost, "/api/chat/convert?ns=work&path=room.md", "", noah)
+	post := func(uc *middleware.UserContext, text string) {
+		time.Sleep(10 * time.Millisecond) // a new mtime, so the index reads it again
+		chatDo(t, h.Handle, http.MethodPost, "/api/chat?ns=work&path=room.md", text, uc)
+	}
+	list := func(uc *middleware.UserContext) ChatSummary {
+		var resp struct{ Chats []ChatSummary }
+		json.Unmarshal(chatDo(t, h.HandleList, http.MethodGet, "/api/chats", "", uc).Body.Bytes(), &resp)
+		if len(resp.Chats) != 1 {
+			t.Fatalf("list wrong: %+v", resp.Chats)
+		}
+		return resp.Chats[0]
+	}
+	post(noah, "hello")
+	post(noah, "@priya can you check the release notes?")
+	post(noah, "thanks")
+	if got := list(priya).MentionedAt; got != 2 {
+		t.Fatalf("priya's mention is message 2, got %d", got)
+	}
+	if got := list(noah).MentionedAt; got != 0 {
+		t.Fatalf("noah was not mentioned, got %d", got)
+	}
+	// Your own @all is not a mention of you; someone else's is.
+	post(priya, "@all done")
+	if got := list(priya).MentionedAt; got != 2 {
+		t.Fatalf("priya's own @all counted: %d", got)
+	}
+	if got := list(noah).MentionedAt; got != 4 {
+		t.Fatalf("noah is addressed by @all at 4, got %d", got)
+	}
+	// Single mode has no person to address.
+	if got := list(nil).MentionedAt; got != 0 {
+		t.Fatalf("no user, no mention: %d", got)
+	}
+}
+
+// T-080/T-081: someone who cannot read a chat learns nothing from a mention
+// in it: the list leaves the chat out (no row, so no count, title or text).
+func TestChatListHidesAMentionFromSomeoneWhoCannotReadTheChat(t *testing.T) {
+	h, root := newChatTestHandler(t)
+	os.MkdirAll(filepath.Join(root, "work", "team"), 0o755)
+	noah := &middleware.UserContext{ID: 2, Username: "noah"}
+	olivia := &middleware.UserContext{ID: 4, Username: "olivia"}
+	chatDo(t, h.HandleConvert, http.MethodPost, "/api/chat/convert?ns=work&path=team/room.md&title=Secret+plans", "", noah)
+	chatDo(t, h.Handle, http.MethodPost, "/api/chat?ns=work&path=team/room.md", "@olivia the launch date is Friday", noah)
+
+	// olivia's grant covers another folder only.
+	h.canRead = func(r *http.Request, _, p string) bool {
+		uc := middleware.UserFromContext(r.Context())
+		return uc == nil || uc.Username != "olivia" || !strings.HasPrefix(p, "/team/")
+	}
+	w := chatDo(t, h.HandleList, http.MethodGet, "/api/chats", "", olivia)
+	body := w.Body.String()
+	if strings.Contains(body, "room.md") || strings.Contains(body, "Secret") || strings.Contains(body, "launch") || strings.Contains(body, "mentionedAt") {
+		t.Fatalf("a chat olivia cannot read leaked through the list: %s", body)
+	}
+	w = chatDo(t, h.HandleList, http.MethodGet, "/api/chats?ns=work&format=text", "", olivia)
+	if strings.Contains(w.Body.String(), "room.md") {
+		t.Fatalf("the text list leaked it: %s", w.Body.String())
+	}
+	// noah, who can read it, still sees it (and is not mentioned himself).
+	var resp struct{ Chats []ChatSummary }
+	json.Unmarshal(chatDo(t, h.HandleList, http.MethodGet, "/api/chats", "", noah).Body.Bytes(), &resp)
+	if len(resp.Chats) != 1 || resp.Chats[0].MentionedAt != 0 {
+		t.Fatalf("noah's list wrong: %+v", resp.Chats)
+	}
+}

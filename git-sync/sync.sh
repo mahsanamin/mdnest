@@ -3,38 +3,60 @@
 SYNC_INTERVAL="${GIT_SYNC_INTERVAL:-600}"
 KEYS_DIR="/keys"
 SSH_OPTS="-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/root/.ssh/known_hosts -o LogLevel=QUIET"
+# A dead connection ends after about a minute instead of never: the lock below
+# is held while it lasts. A slow one that still moves is left alone.
+SSH_OPTS="$SSH_OPTS -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4"
+
+# The generated .env sets these to nothing when nobody chose a name, and git
+# refuses to commit with an empty one, whatever the repository's config says.
+export GIT_AUTHOR_NAME="${GIT_AUTHOR_NAME:-mdnest}"
+export GIT_AUTHOR_EMAIL="${GIT_AUTHOR_EMAIL:-mdnest@localhost}"
+export GIT_COMMITTER_NAME="${GIT_COMMITTER_NAME:-$GIT_AUTHOR_NAME}"
+export GIT_COMMITTER_EMAIL="${GIT_COMMITTER_EMAIL:-$GIT_AUTHOR_EMAIL}"
 
 # Trust all mounted directories
 git config --global safe.directory '*'
 
+# git commit, merge and fetch start git's own cleanup in the background by
+# default. It moves and deletes object files after the round gave the lock back,
+# and with the next round writing at that moment, git lost commits. In the
+# foreground it is part of the round.
+git config --global maintenance.autoDetach false
+git config --global gc.autoDetach false
+
 echo "git-sync: starting sync loop (every ${SYNC_INTERVAL}s)"
 
-# Squash into HEAD if HEAD is an unpushed sync commit. Only collapses the
-# topmost commit — earlier commits in the unpushed range are unchanged.
+# The line that says why git refused. Advice can come before it.
+git_reason() {
+  printf '%s\n' "$1" | grep -m1 '^fatal:' || printf '%s\n' "$1" | head -1
+}
+
+# Always a new commit, also when the last one is not pushed yet. Amending an
+# unpushed sync commit dropped the text it held: a note restored to an older
+# version while the push was failing lost what History had just shown.
 commit_changes() {
   name="$1"
   TIMESTAMP=$(date -u '+%Y-%m-%d %H:%M:%S UTC')
 
-  git add -A
+  # Nothing added looks the same as nothing to commit, so write_status tells
+  # the app. The round goes on: notes from elsewhere can still arrive.
+  if ! ADD_OUT=$(git add -A 2>&1); then
+    ADD_FAILED=$(git_reason "$ADD_OUT")
+    echo "git-sync [$name]: commit failed: $ADD_FAILED"
+  fi
 
   if git diff --cached --quiet; then
-    echo "git-sync [$name]: nothing to commit at ${TIMESTAMP}"
+    [ -n "$ADD_FAILED" ] || echo "git-sync [$name]: nothing to commit at ${TIMESTAMP}"
     return
   fi
 
-  REMOTE_BRANCH=$(git rev-parse --abbrev-ref --symbolic-full-name @{u} 2>/dev/null)
-  if [ -n "$REMOTE_BRANCH" ]; then
-    LAST_MSG=$(git log -1 --format=%s 2>/dev/null)
-    AHEAD=$(git rev-list --count "$REMOTE_BRANCH"..HEAD 2>/dev/null || echo "0")
-
-    if [ "$AHEAD" -gt 0 ] && echo "$LAST_MSG" | grep -q "^sync: "; then
-      git commit --amend -m "sync: ${TIMESTAMP}"
-      echo "git-sync [$name]: squashed into existing sync commit at ${TIMESTAMP}"
-      return
-    fi
+  if ! COMMIT_ERR=$(git commit -q -m "sync: ${TIMESTAMP}" 2>&1); then
+    # The app shows this next to the workspace (write_status).
+    REASON=$(git_reason "$COMMIT_ERR")
+    echo "git-sync [$name]: commit failed: $REASON"
+    write_status "$name" error "commit failed: $REASON"
+    return 1
   fi
-
-  git commit -m "sync: ${TIMESTAMP}"
   echo "git-sync [$name]: committed at ${TIMESTAMP}"
 }
 
@@ -173,6 +195,9 @@ fix_remote_url() {
 # read (so the UI can surface "sync broken"). state = ok | error.
 write_status() {
   name="$1"; state="$2"; msg="$3"
+  if [ -n "$ADD_FAILED" ] && [ "$state" != error ]; then
+    state=error; msg="commit failed: $ADD_FAILED"
+  fi
   ahead=$(git rev-list --count "@{u}"..HEAD 2>/dev/null || echo 0)
   behind=$(git rev-list --count HEAD.."@{u}" 2>/dev/null || echo 0)
   esc=$(printf '%s' "$msg" | sed 's/\\/\\\\/g; s/"/\\"/g')
@@ -193,23 +218,96 @@ ensure_excludes() {
   done
 }
 
+# How long a lock file must have been there before it may count as left over.
+LEFTOVER_AFTER=600
+
+# Seconds since the file changed. Fails when that cannot be read.
+file_age() {
+  changed=$(stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null)
+  case "$changed" in ''|*[!0-9]*) return 1 ;; esac
+  echo $(( $(date +%s) - changed ))
+}
+
+# Is a git process working on this repository? This sees the processes of this
+# container only, not somebody's git on the host.
+git_at_work_in() {
+  for p in /proc/[0-9]*; do
+    case "$(cat "$p/comm" 2>/dev/null)" in git*) ;; *) continue ;; esac
+    grep -q '^State:.*Z' "$p/status" 2>/dev/null && continue
+    # A folder that cannot be read counts as this one.
+    case "$(readlink "$p/cwd" 2>/dev/null)/" in "$1"/*|/) return 0 ;; esac
+    tr '\0' ' ' < "$p/cmdline" 2>/dev/null | grep -qF "$1" && return 0
+  done
+  return 1
+}
+
+# A git that is killed while it writes leaves index.lock behind, and every later
+# sync fails on it. Deleting one that is in use can damage the index, and the
+# age alone proves nothing: "git commit -a" on the host holds it for as long as
+# its editor is open. So it goes only when a round of this service was cut off
+# (the marker, which is written only when there was no index.lock), it is old,
+# and no git is at work here. The caller holds the shared lock, so no other
+# mdnest process is using the repository.
+remove_leftover_lock() {
+  [ -e "$2" ] && [ -e "$3" ] || return
+  age=$(file_age "$2") || return
+  [ "$age" -ge "$LEFTOVER_AFTER" ] || return
+  git_at_work_in "$(cd "$1" && pwd -P)" && return
+  rm -f "$2" && echo "git-sync [$(basename "$1")]: removed $2, left ${age}s ago by a sync that was cut off"
+}
+
+# The backend commits to the same repository when somebody presses Sync in the
+# app. Two programs using one git index at once can record every note as
+# deleted, so each takes this lock for its whole round (LockRepo in
+# backend/gitproc/lock.go: the same file, the same flock). It ends with the
+# process, so a crash leaves nothing of it behind.
+sync_repo_locked() {
+  (
+    gitdir="$(cd "$1" && git rev-parse --absolute-git-dir)"
+    lock="$gitdir/mdnest-sync.lock"
+    # There while a round runs, so one found at the start of a round was left
+    # by a round that never ended. Inside .git, so it is never committed.
+    marker="$gitdir/mdnest-sync.running"
+    marked=
+    if touch "$lock" 2>/dev/null; then
+      exec 9>>"$lock"
+      if flock 9; then
+        remove_leftover_lock "$1" "$gitdir/index.lock" "$marker"
+        # With an index.lock still there, an old marker stays for the next
+        # round, and a new one would claim a lock that is not ours.
+        [ -e "$gitdir/index.lock" ] || { touch "$marker" 2>/dev/null && marked=1; }
+      else
+        # Without file locks on this volume the backend refuses to write, so
+        # this stays the only writer.
+        echo "git-sync [$(basename "$1")]: no file locks here, the Sync button is off for it"
+      fi
+    fi
+    sync_repo "$1"
+    [ -z "$marked" ] || rm -f "$marker"
+    # By hand: a git process still running in the background has a copy of
+    # the descriptor, and would keep the lock.
+    flock -u 9 2>/dev/null
+  )
+}
+
 sync_repo() {
   dir="$1"
   name="$(basename "$dir")"
 
   cd "$dir" || { echo "git-sync [$name]: cannot cd to $dir, skipping"; return; }
 
-  # Clear SSH command from previous iteration
-  unset GIT_SSH_COMMAND
+  # Clear what the previous iteration left
+  unset GIT_SSH_COMMAND ADD_FAILED
 
   ensure_excludes
 
   # Configure git identity per-repo
-  git config user.name  "${GIT_AUTHOR_NAME:-mdnest}"
-  git config user.email "${GIT_AUTHOR_EMAIL:-mdnest@localhost}"
+  git config user.name  "$GIT_AUTHOR_NAME"
+  git config user.email "$GIT_AUTHOR_EMAIL"
 
-  # Commit local changes (squash if previous sync commit is unpushed)
-  commit_changes "$name"
+  # Commit local changes. When that fails, pulling on top of them would only
+  # hide it.
+  commit_changes "$name" || return
 
   # Resolve SSH key: per-namespace key > default key > SSH_KEY_PATH mount > skip
   if [ -f "$KEYS_DIR/$name" ]; then
@@ -221,6 +319,7 @@ sync_repo() {
   else
     echo "git-sync [$name]: no SSH key found — committed locally, skipping push/pull"
     echo "git-sync [$name]: set SSH_KEY_PATH in mdnest.conf or add keys to git-sync/keys/"
+    write_status "$name" local-only ""
     return
   fi
 
@@ -248,10 +347,45 @@ sync_repo() {
   fi
 }
 
+# Told to stop, the service finishes the repository it is on and leaves. Docker
+# kills it 10 seconds after asking, so a round that needs longer than STOP_WAIT
+# is ended before that with the signal git cleans up after.
+STOP_WAIT=7
+STOP=
+IDLE=
+ROUND=
+
+end_tree() {
+  children=$(ps -o pid,ppid | awk -v parent="$1" '$2 == parent { print $1 }')
+  # The parent first, so it starts nothing new.
+  kill -TERM "$1" 2>/dev/null
+  for child in $children; do end_tree "$child"; done
+}
+
+on_stop() {
+  trap '' TERM INT
+  STOP=1
+  [ -z "$IDLE" ] || exit 0
+  [ -z "$ROUND" ] || { sleep "$STOP_WAIT"; end_tree "$ROUND"; } &
+}
+trap on_stop TERM INT
+
 while true; do
   for dir in /data/notes/*/; do
-    [ -d "$dir/.git" ] && sync_repo "$dir"
+    [ -z "$STOP" ] || break
+    [ -d "$dir/.git" ] || continue
+    # In the background, because a shell hears a signal only between commands.
+    sync_repo_locked "$dir" &
+    ROUND=$!
+    wait "$ROUND"
+    # The signal ends the wait, not the round.
+    [ -z "$STOP" ] || wait "$ROUND"
+    ROUND=
   done
 
-  sleep "${SYNC_INTERVAL}"
+  IDLE=1
+  [ -z "$STOP" ] || { echo "git-sync: stopped"; exit 0; }
+  sleep "${SYNC_INTERVAL}" &
+  wait $!
+  IDLE=
 done

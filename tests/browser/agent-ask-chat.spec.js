@@ -63,6 +63,10 @@ test('an ask-chat shows whose it is and offers no other agent', async ({ page },
   await page.setViewportSize({ width: 375, height: 812 });
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('chat-ask-banner')).toBeVisible();
+  // The phone styles apply before the page handles the resize and drops the chat
+  // list, which leaves the room 0px wide. Never painted, but a measurement can
+  // land there, so wait for the phone layout.
+  await expect(page.locator('.chat-list')).toHaveCount(0);
   expect(await page.locator('.chat-room').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('ask-chat-phone.png') });
 });

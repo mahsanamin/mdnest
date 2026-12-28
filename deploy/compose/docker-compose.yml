@@ -33,9 +33,11 @@ services:
       - ./notes:/data/notes/notes
       # - /srv/work-notes:/data/notes/work          # Optional: a second namespace
 
-      # App state that is not notes (API tokens, preferences, stickies).
+      # App state that is not notes (API tokens, preferences, stickies, the
+      # switches on the Features screen).
       # Keep this volume, or you lose that state on every recreate.
       - mdnest-secrets:/data/secrets
+      # - mdnest-marp-themes:/data/notes/.marp-themes # Optional: shared slide themes. Also add it under volumes: below
       # - mdnest-pages:/data/pages                  # Optional: HTML pages (ENABLE_PAGES)
       # - /absolute/private/provider.key:/run/secrets/agents-key:ro # Optional: 0600 Agents key outside git
     environment:
@@ -99,6 +101,7 @@ services:
 volumes:
   mdnest-secrets:
   # mdnest-pages:                 # Optional: with ENABLE_PAGES
+  # mdnest-marp-themes:           # Optional: with shared slide themes
 
 # ---------------------------------------------------------------------------
 # Optional: behind your own reverse proxy (Traefik, Caddy, nginx-proxy-manager)

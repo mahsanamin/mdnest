@@ -28,7 +28,7 @@ it('renders the real drawings and keeps unknown mascot and state fallbacks', asy
 });
 
 it('shows forwarded credential names in settings and the catalogue, never values', async () => {
-  listAgents.mockResolvedValue({ agents: [], canManage: false, runner: { connected: true, clis: ['claude'], forwardedEnv: ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'not-a-credential-name'] } });
+  listAgents.mockResolvedValue({ agents: [], canManage: true, runner: { connected: true, clis: ['claude'], forwardedEnv: ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'not-a-credential-name'] } });
   for (const view of [<AgentsSettings ns="notes" />, <Agents ns="notes" onClose={() => {}} />]) {
     await act(async () => root.render(view));
     expect(host.textContent).toContain('uses these credentials from its environment');
@@ -71,6 +71,7 @@ it('hides agent settings and does no agent fetch when the feature is off', async
   expect(listAgents).not.toHaveBeenCalled();
 });
 it('shows the current runner status and pasteable commands without any credentials', async () => {
+  listAgents.mockResolvedValue({ agents: [], runner: { connected: true, clis: ['claude'] }, canManage: true });
   await act(async () => root.render(<AgentsSettings ns="team notes" serverAlias="work" />));
   expect(host.textContent).toContain('Connected. Ready: claude.');
   expect(host.textContent).toContain("mdnest agent serve '@work/team notes'");
@@ -178,4 +179,25 @@ it('a large folder gets a warning with its note count and can still be saved', a
   await key(input, 'ArrowDown'); await key(input, 'Enter');
   expect(host.querySelector('[data-testid="agents-knowledge-size"]').textContent).toContain('This folder holds 1,240 notes.');
   expect(saveButton().disabled).toBe(false);
+});
+
+it('a normal user sees only whether agents can be used, not the server setup (T-101)', async () => {
+  listAgents.mockResolvedValue({ agents: [], runner: { connected: false }, canManage: false });
+  await act(async () => root.render(<AgentsSettings ns="notes" serverAlias="work" />));
+  expect(host.textContent).toContain('Agents cannot answer in this workspace yet');
+  expect(host.textContent).toContain('A workspace admin connects the runner');
+  for (const word of ['launchd', 'systemd', 'HOME', 'install-service', 'Node 22']) expect(host.textContent).not.toContain(word);
+  listAgents.mockResolvedValue({ agents: [], runner: { connected: true, clis: ['claude'] }, canManage: false });
+  await act(async () => root.render(<AgentsSettings key="on" ns="notes" serverAlias="work" />));
+  expect(host.textContent).toContain('Agents can answer in this workspace');
+});
+
+it('an admin sees the runner setup as numbered steps with boxed commands (T-101)', async () => {
+  listAgents.mockResolvedValue({ agents: [], runner: { connected: false }, canManage: true });
+  await act(async () => root.render(<AgentsSettings ns="notes" serverAlias="work" />));
+  const steps = [...host.querySelectorAll('.settings-step .step-num')].map((n) => n.textContent);
+  expect(steps).toEqual(['1', '2', '3']);
+  const boxes = [...host.querySelectorAll('.settings-code code, .settings-code pre')].map((n) => n.textContent);
+  expect(boxes.some((t) => t.includes('mdnest agent serve @work/notes'))).toBe(true);
+  expect(boxes.some((t) => t.includes('mdnest agent install-service @work/notes'))).toBe(true);
 });

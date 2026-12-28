@@ -6,6 +6,15 @@ const file = { type: 'file', path: 'Notes/plan.md' };
 const folder = { type: 'folder', path: 'Notes' };
 
 describe('right-click menu groups', () => {
+  // T-202: a new name is a new path in the folder above, so the server refuses
+  // it to somebody who may write only inside the folder.
+  it('leaves Rename out where only the folder itself may be written', () => {
+    const actions = (canRename) => contextMenuGroups({ target: folder, hasWrite: true, canRename }).flat().map((i) => i.action);
+    expect(actions(false)).not.toContain('rename');
+    expect(actions(false)).toEqual(expect.arrayContaining(['new-note', 'move', 'delete-folder']));
+    expect(actions(true)).toContain('rename');
+  });
+
   it('a writable note: organize, share, info, then Delete alone and last', () => {
     expect(labels(contextMenuGroups({ target: file, hasWrite: true, multi: true, chat: true }))).toEqual([
       ['Rename', 'Move to…', 'Copy', 'Copy to…'],
@@ -20,6 +29,7 @@ describe('right-click menu groups', () => {
       ['New note', 'New folder', 'New drawing', 'New slides', 'New chat', 'Paste text as note…'],
       ['Rename', 'Move to…', 'Copy', 'Paste here', 'Copy to…'],
       ['Download as zip', 'Copy path for CLI'],
+      ['Deleted notes'],
       ['Manage access'],
       ['Delete folder'],
     ]);
@@ -55,6 +65,7 @@ describe('right-click menu groups', () => {
     expect(labels(contextMenuGroups({ target: folder, hasWrite: false }))).toEqual([
       ['Copy', 'Copy to…'],
       ['Download as zip', 'Copy path for CLI'],
+      ['Deleted notes'],
     ]);
   });
 
@@ -88,6 +99,7 @@ describe('right-click menu groups', () => {
     expect(labels(contextMenuGroups({ target: null, hasWrite: true, isAdmin: true }))).toEqual([
       ['New note', 'New folder', 'Paste text as note…'],
       ['Paste here'],
+      ['Deleted notes'],
       ['Manage access'],
     ]);
   });

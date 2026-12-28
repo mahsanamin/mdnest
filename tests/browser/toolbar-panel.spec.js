@@ -155,7 +155,8 @@ for (const scheme of ['dark', 'light']) {
     await page.emulateMedia({ colorScheme: scheme });
     await page.setViewportSize({ width: 375, height: 812 });
     await signIn(page);
-    for (const b of await page.locator('.toolbar-panel-btn').all()) {
+    // Outline is in the ⋯ menu on a phone, so only the buttons on the bar count.
+    for (const b of await page.locator('.toolbar-panel-btn:visible').all()) {
       const box = await b.boundingBox();
       expect(box.width).toBeGreaterThanOrEqual(40);
       expect(box.height).toBeGreaterThanOrEqual(40);

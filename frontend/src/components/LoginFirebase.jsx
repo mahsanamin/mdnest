@@ -15,7 +15,7 @@ function useAutoFocus(deps) {
 // Identity comes from Google OAuth (via Firebase Auth); authorization is
 // still per-server — if your email isn't granted access on this server, the
 // backend rejects with a clear "not authorized" message.
-function LoginFirebase({ onLogin }) {
+function LoginFirebase({ onLogin, notice }) {
   const [step, setStep] = useState('sign_in'); // sign_in, totp, totp_setup
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -94,6 +94,7 @@ function LoginFirebase({ onLogin }) {
         <div className="login-box">
           <h1>mdnest</h1>
           <p className="login-subtitle">Sign in with your Google account.</p>
+          {notice && <div className="login-notice" role="status">{notice}</div>}
           {error && <div className="login-error">{error}</div>}
           <button type="button" className="google-signin-btn" onClick={handleGoogleSignIn} disabled={loading}>
             <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true" style={{ verticalAlign: 'middle', marginRight: 8 }}>

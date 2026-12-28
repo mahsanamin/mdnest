@@ -94,28 +94,32 @@ function treeChoices(root) {
   return { folders, notes };
 }
 
-function SourcePicker({ chat, paths, setPaths, tree, limit = 16 }) {
+function SourcePicker({ chat, paths, setPaths, tree, busy, limit = 16 }) {
   return <>
     <label>Sources
-      <select className="chat-input" value="" disabled={paths.length >= limit} onChange={e => setPaths([...paths, e.target.value])}>
+      <select className="chat-input" value="" disabled={busy || paths.length >= limit} onChange={e => setPaths([...paths, e.target.value])}>
         <option value="" disabled>Add a note…</option>
         {tree.data?.notes.filter(p => p !== chat.path && !paths.includes(p)).map(p => <option key={p}>{p}</option>)}
       </select>
     </label>
     <LoadStatus result={tree} />
     {paths.map(path => <div key={path}>{path}{' '}
-      <button className="chat-btn" aria-label={`Remove ${path}`} onClick={() => setPaths(paths.filter(p => p !== path))}>×</button>
+      <button className="chat-btn" disabled={busy} aria-label={`Remove ${path}`} onClick={() => setPaths(paths.filter(p => p !== path))}>×</button>
     </div>)}
   </>;
 }
 
 // Only the room-authorized catalogue can turn a mention into a model call.
-function GuideMenu({ chat, onPick, onClose, input }) {
+function GuideMenu({ chat, onPick, onClose, input, onOpenDen }) {
   const result = useLoad(() => post(chat, {}), [chat.ns, chat.path]);
   const [index, setIndex] = useState(0);
   const options = result.data?.agents || [];
   const active = options[index] || options[0];
   const menu = useRef(null);
+  // With no agent to offer, say where one comes from: Agent Den for people
+  // who may create one there, an admin for everyone else.
+  const empty = !!result.data && !options.length;
+  const den = useLoad(() => (empty && onOpenDen ? request(`/agents?ns=${encodeURIComponent(chat.ns)}`, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)) : Promise.resolve(null)), [empty, chat.ns]);
   useEffect(() => {
     menu.current?.querySelector('[aria-selected=true]')?.scrollIntoView?.({ block: 'nearest' });
   }, [active]);
@@ -137,7 +141,11 @@ function GuideMenu({ chat, onPick, onClose, input }) {
   return <div className="nf-mentions">
     <header><strong>Workspace agents</strong><button type="button" className="chat-btn" onClick={onClose}>Cancel</button></header>
     <LoadStatus result={result} />
-    {result.data && !options.length && <span>No workspace agents are available in this chat.</span>}
+    {empty && <span className="nf-guide-empty">No workspace agents are available in this chat.{' '}
+      {den.data?.canManage
+        ? <>Create one in <button type="button" className="chat-link-btn" onClick={() => { onClose(); onOpenDen(); }}>Agent Den</button>.</>
+        : den.data || !onOpenDen ? 'Ask a workspace admin to create one in Agent Den.' : null}
+    </span>}
     <div role="listbox" id="nf-guides" aria-label="Workspace agents" ref={menu}>
       {options.map(a => <button type="button" role="option" aria-selected={active === a} key={a.id} onClick={() => onPick(a)}>
         <AgentDenIcon /><span><b>@{a.name}</b><small>{a.scope} · {a.runner} · Read only</small></span>
@@ -146,11 +154,11 @@ function GuideMenu({ chat, onPick, onClose, input }) {
   </div>;
 }
 
-function GuideSources({ chat, paths, setPaths, selected }) {
+function GuideSources({ chat, paths, setPaths, selected, busy }) {
   const tree = useLoad(() => getTree(chat.ns).then(treeChoices), [chat.ns]);
   return <>
     <strong>@{selected.name} · Read only</strong>
-    <SourcePicker limit={6} {...{ chat, paths, setPaths, tree }} />
+    <SourcePicker limit={6} {...{ chat, paths, setPaths, tree, busy }} />
     <div className="nf-info">Asking sends recent messages and approved sources to the configured model. Everyone in this chat can see the question and answer.</div>
   </>;
 }
@@ -161,7 +169,7 @@ export function NoteIcon() {
   </svg>;
 }
 
-export function RoomComposer({ chat, agentsEnabled, mentionNames = [], sessions = {}, workspaceAgents = [], draft, setDraft, onPosted, onEdit }) {
+export function RoomComposer({ chat, onOpenDen, writers = [], readersOpen = false, agentsEnabled, mentionNames = [], sessions = {}, workspaceAgents = [], draft, setDraft, onPosted, onEdit }) {
   const [guideOpen, setGuideOpen] = useState(false);
   const [selected, select] = useState(null);
   const [paths, setPaths] = useState([]);
@@ -197,12 +205,15 @@ export function RoomComposer({ chat, agentsEnabled, mentionNames = [], sessions 
     setCaret(null);
     input.current.focus();
   }
-  function cancel() {
+  function reset() {
     clear();
     select(null);
     setGuideOpen(false);
     setCaret(null);
     setPaths([]);
+  }
+  function cancel() {
+    reset();
     input.current?.focus();
   }
   function pick(agent) {
@@ -210,26 +221,37 @@ export function RoomComposer({ chat, agentsEnabled, mentionNames = [], sessions 
     select(agent);
     input.current.focus();
   }
-  const send = () => submit(() => post(chat, selected
-    ? { id: selected.id, text: draft, sources: paths.map(path => ({ ns: chat.ns, path })) }
-    : { action: 'message', text: draft }), () => {
-      setDraft('');
-      cancel();
+  // The box is never disabled while a message is on its way: a disabled box
+  // loses the cursor, and the next message typed is lost. What is typed
+  // meanwhile stays. The cursor goes back to the box here, after the Send
+  // button, and not when the answer comes: by then it may be in the note.
+  const send = () => {
+    if (busy) return;
+    input.current.focus();
+    submit(() => post(chat, selected
+      ? { id: selected.id, text: draft, sources: paths.map(path => ({ ns: chat.ns, path })) }
+      : { action: 'message', text: draft }), () => {
+      setDraft(now => (now.startsWith(draft) ? now.slice(draft.length) : now));
+      reset();
       onPosted();
     });
-  return <fieldset className="nf-card nf-composer" disabled={busy}>
-    {guideOpen && <GuideMenu chat={chat} input={input} onPick={pick} onClose={cancel} />}
-    {selected && <GuideSources {...{ chat, paths, setPaths, selected }} />}
+  };
+  return <fieldset className="nf-card nf-composer">
+    {guideOpen && <GuideMenu chat={chat} input={input} onPick={pick} onClose={cancel} onOpenDen={onOpenDen} />}
+    {selected && <GuideSources {...{ chat, paths, setPaths, selected, busy }} />}
     {active && <div className="chat-suggest" ref={list} role="listbox" id="nf-names" aria-label="Mention someone">
       {names.map((name, i) => {
         const kind = Object.hasOwn(sessions, name) ? 'Session'
-          : workspaceAgents.some(a => a.handle === name) ? 'Workspace' : name === 'all' ? 'Everyone' : 'In chat';
+          : workspaceAgents.some(a => a.handle === name) ? 'Workspace' : name === 'all' ? 'Everyone'
+          : writers.includes(name) ? 'In chat' : readersOpen ? 'In workspace' : 'Member';
         return <button type="button" tabIndex={-1} key={name} id={'nf-name-' + i} role="option"
           className="chat-suggest-item" aria-selected={name === active}
           onMouseDown={e => e.preventDefault()} onClick={() => complete(name)}>
           @{name} <small>{kind}</small>
         </button>;
       })}
+      {readersOpen && names.some(n => !writers.includes(n) && !Object.hasOwn(sessions, n) && n !== 'all' && !workspaceAgents.some(a => a.handle === n))
+        && <span className="chat-suggest-note">Someone without access to this chat will not see the mention.</span>}
       <span className="chat-suggest-hint">Tab to complete</span>
     </div>}
     <textarea {...NO_GRAMMAR_ASSIST} ref={input} rows={1} aria-label="Message" value={draft}
@@ -265,18 +287,18 @@ export function RoomComposer({ chat, agentsEnabled, mentionNames = [], sessions 
     {error && <div className="chat-error" role="alert">{error}</div>}
     <div className="nf-buttons">
       {selected ? <>
-        <button className="chat-btn" onClick={cancel}>Cancel</button>
-        <button className="chat-btn chat-btn-primary" data-testid="nf-guide-send" disabled={!draft.trim()} onClick={send}>Ask {selected.name}</button>
+        <button className="chat-btn" disabled={busy} onClick={cancel}>Cancel</button>
+        <button className="chat-btn chat-btn-primary" data-testid="nf-guide-send" disabled={busy || !draft.trim()} onClick={send}>Ask {selected.name}</button>
       </> : <>
-        <button className="chat-btn chat-btn-primary" data-testid="nf-message" disabled={!draft.trim() || guideOpen} onClick={send}>Send</button>
-        {agentsEnabled && <button className="chat-btn" data-testid="nf-ask" aria-label="Ask an agent" aria-expanded={guideOpen}
+        <button className="chat-btn chat-btn-primary" data-testid="nf-message" disabled={busy || !draft.trim() || guideOpen} onClick={send}>Send</button>
+        {agentsEnabled && <button className="chat-btn" data-testid="nf-ask" disabled={busy} aria-label="Ask an agent" aria-expanded={guideOpen}
           onClick={() => {
             if (guideOpen) return cancel();
             clear();
             setGuideOpen(true);
             input.current.focus();
           }}><AgentDenIcon size={16} />Ask agent</button>}
-        <button className="chat-btn" onClick={() => onEdit(draft)}><NoteIcon />New draft</button>
+        <button className="chat-btn" disabled={busy} title="Write text together in this chat, then save it as a note" onClick={() => onEdit(draft)}><NoteIcon />New draft</button>
       </>}
     </div>
   </fieldset>;
@@ -380,21 +402,22 @@ export function DecisionEditor({ chat, initial, onClose, onPosted, onOpenNote, r
   const preview = draft && renderPreview && document.getElementById('nf-draft-preview');
   return <fieldset className="nf-card nf-decision" disabled={busy}>
     {preview && createPortal(<section aria-label="Decision preview">
-      <header><strong>{saved ? saved.path : 'Room draft'}</strong><span>{saved ? 'Saved' : 'Only in this chat'}</span></header>
+      <header><strong>{saved ? saved.path : 'Chat draft'}</strong><span>{saved ? 'Saved' : 'Only in this chat'}</span></header>
       <article>
         {renderPreview(text)}
         {paths.length > 0 && <><h2>Sources</h2><ul>{paths.map(path => <li key={path}>{path}</li>)}</ul></>}
       </article>
     </section>, preview)}
-    <h3>{saved ? 'Note created' : review ? 'Review save' : draft ? 'New Markdown note' : 'Room draft'}</h3>
+    <h3>{saved ? 'Note created' : review ? 'Review save' : draft ? 'New Markdown note' : 'Chat draft'}</h3>
+    {!saved && !review && !draft && <p className="nf-draft-help">A draft is text you write together in this chat. Post it here so others can read and revise it, and save it as a note when it is ready.</p>}
     {saved ? <>
       <div className="nf-info" role="status">Saved in {chat.ns}. Link not posted.</div>
       <button className="chat-btn" onClick={() => onOpenNote(chat.ns, saved.path)}>{saved.path}</button>
-      <p>Share the link with {chat.title || chat.path}? The conversation stays out of the note.</p>
+      <p>Share the link with {chat.title || chat.path}? The chat's messages stay out of the note.</p>
     </> : !draft ? <>
       <textarea autoFocus {...NO_GRAMMAR_ASSIST} aria-label="Markdown draft" value={text} onChange={e => setText(e.target.value)} />
       <SourcePicker {...{ chat, paths, setPaths, tree }} />
-      <div className="nf-info">Everyone in this room will see this revision and its sources. No file will be created yet.</div>
+      <div className="nf-info">Everyone in this chat will see this draft and its sources. No file is created yet.</div>
     </> : <>
       {review ? <div className="nf-info">
         <strong>{chat.ns}/{destination}</strong><br />Readers · {review.audience}
@@ -429,7 +452,7 @@ export function DecisionEditor({ chat, initial, onClose, onPosted, onOpenNote, r
         }}>{review ? 'Back' : 'Edit draft'}</button>}
         {review ? <button className="chat-btn chat-btn-primary" data-testid="nf-save" onClick={save}>{error ? 'Retry save' : 'Create note'}</button>
           : draft ? <button className="chat-btn chat-btn-primary" data-testid="nf-review" disabled={!tree.data || !filename || /[/\\]/.test(filename)} onClick={check}>Review save</button>
-          : <button className="chat-btn chat-btn-primary" data-testid="nf-draft" disabled={!text.trim()} onClick={record}>Post draft to room</button>}
+          : <button className="chat-btn chat-btn-primary" data-testid="nf-draft" disabled={!text.trim()} onClick={record}>Post draft to chat</button>}
       </>}
     </div>
   </fieldset>;

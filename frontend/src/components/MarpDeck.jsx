@@ -11,7 +11,7 @@
 import { useMemo, useState, useEffect, useRef, useCallback } from 'react';
 import { Marp } from '@marp-team/marp-core';
 import { slideStarts } from '../marp.js';
-import { cachedThemes, loadThemes } from '../marpThemes.js';
+import { cachedThemes, loadThemes, onThemesCleared } from '../marpThemes.js';
 import { exportHtml } from '../marpExport.js';
 import './MarpDeck.css';
 
@@ -68,9 +68,14 @@ export default function MarpDeck({ content, scrollPct, caret, title, exportable 
   // `default` for one frame, then re-renders once the catalog arrives).
   const [themes, setThemes] = useState(() => cachedThemes() || []);
   useEffect(() => {
-    let cancelled = false;
-    loadThemes().then((t) => { if (!cancelled) setThemes(t); });
-    return () => { cancelled = true; };
+    let asked = 0;
+    const load = () => {
+      const mine = ++asked;
+      loadThemes().then((t) => { if (mine === asked) setThemes(t); });
+    };
+    load();
+    const stop = onThemesCleared(load);
+    return () => { asked = -1; stop(); };
   }, []);
 
   const engine = useMemo(() => makeEngine(themes), [themes]);

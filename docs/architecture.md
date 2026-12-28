@@ -186,7 +186,10 @@ mdnest/
                                # Scope-aware: superadmin sees all, namespace admin sees
                                # only their namespaces. Role dropdown for SuperAdmin.
         CommentSidebar.jsx     # Inline-comment threads with replies, resolve, delete.
-        Settings.jsx           # User settings: credentials (local), TOTP, API tokens.
+        Settings.jsx           # Settings dialog, sections in four groups (settingsSections.js):
+                               # account (Appearance, Password, API Tokens, Personal namespace),
+                               # connect apps (CLI, MCP, REST API), this namespace (Pages, Agents),
+                               # admin (Server, superadmin only).
         PathPicker.jsx         # Folder dropdown for grants. Filters by GRANT_MAX_DEPTH.
 
   mcp-server/                  # Standalone Node.js MCP server. Wraps the REST API for
@@ -381,7 +384,7 @@ The `RequireNamespace` function validates that the `ns` query parameter is a sim
 | `ContextMenu.jsx` | Right-click / long-press floating menu |
 | `AdminPanel.jsx` | Admin panel: People (one card per person with role, groups, admin-of, direct access and what they can reach), Groups, Namespaces (who reaches each one and why). People and Namespaces live in `AdminPeople.jsx` and read one directory joined by `adminDirectory.js`. Scope-aware: superadmin sees all, namespace admin only their namespaces |
 | `CommentSidebar.jsx` | Inline comments — slide-out panel, threaded replies, Go-To, resolve, delete |
-| `Settings.jsx` | User settings — credentials (local mode), TOTP, API tokens |
+| `Settings.jsx` | Settings dialog. Sections in four groups: your account (Appearance, Password, API Tokens, Personal namespace), connect apps (CLI, MCP, REST API), this namespace (Pages, Agents) and admin (Server, superadmin only). Which ones show depends on the account and the server (`settingsSections.js`) |
 | `PathPicker.jsx` | Folder dropdown for grants. Filters by `appConfig.grantMaxDepth` |
 
 ### Editor Architecture

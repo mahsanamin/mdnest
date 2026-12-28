@@ -261,7 +261,7 @@ func namesSomeone(content string, m ChatMessage) bool {
 // display name too, and it is stored the same way. So an unknown name, a typo
 // or a person's display name is never reported.
 func (h *AgentsHandler) absentAgents(ns, p, content string, m ChatMessage, agents []Agent) []string {
-	if h.chat == nil || !strings.Contains(m.Text, "@") {
+	if !h.chatOn() || !strings.Contains(m.Text, "@") {
 		return nil
 	}
 	fm, _, _ := splitFrontMatter(content)
@@ -353,7 +353,7 @@ func fixEscapedNewlines(answer string) string {
 // systemNote posts a short System message in a chat as the caller, with no
 // call attached. Best effort: a note that cannot be posted is dropped.
 func (h *AgentsHandler) systemNote(r *http.Request, ns, p, replyTo, text string, meta map[string]any) {
-	if h.chat == nil {
+	if !h.chatOn() {
 		return
 	}
 	h.chat.appendStructuredMessage(r, ns, p, "System", "", text, chatPostOptions{agentWrite: true, Type: "ack", ReplyTo: replyTo, Meta: meta})

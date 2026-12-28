@@ -56,7 +56,7 @@ The usual changes:
 | add a second notes folder | another line under `backend.volumes`: `- /srv/work:/data/notes/work` (each mount is one namespace in the sidebar) |
 | reach it from other machines | `ports: ["3236:80"]` instead of `127.0.0.1:3236:80` |
 | use my own reverse proxy | delete `ports`, attach `frontend` to your proxy's network, point the proxy at `frontend:80`, and set `FRONTEND_ORIGIN` to your public URL (the block at the end of the file shows the lines) |
-| turn on the task board, drawings or slides | uncomment `ENABLE_TASK_BOARD`, `ENABLE_EXCALIDRAW` or `ENABLE_MARP` |
+| turn on the task board, drawings or slides | nothing: use the switches on the [Features screen](user-guide.md#features-screen). To have them on from the start, uncomment `ENABLE_TASK_BOARD`, `ENABLE_EXCALIDRAW` or `ENABLE_MARP` |
 | accounts for a team | uncomment the multi-user block at the end of the file (adds Postgres) |
 | pin a version | replace `:latest` with a release, e.g. `:4.5.3`, on **both** images |
 
@@ -164,8 +164,8 @@ On first run, `setup.sh` copies `mdnest.conf.sample` to `mdnest.conf` and exits,
 | `BACKEND_PORT` | `8286` | Host port mapped to the backend container (port 8080 internally) |
 | `FRONTEND_PORT` | `3236` | Host port mapped to the frontend container (port 80 internally) |
 | `BIND_ADDRESS` | `127.0.0.1` | Host IP(s) to bind the published ports to. To reach mdnest over Tailscale, a VPN or the LAN, keep `127.0.0.1` and put a reverse proxy in front (Caddy, nginx, or `tailscale serve`). A comma-separated list (e.g. `127.0.0.1,100.73.118.115`) also works, but Docker only publishes a port if that IP exists when the container starts, so an address that comes up after Docker (a reboot, a Docker restart) leaves mdnest running with no port published, or, if the address is missing at the moment Docker starts the container, not started at all (Docker does not retry it). `setup.sh` warns about such an address, and `./mdnest-server status` reports both cases. |
-| `GIT_AUTHOR_NAME` | *(none)* | Name used for git commits when git-sync is enabled |
-| `GIT_AUTHOR_EMAIL` | *(none)* | Email used for git commits when git-sync is enabled |
+| `GIT_AUTHOR_NAME` | `mdnest` | Name used for git commits when git-sync is enabled |
+| `GIT_AUTHOR_EMAIL` | `mdnest@localhost` | Email used for git commits when git-sync is enabled |
 | `AUTH_MODE` | `single` | Auth mode: `single` (file-based, no DB) or `multi` (Postgres-backed users & permissions) |
 | `POSTGRES_HOST` | `postgres` | PostgreSQL host (only when `AUTH_MODE=multi`). Use `postgres` for the built-in container. |
 | `POSTGRES_PORT` | `5432` | PostgreSQL port (only when `AUTH_MODE=multi`) |
@@ -187,7 +187,7 @@ On first run, `setup.sh` copies `mdnest.conf.sample` to `mdnest.conf` and exits,
 | `ENABLE_LIVE_COLLAB` | `false` | Enable WebSocket-based live collaboration: presence, cursors, comments, real-time tree updates. Multi mode only. |
 | `SHARED_EDITING` *(v4.8.10+)* | `true` | With live collaboration on, people in the same markdown note edit one shared copy (Yjs) and one browser saves it, so nobody's typing is lost. **Single backend only**: always off on `MDNEST_ROLE=app`. `false` keeps whole-file saves. Rejected at setup time if not `true`/`false`. See [collab.md](collab.md). |
 | `DEFAULT_THEME` *(v4.3.0+)* | `auto` | Theme for users who have not chosen one: `auto` follows the viewer's operating system setting, `dark` and `light` pin it. A per-user choice is stored server-side and always overrides this, so changing it later only affects people who have never picked. Rejected at setup time if it is not one of the three values. |
-| `ENABLE_TASK_BOARD` *(v4.0.0+)* | `false` | Enable the kanban task board over note checkboxes, including task relations, filters and the cross-workspace "All workspaces" scope. Routes are not registered and the UI chunk is not loaded when off. |
+| `ENABLE_TASK_BOARD` *(v4.0.0+)* | `false` | Enable the kanban task board over note checkboxes, including task relations, filters and the cross-workspace "All workspaces" scope. Its routes answer 404 and the UI chunk is not loaded when off. |
 | `ENABLE_MARP` *(v4.1.0+)* | `false` | Render a note whose frontmatter declares `marp: true` as a slide deck in the Preview pane. The Marp engine chunk only downloads for a deck. |
 | `ENABLE_MARP_THEMES` *(v4.2.0+)* | `false` | Requires `ENABLE_MARP`. Adds a shared theme catalog decks reference by name (`theme: <name>`) plus a superadmin **Marp Themes** admin tab. Themes live in the reserved `.marp-themes` namespace; `setup.sh` backs it with the `mdnest-marp-themes` named volume so a rebuild doesn't wipe them, and the Helm chart already mounts all of `/data/notes`. |
 | `ENABLE_AGENT_APPROVALS` *(v4.8.5+, experimental)* | `false` | Answer an agent's (Claude Code or Codex) permission prompt from mdnest: the question shows as a card, you press Allow or Deny in the browser, and the agent continues. Each machine also has to opt in, see `docs/chat.md`. Decisions are accepted only from a browser login. Requests live in memory and are not available on `MDNEST_ROLE=app`. Read the added risk in `docs/security.md` before turning it on. |
@@ -217,8 +217,8 @@ On first run, `setup.sh` copies `mdnest.conf.sample` to `mdnest.conf` and exits,
 | `STORAGE_BACKEND` *(v4.0.0+)* | `local` | `local` (filesystem; git history via the optional git-sync sidecar) or `git` (in-process git with idle-debounced commits, which also enables comment-marker recovery across a delete+recreate). Only these two values are accepted; anything else fails at startup. |
 | `GRANT_MAX_DEPTH` | `3` | Cap on how deep into a namespace tree a grant's path can go (`/` = depth 0). New grants beyond this depth return 400. Existing rows are grandfathered. Set `0` for no limit. |
 | `INSECURE_DEV_LOGIN` | `false` | **Dev-only.** Enables `POST /api/auth/dev-login` which mints a session for any existing user by email — bypassing the IdP. Loud red warning pill renders on every authenticated page while this is on. NEVER enable on a non-localhost deployment. |
-| `ENABLE_CHAT` | `true` | Chat rooms stored as notes, for people and AI agents. `false` turns it off: the `/api/chat*` routes are not registered and the browser never loads the chat code. See [chat.md](chat.md). |
-| `ENABLE_NOTES_FIRST` *(v4.8.20+)* | `false` | Optional preview. A chat shown in front of or beside a note, with shared name colors and the Work view. Needs chat, local file storage (`STORAGE_BACKEND=local`) and one backend replica; anywhere else the setting is ignored and the backend log says so at startup. It is then the layout everyone gets, and a person can switch back to the classic layout in **Settings > Appearance**. With it off, its routes are not registered and no name colors are stored. See [Notes First](chat.md#notes-first-optional-preview). |
+| `ENABLE_CHAT` | `true` | Chat rooms stored as notes, for people and AI agents. `false` turns it off: the `/api/chat*` routes answer 404 and the browser never loads the chat code. See [chat.md](chat.md). |
+| `ENABLE_NOTES_FIRST` *(v4.8.20+)* | `false` | Optional preview. A chat shown in front of or beside a note, with shared name colors and the Work view. Needs chat, local file storage (`STORAGE_BACKEND=local`) and one backend replica; anywhere else the setting is ignored and the backend log says so at startup. It is then the layout everyone gets, and a person can switch back to the classic layout in **Settings > Appearance**. With it off, its routes answer 404 and no name colors are stored. See [Notes First](chat.md#notes-first-optional-preview). |
 | `SEARCH_MAX_RESULTS` | `30` | Most results one search returns. |
 | `SEARCH_MAX_FILE_SIZE` | `1048576` | Files larger than this many bytes (1 MB) are skipped by search. |
 | `SEARCH_WORKERS` | `8` | How many files search reads at once. Raise it for a large repository (5,000+ notes). |
@@ -235,6 +235,65 @@ On first run, `setup.sh` copies `mdnest.conf.sample` to `mdnest.conf` and exits,
 | `DISABLE_UPDATE_CHECK` *(v3.8.0+)* | `false` | When `true`, the backend stops polling GitHub for newer mdnest releases. The "Update available" badge in the sidebar disappears. Useful for air-gapped or privacy-sensitive installs. |
 | `UPDATE_CHECK_REPO` *(v3.8.0+)* | `mahsanamin/mdnest` | Owner/repo to poll for releases. Override if you've forked mdnest and want the badge to track your fork instead of upstream. |
 | `MOUNT_<name>` | *(none, at least one required)* | Maps a namespace to a host directory. See below. |
+
+### Settings you can also change from the web app
+
+Seven settings are only the starting value: `ENABLE_CHAT`,
+`ENABLE_NOTES_FIRST`, `ENABLE_TASK_BOARD`, `ENABLE_MARP`, `ENABLE_MARP_THEMES`,
+`ENABLE_EXCALIDRAW` and `ENABLE_AGENT_APPROVALS`. A superadmin can turn these
+features on and off from the
+[Features screen](user-guide.md#features-screen) while the server runs. A saved
+switch wins over the config file until someone presses **Reset** there, so if a
+change in `mdnest.conf` seems to do nothing, look at that screen first.
+
+`ENABLE_AGENTS`, `ENABLE_LIVE_COLLAB`, `ENABLE_PAGES` and `ENABLE_MCP` are set
+up when the server starts and can only be changed in the config file.
+
+The switches are saved in `features.json` in the secrets folder
+(`SECRETS_DIR`, next to `tokens.json`) in single-user mode, and in the
+`feature_settings` table in multi-user mode. Neither holds anything until
+someone uses a switch. With several backend copies, each one picks up a change
+within 5 seconds.
+
+Shared slide themes are kept in `.marp-themes` in the notes folder, which needs
+a volume of its own. Without it the switch stays off and says so, because the
+next rebuild would delete the themes. To add it:
+
+- Guided setup: run `./mdnest-server reload`.
+- Your own Compose file: add the volume in both places, as below, then run
+  `docker compose up -d`.
+
+```yaml
+services:
+  backend:
+    volumes:
+      - mdnest-marp-themes:/data/notes/.marp-themes
+volumes:
+  mdnest-marp-themes:
+```
+
+#### Going back without the screen
+
+If a switch ever leaves you unable to use the web app, remove the saved value
+on the server. The config file then applies again.
+
+Single-user mode: delete the file and restart. To remove one switch only, take
+its entry out of the file instead.
+
+```bash
+docker compose exec backend rm /data/secrets/features.json
+docker compose restart backend
+```
+
+Multi-user mode: delete the row. No restart is needed. Leave out the `WHERE`
+part to remove every switch.
+
+```bash
+docker compose exec postgres psql -U mdnest -d mdnest -c "DELETE FROM feature_settings WHERE key = 'chat'"
+```
+
+The keys are `chat`, `notesFirst`, `taskBoard`, `marp`, `marpThemes`,
+`excalidraw` and `agentApprovals`.
 
 ### Example Configuration
 
@@ -546,7 +605,7 @@ Git sync starts automatically when keys are found in `git-sync/keys/`. No keys =
 
 The sync loop runs every 600 seconds (10 minutes) per namespace:
 
-1. **Commit** — stages all changes and commits. If the previous unpushed commit is also a sync commit, it squashes into it instead of creating a new one. This keeps history clean when push fails across multiple cycles.
+1. **Commit**: stages all changes and makes a new commit when something changed. While the push fails (offline, or refused by the remote) each interval with changes adds one commit, and they all go out with the next push that works. A commit is never rewritten, so every version the History window shows stays there.
 2. **Pull** — pulls from the remote with rebase for linear history.
 3. **Push** — pushes to the remote. If push fails, retries next cycle.
 
@@ -961,6 +1020,7 @@ After changing `MDNEST_PASSWORD` in `mdnest.conf`:
   ```
 - **"Permission denied (publickey)"** — your SSH key is likely passphrase-protected. The container has no SSH agent to decrypt it. Generate a dedicated deploy key (see [Git Sync](#git-sync) above).
 - **"Bad configuration option: usekeychain"** — this happens with old configurations that mounted `~/.ssh` directly. The current setup uses `git-sync/keys/` instead. Re-run `./mdnest-server rebuild`.
+- **"index.lock: File exists"**: another git command is using the repository, or one was cut off. A lock file left by the git-sync service goes away by itself: the service removes it once it is 10 minutes old. Any other one stays, because the service cannot see git running on your computer. If no git command or editor is open for that folder, delete `.git/index.lock` in it.
 - **Verify the deploy key** is added to your git provider with write access.
 - **Ensure the notes directory** has a git remote configured:
   ```bash

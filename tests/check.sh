@@ -102,11 +102,12 @@ echo "Level $LEVEL on $(git rev-parse --short HEAD) ($(echo "$CHANGED" | grep -c
 
 # run NAME LOG COMMAND...: run one check, record its exit code next to its log.
 # Results are read back from those files, because the checks run in two
-# background lanes and a subshell cannot update this shell's counters.
+# background lanes and a subshell cannot update this shell's counters. Input is
+# empty: a check that reads an open stdin would otherwise wait forever.
 run() {
   local name="$1" log="$LOGDIR/$2" t0=$SECONDS rc; shift 2
   step "$name"
-  "$@" >"$log" 2>&1; rc=$?
+  "$@" </dev/null >"$log" 2>&1; rc=$?
   # SOFT=1: a failure is a warning (rc 3), counted in neither total.
   if [ "$rc" -ne 0 ] && [ "$rc" -ne 2 ] && [ "${SOFT:-0}" = 1 ]; then
     printf '  \033[33mWARN\033[0m %s failed at load %s, not blocking at this level (log: %s)\n' \
@@ -214,7 +215,7 @@ if [ "$LEVEL" = iterate ]; then
       run "trusted agent runner" global-agent-trusted.log node tests/global-agent-trusted.mjs
     fi
   fi
-  if echo "$CHANGED" | grep -qE '^tests/lib/|^tests/e2e-lib-unit\.sh$'; then
+  if echo "$CHANGED" | grep -qE '^tests/lib/|^tests/browser/|^tests/e2e-(lib-unit|browser|collab-multi|pages)\.sh$'; then
     run "e2e-lib-unit.sh" e2e-lib-unit.log bash tests/e2e-lib-unit.sh
   fi
   if [ -n "${MDNEST_E2E_SPECS:-}" ]; then
@@ -241,7 +242,8 @@ done
 
 # Which end-to-end suites this run needs. ship takes all of them.
 BROWSER_PAT="^frontend/|^backend/|^mdnest$|^tests/browser/|^tests/e2e-browser\.sh$|$LIB"
-COLLAB_PAT="^frontend/src/(App\.jsx|sharedDoc|sharedText|sharedEligible|collab|echo-gate|frontMatter|caret|api\.js)|^frontend/src/components/(LiveEditor|live-editor|Editor\.jsx|Admin)|^backend/collab/|^backend/handlers/(notes|ws|config)|^backend/main\.go|^mdnest$|^tests/browser/(collab|presence|shared|cli-vs-typing|live-|admin-panel)|^tests/e2e-collab-multi\.sh$|$LIB"
+COLLAB_SPECS="$(e2e_named_specs tests/e2e-collab-multi.sh | tr '\n' '|' | sed 's/|$//; s/\./\\./g')"
+COLLAB_PAT="^frontend/src/(App\.jsx|chat\.js|sharedDoc|sharedText|sharedEligible|collab|echo-gate|frontMatter|caret|api\.js)|^frontend/src/components/(LiveEditor|live-editor|Editor\.jsx|Admin)|^backend/collab/|^backend/handlers/(notes|ws|config|chat)|^backend/main\.go|^mdnest$|^tests/browser/(collab|presence|shared|live-|($COLLAB_SPECS)$)|^tests/e2e-collab-multi\.sh$|$LIB"
 
 # Build the two images once. Every suite below finds them by the tree's hash
 # and skips its own build (tests/lib/e2e-images.sh).
@@ -299,11 +301,13 @@ other_lane() {
   suite "^mdnest$|^backend/|^tests/e2e-docker\.sh$|^tests/cli-smoke-test\.sh$|$LIB" e2e-docker.sh "CLI against the backend, host and bare alpine"
   suite "^backend/(middleware|handlers|store|relpath|storage|collab)/|^backend/main\.go$|^tests/e2e-sec-multi\.sh$|$LIB" e2e-sec-multi.sh "multi-mode access"
   suite "^backend/Dockerfile$|^backend/gitproc/|^tests/backend-image-init\.sh$|$LIB" backend-image-init.sh "tini reaps orphans"
+  suite "^git-sync/|^deploy/helm/mdnest/files/sync\.sh$|^backend/gitproc/|^backend/handlers/sync\.go$|^tests/e2e-git-sync\.sh$|$LIB" e2e-git-sync.sh "the sync service and the Sync button on one repository"
   suite "^deploy/helm/|^backend/handlers/pages|^tests/helm-pages\.sh$|$LIB" helm-pages.sh "HTML pages chart storage"
   suite "^deploy/helm/|^tests/helm-restricted\.sh$" helm-restricted.sh "chart under Pod Security restricted"
   suite "^backend/storage/|^deploy/helm/|^backend/main\.go$|^tests/e2e-ha-durability\.sh$|$LIB" e2e-ha-durability.sh "HA writer, queue, leader"
   suite "chat_members|^backend/middleware/permission|^backend/store/chat|^backend/handlers/chat_colors|^tests/e2e-private-chats-multi\.sh$|$LIB" e2e-private-chats-multi.sh "private chats"
   suite "^backend/handlers/(transfer|download|treecopy)|^tests/e2e-transfer-multi\.sh$|$LIB" e2e-transfer-multi.sh "move, copy, download"
+  suite "^backend/(handlers|store)/path_access|^backend/handlers/(move|transfer|notes|upload)\.go$|^backend/store/(grants|access_groups)|^mdnest$|^tests/e2e-access-follows-multi\.sh$|$LIB" e2e-access-follows-multi.sh "access follows a rename or move"
 }
 t0=$SECONDS
 if [ "${MDNEST_GATE_LANES:-2}" = 1 ]; then

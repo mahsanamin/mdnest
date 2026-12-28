@@ -278,10 +278,16 @@
 .tb-list-note:hover { text-decoration: underline; }
 .tb-list-items { list-style: none; }
 .tb-list-items li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
   padding: 4px 0;
   border-bottom: 1px solid var(--border);
 }
 .tb-list-items li label {
+  flex: 1 1 200px;
+  min-width: 0;
   display: flex;
   align-items: flex-start;
   gap: 8px;
@@ -291,7 +297,21 @@
 .tb-list-items li.checked .tb-list-text {
   color: var(--text-muted);
 }
-.tb-list-text { font-size: 13px; line-height: 1.5; }
+.tb-list-text { font-size: 13px; line-height: 1.5; min-width: 0; overflow-wrap: anywhere; }
+.tb-list-actions { display: flex; margin-left: auto; }
+.tb-list-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11px; color: var(--text-secondary); }
+.tb-list-btn {
+  width: 32px;
+  height: 32px;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: 15px;
+  cursor: pointer;
+}
+.tb-list-btn:hover { background: var(--surface-2); border-color: var(--border); color: var(--text); }
+.tb-list-btn.danger:hover { color: var(--danger); }
 
 /* --- Columns editor modal --- */
 .tb-modal-backdrop {
@@ -304,6 +324,7 @@
   justify-content: center;
 }
 .tb-modal {
+  position: relative;
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -313,15 +334,17 @@
   overflow-y: auto;
 }
 .tb-modal h3 { margin-bottom: 8px; }
+.tb-modal > .dialog-close.corner ~ h3,
+.tb-modal > .dialog-close.corner ~ .tb-editor-head { padding-right: 36px; }
 .tb-modal-hint { font-size: 12px; color: var(--text-muted); margin-bottom: 12px; }
 .tb-modal-hint code { background: var(--surface-2); padding: 1px 4px; border-radius: 4px; color: var(--success); }
 
-.tb-col-editor { display: flex; flex-direction: column; gap: 8px; }
-.tb-col-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
+/* One grid for the headings and every row, so they line up. */
+.tb-col-editor { display: grid; grid-template-columns: minmax(0, 1fr) 110px auto auto; align-items: center; gap: 8px; }
+.tb-col-row { display: contents; }
+.tb-col-row > * { min-width: 0; }
+.tb-col-head span { font-size: 12px; color: var(--text-secondary); }
+.tb-col-head span:last-child { grid-column: span 3; }
 .tb-col-title, .tb-col-tag {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -330,8 +353,6 @@
   padding: 6px 8px;
   font: inherit;
 }
-.tb-col-title { flex: 1 1 auto; }
-.tb-col-tag { flex: 0 0 90px; }
 .tb-col-done { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-secondary); }
 .tb-col-done input { accent-color: var(--accent); }
 .tb-col-actions { display: inline-flex; gap: 2px; }
@@ -357,6 +378,32 @@
 }
 .tb-add-col:hover { border-color: var(--accent); color: var(--accent); }
 
+.tb-off {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 8px 12px;
+  /* In view wherever the form is scrolled to, and nothing shows through. */
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  background: linear-gradient(var(--warning-wash), var(--warning-wash)) var(--bg);
+  color: var(--text);
+  border: 1px solid var(--warning);
+  border-radius: 6px;
+  font-size: 13px;
+}
+.tb-off span { flex: 1 1 240px; }
+.tb-off button {
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 4px 12px;
+  cursor: pointer;
+}
 .tb-modal-actions {
   display: flex;
   justify-content: flex-end;
@@ -372,9 +419,15 @@
   cursor: pointer;
 }
 .tb-modal-actions button.primary { background: var(--accent); color: var(--text-inverse-deep); border-color: var(--accent); }
+.tb-modal-actions button:disabled { opacity: 0.5; cursor: default; }
 
 @media (max-width: 640px) {
   .tb-column { flex-basis: 82vw; }
+  /* Board settings: each column takes two lines, name and status word first. */
+  .tb-col-editor { grid-template-columns: minmax(0, 1fr) 110px; }
+  .tb-col-head span:last-child { grid-column: auto; }
+  .tb-col-actions { justify-self: end; margin-bottom: 10px; }
+  .tb-col-done { margin-bottom: 10px; }
   /* Fold the header actions into a ⋯ dropdown to reclaim the row. */
   .tb-actions-toggle { display: inline-flex; }
   /* Keep the toggle (and thus the dropdown) right-aligned even when the header
@@ -559,6 +612,7 @@
   padding: 0;
   font: inherit;
 }
+.tb-saved { padding: 10px 16px 0; font-size: 13px; color: var(--text-secondary); overflow-wrap: anywhere; }
 .tb-link-btn:hover { text-decoration: underline; }
 
 /* --- rich task card --------------------------------------------------- */
@@ -701,7 +755,16 @@
 }
 
 /* --- full task editor -------------------------------------------------- */
-.tb-editor { max-width: 560px; width: 92vw; max-height: 85vh; overflow-y: auto; }
+.tb-editor { max-width: 560px; width: 92vw; max-height: 85vh; overflow-y: auto; padding-bottom: 0; }
+/* The buttons, and what went wrong, stay at the bottom of the window. */
+.tb-editor-foot { position: sticky; bottom: 0; z-index: 1; margin: 0 -20px; padding: 12px 20px 16px; background: var(--bg); border-top: 1px solid var(--border); }
+.tb-editor-foot .tb-modal-actions { margin-top: 0; }
+.tb-editor-foot .tb-error { margin: 0 0 12px; }
+.tb-editor-foot .tb-off { margin: 0 0 12px; }
+.tb-editor-inline .tb-editor-foot { background: var(--surface); }
+.tb-editor-more { margin-bottom: 14px; }
+.tb-editor-more > summary { cursor: pointer; font-size: 13px; color: var(--text); padding: 6px 0; margin-bottom: 8px; }
+.tb-editor-more > summary span { color: var(--text-muted); font-size: 12px; margin-left: 4px; }
 .tb-modal-field select,
 .tb-modal-field textarea,
 .tb-modal-field input {
@@ -908,6 +971,6 @@
     inset: 0;
     z-index: 900;
     border-left: 0;
-    padding: 8px;
+    padding: 8px 8px 0;
   }
 }

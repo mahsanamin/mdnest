@@ -58,8 +58,10 @@ generate() {
   printf '%s' "$sandbox"
 }
 
-# Lines that differ on every run whatever the code.
-stable() { grep -vE '^(BUILD_TIME|GIT_COMMIT)=' "$1" 2>/dev/null; }
+# Lines that differ on every run whatever the code. The slide themes volume is
+# left out too (and the blank line in its place): setup.sh always declares it
+# now, and tests/setup-marp-themes.sh checks it.
+stable() { grep -vE '^(BUILD_TIME|GIT_COMMIT)=|mdnest-marp-themes|^$' "$1" 2>/dev/null; }
 
 echo "── setup.sh: HTML pages ──"
 

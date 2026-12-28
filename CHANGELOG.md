@@ -6,12 +6,295 @@ All notable changes to mdnest are documented here.
 
 ## v4.8.21 (in progress)
 
+### Added
+
+- **Deleted notes** *(needs git-sync)*. Right-click a folder, or root, and
+  choose Deleted notes to see what was deleted recently and bring a note back.
+  Nothing new is stored: the list is read from the git history the workspace
+  already has. Chats and HTML pages are not in it.
+
+### Changed
+
+- **The connection sign says Connected or Not connected** *(needs team setup and
+  live collaboration)*. It said Live, the same word as the Live editor's button
+  next to it.
+- **Deleting says what you lose.** The question before a delete is now the
+  app's own dialog. It says how many notes are in a folder and whether they
+  can be brought back. When text is not in the version history yet, it says so
+  and offers to copy it.
+- **Names are asked for in the app, not in a browser popup.** The dialog for a
+  new note, folder, drawing, task list or chat, and for a rename, shows the
+  folder and puts an error next to the box.
+
+- **A cleaner Settings screen.** The sections are now listed down the left in
+  groups (your account, connecting apps, the open namespace, and the
+  superadmin's server restart), with the open section on the right. The
+  dialog keeps one size, and the title, the list and the close button stay in
+  view while a long section scrolls. On a phone the list comes first and a
+  section opens with a Back button. Escape closes it and the arrow keys move
+  through the list. Text you have typed is kept when you switch sections.
+  Every setting is still there and works as before.
+- **Chats no longer covers the note** *(Notes First, optional preview)*.
+  Clicking Chats shows the chat list on the left and leaves the note, the task
+  board or Pages in place. The "Recent chats" screen is gone: with nothing open
+  in the main area, Chats shows one line and a "New chat" button.
+
+- **Passwords must be at least 6 characters wherever one is set.** The server
+  now refuses a shorter password when a person is added, when an admin resets
+  one, at the forced change on first sign-in and when someone changes their
+  own, with "Password must be at least 6 characters". Before, only the forms
+  checked, and a temporary password given by an admin had no minimum at all.
+  A script that creates users with a shorter password through the API now gets
+  that error. Existing passwords are not affected: someone whose password is
+  already shorter still signs in, and the rule applies when they change it.
+
+- **A new task needs only a title** *(optional task board)*. The note is
+  already filled in: the board's default note, or `tasks.md`. After saving, the
+  board says which note the task went to and links to it.
+- **A shorter task form** *(optional task board)*. It shows the five main
+  fields and keeps the rest under More. Save and Cancel stay in view while the
+  form scrolls.
+- **Clearer board settings** *(optional task board)*. The button is now called
+  Board settings, like the window it opens, and the two boxes of each column
+  are headed Name and Status word.
+- **The board's List view shows more** *(optional task board)*. Each row has
+  the due date, the person and the column. A late task says overdue in red, and
+  the edit and delete buttons are bigger.
+- **Deleting a comment or a sticky asks first.** An empty sticky still goes
+  without a question. The button on a sticky is now a bin instead of an x.
+- **An empty Pages list says what a page is** *(optional HTML pages)*. It has
+  an "Upload an HTML file" button.
+- **The line about agents in a chat says only what is known.** An agent that
+  received messages was shown as "thinking" for up to 15 minutes, even after it
+  had stopped. It now says "has new messages" and how long ago. A status an
+  agent sets itself reads "coda says: ...", without moving dots.
+
 ### Fixed
+
+- **The browser's Back button left mdnest.** Back now goes to the screen
+  before: the last note, the task board, the workspace you came from, or the
+  note under a chat. On a phone it also closes Settings and the other full
+  screens. If a note is gone, Back goes one step further. If there is no
+  connection, you stay where you are and your text is kept.
+- **Reloading the Admin Panel went back to your notes** *(needs team setup)*.
+  The panel now has its own address, so a reload stays on the same tab and Back
+  leaves the panel.
+- **Following a link closed a half-filled task form** *(optional task board)*.
+  The form now stays open until you save or cancel it. Back closes an open
+  dialog first, and a dialog with typed text stays open.
+- **On a phone, the folder menu in the drawer was cut off** *(Notes First,
+  optional preview)*. It could also close before you tapped an item.
+- **Renaming or moving a folder locked out the people it was shared with**
+  *(needs team setup)*. Access stayed on the old name, for people and groups,
+  so they lost the folder without a word. It now follows a rename and a move
+  inside the workspace, for a single note too. Moving to another workspace
+  still ends the access, and the move dialog now says who loses it before you
+  confirm. Access lost by an earlier rename does not come back by itself: give
+  it again under Manage access.
+- **Access given on `/Garden/`, with a slash at the end, did not work** *(needs
+  team setup)*. It was accepted, and the person or group still could not open
+  the folder. The slash is now dropped, and a path that cannot name a folder is
+  refused with a reason. Old rows are corrected on upgrade: people get the
+  folder they were given. Where the same access was also given without the
+  slash, that one stays as it is.
+- **One click could change or remove somebody's access** *(needs team setup)*.
+  A click on "Can edit" switched it to "Can view", and the small x removed the
+  access at once. Can edit / Can view is now a list to choose from, and
+  removing asks first, with Cancel selected.
+- **The task board works for a person who may edit one folder** *(optional task
+  board, needs team setup)*. They had no + New task, and could not tick, edit or
+  move a card, although they may change the notes. Each task now follows the
+  access to its own note, and a new task goes to a note in their folder.
+- **When Board settings could not be saved, the reason was hidden** *(optional
+  task board)*. It appeared on the board behind the window. It is now in the
+  window, next to Save, and what you changed stays there.
+- **A folder could open to people from an older folder with the same name**
+  *(needs team setup)*. Moving, renaming or copying onto such a name now
+  removes the old access first. When you create something new where people
+  already have access, the app, the CLI and the MCP tools say how many.
+- **A rename could replace another note whose name differs only in letter
+  case.** On a disk that tells `plan.md` and `Plan.md` apart, renaming one to
+  the other lost the text of the second. It is now refused.
+- **Enter no longer deletes a note for good.** The question before a delete
+  opened with the delete button selected. It now opens with Cancel selected,
+  also for a folder, a comment, a sticky, and a restore that would lose text.
+- **A person who may write in one folder can create there** *(needs team
+  setup)*. They had no New note or other create button and had to find the
+  right-click menu. The buttons are there now and use that folder.
+- **Rename is not offered where it would be refused** *(needs team setup)*.
+  A person with access to one folder only was offered Rename on that folder
+  and got "access denied". If it is refused, the message now says why.
+- **Enter in the title of a new task creates it** *(optional task board)*.
+  It did nothing.
+- **Tab in a sticky goes from the title to the text** *(optional stickies)*.
+  It went to the color button, and what you typed next was lost.
+- **History is in the More menu of an open note.** It was only in the
+  right-click menu of the file list, so older versions were hard to find.
+- **An agent that listens is shown as "ready for messages"** *(optional
+  chat)*. The line said "is waiting", which looked like an approval request.
+- **The link of a note shows the note when a chat fills the screen**
+  *(optional chat, Notes First)*. Pasting it into the address bar changed the
+  address and left the chat on the screen.
+- **The notice about a restored note belongs to that note** *(needs live
+  editing)*. It now names the note, goes away when you open another one, and
+  no longer covers the message box of a chat beside the note.
+- **File search works from the keyboard.** Enter opens the first result, and
+  the arrow keys move through the results.
+- **An approval in the chat list reads as plain words** *(optional, agent
+  approvals)*. The list said "[image] Baker is waiting for approval", also
+  after it was answered. It now says "Baker asked for approval", and other
+  people in the chat see whether it was answered, without the command.
+- **An empty line typed in the Live editor was saved as `<br />`.** It is now
+  saved as an empty line. Markdown keeps one empty line between two paragraphs,
+  so extra ones are gone when you open the note again. A `<br />` that is
+  already in a note stays until you type on that line or delete it.
+- **Links to other notes did nothing in the Live editor when pressed.** A click or
+  a tap on a `[[note]]` link now shows a small bar with an Open button, also on
+  a phone. From the keyboard, press Ctrl/Cmd+Enter with the cursor in the link.
+  A link to a note that does not exist looks muted and says so.
+- **`- [ ]` typed inside a list did not make a checkbox.** In the Live editor it
+  now does, on any line of a list.
+- **The first letter on a new list line could jump to the end of the word.** When
+  you typed fast in the Live editor, "book" could be saved as "ookb".
+- **A link typed in the Live editor stayed plain text.** `[text](address)` now
+  becomes a link when you type the closing bracket. Before, it was saved with
+  backslashes and was not a link anywhere.
+- **The Copy button of a Mermaid diagram was not in its bar.** In the Live
+  editor it sat near the top right of the page, out of sight. It is now next to
+  the other buttons above the diagram.
+- **Notes First did not show what agents are doing** *(Notes First, optional
+  preview)*. The line above the message box was only in the classic layout.
+- **Restoring an old version could lose the text you had.** The dialog
+  promised that a restore could always be undone. That was not true for text
+  typed since the last sync. It now checks, and when the text would be lost it
+  says so and offers a copy first.
+- **Typing after creating a note went nowhere.** The cursor is now in the new
+  note.
+- **A taken name gave an unclear message and threw away what you typed.** It
+  now says which name is taken and keeps your text.
+- **git-sync could erase a version that History had already shown** *(optional
+  git-sync service)*. While the push to the remote was failing, each sync
+  rewrote the last sync commit instead of adding one. If you restored an older
+  version of a note in that time, the text you had restored over was gone from
+  the history. Every sync now adds its own commit. An install gets this when
+  you update and restart the git-sync service; text already lost this way does
+  not come back.
+
+- **Sync could stay broken after a restart** *(optional git-sync service)*. A
+  restart cut the service off, sometimes while git was writing, and git then
+  left a lock file (`.git/index.lock`) that every later sync failed on until
+  somebody deleted it. The service now finishes the workspace it is on before
+  it stops, or ends git cleanly after 7 seconds. If it is killed anyway, it
+  removes the lock file it left once the file is 10 minutes old and no git
+  process it can see is using the folder. It does not remove any other lock file,
+  such as one from git on your own computer or one from before this version. Restart
+  the git-sync service after updating.
+- **The Sync button and the git-sync service could get in each other's way**
+  *(optional git-sync service)*. Both commit to the same git repository. When
+  they did so at the same moment, one of them could fail, and in a stress test
+  one commit recorded every note as deleted. The files on disk were not
+  touched. Now only one of them works on a workspace at a time. If the service
+  is busy for long, the button says "Already syncing, try again soon". Git also
+  cleaned up its own files in the background while the next sync was writing,
+  which now and then left a history that git could not read. That cleanup is now
+  part of the sync. Update
+  and restart the git-sync service together with the backend, which
+  `./mdnest-server rebuild` does.
+
+- **No version history when no git author name was set** *(optional git-sync
+  service, or `STORAGE_BACKEND=git`)*. With `GIT_AUTHOR_NAME` left out of
+  `mdnest.conf`, git refused every commit, so History stayed empty and nothing
+  was pushed, and only the container's log said so. Commits are now made as
+  `mdnest` until you set a name, and a commit that fails for another reason
+  shows as "Git sync broken" in the sidebar, with the reason on hover.
+
+- **With `STORAGE_BACKEND=git`, the backend's own commits could clash with the
+  Sync button.** They now take the same lock as the Sync button and the git-sync
+  service. If the button is still working after 20 seconds, the commit is tried
+  again a little later.
+
+- **The change-password form allowed any number of wrong tries.** After 5 wrong
+  current passwords in a row, the form refuses further tries for 15 minutes and
+  says how long to wait. Turning off two-factor sign-in asks for the same
+  password and shares the count. For API clients: the answer is `429` with
+  `Retry-After`. The sign-in page is unchanged.
+
+- **A tab could save your text under another account.** The sign-in is shared by
+  all tabs of a browser. When another tab signed in as a different person, a
+  tab that was already open kept showing the first person's note and sent its
+  saves as the second. Such a tab now stops: it sends nothing more, says who is
+  signed in, and offers unsaved text to copy. If the first person signs in
+  again and the tab is reloaded, their unsaved text comes back.
+
+- **A wrong current password signed you out.** When you mistyped your current
+  password in the change-password form, the app ended your session and sent you
+  to the sign-in page. The form now stays open and says the password is wrong.
+  For API clients: `POST /api/auth/change-password` answers `403` instead of
+  `401` in this case.
+
+- **Delete could be out of reach in the file tree's menu.** On a small screen
+  the last entries of the right-click menu were cut off. The menu now stays
+  inside the window and scrolls when the window is low.
+- **A new folder inside a closed folder did not show.** The tree now opens to
+  it.
+- **A failed search said "No matches".** It now says the search did not work
+  and offers to try again.
+- **A note found by its name was listed twice.** Content matches now lists only
+  text inside notes. The tree shows the names.
+- **The menu under your name did not work with the keyboard.** Tab reaches its
+  entries, Escape closes it, and Settings is in it beside Sign Out.
+- **Escape did not close the Comments panel.** It does now, unless a comment
+  you typed is still in the box. On a phone the panel no longer covers the
+  ⋯ menu.
+- **"No file selected" had nothing to press.** The empty screen now has a New
+  note button, and on a phone a button that opens the list of notes.
+- **On a phone, the sidebar's last header button was cut off.** The sidebar now
+  uses the width of the screen.
+- **On a phone, the name of the open note was cut to a few letters** *(Notes
+  First, optional preview)*. Pages, Stickies and light or dark mode moved to
+  the ⋯ menu there, so the name has room.
+- **Outline could not be opened on a phone.** It is in the ⋯ menu and closes
+  when you pick a heading.
+- **The hint above a small Mermaid diagram was cut off** in the Live editor.
+- **Version history had plain browser buttons.** They now look like the buttons
+  in every other dialog.
+- **History showed an error on an install without git backup.** It now says
+  that the workspace keeps no earlier versions yet and links to how to turn
+  the optional git backup on.
+- **The sidebar said "Not a git repo" on an install without git.** That line is
+  gone where there is no git backup to report on.
+
+- **Settings, MCP listed nine tools although there are over sixty.** It now
+  lists all of them by group, such as chats, comments, tasks and pages, and
+  says which ones need a feature turned on.
+- **Opening a note could wait a long time for the live connection** *(needs
+  team setup and live collaboration)*. When the connection had failed for a
+  while, the next try could be 30 seconds away. Opening a note now tries at
+  once.
+- **The chat forgot it was beside the note** *(Notes First, optional
+  preview)*. Choosing "Beside note" or "Expand chat" is now kept in the browser
+  and used every time a chat opens, also after a workspace switch or in a new
+  tab. Each workspace remembers its last chat for the signed-in account, and a
+  workspace switch with a chat open opens that workspace's last chat in the
+  same place.
 
 - **"Manage users & access" opened a blank page** *(needs team setup; v4.8.20
   only)*. In multi-user mode the admin panel could not be opened: the whole
   app went blank until the page was reloaded. It was a fault in the web app
   only, so no users, access rules or notes were changed. The panel opens again.
+
+- **The task board refused people with access to one folder** *(optional task
+  board, needs team setup)*. They now see the tasks they may read, and the
+  counts include only those. The board also no longer sends them the name of a
+  default note they may not open.
+- **An empty task board spoke of "task-list items" and a "namespace"**
+  *(optional task board)*. It now says that there are no tasks yet, and how to
+  add one if you can.
+- **The cursor left the message box after each message** *(Notes First,
+  optional preview)*. The next message you typed was lost. The cursor now stays
+  in the box, and what you type while a message is being sent is kept.
+- **The classic layout called a new chat a "channel".** The field now says
+  "Chat name".
 
 ## v4.8.20: Notes First (optional preview), copy and paste in the file tree, and a quieter Live toolbar
 

@@ -115,7 +115,7 @@ func (h *AgentsHandler) freezeGuide(r *http.Request, ns, room string, q guideReq
 // HandleGuide is deliberately separate from mention dispatch. A failed ask
 // leaves the composer intact and never publishes a question on its own.
 func (h *AgentsHandler) HandleGuide(w http.ResponseWriter, r *http.Request) {
-	if h.chat == nil || h.runtime == nil || h.authorize == nil {
+	if !h.chatOn() || h.runtime == nil || h.authorize == nil {
 		chatJSONError(w, 503, "Guide is unavailable.")
 		return
 	}

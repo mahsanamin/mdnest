@@ -83,12 +83,17 @@ async function authenticate() {
 // Feature flags (mirror the backend so the tool surface matches the app)
 // ---------------------------------------------------------------------------
 // The gated features (task board, Marp, Excalidraw, chat, pages) are read from the backend's
-// unauthenticated GET /api/config once at startup. Their tools are only
-// registered when the backend has them enabled — an operator running notes-only
+// unauthenticated GET /api/config at startup and again while running, since a
+// superadmin can switch some of them from the web app (followFeatures below).
+// Their tools are only offered when the backend has them enabled — an operator running notes-only
 // mdnest sees no task/drawing/slide tools. If /api/config can't be read we stay
-// permissive (expose everything) rather than hide a working feature.
+// permissive (expose everything) rather than hide a working feature; once it has
+// been read, a failed read keeps the last known answer.
 const features = { taskBoard: true, marp: true, excalidraw: true, chat: true, pages: true, comments: true, agents: false };
+let featuresRead = 0; // when the last read started, 0 = never
+let featuresKnown = false;
 async function loadFeatures() {
+  featuresRead = Date.now();
   try {
     const res = await fetch(`${BASE_URL}/api/config`);
     if (!res.ok) throw new Error(`status ${res.status}`);
@@ -101,7 +106,9 @@ async function loadFeatures() {
     // The backend registers /api/comments only with live collab on.
     features.comments = !!cfg.liveCollab;
     features.agents = !!cfg.agents?.enabled;
+    featuresKnown = true;
   } catch (err) {
+    if (featuresKnown) return;
     console.error(`Could not read /api/config (${err.message}); exposing all tools.`);
     features.taskBoard = features.marp = features.excalidraw = features.chat = features.pages = features.comments = true;
   }
@@ -753,6 +760,17 @@ function createServer() {
     name: "mdnest",
     version: "0.1.0",
   });
+  // Everything registered below, by name, so followFeatures can turn a
+  // running server's tools on and off.
+  server.registered = new Map();
+  for (const kind of ["tool", "prompt", "resource"]) {
+    const register = server[kind].bind(server);
+    server[kind] = (name, ...rest) => {
+      const made = register(name, ...rest);
+      server.registered.set(`${kind}:${name}`, made);
+      return made;
+    };
+  }
 
 // ---------------------------------------------------------------------------
 // Tools
@@ -763,7 +781,7 @@ function createServer() {
 // instead of from a failed call. Same fields as `mdnest features --json`.
 server.tool(
   "server_features",
-  "Which optional features this mdnest server has on: pages (HTML pages), pages_scripts (scripts run), pages_in_git (new publishes saved with the notes in git), chat, task_board, excalidraw, marp, live_collab (shared editing and comments). Check it before offering or using one of them; when pages is off, write a Markdown note instead.",
+  "Which optional features this mdnest server has on: pages (HTML pages), pages_scripts (scripts run), pages_in_git (new publishes saved with the notes in git), chat, notes_first (chats beside the note), task_board, excalidraw, marp, marp_themes (shared slide themes), agent_approvals, live_collab (shared editing and comments). A superadmin can switch some of these at any time. Check it before offering or using one of them; when pages is off, write a Markdown note instead.",
   {},
   async () => {
     try {
@@ -779,8 +797,11 @@ server.tool(
         agents: !!c.agents?.enabled,
         agent_modes: c.agents?.enabled ? (c.agents.modes || []) : [],
         task_board: !!c.taskBoard,
+        notes_first: !!c.notesFirst,
         excalidraw: !!c.excalidraw,
         marp: !!c.marp,
+        marp_themes: !!c.marpThemes,
+        agent_approvals: !!c.agentApprovals,
         live_collab: !!c.liveCollab,
       };
       return { content: [{ type: "text", text: JSON.stringify(f, null, 2) }] };
@@ -1435,6 +1456,12 @@ if (features.chat) server.tool(
     try {
       for (;;) {
         const res = await api(`/api/chat?${chatQS(namespace, path)}&after=${after}&format=text${extra}`);
+        // Chats switched off by a superadmin: the chat is kept, so keep
+        // waiting for it instead of sending the agent away.
+        if (res.status === 404 && (await res.clone().json().catch(() => null))?.featureOff) {
+          if (Date.now() < deadline) { await new Promise((r) => setTimeout(r, 3000)); continue; }
+          return { content: [{ type: "text", text: "Chats is turned off on this server for now. The chat is kept and you are still in it. Call wait_chat again to keep waiting." }] };
+        }
         // Deleted, moved, or this account was removed while waiting: say so,
         // so the agent stops instead of calling wait_chat on nothing.
         if (res.status === 404 || res.status === 403) {
@@ -2739,14 +2766,42 @@ server.resource(
 // Transports
 // ---------------------------------------------------------------------------
 
+// How a running server follows a feature switched in the web app. A stdio
+// server lives as long as its client, so it asks once a minute and tells the
+// client when its tool list changed. The network server asks before a request.
+const FEATURES_EVERY_MS = Number(process.env.MDNEST_FEATURES_EVERY_MS) || 60000;
+const FEATURES_FRESH_MS = Math.min(10000, FEATURES_EVERY_MS);
+const SWITCHABLE = ["taskBoard", "marp", "excalidraw", "chat"];
+
+// followFeatures enables exactly what a server built right now would have.
+function followFeatures(server) {
+  const wanted = createServer().registered;
+  for (const [name, item] of server.registered) {
+    if (item.enabled !== wanted.has(name)) item.update({ enabled: wanted.has(name) });
+  }
+}
+
+// createFollowingServer registers the tools of every switchable feature, then
+// disables those that are off, so they can appear later.
+function createFollowingServer() {
+  const now = { ...features };
+  for (const key of SWITCHABLE) features[key] = true;
+  const server = createServer();
+  Object.assign(features, now);
+  followFeatures(server);
+  return server;
+}
+
 // Default: stdio (unchanged behaviour). Opt in to network mode by setting
 // MCP_TRANSPORT=http (a.k.a. "streamable-http").
 async function startStdio() {
-  const server = createServer();
+  const server = createFollowingServer();
   // Network MCP remains stateless. Live resource subscriptions are an
   // explicit stdio-only capability, with one authenticated stream per URI.
   const subscriptions = new Map();
-  if(features.chat) {
+  // Always offered: chat can be turned on while this runs. With chat off a
+  // subscription is refused below, because the chat cannot be read.
+  {
     server.server.registerCapabilities({resources:{subscribe:true}});
     server.server.setRequestHandler(SubscribeRequestSchema,async({params})=>{
       const match=params.uri.match(/^mdnest:\/\/chat\/([^/]+)\/(.+)\/transcript$/);
@@ -2774,7 +2829,10 @@ async function startStdio() {
   }
   const transport = new StdioServerTransport();
   await server.connect(transport);
+  const follow=setInterval(async()=>{await loadFeatures();followFeatures(server);},FEATURES_EVERY_MS);
+  follow.unref();
   server.server.onclose=()=>{
+    clearInterval(follow);
     for(const c of subscriptions.values())c.abort();subscriptions.clear();
     void stopLocalCrews();
   };
@@ -2865,6 +2923,9 @@ async function startHttp() {
       return;
     }
 
+    // Stateless: this request's tool list is built now, from settings that are
+    // at most FEATURES_FRESH_MS old.
+    if (Date.now() - featuresRead > FEATURES_FRESH_MS) await loadFeatures();
     const server = createServer();
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     res.on("close", () => {

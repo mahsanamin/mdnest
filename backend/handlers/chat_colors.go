@@ -33,10 +33,11 @@ func chatAuthors(doc ChatDoc) []string {
 // chatColors returns the shared colors of the names in a chat, or nil when
 // shared colors are off or the store failed (the browser then picks its own).
 func (h *ChatHandler) chatColors(ns string, doc ChatDoc) map[string]int {
-	if h.colors == nil {
+	shared := h.colorStore()
+	if shared == nil {
 		return nil
 	}
-	colors, err := h.colors.Ensure(ns, chatAuthors(doc))
+	colors, err := shared.Ensure(ns, chatAuthors(doc))
 	if err != nil {
 		return nil
 	}
@@ -65,7 +66,7 @@ func ownsChatName(r *http.Request, ns, name string) bool {
 // editableColors lists the names in this chat whose color the caller may
 // change, so the browser only offers the picker where it will work.
 func (h *ChatHandler) editableColors(r *http.Request, ns string, doc ChatDoc) []string {
-	if h.colors == nil {
+	if h.colorStore() == nil {
 		return nil
 	}
 	names := []string{}
@@ -84,7 +85,8 @@ func (h *ChatHandler) HandleColors(w http.ResponseWriter, r *http.Request) {
 		chatJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	if h.colors == nil {
+	shared := h.colorStore()
+	if shared == nil {
 		chatJSONError(w, http.StatusNotFound, "not found")
 		return
 	}
@@ -135,7 +137,7 @@ func (h *ChatHandler) HandleColors(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Compared with the names of this chat only (store.ChatColorStore.Set).
-	if err := h.colors.Set(ns, body.Name, *body.Hue, authors); errors.Is(err, store.ErrChatColorTaken) {
+	if err := shared.Set(ns, body.Name, *body.Hue, authors); errors.Is(err, store.ErrChatColorTaken) {
 		chatJSONError(w, http.StatusConflict, "that color is already used in this chat, pick another")
 		return
 	} else if errors.Is(err, store.ErrChatColorsFull) {

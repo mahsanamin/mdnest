@@ -34,7 +34,8 @@ import DiffMatchPatch from 'diff-match-patch';
 import { useEffect, useRef, useState, useCallback, useImperativeHandle } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Crepe } from '@milkdown/crepe';
-import { imageSchema } from '@milkdown/preset-commonmark';
+import { imageSchema, paragraphSchema, remarkPreserveEmptyLinePlugin } from '@milkdown/preset-commonmark';
+import { extendListItemSchemaForTask, tableCellSchema, tableHeaderSchema } from '@milkdown/preset-gfm';
 import { imageBlockSchema } from '@milkdown/components/image-block';
 import { editorViewCtx, nodeViewCtx, parserCtx, serializerCtx, SchemaReady } from '@milkdown/core';
 import { Selection, TextSelection, Plugin, PluginKey } from '@milkdown/prose/state';
@@ -44,15 +45,17 @@ import { insert, markdownToSlice, replaceAll } from '@milkdown/utils';
 import { blockConfig } from '@milkdown/plugin-block';
 import { uploadConfig } from '@milkdown/plugin-upload';
 import { findParent } from '@milkdown/prose';
-import { uploadImage } from '../api.js';
+import { getToken, uploadImage } from '../api.js';
 import { withDefaultImageTitle } from '../image-title-default.js';
 import { htmlToMarkdown, hasRichContent } from '../html-to-md.js';
 import { looksLikeMarkdown } from '../markdown-utils.js';
-import { parseWikiLink, resolveWikiLink, restoreWikilinks } from '../wikilink.js';
+import { resolveWikiLink, restoreWikilinks } from '../wikilink.js';
 import { restoreTocMarkers } from '../toc.js';
+import { blankLines, keepBlankLines, restoreCaretLine, withBlankCell, withBlankParagraph, withBlankTask } from '../blank-lines.js';
 import { splitFrontMatter, joinFrontMatter, frontMatterInner, withFrontMatterInner } from '../frontMatter.js';
 import MermaidBlock from './MermaidBlock.jsx';
 import MermaidViewer from './MermaidViewer.jsx';
+import WikilinkBar from './WikilinkBar.jsx';
 import {
   commentHighlightPlugin,
   commentHighlightKey,
@@ -60,9 +63,11 @@ import {
   clearEmptyBlockPlugin,
   tableCellCheckboxPlugin,
   wikilinkDecorationPlugin,
+  wikilinkDecorationKey,
   tocPlugin,
   LiveToolbar,
 } from './live-editor-plugins.jsx';
+import { linkInputRule, listCheckboxInputRule, listItemCaretPlugin } from './live-typing-rules.js';
 
 import '@milkdown/crepe/theme/common/style.css';
 import '@milkdown/crepe/theme/frame-dark.css';
@@ -301,10 +306,12 @@ export default function LiveEditorCrepe({
   const lastReportedRef = useRef(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
-  const onWikiLinkRef = useRef(onWikiLink);
-  onWikiLinkRef.current = onWikiLink;
-  const wikiIndexRef = useRef(wikiIndex);
-  wikiIndexRef.current = wikiIndex;
+  // Read when Crepe has finished loading, which is well after the first
+  // render: the value from that render may be out of date by then.
+  const readOnlyRef = useRef(readOnly);
+  readOnlyRef.current = readOnly;
+  const placeRef = useRef({ ns, currentPath });
+  placeRef.current = { ns, currentPath };
   const flashTimerRef = useRef(null);
   // LiveToolbar needs the underlying Milkdown Editor instance. Track it in
   // state so the toolbar re-renders once crepe.create() resolves.
@@ -369,7 +376,9 @@ export default function LiveEditorCrepe({
     // bytes hold just the filename (e.g. `![](photo.png)`); the rendered
     // <img src=> is resolved to the absolute `/api/files/<ns>/<dir>/<file>`
     // URL via proxyDomURL below.
+    // Where the note is now: the editor outlives a rename of the note.
     const uploadHandler = async (file) => {
+      const { ns, currentPath } = placeRef.current;
       if (!ns || !currentPath) return '';
       try {
         const data = await uploadImage(ns, currentPath, file);
@@ -383,6 +392,7 @@ export default function LiveEditorCrepe({
     const proxyDomURL = (url) => {
       if (!url) return url;
       if (/^(https?:|data:|blob:|\/)/i.test(url)) return url;
+      const { ns, currentPath } = placeRef.current;
       const dir = currentPath ? currentPath.split('/').slice(0, -1).join('/') : '';
       const prefix = dir ? `${ns}/${dir}` : ns;
       // Append the JWT as a query param so the browser's <img src=> GET
@@ -390,7 +400,7 @@ export default function LiveEditorCrepe({
       // /api/files. The auth middleware accepts ?token= as a fallback.
       let resolved = `/api/files/${prefix}/${url}`;
       try {
-        const tok = localStorage.getItem('mdnest_token');
+        const tok = getToken();
         if (tok) resolved += `?token=${encodeURIComponent(tok)}`;
       } catch { /* localStorage unavailable */ }
       return resolved;
@@ -428,7 +438,14 @@ export default function LiveEditorCrepe({
     crepe.editor.config((ctx) => {
       ctx.update(imageSchema.key, withDefaultImageTitle);
       ctx.update(imageBlockSchema.key, withDefaultImageTitle);
+      ctx.update(paragraphSchema.key, withBlankParagraph);
+      ctx.update(tableCellSchema.key, withBlankCell);
+      ctx.update(tableHeaderSchema.key, withBlankCell);
+      ctx.update(extendListItemSchemaForTask.key, withBlankTask);
     });
+    // Empty lines are saved as empty lines, not as <br /> (blank-lines.js).
+    crepe.editor.remove(remarkPreserveEmptyLinePlugin);
+    crepe.editor.use(blankLines);
 
     // Allow Crepe's upload plugin to handle pasted images even when the
     // clipboard also has text/html (which it usually does — screenshot
@@ -500,6 +517,9 @@ export default function LiveEditorCrepe({
     tryUse(tocPlugin, 'tocPlugin');
     tryUse(composedMermaidPlugin, 'composedMermaidPlugin');
     tryUse(tableClickFixPlugin, 'tableClickFixPlugin');
+    tryUse(linkInputRule, 'linkInputRule');
+    tryUse(listCheckboxInputRule, 'listCheckboxInputRule');
+    tryUse(listItemCaretPlugin, 'listItemCaretPlugin');
     if (collabPlugin) tryUse(collabPlugin, 'collab');
     // The same transactions the listener counts (it skips addToHistory:
     // false, which our own outside merges use).
@@ -580,7 +600,9 @@ export default function LiveEditorCrepe({
       // The initial document is in; anything after this is a user edit.
       suppressSaveRef.current = false;
       setInnerEditor(crepe.editor);
-      if (readOnly) crepe.setReadonly(true);
+      // As it is now, not as it was when the editor was created: a note opened
+      // after a deleted one started read-only and stayed that way (T-104).
+      crepe.setReadonly(!!readOnlyRef.current);
     }).catch((err) => {
       // eslint-disable-next-line no-console
       console.error('Crepe init failed:', err);
@@ -646,6 +668,7 @@ export default function LiveEditorCrepe({
     // parsed one has "". Compared as-is, the first heading always differed,
     // the "changed range" began at 0, and the caret was swept to the end.
     const key = (n) => JSON.stringify(stripBlockIds(n.toJSON()));
+    next = keepBlankLines(cur, next, key, head);
     // Changed ranges, as [fromA, toA, fromB, toB]. With the same number of
     // blocks (the usual case: people edit inside paragraphs) each changed
     // block is its own range, so an edit above the caret and another below
@@ -789,11 +812,14 @@ export default function LiveEditorCrepe({
         crepe.editor.action((ctx) => {
           const view = ctx.get(editorViewCtx);
           const parse = ctx.get(parserCtx);
-          const A = parse(base);
-          const B = parse(theirs);
+          let A = parse(base);
+          let B = parse(theirs);
           const C = view.state.doc;
           if (!A || !B || typeof A === 'string' || typeof B === 'string') return;
           const key = (n) => JSON.stringify(stripBlockIds(n.toJSON()));
+          const { head } = view.state.selection;
+          A = keepBlankLines(C, A, key, head);
+          B = keepBlankLines(C, B, key, head);
           const min = Math.min(A.childCount, B.childCount);
           let pre = 0;
           while (pre < min && key(A.child(pre)) === key(B.child(pre))) pre += 1;
@@ -929,14 +955,16 @@ export default function LiveEditorCrepe({
       // The caret, and whether the person is typing here: joining the room
       // re-renders the whole document, which drops keyboard focus, and
       // whatever they type next would go nowhere.
-      getSelection: () => withView((view) => ({ anchor: view.state.selection.anchor, head: view.state.selection.head, focused: view.hasFocus() })),
+      getSelection: () => withView((view) => ({ anchor: view.state.selection.anchor, head: view.state.selection.head, focused: view.hasFocus(), doc: view.state.doc })),
       setSelection: (sel) => {
         if (!sel) return;
         try {
           withView((view) => {
-            const max = view.state.doc.content.size;
+            const key = (n) => JSON.stringify(stripBlockIds(n.toJSON()));
+            const tr = restoreCaretLine(view.state.tr, sel.doc, sel.head, key);
+            const max = tr.doc.content.size;
             const clamp = (n) => Math.max(0, Math.min(n, max));
-            const tr = view.state.tr.setSelection(TextSelection.create(view.state.doc, clamp(sel.anchor), clamp(sel.head)));
+            tr.setSelection(TextSelection.create(tr.doc, clamp(sel.anchor), clamp(sel.head)));
             view.dispatch(tr.setMeta('addToHistory', false));
           });
         } catch { /* a position that is no longer text: leave the caret */ }
@@ -1138,30 +1166,18 @@ export default function LiveEditorCrepe({
     return () => el.removeEventListener('click', onClick);
   }, [onHighlightClick]);
 
-  // Ctrl/Cmd+Click on a decorated [[wikilink]] navigates to the target
-  // note. Plain click keeps its editing meaning (place the caret), so the
-  // modifier is the navigation affordance, mirroring how editors treat
-  // links in editable text.
+  // Tell the [[wikilink]] highlighting which links lead nowhere. An empty index
+  // is a file tree that has not loaded yet, not a workspace without notes.
   useEffect(() => {
-    const el = rootRef.current;
-    if (!el) return;
-    const onClick = (e) => {
-      if (!e.metaKey && !e.ctrlKey) return;
-      const target = e.target.closest && e.target.closest('.wikilink-live');
-      if (!target) return;
-      const inner = target.getAttribute('data-wikilink') || '';
-      const { page, heading } = parseWikiLink(inner);
-      const path = page ? resolveWikiLink(page, wikiIndexRef.current, currentPath) : currentPath;
-      // A link to this same note only does something when it names a heading.
-      if (!path || (path === currentPath && !heading)) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const cb = onWikiLinkRef.current;
-      if (cb) cb(path, heading);
-    };
-    el.addEventListener('click', onClick);
-    return () => el.removeEventListener('click', onClick);
-  }, [currentPath]);
+    if (!innerEditor || !wikiIndex?.paths.size) return;
+    const isBroken = (page) => !resolveWikiLink(page, wikiIndex, currentPath);
+    try {
+      innerEditor.action((ctx) => {
+        const view = ctx.get(editorViewCtx);
+        view.dispatch(view.state.tr.setMeta(wikilinkDecorationKey, { isBroken }));
+      });
+    } catch { /* editor not ready */ }
+  }, [innerEditor, wikiIndex, currentPath]);
 
   // Paste handler — ported from legacy LiveEditor with the v3.9.1 priority:
   //   1. Images → upload, insert ![](url)
@@ -1380,6 +1396,7 @@ export default function LiveEditorCrepe({
           />
         )}
         <div ref={rootRef} className="live-editor-crepe-root" />
+        <WikilinkBar rootRef={rootRef} editor={innerEditor} wikiIndex={wikiIndex} currentPath={currentPath} onOpen={onWikiLink} />
         {selectionPopup && !selectionPopup.hidden && onComment && (
           <button
             className="comment-selection-btn"

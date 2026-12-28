@@ -7,6 +7,8 @@
 // markdown behind it. Live is deliberately not offered; the rich editor would
 // reformat the JSON and corrupt the scene.
 import { test, expect } from '@playwright/test';
+import { answerName } from './name-dialog.js';
+import { serverHas } from './server-config.js';
 
 const USER = process.env.MDNEST_USER || 'e2e';
 const PASS = process.env.MDNEST_PASSWORD || 'e2epass123';
@@ -20,9 +22,9 @@ test('a drawing can be switched between canvas and markdown source', async ({ pa
   await expect(page.locator('.ns-label, .ns-select')).toBeVisible({ timeout: 20_000 });
 
   const drawingBtn = page.locator('button:has-text("+ Drawing")');
-  if (!(await drawingBtn.count())) test.skip(true, 'drawings disabled (ENABLE_EXCALIDRAW)');
-  page.once('dialog', (d) => d.accept(`srctest-${Date.now()}`));
+  if (!(await serverHas(page, 'excalidraw'))) test.skip(true, 'drawings disabled (ENABLE_EXCALIDRAW)');
   await drawingBtn.click();
+  await answerName(page, `srctest-${Date.now()}`);
   await expect(page.locator('.excalidraw canvas').first()).toBeVisible({ timeout: 30_000 });
 
   // Draw something: a brand-new drawing is legitimately an empty file, so

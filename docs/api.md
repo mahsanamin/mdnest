@@ -302,7 +302,8 @@ curl -X POST "http://localhost:8286/api/auth/change-password" \
 | Status | Body | Cause |
 |--------|------|-------|
 | 400 | `{"error":"new password is required"}` | Empty new password |
-| 401 | `{"error":"current password is incorrect"}` | Wrong current password |
+| 403 | `{"error":"current password is incorrect"}` | Wrong current password. The session stays valid |
+| 429 | `{"error":"Too many wrong passwords. Try again in 15 minutes."}` | 5 wrong current passwords in a row. `Retry-After` holds the seconds left |
 
 ---
 
@@ -504,6 +505,45 @@ before restarting and poll until it changes:
 
 ```bash
 curl -X POST http://localhost:8286/api/admin/restart -H "Authorization: Bearer $TOKEN"
+```
+
+---
+
+## Feature switches
+
+### GET, PUT, DELETE /api/admin/features
+
+The features that can be turned on and off while the server runs, the same list
+as the switches on the Features screen. Superadmin only in multi-user mode
+(others get 403); in single-user mode the signed-in user owns the server.
+
+- `GET` lists every switch.
+- `PUT` with `{"key":"taskBoard","on":true}` saves a switch. 400 for an unknown
+  key, 409 with the reason when the feature cannot be turned on here.
+- `DELETE ?key=taskBoard` removes the saved value, so the config file applies.
+
+All three answer with the whole list, since one switch can move another:
+
+```json
+{"features":[{"key":"taskBoard","setting":"ENABLE_TASK_BOARD","on":true,"default":false,
+  "saved":true,"updatedBy":"sam","updatedAt":"2026-12-26T09:00:00Z"}]}
+```
+
+| Field | Meaning |
+|---|---|
+| `key` | `chat`, `notesFirst`, `taskBoard`, `marp`, `marpThemes`, `excalidraw` or `agentApprovals`, the same names as in `GET /api/config` |
+| `on` | the value in effect |
+| `default` | what the config file says |
+| `saved` | the saved switch, `null` when there is none |
+| `reason` | why it cannot be turned on here, absent when it can |
+| `waiting` | on `agentApprovals`: requests that turning it off would drop |
+
+`GET /api/config` always reports the value in effect. While a feature is off,
+its routes answer 404 to everyone, with the feature's key in `featureOff`, so a
+client can tell a feature that is off from a chat or task that is not there:
+
+```json
+{"error":"Chats is turned off on this server. Nothing was deleted. A superadmin can turn it on.","featureOff":"chat"}
 ```
 
 ---
@@ -1346,6 +1386,32 @@ Return the file's content as it was at a specific commit. Read-only; the respons
 
 ---
 
+### GET /api/note/deleted *(v4.8.21+)*
+
+List notes deleted recently that the git history still has, newest first. Read-only. Reads the last 500 commits and returns at most 100 notes. Moved and renamed notes, chats, HTML page handles and files that are not notes are left out. In multi-user mode each name is included only if the caller could read a note at that path.
+
+**Query parameters:** `ns` (required).
+
+**Response** (200 OK):
+
+```json
+{"notes":[{"path":"Trips/Plan.md","ref":"3f2a...","unix_ts":1798276342}]}
+```
+
+`ref` is a commit that still has the note: read it with `GET /api/note/at`, and bring the note back with `POST /api/note`. `unix_ts` is when the deletion was committed, `0` while it is not committed yet.
+
+### GET /api/note/unsaved *(v4.8.21+)*
+
+Say which files at a path have text that is in no commit yet, so deleting them would lose it. Read-only.
+
+**Query parameters:** `ns` and `path` (a note or a folder), both required.
+
+**Response** (200 OK): `{"count":2,"paths":["Trips/Plan.md","Trips/New.md"]}`. `count` is the full number; `paths` holds at most 20 names.
+
+Both answer 404 `{"error":"git-sync is not configured for this namespace"}` when the namespace has no `.git/`.
+
+---
+
 ### PATCH /api/note
 
 Append or prepend text to a note. Creates the file if it doesn't exist.
@@ -1459,6 +1525,14 @@ Create a new folder. Parent directories are created automatically.
 {"status": "created"}
 ```
 
+**Existing access** *(v4.8.21+, multi mode)*. When people or groups already have access to a path that is being created, the answer also has `existingAccess` and a sentence for people, `accessNote`. Every call that creates something does this: notes (append included), folders, uploads, chats, pages and tasks, and a move or copy that creates a parent folder.
+
+```json
+{"status": "created", "existingAccess": {"people": 2, "groups": 1}, "accessNote": "2 people and 1 group already have access to this path, given before it was created. An admin can change that under Manage access."}
+```
+
+The caller is not counted. A superadmin or an admin of the workspace also gets `names`, `groupNames` and `path`, where the access was given.
+
 **Example:**
 
 ```bash
@@ -1535,7 +1609,9 @@ Move a file or folder from one location to another within the same namespace.
 {"status": "moved"}
 ```
 
-The destination's parent directories are created automatically if they do not exist. The destination itself must not exist (*v4.8.4+*): a move never replaces a note or folder. A rename that only changes letter case (`a.md` to `A.md`) is allowed.
+The destination's parent directories are created automatically if they do not exist. The destination itself must not exist (*v4.8.4+*): a move never replaces a note or folder. A rename that only changes letter case (`a.md` to `A.md`) is allowed, unless that spelling is another item.
+
+Access given to people and groups on the item, or below it, follows to the new path *(v4.8.21+, multi mode)*. See "When a folder or note with access on it moves" in [security.md](security.md).
 
 **Example:**
 
@@ -1589,6 +1665,7 @@ Move or copy a file or folder to another namespace, or to another place in the s
 - **Move:** every note keeps its ID, and its comment thread (`.mdnest/comments/<uuid>.jsonl`) moves with it. A thread stays where it is, neither copied nor deleted, if a note left behind still carries its ID, if the source namespace is too large to check that (over 5,000 notes), or if the destination already has a thread under that ID. A move never writes into an existing thread. Only lines that are valid comments are carried.
 - **Moving between namespaces** never renames across them, since they may be separate mounts with separate git repos. It copies everything, checks the target, and only then deletes the source. A failure before the delete removes the partial target and leaves the source untouched.
 - **Same namespace with `move`** is a plain rename, exactly like `/api/move`.
+- **Access** *(v4.8.21+, multi mode)*: a move inside a namespace takes the access on the item along. A move to another namespace does not. The answer, dry run included, then has `accessLost` (`{"people": 2, "groups": 1}`, with `names` and `groupNames` for a superadmin or an admin of the source namespace) and a sentence, `accessNote`. A copy starts without the access of the original.
 - On a git-backed namespace, each side's next commit names the other side (`moved to shared:Project/x.md` / `moved from personal:Notes/x.md`).
 - The search cache and live tree of both namespaces refresh.
 
@@ -1901,7 +1978,7 @@ history so edits made outside the app are still attributed.
 ### GET / PUT / DELETE /api/marp/themes
 
 The centralized Marp theme catalog. Requires `ENABLE_MARP_THEMES=true` on top of
-`ENABLE_MARP`; the routes are not registered otherwise.
+`ENABLE_MARP`, or both switches on the Features screen; the routes answer 404 otherwise.
 
 `GET` is available to any authenticated user (a deck in any namespace has to be
 able to resolve its theme). `PUT` and `DELETE` are superadmin-only.
@@ -2047,7 +2124,7 @@ stored separately — they are GFM checkboxes inside notes — so these endpoint
 read and rewrite the underlying markdown. The on‑disk format is specified in the
 [Task Model](tasks.md).
 
-All routes require read access to the namespace (write for mutations). Mutations
+All routes require read access to the note they name (write for mutations). Mutations
 are optimistically concurrent: send the `line`/`raw` you last saw and the server
 replies `409 Conflict` if that source line has changed.
 
@@ -2061,6 +2138,10 @@ Aggregate the tasks of a namespace (or of a single note).
 |-----------|-------------|
 | `ns`   | Namespace name (required) |
 | `path` | Optional. Restrict aggregation to this one note ("this note" view). |
+
+Without `path`, any grant in the namespace is enough, and only the tasks of
+notes the caller may read are returned. The board's `defaultNote` is left out
+for a caller who may not read that note.
 
 **Response:** `{ "board": <BoardConfig>, "tasks": [<Task>, ...] }`, where a
 `Task` carries `id, path, line, raw, text, checked, column` and, when present,
@@ -2238,8 +2319,9 @@ was deleted or moved; a `403`, that this account was removed from it.
 
 `working` is who is present, busiest first. `kind` is `working` (a status the
 agent set), `thinking` (its last poll delivered new messages and it has not
-posted since) or `listening` (it polled with `exclude=NAME` in the last 20
-seconds; the web UI shows it as "waiting"). An empty poll with
+posted since; the web UI shows it as "has new messages", because that does
+not prove the agent is still running) or `listening` (it polled with `exclude=NAME` in the last 20
+seconds; the web UI shows it as "ready for messages"). An empty poll with
 `exclude=NAME` also clears that poster's status. A GET with `exclude=NAME` is what records listening and thinking;
 a POST whose body starts with `/status` sets the status instead of adding a
 message (an empty `/status` clears it) and answers `200 {"status":"status
@@ -2363,7 +2445,7 @@ while the legacy `agents` map stays a short role reminder.
 
 Needs write access (the same as posting). The body is one short line saying
 what the poster is doing; it is shown quietly under the chat as
-"label is working: …". It is kept in memory only, expires after 2 minutes
+"label says: …". It is kept in memory only, expires after 2 minutes
 unless set again, and the poster's next message clears it, as does its next
 wait poll that finds nothing new (it is waiting again). An empty body clears
 it now. Labelled like a post (`label (via username)` in multi mode).
@@ -2533,9 +2615,12 @@ is cacheable.
 ### GET /api/chats[?ns=][&format=text]
 
 Every chat the caller can read, across namespaces, most recently active
-first: `{"chats":[{"ns","path","title","count","lastAuthor","lastTime","lastText","private"}]}`.
+first: `{"chats":[{"ns","path","title","count","lastAuthor","lastTime","lastText","mentionedAt","private"}]}`.
 `private` is present and `true` for a private chat (only its members ever
-see it listed).
+see it listed). `mentionedAt` (multi mode) is the position, counting from 1,
+of the latest message that addresses the caller by `@username`, `@all` or
+`@everyone` and was written by someone else; it is left out when there is
+none. Compared with `count`, it tells whether a mention is unread.
 It applies the same namespace filter as `/api/tasks/all`, plus a per-note
 read check.
 
@@ -2543,7 +2628,7 @@ read check.
 
 ## Agent approvals *(experimental, `ENABLE_AGENT_APPROVALS=true`)*
 
-Not registered unless the switch is on, and never on `MDNEST_ROLE=app`.
+404 unless the feature is on (config file or Features screen), and never on `MDNEST_ROLE=app`.
 Requests are kept in memory (default 10 minutes, at most 60). Every request
 belongs to the account that created it; another account gets `404` (or `410`
 on `wait`), as if it did not exist. Setup: [chat.md](chat.md).
@@ -2581,9 +2666,16 @@ createdAt}]}`.
 
 ### GET /api/approvals/{id}
 
-One request, owner only, with `state` (`pending`, `allowed`, `denied`,
+One request, for its owner, with `state` (`pending`, `allowed`, `denied`,
 `expired` or `closed`) and, once decided, `decidedBy`, `decidedAt` and
 `reason`.
+
+Another account gets `404`, except when the request posted a card in a chat
+that account may write. It then gets the state and nothing else:
+
+```json
+{"id":"<32 hex>","state":"allowed","question":false,"stateOnly":true}
+```
 
 ### GET /api/approvals/{id}/wait
 

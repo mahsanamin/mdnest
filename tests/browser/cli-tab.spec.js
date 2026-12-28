@@ -39,7 +39,7 @@ test.describe('Settings CLI tab', () => {
     for (const title of ['Install', 'Update', 'Connect to this server']) {
       await expect(page.locator('.settings-section-title', { hasText: title })).toBeVisible();
     }
-    await expect(page.locator('.settings-content')).not.toContainText('mdnest_yourtoken');
+    await expect(page.locator('.settings-pane:not([hidden]) .settings-content')).not.toContainText('mdnest_yourtoken');
   });
 
   test('says the installer offers to set up AI agent skills', async ({ page }) => {
@@ -63,16 +63,16 @@ test.describe('Settings CLI tab', () => {
     ]);
     await expect(page.locator('.cli-ai-tools-plugin .settings-code pre'))
       .toHaveText('/plugin marketplace add mahsanamin/mdnest\n/plugin install mdnest@mdnest');
-    await expect(page.locator('.settings-content')).toContainText('Or, in Claude Code, add it as a plugin:');
+    await expect(page.locator('.settings-pane:not([hidden]) .settings-content')).toContainText('Or, in Claude Code, add it as a plugin:');
   });
 
-  test('every Settings tab fits on one row on a desktop screen', async ({ page }) => {
+  test('every Settings section is in the list without scrolling on a desktop screen', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await signIn(page);
     await openCliTab(page);
-    const tops = await page.locator('.settings-tabs button').evaluateAll(
-      (els) => [...new Set(els.map((e) => Math.round(e.getBoundingClientRect().top)))]);
-    expect(tops.length).toBe(1);
+    const nav = page.locator('.settings-nav');
+    const fits = await nav.evaluate((el) => el.scrollHeight <= el.clientHeight);
+    expect(fits).toBe(true);
   });
 
   test('"Create a token and copy it" makes a token the server accepts', async ({ page }) => {

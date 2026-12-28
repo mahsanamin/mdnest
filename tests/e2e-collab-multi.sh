@@ -9,7 +9,7 @@
 # write access to testing_workspace, and runs the two-browser specs against
 # them. The notes folder is on the host, so a spec can check the bytes on disk.
 #
-# Usage:  tests/e2e-collab-multi.sh            (runs the collab-*.spec.js, presence and the admin panel)
+# Usage:  tests/e2e-collab-multi.sh            (runs DEFAULT_SPECS below)
 #         MDNEST_E2E_SPECS=collab-shared-editing.spec.js tests/e2e-collab-multi.sh
 #         MDNEST_E2E_SHARDS=1 tests/e2e-collab-multi.sh   (one stack, the old run)
 #         MDNEST_E2E_ARGS="--repeat-each 3"   (extra playwright arguments)
@@ -72,7 +72,7 @@ BE_IMAGE="$(e2e_backend_image "$BUILD_ROOT" "$LOGDIR")" || { fail "backend build
 FE_IMAGE="$(e2e_frontend_image "$BUILD_ROOT" "$LOGDIR")" || { fail "frontend build failed"; exit 1; }
 pass "images ready: $BE_IMAGE, $FE_IMAGE"
 
-DEFAULT_SPECS="collab-shared-editing.spec.js collab-cli.spec.js presence.spec.js shared-unavailable.spec.js live-never-blocks.spec.js content-loss.spec.js admin-panel.spec.js"
+DEFAULT_SPECS="collab-shared-editing.spec.js collab-note-safety.spec.js collab-cli.spec.js presence.spec.js shared-unavailable.spec.js live-never-blocks.spec.js content-loss.spec.js admin-panel.spec.js features-screen.spec.js feature-switches.spec.js comments-panel.spec.js board-folder-access.spec.js board-folder-writer.spec.js one-folder-create.spec.js access-removed.spec.js access-follows.spec.js no-access.spec.js note-gone.spec.js note-renamed.spec.js save-safety.spec.js sign-in-expired.spec.js other-account-tab.spec.js chat-mentions.spec.js collab-idle.spec.js cli-vs-typing.spec.js"
 # shellcheck disable=SC2086
 SHARDS="$(e2e_cap_shards "$(e2e_shards)" ${MDNEST_E2E_SPECS:-$DEFAULT_SPECS})"
 BUDGET="$(e2e_budget_mode)"
@@ -180,6 +180,7 @@ pw_run() {
     MDNEST_USER=alice MDNEST_PASSWORD=alicepass123 \
     MDNEST_USER2=bob MDNEST_PASSWORD2=bobpass123 \
     MDNEST_ADMIN_USER=admin MDNEST_ADMIN_PASSWORD=adminpass123 \
+    MDNEST_E2E_JWT_SECRET=e2e-collab-secret \
     MDNEST_NOTES_DIR="${NOTES[$i]}" MDNEST_BACKEND_CONTAINER="${BES[$i]}" \
     MDNEST_CLI="$REPO_ROOT/mdnest" MDNEST_CLI_HOMES="${NOTES[$i]}.cli" \
     npx playwright test "$@" ${MDNEST_E2E_ARGS:-} ${MDNEST_E2E_SPECS:-$DEFAULT_SPECS}

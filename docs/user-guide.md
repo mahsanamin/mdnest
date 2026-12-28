@@ -16,7 +16,7 @@ Open mdnest in your browser (your admin will give you the URL). The login screen
 - **Multi-user mode (local):** enter the credentials your admin provided. 2FA may be required on first sign-in or if your admin enabled `REQUIRE_2FA`.
 - **Single-user mode** *(personal install)*: enter the username and password from `mdnest.conf`'s `MDNEST_USER` / `MDNEST_PASSWORD`.
 
-A successful login gives you a 30-day session. The browser stores a JWT in `localStorage`; closing the tab doesn't sign you out, but clearing site data does.
+A successful login gives you a 30-day session. The browser stores a JWT in `localStorage`; closing the tab doesn't sign you out, but clearing site data does. If the session ends while you are typing, the sign-in page says so, and text that was not saved yet is put back and saved when you sign in again in the same tab.
 
 After login your name and IdP profile picture appear at the bottom of the sidebar. The picture refreshes from the IdP on every sign-in (since profile-picture URLs at Google etc. rotate).
 
@@ -177,6 +177,8 @@ mdnest has two editing modes, switchable from the toolbar when in editor-only vi
 
 - Type `**bold**` and it renders **bold** immediately
 - Type `## Heading` and it renders as a heading
+- Type `[text](https://example.com)` and it becomes a link at the closing bracket
+- Empty lines between paragraphs are saved as one empty line, because Markdown does not keep more. A `<br />` already in the file stays as it is
 - Tables are click-to-edit -- single click any cell to start typing, tab between cells
 - Checkboxes are clickable (native SVG icons)
 - Mermaid diagrams render in-place with Source/Preview/Fullscreen/Copy/Zoom buttons; pasting raw mermaid source auto-wraps it in a ```mermaid` fence
@@ -196,17 +198,31 @@ Live Mode is only available in editor-only view (the pen icon). Split view alway
 
 Changes are saved automatically in both modes. There is no manual save button -- your edits are sent to the backend as you type. As of v3.6.1, autosave will refuse to truncate a non-empty note to empty (a defensive guard against editor bugs that could otherwise wipe content); to deliberately empty a file, delete it via right-click → Delete.
 
+If a save does not get through (no network, or the server is down), the toolbar says **Not saved, trying again** and mdnest keeps trying until it works. You can go on typing, and you can open other notes meanwhile: the text of a note you left is still saved, and the toolbar names that note until it is. Reloading or closing the tab asks first while something is not saved. If someone else changed the note in the meantime, both changes are kept. If the text cannot be saved at all (the note was deleted, or you may no longer change it), mdnest says why and offers **Copy text**.
+
 ---
 
 ## Recovering lost content
 
-If you lose content -- accidental delete, a stuck undo, fat-fingered overwrite -- there are three recovery paths depending on whether you've enabled the optional **git-sync** sidecar.
+If you lose content -- accidental delete, a stuck undo, fat-fingered overwrite -- there are a few recovery paths depending on whether you've enabled the optional **git-sync** sidecar.
 
 ### In-app History (v3.7.0+, fastest)
 
-Right-click any note → **History**. A modal opens listing the most recent 50 git-sync commits affecting that file, newest first. Click any commit to preview its content, then click **Restore this version** to write that older content back. The restoration itself goes through the regular save path, so it's also versioned -- if you restore to the wrong commit, the History modal can take you back.
+This needs git backup for the workspace, which is optional; without it the History dialog says so and links to the setup guide.
+
+Open a note and choose **History** in the ⋯ menu, or right-click any note → **History**. A modal opens listing the most recent 50 git-sync commits affecting that file, newest first. Click any commit to preview its content, then click **Restore this version** to write that older content back.
+
+Restoring writes over the text the note has now. mdnest first checks whether that text is in the version history. If it is, you can go back to it from History. If it is not (you typed it after the last sync), the dialog says that it will be gone for good and gives you a **Copy current text** button. If the note changes while the question is open, you are asked again.
 
 If git-sync isn't configured for the namespace, the modal tells you so and points at the setup hint. In multi-user installs, if other people are currently viewing the same file, the modal warns you and asks for confirmation before restoring; they see an info banner explaining what happened so it's not a silent surprise.
+
+### Deleted notes (needs git-sync)
+
+Right-click a folder, or **root** for the whole workspace → **Deleted notes**. It lists the notes deleted recently (from the last 500 commits, at most 100 notes) with the last text the version history has. **Restore this note** puts the note back in its old place. It never writes over a note that has taken the name since.
+
+Chats and HTML pages are not listed. A deleted HTML page is gone for good. In multi-user installs you see only notes you are allowed to read.
+
+Before you delete a note or folder, the dialog says whether it can be brought back this way. Text typed since the last sync cannot.
 
 ### With git-sync (manual, via the git remote)
 
@@ -288,7 +304,7 @@ In the preview, a resolved wikilink is a highlighted internal link — clicking 
 
 Ordinary relative markdown links to `.md` files — `[the roadmap](../projects/Roadmap.md)` — also navigate inside the app now, instead of opening a dead link in a new tab.
 
-**In the Live editor**, `[[...]]` spans are highlighted; **Ctrl/Cmd+Click** opens the target (a plain click just places the cursor so you can edit). The stored file is never rewritten — the markdown on disk stays exactly `[[...]]`. Wikilinks inside inline code (`` `[[x]]` ``) or fenced code blocks are left as literal text, not links.
+**In the Live editor**, `[[...]]` spans are highlighted. A click or a tap places the cursor so you can edit, and shows a small bar under the link with an **Open** button. **Ctrl/Cmd+Click** opens the note at once, and **Ctrl/Cmd+Enter** with the cursor in the link shows the bar from the keyboard (Escape closes it). A link to a note that does not exist is muted and dashed, and its bar says there is no such note. The stored file is never rewritten — the markdown on disk stays exactly `[[...]]`. Wikilinks inside inline code (`` `[[x]]` ``) or fenced code blocks are left as literal text, not links.
 
 ---
 
@@ -337,6 +353,7 @@ When live collab is on, mdnest opens a WebSocket from your browser to the backen
 - **Typing indicator.** When someone is actively typing, their initial pulses faintly and "is typing…" appears beside it, so you know to expect changes.
 - **Shared editing.** Two or more people in the same markdown note, in the **Live** editor, edit one shared copy of it: everyone's typing appears for the others as they type, nothing anyone types is lost, and one of the browsers saves the merged note. Changes made outside mdnest while you edit (git-sync, the CLI, an agent) are merged in. Front matter is left exactly as it is. While someone else is in the note, the Basic editor switches to Live. Drawings, chats and slide decks keep the old behaviour. Details and limits: [collab.md](collab.md). Shared editing needs a single backend server; see the warning there.
 - **Conflict banner.** Only where shared editing does not apply (drawings, chats, decks, Basic mode alone, or an install with `SHARED_EDITING=false`): if someone else saved the note while you had unsaved edits, your next save is refused instead of overwriting theirs, and a banner offers to reload.
+- **A renamed note takes you along.** When someone renames or moves the note you have open, your screen goes to the new name and says who did it ("Renamed to NewName.md by priya"). If it went to another workspace, a button opens it there. If you may not open the new place, you only read that the note is no longer here. Needs live collaboration, and a change made through mdnest: a rename by git or on the disk still shows that the note is gone.
 - **Tree refresh.** When someone else creates / renames / deletes a file in your namespace, your sidebar updates within a second without a manual refresh. This covers changes made *through mdnest*; a write that lands straight on the filesystem (a git-sync pull, an editor on the host) sends no event, and is picked up by the sidebar's own 30-second refresh instead — that refresh runs whether or not live collab is on.
 
 Live collab is gated on the WebSocket hub being up. If `/api/ws` is unreachable (server restart, proxy hiccup, a network that blocks websockets), the editor still works and saves as usual: you just lose the presence, cursors, typing together and auto-tree-refresh until the connection is back (the app retries with backoff). The small dot in the toolbar says which: green "Live", or grey "Not live" after a couple of seconds without a connection. A note never waits for the connection before you can type.
@@ -377,7 +394,7 @@ Click **Reply** on any open thread to continue the conversation under the main c
 
 - **Resolve** collapses the thread into the "Resolved" section at the bottom of the sidebar. Resolved threads stop highlighting their text.
 - **Reopen** brings a resolved thread back to active and restores its highlight.
-- **Delete** is available to the comment's author and to admins. Soft-deleted comments are removed from the sidebar and the JSONL file keeps a `deletedAt` timestamp.
+- **Delete** is available to the comment's author and to admins. It asks first: a deleted comment takes its replies with it and cannot be brought back in the app. Soft-deleted comments are removed from the sidebar and the JSONL file keeps a `deletedAt` timestamp.
 
 ### Comments survive file moves
 
@@ -400,7 +417,7 @@ A private scratch pad that follows you rather than the note you have open. Click
 - **+ New sticky** adds an empty card at the top and puts the cursor in its title. The title shares the top row with the card's controls, so an untitled sticky costs no space.
 - Below the title is free text for whatever the note is, and **+ to-do** adds a checklist. A sticky is usually a small list rather than one yes/no thing, so ticking happens per item: Enter opens the next line, Backspace on an empty line removes it, and the card header shows progress like `2/5`. A card whose whole checklist is done fades and strikes its title — it stays where it is rather than jumping to the bottom.
 - A card with no checklist is just a note. It never counts as unfinished and never gets struck through.
-- Each card also has a **colour dot** for one of five colours, and a **×** to delete it.
+- Each card also has a **colour dot** for one of five colours, and a **bin** to delete it. A card with something in it asks first, because there is no undo; an empty one just goes.
 - If the board can’t be loaded (the server restarting, a dropped connection), you get a **Try again** button rather than an empty board. Editing is held until it loads, so a failed read can never overwrite what’s on the server.
 - Everything saves by itself about half a second after you stop typing. The header says **Saving…** while a save is in flight and **Not saved** in red if one failed — nothing is hidden behind a silent autosave here.
 - The toolbar icon carries a badge counting **unfinished to-dos** across every sticky — things left to do, not notes containing something. A blank line does not count until you write in it.
@@ -471,7 +488,7 @@ Checkboxes are also the atoms of the **[Task Board](#task-board)**: any checkbox
 > choice is per browser and is never written into the note, so the file stays
 > portable and two people can view one drawing differently.
 
-> Opt-in: the board appears only when the operator sets `ENABLE_TASK_BOARD=true`
+> Opt-in: the board appears only when a superadmin turns it on from the [Features screen](#features-screen) or the operator sets `ENABLE_TASK_BOARD=true`
 > (see [setup](setup.md)). If you don't see the board button, that's why.
 
 The task board gathers every task-list item in a namespace and presents it as a kanban board or a flat list. Because tasks live in your notes, the board is just a view of them -- editing on the board edits the note, and editing the note updates the board.
@@ -490,8 +507,8 @@ The task board gathers every task-list item in a namespace and presents it as a 
 
 **Views.**
 
-- **Kanban / List** -- a toggle at the top left. Kanban shows one column per board column (drag a card between columns to change its status — grab it anywhere, and drop anywhere in the target column's lane, including below its last card or on a collapsed column; hold a card at the board's left or right edge to scroll to columns off-screen); List shows tasks grouped by note with quick checkboxes.
-- **Workspace / This note / All workspaces** -- when a note is open, scope the board to the whole namespace, just the current note, or *(v4.2.0+)* every workspace you can access. In the cross-workspace view each card shows which workspace it came from; creating tasks and editing columns are hidden there, since both belong to one specific workspace.
+- **Kanban / List** -- a toggle at the top left. Kanban shows one column per board column (drag a card between columns to change its status — grab it anywhere, and drop anywhere in the target column's lane, including below its last card or on a collapsed column; hold a card at the board's left or right edge to scroll to columns off-screen); List shows tasks grouped by note with quick checkboxes, and each task's due date (marked when overdue), assignee and column on its line.
+- **Workspace / This note / All workspaces** -- when a note is open, scope the board to the whole namespace, just the current note, or *(v4.2.0+)* every workspace you can access. The board shows the tasks of the notes you can open: with access to one folder only, you see that folder's tasks. You can change the tasks of the notes you can edit *(v4.8.21+)*; **Board settings** and milestones need **Can edit** on the whole workspace. In the cross-workspace view each card shows which workspace it came from; creating tasks and editing columns are hidden there, since both belong to one specific workspace.
 - **📁 Folder** *(v4.8.15+)* -- with the board open, click a folder in the tree to see the tasks of that folder and its sub-folders, or right-click a folder (or the workspace root) and pick **Task board**. The folder's button stays next to **Workspace** to come back to it. A folder board shows the tasks you can read there, like the workspace board.
 
 **Filtering** *(v4.2.0+).* A filter bar narrows the loaded tasks by title text, tags (click chips to toggle; matching is OR) and assignee (**All / Me / Unassigned / a member**). It applies to every scope and both views, and filters before grouping, so it's instant with no extra round-trip.
@@ -508,11 +525,11 @@ The task board gathers every task-list item in a namespace and presents it as a 
 
 *(v4.8.15+)* Click a task on a milestone page to open it in full on the right of the page: edit it in place and **Save**, or just read it without write access. Milestones follow the board's scope: on a folder or a note only the milestones with tasks there are listed and their progress counts those tasks; over **All workspaces** each workspace's milestones show in their own section, and a card opens the milestone in its workspace.
 
-**Creating a task.** Click **+ New task** to open the editor: title, target note (defaults to the board's default note), column, due date, priority, workload, assignee, milestone, tags, steps and a description. The task is appended to the chosen note (created if it doesn't exist), with who created it and when.
+**Creating a task.** Click **+ New task** to open the editor: title, target note (filled in with the board's default note, or `tasks.md` when none is set; if you may not edit that one, with `tasks.md` in a folder you can edit), column, due date and assignee. **More** has the rest: priority, workload (any words you like), milestone, tags, links to other tasks, steps and a description. The task is appended to the chosen note (created if it doesn't exist), with who created it and when. Only the title is required. The board then says which note the task was saved in, with a link to it.
 
 **Editing a task.** Click **✎ edit** on any card or list row to open the same editor pre-filled; saving rewrites the whole task in its note.
 
-**Columns & default note.** **Columns…** opens *Board settings*, where you name the columns, set the status value each one writes, mark the *Done* column, and choose the **default note** for new tasks. This is stored per namespace in `.mdnest/board.json`.
+**Columns & default note.** **Board settings** is where you name the columns, set the status word each one writes, mark the *Done* column, and choose the **default note** for new tasks. This is stored per namespace in `.mdnest/board.json`.
 
 See **[Task Model](tasks.md)** for the exact markdown a task compiles to, and the [API Reference](api.md#task-board) for the endpoints.
 
@@ -524,7 +541,7 @@ See **[Task Model](tasks.md)** for the exact markdown a task compiles to, and th
 the chats in the current workspace (a picker switches workspace). Where there
 is room it opens in the side panel, and the panel's ⤢ button
 opens the full chats view; on a phone or a narrow window it opens full screen
-directly. Chat is on by default; `ENABLE_CHAT=false` turns it off. A chat is just a note tagged `mdnest-chat: true`, and each
+directly. Chat is on by default; a superadmin can turn it off from the [Features screen](#features-screen). A chat is just a note tagged `mdnest-chat: true`, and each
 message is appended to it, so people here and agents using `mdnest chat`
 talk in the same file. Create one with **+ New**, or right-click a folder →
 **New chat**. **Agents** (in the chat header) lists the agents in the chat and adds one:
@@ -639,7 +656,8 @@ The context menu provides quick actions for files and folders in the sidebar.
 - Download as zip -- the whole folder
 - Copy / Paste here -- copy a file or folder into the selected folder
 - Paste text as note -- create a note from clipboard text
-- Delete Folder -- remove the folder and all its contents
+- Deleted notes -- notes deleted from this folder recently, and a button to bring one back (needs git-sync)
+- Delete Folder -- remove the folder and all its contents. The dialog says how many notes are in it and whether they can be brought back
 
 **File context menu options:**
 
@@ -648,7 +666,8 @@ The context menu provides quick actions for files and folders in the sidebar.
 - Move to… / Copy to… -- to another folder or namespace
 - Download -- save the file
 - Copy file contents -- the note as plain text, for pasting anywhere or into Paste text as note on another server
-- Delete -- remove the file
+- History -- older versions of the note, and restoring one (needs git-sync)
+- Delete -- remove the file. The dialog says whether it can be brought back
 - Attribution *(v4.2.0+, multi mode)* -- who created the note, who last edited it, and everyone who has contributed. Built from an activity trail of every save, cross-checked against the note's git history so edits made outside the app are still credited. Single-mode installs have no user identities to attribute, so the entry is hidden.
 
 **Toolbar actions** (appear when a file is open):
@@ -666,9 +685,10 @@ mdnest is designed to work on mobile browsers.
 - **Editor/Preview toggle:** On small screens, the editor and preview are shown one at a time. Use the toggle to switch between them.
 - **Context menu:** Long-press on a file or folder to open the context menu (equivalent to right-click on desktop).
 - **Moving files:** Long-press → **Move to…** opens a destination picker. HTML5 drag-and-drop is disabled on touch (it interferes with scrolling), so this is the touch-friendly path for moves.
-- **Show full names:** Tree labels ellipsize by default to keep the visual rhythm consistent. Tap the lines icon in the tree control bar to switch to wrap mode and read long file/folder names in full. The choice is remembered across visits.
+- **Show full names:** Tree labels ellipsize by default to keep the visual rhythm consistent. In Notes First, open the **⋯** menu at the top of the sidebar and pick **Show full names**; in the classic layout, tap the lines icon there. It switches to wrap mode and read long file/folder names in full. The choice is remembered across visits.
 - **Loading state:** A centered spinner shows while the tree loads on a slow connection; a thin animated bar appears at the top of the tree during a refresh so silence on the network never looks like an empty namespace.
-- **Refresh tree:** A refresh icon sits in the tree-control row at the top of the sidebar. Tap it to reload the tree on demand. You shouldn't often need to — the tree re-reads itself every 30 seconds while the tab is visible, and again the moment you switch back to a backgrounded tab (v4.1.3+), which is what picks up files created outside the browser via the `mdnest` CLI, MCP, or a git-sync pull. That automatic refresh is deliberately silent: no spinner or progress bar for a reload you didn't ask for.
+- **Refresh tree:** A refresh icon sits at the top of the sidebar. Tap it to reload the tree on demand. You shouldn't often need to — the tree re-reads itself every 30 seconds while the tab is visible, and again the moment you switch back to a backgrounded tab (v4.1.3+), which is what picks up files created outside the browser via the `mdnest` CLI, MCP, or a git-sync pull. That automatic refresh is deliberately silent: no spinner or progress bar for a reload you didn't ask for.
+- **More room for the note's name:** In Notes First, the task board, Comments, Outline, Pages, Stickies and light or dark mode are in the **⋯** menu at the top right.
 - **Toolbar path:** The currently-open file's basename always stays visible — only the parent path gets ellipsized when the toolbar is cramped.
 
 ---
@@ -691,6 +711,16 @@ http://localhost:3236/#work/projects/roadmap.md
 ```
 
 Opening a deep link takes you directly to that note (after login if your session has expired).
+
+### Back, Forward and reload
+
+The browser's Back button goes to the screen before: another note, the task board, another workspace, or the note under a chat. On a phone, where a chat, Settings and other screens fill the display, Back closes them. Closing something with its own button does not leave a step behind.
+
+- If a dialog is open, Back closes the dialog first. A dialog with text you typed stays open until you save or cancel it.
+- If a note was deleted or you lost access to it, Back goes one step further.
+- If there is no connection, you stay on the note you are in, with your text, and can try again later.
+
+A reload stays on the same screen: the note, the board, an open chat, the Pages view, or the Admin Panel's tab (needs team setup).
 
 ### Linking to a heading *(v4.8.2+)*
 
@@ -728,11 +758,56 @@ entry for the section you are reading is highlighted and follows as you
 scroll, and the list follows your edits. It needs no `[TOC]` in the note and
 writes nothing into it. It reads the headings shown in the Live editor, or in
 the preview when the Live editor is not showing; the Basic editor alone has
-none to show. It is offered beside a note where the side panel fits (not on a
-phone), and steps aside for the task board, chats, HTML pages, drawings and
-slide decks.
+none to show. It is offered beside a note where the side panel fits, and steps
+aside for the task board, chats, HTML pages, drawings and slide decks. On a
+phone, open it from the **⋯** menu; it closes when you pick a heading.
 
 ---
+
+## Features screen
+
+Open **Features** from the menu under your name at the bottom of the sidebar,
+from the **⋯** menu at the top right, or from the version details next to the
+version number. It lists what mdnest can do and shows, for each feature,
+whether it is on for this server, a short note on how to use it, and a link to
+its full guide.
+
+Features that the basic install does not turn on are labeled **Optional** or
+**Needs team setup**. The web app cannot see whether the MCP server or git
+backup is set up, so those two show **Set up on the server** instead of on or
+off.
+
+### Turning a feature on or off
+
+The features that can change while the server runs come first: Chats, Notes
+First layout, Task board, Slides, Shared slide themes, Drawings and Agent
+approvals. A superadmin (or the one user of a single-user install) has a switch
+on each of those rows. Nobody else can change them.
+
+- A switch changes the feature for everyone on the server, without a restart.
+- Before a feature goes off, the screen says what everyone loses sight of. No
+  notes, chats, tasks, themes or drawings are deleted, and turning the feature
+  on again shows them again. For Agent approvals it also says how many requests
+  are waiting: those are dropped, and the agents ask in their own terminal.
+- Tabs that are already open follow by themselves within about a minute. No
+  reload is needed.
+- If somebody is using a feature when it goes off, their tab says so. A drawing
+  is saved first, a task form keeps its text so it can be copied, and an open
+  chat waits and goes on when Chats is on again.
+- A saved switch wins over the config file. The row shows who changed it and
+  what the config file says, and **Reset** goes back to the config file.
+- A switch that cannot be used says why. Notes First needs Chats, and Shared
+  slide themes need Slides. If you turn Chats off, Notes First goes off with it
+  and everyone sees the classic layout. It comes back when Chats is on again.
+
+The other features are set up when the server starts, so their rows say **Set
+in the config file, needs a restart** and why. When one is off, the screen
+shows the line to set in `mdnest.conf` and a prompt you can copy and give to an
+AI session that can reach the server.
+
+The **What's new in mdnest** link at the top opens https://mdnest.dev/whats-new,
+which shows each release with screenshots. It is there on every version, not
+only when an update is available.
 
 ## Version Updates
 

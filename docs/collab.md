@@ -37,14 +37,18 @@ taken off a private chat), the server takes their socket out of that note and
 says so (`note-left`). The rest of the visit keeps its socket, and joining the
 note again goes through the check.
 
+When a note or its folder is moved, people in it get `note-moved` with the new
+place, before the old room closes. Each server checks every person against the
+new place first; someone who may not open it there gets no message.
+
 A tab left open from before v4.8.13 still uses the older form,
 `/api/ws?ns=...&path=...&token=...`, one socket per note, and it keeps
 working. The other way round, a new browser against an older backend: when the
 token-only socket is refused, or no `joined` comes back within 2 seconds, the
 browser uses the per-note form for the rest of the visit.
 
-The toolbar shows one small dot next to the people in the note: green "Live"
-while the server answers, grey "Not live" once the socket has been down for
+The toolbar shows one small dot next to the people in the note: green "Connected"
+while the server answers, grey "Not connected" once the socket has been down for
 about 2 seconds, with the tooltip "Changes save normally; others won't see your
 typing until it reconnects." Nothing else is shown about the connection.
 

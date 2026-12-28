@@ -41,6 +41,7 @@ import { collab, collabServiceCtx } from '@milkdown/plugin-collab';
 import { undo as yUndo, redo as yRedo, prosemirrorToYXmlFragment, yXmlFragmentToProseMirrorRootNode, updateYFragment } from 'y-prosemirror';
 import { prosePluginsCtx } from '@milkdown/core';
 import { saveNote, getNote, saveNoteOnLeave } from './api.js';
+import { canRetry, retryDelay } from './unsaved.js';
 import {
   splitFrontMatter, joinFrontMatter, mergeThreeWay,
   encodeFrame, encodeSnapshot, decodeServerFrame,
@@ -59,6 +60,9 @@ const OUTSIDE_GRACE = 1200;
 // 60 s poll; a shared note skips it, because reloading would replace the
 // room's text, so the saver does the check here instead, as a merge.)
 const OUTSIDE_POLL = 20000;
+// This tab's typing is normally in the file a second or two after it stops.
+// Still not there after this long: say it is not saved.
+const UNSAVED_AFTER = 4000;
 const REMOTE = 'remote';
 // The one shared editing problem the person is told about: they lost write
 // access. Every other problem (a full room, the connection) goes back to the
@@ -116,6 +120,13 @@ export class SharedSession {
     this.saveTimer = null;
     this.saving = null;
     this.savePending = false;
+    this.saveTries = 0;
+    // This tab typed something that may not be in the file yet, and whether
+    // the app was told that it is taking too long (see _watchUnsaved).
+    this.ownEdit = false;
+    this.lastEdit = 0;
+    this.toldUnsaved = false;
+    this.unsavedTimer = null;
 
     this._onDocUpdate = this._onDocUpdate.bind(this);
     this._onAwareness = this._onAwareness.bind(this);
@@ -264,6 +275,8 @@ export class SharedSession {
     });
     this.binding = false;
     this.bound = true;
+    this.ownEdit = !clean;
+    if (this.ownEdit) this._watchUnsaved();
     this.seed = false;
     if (seeding) {
       // What "unchanged" serializes to, and whether the room starts with
@@ -407,6 +420,7 @@ export class SharedSession {
     this._cancelSave();
     this._stopPoll();
     this._stopWaiting();
+    this._stopUnsaved();
     this.bound = false;
     this.ready = false;
     this.seed = false;
@@ -416,6 +430,14 @@ export class SharedSession {
     // Only for the note still open: a socket that moved on to another note
     // means this session is about to be destroyed.
     if (handover && this.client.ns === this.ns && this.client.path === this.path) this.onEvent(handover);
+  }
+
+  // The note has another name now, and the app goes with it: take the editor
+  // off this room, hand the app the text as a lost connection does, and hear
+  // nothing more from here.
+  release() {
+    this._socketGone();
+    this.leave();
   }
 
   // --- Wire ------------------------------------------------------------------
@@ -530,6 +552,10 @@ export class SharedSession {
     // Local updates come only from the bound editor (or the seed being put
     // in); taking the editor off the room must not send anything.
     if (origin !== REMOTE && this.canWrite && !this.disabled && (this.bound || this.binding)) this._sendUpdate(update);
+    if (origin !== META && this.bound) {
+      this.lastEdit = Date.now();
+      if (origin !== REMOTE) { this.ownEdit = true; this._watchUnsaved(); }
+    }
     if (this.saver && origin !== META) this._scheduleSave();
   }
 
@@ -619,6 +645,42 @@ export class SharedSession {
     return md !== null && !this._unchanged(md);
   }
 
+  // What this tab typed and the file does not have, as the whole text with the
+  // version it is based on; null when there is nothing. For leaving the note
+  // or the page, when nobody may be left to save it.
+  unsavedWork() {
+    if (!this.canWrite || !this.ownEdit || !this.dirty()) return null;
+    const base = this.meta.get('base') || '';
+    const text = this.fullMarkdown();
+    if (text.trim() === '' && base.trim() !== '') return null; // never saved, see _save
+    // room: a live socket and somebody else saving means they have it too.
+    return { base, etag: this.meta.get('etag') || null, text, room: !this.saver && this.client.joinedTo(this.ns, this.path) };
+  }
+
+  // Tell the app when this tab's typing stays out of the file: the saver's
+  // requests fail, or the socket is dead and nobody noticed yet.
+  _watchUnsaved() {
+    if (!this.unsavedTimer) this.unsavedTimer = setInterval(() => this._lookUnsaved(), 2000);
+  }
+
+  _lookUnsaved() {
+    if (!this.toldUnsaved && Date.now() - this.lastEdit < UNSAVED_AFTER) return;
+    if (this.unsavedWork()) this._tellUnsaved(true);
+    else { this.ownEdit = false; this._stopUnsaved(); }
+  }
+
+  _tellUnsaved(on) {
+    if (this.toldUnsaved === on) return;
+    this.toldUnsaved = on;
+    this.onEvent({ type: 'unsaved', on });
+  }
+
+  _stopUnsaved() {
+    if (this.unsavedTimer) clearInterval(this.unsavedTimer);
+    this.unsavedTimer = null;
+    this._tellUnsaved(false);
+  }
+
   // anyTab: save even though this tab is not the saver (leaving the note).
   async _save({ anyTab = false } = {}) {
     if (this.saving) { this.savePending = true; return this.saving; }
@@ -643,6 +705,7 @@ export class SharedSession {
         const res = await saveNote(this.ns, this.path, md, this.meta.get('etag'));
         // The save landed; the room it was for is gone if gen moved.
         if (this.closed || gen !== this.gen) return;
+        this.saveTries = 0;
         if (res.etag) this.ownEtags.add(res.etag);
         const untouched = this.ownSent === own;
         this._setAgreed(res.etag || null, md, md, false);
@@ -665,8 +728,12 @@ export class SharedSession {
           this.disabled = true;
           this.onEvent(NO_WRITE);
         } else {
-          console.error('mdnest: shared save failed, will retry', e);
-          setTimeout(() => this._scheduleSave(0), 3000);
+          console.error('mdnest: shared save failed', e);
+          if (this.ownEdit) { this._watchUnsaved(); this._tellUnsaved(true); }
+          if (canRetry(e)) {
+            setTimeout(() => this._scheduleSave(0), retryDelay(this.saveTries));
+            this.saveTries += 1;
+          }
         }
       }
     })();
@@ -805,6 +872,7 @@ export class SharedSession {
     this._cancelSave();
     this._stopPoll();
     this._stopWaiting();
+    this._stopUnsaved();
     window.removeEventListener('pagehide', this._onPageHide);
     this.awareness.off('update', this._onAwareness);
     this.awareness.destroy();
