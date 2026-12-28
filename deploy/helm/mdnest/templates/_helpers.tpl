@@ -53,6 +53,7 @@ Usage: include "mdnest.workloadAnnotations" (dict "root" . "annotations" .Values
 {{- define "mdnest.backend.fullname" -}}{{ printf "%s-backend" (include "mdnest.fullname" .) }}{{- end -}}
 {{- define "mdnest.backend.headlessName" -}}{{ printf "%s-backend-headless" (include "mdnest.fullname" .) }}{{- end -}}
 {{- define "mdnest.frontend.fullname" -}}{{ printf "%s-frontend" (include "mdnest.fullname" .) }}{{- end -}}
+{{- define "mdnest.frontend.podsName" -}}{{ printf "%s-frontend-pods" (include "mdnest.fullname" .) }}{{- end -}}
 {{- define "mdnest.gitsync.fullname" -}}{{ printf "%s-git-sync" (include "mdnest.fullname" .) }}{{- end -}}
 {{- define "mdnest.mcp.fullname" -}}{{ printf "%s-mcp" (include "mdnest.fullname" .) }}{{- end -}}
 
