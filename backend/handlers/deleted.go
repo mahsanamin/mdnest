@@ -56,6 +56,10 @@ func (h *HistoryHandler) HandleDeleted(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if gitDir == "" {
+		http.Error(w, `{"error":"git-sync is not configured for this namespace"}`, http.StatusNotFound)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), gitOpTimeout)
 	defer cancel()
 	canRead := middleware.ReadFilterFor(r, r.URL.Query().Get("ns"))
@@ -108,6 +112,13 @@ func (h *HistoryHandler) HandleUnsaved(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if gitDir == "" {
+		// The app asks this before every delete, so "no history" is an answer
+		// (null), not an error. Access was checked before the handler.
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte("null\n"))
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), gitOpTimeout)
 	defer cancel()
 	nsRel, err := filepath.Rel(gitDir, nsDir)
@@ -137,7 +148,8 @@ func (h *HistoryHandler) HandleUnsaved(w http.ResponseWriter, r *http.Request) {
 }
 
 // gitScope checks the request and finds the repository: the namespace folder,
-// the folder holding .git, and the asked path relative to it. When it returns
+// the folder holding .git, and the asked path relative to it. gitDir is empty
+// where the namespace has no history. When it returns
 // false the response is written (or came from the writer).
 func (h *HistoryHandler) gitScope(w http.ResponseWriter, r *http.Request, reqPath string) (nsDir, gitDir, rel string, ok bool) {
 	if r.Method != http.MethodGet {
@@ -161,8 +173,7 @@ func (h *HistoryHandler) gitScope(w http.ResponseWriter, r *http.Request, reqPat
 	}
 	gitDir = findGitDir(nsDir)
 	if gitDir == "" {
-		http.Error(w, `{"error":"git-sync is not configured for this namespace"}`, http.StatusNotFound)
-		return
+		return nsDir, "", "", true
 	}
 	rel, err := filepath.Rel(gitDir, target)
 	if err != nil {

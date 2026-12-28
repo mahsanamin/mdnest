@@ -57,6 +57,7 @@ async function cleanup(page, s) {
   await api(page, 'PUT', `/api/board?ns=${NS}`, JSON.stringify(board));
   await api(page, 'DELETE', `/api/note?ns=${NS}&path=${q(s.out)}`);
   await api(page, 'DELETE', `/api/note?ns=${NS}&path=${q(s.note)}`);
+  await api(page, 'DELETE', `/api/note?ns=${NS}&path=${q(`${s.folder}/tasks.md`)}`);
   await api(page, 'DELETE', `/api/folder?ns=${NS}&path=${q(s.folder)}`);
 }
 
@@ -145,6 +146,15 @@ test('"Task board" on a folder opens the board over that folder', async ({ page 
     await page.locator('.tb-mode-toggle button', { hasText: 'List' }).click();
     await expect(page.locator('.tb-list-text', { hasText: s.inside })).toBeVisible();
     await expect(page.locator('.tb-list-text', { hasText: s.outside })).toHaveCount(0);
+
+    // A new task goes to a note inside this folder, and shows up here (T-259).
+    await page.getByRole('button', { name: '+ New task' }).click();
+    const form = page.getByRole('dialog', { name: 'New task' });
+    await expect(form.getByLabel('Note', { exact: true })).toHaveValue(`${s.folder}/tasks.md`);
+    await form.getByLabel('Title').fill(`Added ${s.ms}`);
+    await form.getByRole('button', { name: 'Create' }).click();
+    await expect(page.locator('.tb-list-text', { hasText: `Added ${s.ms}` })).toBeVisible();
+    expect((await api(page, 'GET', `/api/note?ns=${NS}&path=${q(`${s.folder}/tasks.md`)}`)).text).toContain(`- [ ] Added ${s.ms}\n`);
   } finally {
     await cleanup(page, s);
   }

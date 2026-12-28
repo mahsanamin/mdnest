@@ -1,7 +1,7 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { createComment, resolveComment, deleteComment, editComment } from '../api.js';
 import { NO_GRAMMAR_ASSIST } from '../noGrammarAssist.js';
-import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
+import { CloseButton, escapeIsElsewhere, useEscapeToClose } from './DialogClose.jsx';
 import ConfirmDialog from './ConfirmDialog.jsx';
 
 function CommentSidebar({ comments, ns, currentPath, onRefresh, onClose, userInfo, pendingSelection, onSelectionConsumed, onGoTo, highlightedId, onHighlightConsumed, width, onWidthChange }) {
@@ -19,15 +19,13 @@ function CommentSidebar({ comments, ns, currentPath, onRefresh, onClose, userInf
   const replyRef = useRef(null);
   const itemRefs = useRef({}); // commentId -> DOM node
 
-  // Escape closes the panel, unless it holds something typed. A menu or a
-  // dialog that is open closes first and leaves the panel, a reply or edit box
-  // closes itself first (below), and Escape while typing in the note belongs
-  // to the editor.
+  // Escape closes the panel, unless it holds something typed. A reply or edit
+  // box closes itself first (below).
+  const panelRef = useRef(null);
   useEscapeToClose(onClose, {
     panel: true,
     keep: () => !!newComment.trim() || !!replyingTo || !!editingId
-      || !!document.querySelector('.toolbar-more-menu, .context-menu, .user-menu, .modal-backdrop')
-      || !!document.activeElement?.closest('.editor-wrapper'),
+      || escapeIsElsewhere(panelRef.current),
   });
 
   useEffect(() => {
@@ -306,7 +304,7 @@ function CommentSidebar({ comments, ns, currentPath, onRefresh, onClose, userInf
   );
 
   return (<>
-    <div className="comment-sidebar" style={width ? { width } : undefined}>
+    <div className="comment-sidebar" ref={panelRef} style={width ? { width } : undefined}>
       {onWidthChange && (
         <div
           className="comment-resize-handle"

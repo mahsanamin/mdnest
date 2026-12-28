@@ -11,6 +11,7 @@ const { noteDeleteFacts, folderDeleteFacts, restoreFacts } = await import('../de
 // versions: texts, newest first; null is a commit that deleted the note.
 function note(text, versions) {
   api.getNote.mockResolvedValue({ text, etag: 'e1' });
+  api.getUnsaved.mockResolvedValue(versions && { count: 0, paths: [] });
   api.getNoteHistory.mockResolvedValue(versions && versions.map((_, i) => ({ commit: `c${i}`, unix_ts: 1000 - i })));
   api.getNoteAtCommit.mockImplementation(async (ns, p, ref) => {
     const v = versions[Number(ref.slice(1))];
@@ -51,6 +52,12 @@ describe('deleting a note', () => {
     expect(f).toMatchObject({ lost: true, copy: 'x' });
     expect(said(f)).toContain('no version history');
   });
+  it('a plain note with no history: asks nothing the server would refuse (T-257)', async () => {
+    note('x', null);
+    await noteDeleteFacts('n', 'a.md');
+    expect(api.getChat).not.toHaveBeenCalled();
+    expect(api.getNoteHistory).not.toHaveBeenCalled();
+  });
   it('the history cannot be read: promises nothing', async () => {
     api.getNote.mockRejectedValue(new Error('offline'));
     api.getNoteHistory.mockRejectedValue(new Error('offline'));
@@ -73,6 +80,7 @@ describe('deleting a note', () => {
     expect(said(f)).not.toContain('You can bring it back');
   });
   it('a chat: the chat warning, and a refusal for someone who may not', async () => {
+    note('---\nmdnest-chat: true\n---\n\nhi\n', null);
     api.getChat.mockResolvedValue({ title: 'Room', count: 2, canDelete: true });
     expect((await noteDeleteFacts('n', 'c.md')).title).toBe('Delete the chat "Room" for everyone?');
     api.getChat.mockResolvedValue({ title: 'Room', count: 2, canDelete: false, owner: 'mia' });
