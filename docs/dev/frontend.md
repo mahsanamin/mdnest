@@ -80,7 +80,9 @@ not change. `place.js` decides what a change does to the history. One effect in
 - **A history step cancels a reload that has not started.** When the sign-in ends
   during a Back, `signInEnded` (`api.js`) therefore reloads again on `popstate`.
 - The address is not compared with the screen until the first screen is complete
-  (`settled`), or a reload would drop the chat it is about to restore.
+  (`settled`), or a reload would drop the chat it is about to restore. The
+  person can already use the page by then, so a move they make in that time is
+  a step too.
 
 `tests/browser/back-button.spec.js` and `admin-panel.spec.js` walk all of this.
 
