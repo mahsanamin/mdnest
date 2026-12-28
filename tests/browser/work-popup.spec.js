@@ -23,6 +23,9 @@ async function open(page, list = messages) {
   await page.fill('input[name=password]', process.env.MDNEST_PASSWORD || 'e2epass123');
   await page.click('button:has-text("Sign in")');
   await expect(page.locator('.ns-label, .ns-select').first()).toBeVisible();
+  // Two steps, so that Back stays in the app instead of leaving the page.
+  await page.goto('/?notesFirst=1');
+  await expect(page.locator('.ns-label, .ns-select').first()).toBeVisible();
   await page.goto(`/?notesFirst=1#!chats/${ns}/${path}`);
 }
 

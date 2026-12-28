@@ -101,7 +101,7 @@ test('Opening a chat from Files focuses the room and keeps drafts across layouts
     const titleSwitch = header.getByRole('button', { name: 'Switch chat' });
     await expect(titleSwitch).toHaveText(title, { timeout: 2500 });
     await expect(header.getByRole('button', { name: 'Close chat' })).toBeVisible();
-    await expect(header.getByRole('button', { name: 'Chat', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(header.getByRole('button', { name: 'Work', exact: true })).toHaveAttribute('aria-expanded', 'false');
     const noteShortcut = header.getByRole('button', { name: 'Back to note' });
     await expect(noteShortcut).toContainText(file);
     const tabs = header.getByRole('group', { name: 'Chat view' });
@@ -677,7 +677,7 @@ test('The chat picker shows a file path only when two chats share a title', asyn
       const el = document.activeElement;
       return el && el.closest('.chat-room-header') ? getComputedStyle(el).outlineStyle : 'not in the header';
     })).toBe('none');
-    await header.getByRole('button', { name: 'Chat', exact: true }).focus();
+    await header.getByRole('button', { name: 'Work', exact: true }).focus();
     await page.screenshot({ path: test.info().outputPath('header.png') });
     await page.getByRole('button', { name: 'Switch chat' }).click();
     const picker = page.getByRole('region', { name: 'Choose a chat' });

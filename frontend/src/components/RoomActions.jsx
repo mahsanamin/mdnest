@@ -439,7 +439,7 @@ export function SessionWork({ work, onWork, refresh, working, account, canEdit, 
     </section>
     <nav aria-label="Work views">
       {WORK_TABS.map(([key, name]) => <button key={key} aria-pressed={tab === key} onClick={() => pickTab(key)}>
-        {name}{key in counts && <b>{counts[key]}</b>}</button>)}
+        {name}{key in counts && <> <b>{counts[key]}</b></>}</button>)}
     </nav>
     {openError && <div className="nf-link-error" role="alert">
       <span>{openError}</span>
