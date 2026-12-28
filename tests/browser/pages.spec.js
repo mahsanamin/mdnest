@@ -697,10 +697,19 @@ test('Back leaves the Pages view, and a reload keeps it', async ({ page }) => {
   await expect(view).toBeVisible();
 });
 
-test('a phone does not reopen the Pages panel over the note, and a wide screen still does (T-254)', async ({ page }) => {
+// A page of the test's own: a test above deletes OTHER.
+async function openOwnPage(page, request) {
+  const path = `${DIR}/side-panel.page.md`;
+  const r = await request.put(`/api/pages?ns=${NS}&path=${encodeURIComponent(path)}`, { headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'text/html' }, data: '<title>Side panel</title><p>made up</p>' });
+  expect(r.status(), await r.text()).toBe(200);
+  await page.goto(`/#${NS}/${path}`);
+  await expect(page.getByTestId('page-frame')).toBeVisible({ timeout: 15_000 });
+}
+
+test('a phone does not reopen the Pages panel over the note, and a wide screen still does (T-254)', async ({ page, request }) => {
   test.skip(MODE !== 'static', 'the same in both modes');
   await login(page);
-  await page.goto(`/#${NS}/${OTHER}`);
+  await openOwnPage(page, request);
   await panelButtonsReady(page);
   const pages = page.getByTestId('toolbar-pages');
   const panel = page.getByTestId('side-panel');
@@ -725,10 +734,10 @@ test('a phone does not reopen the Pages panel over the note, and a wide screen s
   await expect(page.getByTestId('side-panel-title')).toHaveText('Pages');
 });
 
-test('Escape closes the Pages panel right after it was opened (T-256)', async ({ page }) => {
+test('Escape closes the Pages panel right after it was opened (T-256)', async ({ page, request }) => {
   test.skip(MODE !== 'static', 'the same in both modes');
   await login(page);
-  await page.goto(`/#${NS}/${OTHER}`);
+  await openOwnPage(page, request);
   await panelButtonsReady(page);
   await page.getByTestId('toolbar-pages').click();
   const panel = page.getByTestId('pages-panel');
