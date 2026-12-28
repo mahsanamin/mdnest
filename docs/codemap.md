@@ -45,6 +45,7 @@ backend/
     agents_test.go           # Definition parsing/quoting/headings/note-ID round trips, config off/on, unrelated-write liveness and definition-before-note lock ordering.
     auth.go                  # POST /api/auth/login (JWT)
     password_tries.go        # 5 wrong tries of the CURRENT password per account, then a 15 minute wait (429). One shared count (currentPasswordTries): anything new that checks the current password of a signed-in person must take from it, or it hands out its own guesses. Sign-in does not use it
+    signin_tries.go          # Wrong tries at sign-in, password and 2FA code in ONE count (allSignInTries) per account + address: 5 free, then a wait of 5 s doubling to 3 min. address() is the only place that reads X-Real-IP, and only when the connection comes from our own nginx (looks up FRONTEND_HOST, default "frontend"). Trap: with 2FA on, a right password must not clear the count, or signing in again buys fresh guesses at the code
     namespaces.go            # GET /api/namespaces (lists mounted dirs)
     tree.go                  # GET /api/tree?ns= (recursive dir listing)
     notes.go                 # GET/POST/PUT/PATCH/DELETE /api/note?ns=&path=. Create holds the shared per-note lock across absence check, body read and first write, so concurrent local crew/note creation cannot truncate the winner's note within the supported single-writer topology. Create refuses a .html/.htm path (400 naming mdnest page publish): the tree shows only text types, so the file would look lost.
@@ -389,6 +390,7 @@ tests/browser/name-dialog.js # Helper: answerName(page, name) fills the app's na
 tests/browser/note-safety.spec.js # Create, rename, delete and restore from the web app: own dialogs (any browser popup fails the test), nothing typed is lost
 tests/browser/dialog-close.spec.js # Settings and Copy to close with the Close button and with Escape; Escape in the Copy to search box clears it before closing.
 tests/browser/access-follows.spec.js # Multi mode (e2e-collab-multi.sh): a folder is renamed while the person it is shared with types in it; the move dialog names who loses access; the notice after a new folder where someone already has access, and its Manage access button.
+tests/e2e-signin-limit.sh    # The sign-in limit behind the real nginx: two visitors, and a direct client that fakes X-Real-IP.
 tests/e2e-access-follows-multi.sh # T-201 in team mode with real Postgres and the CLI: every rename, move, copy, delete and left-over case, for people and a group.
 tests/browser/access-removed.spec.js # Multi mode (e2e-collab-multi.sh): an admin removes a person's grant while their note is open; the note closes with "You no longer have access to ..." and no save or live text is sent after.
 tests/browser/no-access.spec.js # Multi mode: a new person with no access reads "Your account has no access to any namespace yet. Ask an admin to give you access." and the sidebar shows no root row and no "No files yet".

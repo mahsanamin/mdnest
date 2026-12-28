@@ -39,6 +39,7 @@ data:
   {{- end }}
   {{- end }}
   FRONTEND_ORIGIN: {{ .Values.backend.frontendOrigin | quote }}
+  FRONTEND_HOST: {{ include "mdnest.frontend.podsName" . | quote }}
   {{- if .Values.backend.serverAlias }}
   SERVER_ALIAS: {{ .Values.backend.serverAlias | quote }}
   {{- end }}

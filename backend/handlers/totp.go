@@ -29,6 +29,7 @@ type TOTPHandler struct {
 	userStore store.UserStore
 	totpStore store.TOTPStore
 	tries     *passwordTries // wrong tries of the current password, shared with the change form
+	signIn    *signInTries   // wrong tries at sign-in, shared with the password step
 	issuer    string         // TOTP issuer name shown in authenticator app
 }
 
@@ -42,6 +43,7 @@ func NewTOTPHandler(jwtSecret string, userStore store.UserStore, totpStore store
 		userStore: userStore,
 		totpStore: totpStore,
 		tries:     currentPasswordTries,
+		signIn:    allSignInTries,
 		issuer:    issuer,
 	}
 }
@@ -403,6 +405,11 @@ func (h *TOTPHandler) HandleVerifyLoginTOTP(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	account, address := signInAccount(user), h.signIn.address(r)
+	if !h.signIn.start(w, account, address) {
+		return
+	}
+
 	// Try TOTP code first
 	valid := totp.Validate(req.Code, secret)
 
@@ -415,6 +422,8 @@ func (h *TOTPHandler) HandleVerifyLoginTOTP(w http.ResponseWriter, r *http.Reque
 		http.Error(w, `{"error":"invalid code"}`, http.StatusUnauthorized)
 		return
 	}
+
+	h.signIn.right(account, address)
 
 	// Issue full JWT with totp_enabled=true — gate was passed.
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
