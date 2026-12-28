@@ -49,8 +49,9 @@ All notable changes to mdnest are documented here.
   already shorter still signs in, and the rule applies when they change it.
 
 - **A new task needs only a title** *(optional task board)*. The note is
-  already filled in: the board's default note, or `tasks.md`. After saving, the
-  board says which note the task went to and links to it.
+  already filled in: the board's default note, or `tasks.md`. With a folder
+  open on the board, it is a note inside that folder. After saving, the board
+  says which note the task went to and links to it.
 - **A shorter task form** *(optional task board)*. It shows the five main
   fields and keeps the rest under More. Save and Cancel stay in view while the
   form scrolls.
