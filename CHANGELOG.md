@@ -72,6 +72,10 @@ All notable changes to mdnest are documented here.
 
 ### Fixed
 
+- **A new chat says that only you can see it** *(needs team setup)*. It looked
+  like any other chat, so you could wait for an answer from people who could
+  not open it. The line stays until somebody else is added, with Add people in
+  it. Who can read a chat has not changed.
 - **A phone no longer opens with a side panel over the note.** A Pages or
   Stickies panel left open on a wide screen covered the whole phone screen. It
   now stays closed there, and the wide screen still remembers it. The Pages
