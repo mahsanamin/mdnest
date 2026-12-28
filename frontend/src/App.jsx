@@ -2063,6 +2063,8 @@ function App() {
   // yet, which turned a pasted #!board/ns/note into #!board/ns.
   const hashNavPending = useRef(false);
   const [settled, setSettled] = useState(false);
+  // The address of what is on screen while the page still loads.
+  const loadingAt = useRef(null);
   // A heading to scroll to once the note on its way in has rendered: from a
   // copied heading link (#ns/note.md#Heading) or a [[note#Heading]] link.
   // While it is set it replaces the remembered scroll position.
@@ -2092,7 +2094,22 @@ function App() {
     if (!settled) {
       // Still loading. Moves made already are kept in the address, or the end
       // of the loading would undo them.
-      if (selectedNs && moves && !hashNavPending.current && !hashIsPending()) setHash(selectedNs, currentPath, false, showTaskBoard, boardMilestone);
+      if (!selectedNs || hashNavPending.current || opening.current || hashIsPending()) return;
+      const url = formatRoute({ ns: selectedNs, path: currentPath, board: showTaskBoard, milestone: boardMilestone });
+      const left = loadingAt.current;
+      loadingAt.current = url;
+      if (!moves) return;
+      // The person's move is a step here too. Written over the only entry, it
+      // left Back nowhere to go but out of mdnest. The entry being left may
+      // have no address yet: give it the one that was on screen.
+      if (moves !== handledMove.current && left && left !== url) {
+        handledMove.current = moves;
+        if (!here?.url) writeRoute(left);
+        const from = here;
+        here = { ...from, url, n: from.n + 1, prev: from };
+        writePlace(here, { push: true });
+        here.url = window.location.hash;
+      } else if (here?.url !== url) writeRoute(url);
       return;
     }
     if (steering.current || hashNavPending.current || opening.current || hashIsPending()) return;

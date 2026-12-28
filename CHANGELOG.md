@@ -76,6 +76,9 @@ All notable changes to mdnest are documented here.
   note under a chat. On a phone it also closes Settings and the other full
   screens. If a note is gone, Back goes one step further. If there is no
   connection, you stay where you are and your text is kept.
+- **Back left mdnest after choosing a workspace while the page was loading.**
+  On a slow connection the workspace list can be used before loading is
+  complete. A workspace chosen then is now a Back step like any other.
 - **Reloading the Admin Panel went back to your notes** *(needs team setup)*.
   The panel now has its own address, so a reload stays on the same tab and Back
   leaves the panel.

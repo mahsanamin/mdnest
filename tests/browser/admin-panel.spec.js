@@ -163,7 +163,7 @@ test('the admin panel address shows somebody else their notes, never the panel',
   expect(asked.filter((u) => /users|grants|namespace|groups/.test(u))).toEqual([]);
 });
 
-for (const early of [false, true]) test(`Back skips a workspace the person can no longer open${early ? ', also while the page still loads' : ''}`, async ({ page, request }) => {
+for (const [when, early, slow] of [['', false, false], [', also while the page still loads', true, false], [', picked before the first load was complete', false, true]]) test(`Back skips a workspace the person can no longer open${when}`, async ({ page, request }) => {
   if (!ADMIN) test.skip(true, 'needs multi mode and an admin');
   const tok = (await (await request.post('/api/auth/login', { data: { username: ADMIN, password: ADMIN_PASS } })).json()).token;
   const auth = { Authorization: `Bearer ${tok}` };
@@ -181,6 +181,11 @@ for (const early of [false, true]) test(`Back skips a workspace the person can n
     const lost = await grant(second);
     const first = await (await request.post('/api/auth/login', { data: { username: who, password: 'tempPass123' } })).json();
     await request.post('/api/auth/change-password-forced', { data: { tempToken: first.tempToken, newPassword: 'finalPass123' } });
+    let settle;
+    const complete = new Promise((resolve) => { settle = resolve; });
+    // The sign-in form waits for the first answer; the page after it does not.
+    let asks = 0;
+    if (slow) await page.route('**/api/config', async (route) => { if (asks++) await complete; await route.continue(); });
     await login(page, who, 'finalPass123');
     const pick = page.locator('.sidebar .ns-select');
     await pick.selectOption('testing_workspace');
@@ -189,6 +194,7 @@ for (const early of [false, true]) test(`Back skips a workspace the person can n
     await expect.poll(() => address(page)).toContain(`#${second}`);
     await pick.selectOption('testing_workspace');
     await expect.poll(() => address(page)).toContain('#testing_workspace');
+    settle();
     expect((await request.delete(`/api/admin/grants?id=${lost.id}`, { headers: auth })).ok()).toBe(true);
     let listArrives;
     const held = new Promise((resolve) => { listArrives = resolve; });
