@@ -1020,6 +1020,7 @@ After changing `MDNEST_PASSWORD` in `mdnest.conf`:
   ```
 - **"Permission denied (publickey)"** — your SSH key is likely passphrase-protected. The container has no SSH agent to decrypt it. Generate a dedicated deploy key (see [Git Sync](#git-sync) above).
 - **"Bad configuration option: usekeychain"** — this happens with old configurations that mounted `~/.ssh` directly. The current setup uses `git-sync/keys/` instead. Re-run `./mdnest-server rebuild`.
+- **"index.lock: File exists"**: another git command is using the repository, or one was cut off. A lock file left by the git-sync service goes away by itself: the service removes it once it is 10 minutes old. Any other one stays, because the service cannot see git running on your computer. If no git command or editor is open for that folder, delete `.git/index.lock` in it.
 - **Verify the deploy key** is added to your git provider with write access.
 - **Ensure the notes directory** has a git remote configured:
   ```bash

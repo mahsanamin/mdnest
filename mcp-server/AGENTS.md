@@ -8,6 +8,6 @@
   create_folder, delete_item, move_item, search_notes. Resources:
   `notes://{namespace}` and `notes://{namespace}/{path}`.
 - Native `fetch` (Node 18+). Do not add an HTTP library.
-- When you add or rename a tool, update `docs/mcp.md` and the README list in the
-  same change.
+- When you add or rename a tool, update `docs/mcp.md`, the README list and
+  `frontend/src/mcpTools.js` (Settings, MCP) in the same change.
 - `npm audit --audit-level=high` here is a required check on `main`.

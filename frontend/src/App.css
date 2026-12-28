@@ -3081,6 +3081,13 @@ pre:hover .code-copy-btn {
   padding: 0.2rem 0;
 }
 
+.settings-tool-names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin: 0.25rem 0 0.4rem;
+}
+
 .settings-tool code {
   background: var(--surface-2);
   padding: 0.1em 0.35em;
