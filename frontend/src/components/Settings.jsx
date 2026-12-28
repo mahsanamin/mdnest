@@ -9,6 +9,7 @@ import { shellQuote } from '../chat.js';
 import { changePassword, listTokens, createToken, revokeToken, restartServer, readBootId, waitForRestart, getWorkspaceStatus, getMyGitBackup, saveMyGitBackup, turnOffMyGitBackup } from '../api.js';
 import { SyncState, RepoFields, repoPayload } from './AdminGit.jsx';
 import { settingsSections, pickSection, stepSection } from '../settingsSections.js';
+import { MCP_TOOL_GROUPS } from '../mcpTools.js';
 import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
 import { passwordProblem } from '../passwordRule.js';
 
@@ -526,16 +527,14 @@ function McpTab({ onTokens }) {
 }`} />
 
       <h4 className="settings-section-title">Available tools</h4>
+      <p className="settings-description">An assistant gets the tools of the features this server has turned on.</p>
       <div className="settings-tool-list">
-        <div className="settings-tool"><code>list_namespaces</code> -- list mounted namespaces</div>
-        <div className="settings-tool"><code>list_tree</code> -- get folder/file tree</div>
-        <div className="settings-tool"><code>read_note</code> -- read a note's content</div>
-        <div className="settings-tool"><code>write_note</code> -- update an existing note</div>
-        <div className="settings-tool"><code>create_note</code> -- create a new note</div>
-        <div className="settings-tool"><code>create_folder</code> -- create a folder</div>
-        <div className="settings-tool"><code>delete_item</code> -- delete a file or folder</div>
-        <div className="settings-tool"><code>move_item</code> -- move/rename a file or folder</div>
-        <div className="settings-tool"><code>search_notes</code> -- search note contents</div>
+        {MCP_TOOL_GROUPS.map((g) => (
+          <div key={g.title} className="settings-tool">
+            <strong>{g.title}</strong>: {g.about}.{g.needs && ` Needs ${g.needs} turned on.`}
+            <div className="settings-tool-names">{g.tools.map((t) => <code key={t}>{t}</code>)}</div>
+          </div>
+        ))}
       </div>
     </div>
   );

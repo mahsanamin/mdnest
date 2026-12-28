@@ -34,6 +34,7 @@ class CollabClient {
     // perNote: the server only takes the per-note URL (an older backend).
     this.perNote = false;
     this._everJoined = false;
+    this._everOpened = false; // some socket opened, whether or not in a note
     // The latest join sent, and the latest the server confirmed. Note
     // messages count only while they match.
     this.seq = 0;
@@ -76,6 +77,10 @@ class CollabClient {
     this.joinedSeq = -1;
     if (wasIn) this._leftShared();
     if (this.closed) return;
+    if (this.reconnectTimer && this.ns && this.path) {
+      this._tryNow();
+      return;
+    }
     if (this.perNote) {
       this._reopen();
       return;
@@ -124,6 +129,7 @@ class CollabClient {
 
     ws.onopen = () => {
       if (this._connId !== myConnId) return;
+      this._everOpened = true;
       this.reconnectDelay = 1000;
       // "connected" means the server answers, not only that the socket
       // opened: a proxy can open one and pass nothing.
@@ -235,13 +241,13 @@ class CollabClient {
   }
 
   // Close the current socket and open a new one at once (per-note mode).
+  // The wait starts over when that one opens, not before (see _tryNow).
   _reopen() {
     this._connId++;
     this._clearJoinTimer();
     if (this.reconnectTimer) { clearTimeout(this.reconnectTimer); this.reconnectTimer = null; }
     if (this.ws) { try { this.ws.close(); } catch { /* ignore */ } this.ws = null; }
     this.joinedSeq = -1;
-    this.reconnectDelay = 1000;
     this._connect();
   }
 
@@ -253,6 +259,18 @@ class CollabClient {
       this._connect();
     }, this.reconnectDelay);
     this.reconnectDelay = Math.min(this.reconnectDelay * 2, this.maxReconnectDelay);
+  }
+
+  // A note was opened while waiting for the next try: try once now. The wait
+  // had grown to as much as 30 s with no note open, and the note had nobody
+  // else in it until it ended. The wait itself is not reset, so opening notes
+  // while the server is down never makes the tries in between more frequent.
+  _tryNow() {
+    clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+    // No token-only socket has ever opened: an older server refuses them all.
+    if (!this._everOpened) this.perNote = true;
+    this._connect();
   }
 
   _dropPendingContent() {

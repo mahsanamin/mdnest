@@ -180,6 +180,15 @@ All notable changes to mdnest are documented here.
   you update and restart the git-sync service; text already lost this way does
   not come back.
 
+- **Sync could stay broken after a restart** *(optional git-sync service)*. A
+  restart cut the service off, sometimes while git was writing, and git then
+  left a lock file (`.git/index.lock`) that every later sync failed on until
+  somebody deleted it. The service now finishes the workspace it is on before
+  it stops, or ends git cleanly after 7 seconds. If it is killed anyway, it
+  removes the lock file it left once the file is 10 minutes old and no git
+  process it can see is using the folder. It does not remove any other lock file,
+  such as one from git on your own computer or one from before this version. Restart
+  the git-sync service after updating.
 - **The Sync button and the git-sync service could get in each other's way**
   *(optional git-sync service)*. Both commit to the same git repository. When
   they did so at the same moment, one of them could fail, and in a stress test
@@ -255,6 +264,13 @@ All notable changes to mdnest are documented here.
 - **The sidebar said "Not a git repo" on an install without git.** That line is
   gone where there is no git backup to report on.
 
+- **Settings, MCP listed nine tools although there are over sixty.** It now
+  lists all of them by group, such as chats, comments, tasks and pages, and
+  says which ones need a feature turned on.
+- **Opening a note could wait a long time for the live connection** *(needs
+  team setup and live collaboration)*. When the connection had failed for a
+  while, the next try could be 30 seconds away. Opening a note now tries at
+  once.
 - **The chat forgot it was beside the note** *(Notes First, optional
   preview)*. Choosing "Beside note" or "Expand chat" is now kept in the browser
   and used every time a chat opens, also after a workspace switch or in a new

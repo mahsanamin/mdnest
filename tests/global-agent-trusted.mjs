@@ -55,16 +55,23 @@ let raw='';process.stdin.on('data',b=>raw+=b);process.stdin.on('end',()=>{
 });
 `;
 for (const cli of ['claude', 'codex']) await writeFile(join(bin, cli), fake, { mode: 0o700 });
-async function waitFor(check, message) { const end = Date.now() + 10000; while (Date.now() < end) { if (await check()) return; await new Promise((r) => setTimeout(r, 20)); } throw Error(message); }
+async function waitFor(check, message) { const end = Date.now() + 60000; while (Date.now() < end) { if (await check()) return; await new Promise((r) => setTimeout(r, 20)); } throw Error(message); }
 async function run(mode, args = [], stopAfterRegistration = false, serviceTrust = '') {
   scenario = mode; delivered = false; registrations = []; results = []; await writeFile(capture, '');
   const child = spawn('bash', [join(root, 'mdnest'), 'agent', 'serve', '@fixture/notes', '--once', ...args], { cwd: root, env: { ...process.env, HOME: home, PATH: bin + ':' + process.env.PATH, NODE_OPTIONS: '', MDNEST_AGENT_SKILLS: '0', MDNEST_AGENT_PASS_ENV: '', CLAUDE_CODE_OAUTH_TOKEN: '', MDNEST_AGENT_TRUSTED: serviceTrust, HOST_TRUSTED_SENTINEL: 'normal-user-env' }, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = ''; child.stdout.on('data', b => output += b); child.stderr.on('data', b => output += b);
   const done = new Promise((resolve) => child.once('close', resolve));
-  const timer = setTimeout(() => child.kill('SIGTERM'), 15000);
+  // --once ends by itself after its call, so this only stops a runner that hangs.
+  // On a busy machine the sign-in checks alone can take longer than 15 seconds,
+  // and one that times out is tried again after 30.
+  let hung = false;
+  const timer = setTimeout(() => { hung = true; child.kill('SIGTERM'); }, 120000);
   try {
     if (stopAfterRegistration) { await waitFor(() => registrations.length > 0, 'no registration'); child.kill('SIGTERM'); }
-    const code = await done, rows = (await readFile(capture, 'utf8')).trim().split('\n').filter(Boolean).map(JSON.parse);
+    const code = await done;
+    assert.ok(!hung, `the runner did not finish its call in 120 seconds (${mode}): ${output}`);
+    if (!stopAfterRegistration) assert.equal(results.length, 1, `the runner ended without sending an answer (${mode}): ${output}`);
+    const rows = (await readFile(capture, 'utf8')).trim().split('\n').filter(Boolean).map(JSON.parse);
     assert.ok(!output.includes('fixture-private-token') && !output.includes('normal-user-env'), 'values entered logs');
     await access(home);
     for (const row of rows) if (row.cwd) await assert.rejects(access(row.cwd), 'temporary working folder survived');
