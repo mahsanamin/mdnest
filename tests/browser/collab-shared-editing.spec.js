@@ -13,7 +13,6 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { chooseMode } from './note-mode.js';
 
 const USER = process.env.MDNEST_USER || 'e2e';
 const PASS = process.env.MDNEST_PASSWORD || 'e2epass123';
@@ -360,14 +359,12 @@ test('switching to Basic right after typing in a shared note throws nothing and 
       const file = `collab-leave-${Date.now()}-${i}.md`;
       files.push(file);
       await putNote(page, file, '');
-      await page.goto(`/#${NS}/${file}`);
-      await expect(page.locator('.toolbar-path')).toContainText(file, { timeout: 20_000 });
-      await chooseMode(page, 'Live');
+      await openInLive(page, file);
       await expect(page.locator('.editor-wrapper')).toHaveAttribute('data-shared', 'bound', { timeout: 30_000 });
-      await page.locator('.editor-wrapper .ProseMirror').last().click();
+      await page.locator('.editor-wrapper .ProseMirror').click();
       await page.keyboard.type(`typed ${i} just now`);
       await page.waitForTimeout((i % 5) * 60);
-      await chooseMode(page, 'Basic');
+      await page.locator('.editor-mode-toggle button:has-text("Basic")').click();
       await expect(page.locator('.editor-textarea')).toHaveValue(new RegExp(`typed ${i} just now`));
       const saved = () => page.evaluate(async (u) => (await fetch(u, { headers: { Authorization: 'Bearer ' + localStorage.getItem('mdnest_token') } })).text(),
         `/api/note?ns=${NS}&path=${file}`);
