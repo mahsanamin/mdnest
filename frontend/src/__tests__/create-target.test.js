@@ -40,6 +40,18 @@ describe('which note a new task goes to (T-170)', () => {
     expect(note([grant('/Kitchen')])).toBe('Kitchen/tasks.md');
     expect(note([grant('/Kitchen')], { folders: ['Kitchen/Rota', 'Kitchen'] })).toBe('Kitchen/Rota/tasks.md');
   });
+  it('is a note inside the open folder first (T-259)', () => {
+    const open = (grants, over) => note(grants, { folder: 'Kitchen', folders: ['Kitchen', ''], ...over });
+    expect(open([grant('/')])).toBe('Kitchen/tasks.md');
+    expect(open([grant('/')], { notes: [null, 'Kitchen/todo.md'] })).toBe('Kitchen/todo.md');
+    // A neighbour with a longer name is not inside.
+    expect(open([grant('/')], { notes: [null, 'Kitchen-old/todo.md'] })).toBe('Kitchen/tasks.md');
+    // Only one note there may be written to.
+    expect(open([grant('/Kitchen/Rota.md'), grant('/Attic')])).toBe('Kitchen/Rota.md');
+    // Nothing there may be written to: as on the whole workspace.
+    expect(open([grant('/Plans')])).toBe('Plans/todo.md');
+    expect(open([grant('/', 'read')])).toBeNull();
+  });
   it('is the one note they were given, or nothing for a reader', () => {
     expect(note([grant('/Kitchen/Rota.md')])).toBe('Kitchen/Rota.md');
     expect(note([grant('/', 'read')])).toBeNull();
