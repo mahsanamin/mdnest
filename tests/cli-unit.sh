@@ -1057,6 +1057,35 @@ run_install_source_suite() {
 #
 # version_gt is pure bash on purpose (no python3, no jq, no `sort -V` — busybox
 # sort has no -V), so it runs on the fresh-machine tier like everything else.
+run_signal_suite() {
+  echo "── chat signal ──"
+  if ! command -v python3 >/dev/null 2>&1; then echo "  skipped: no python3"; return 0; fi
+  local d line out; d=$(mktemp -d)
+  # A machine with both tools, and settings of its own that must stay.
+  mkdir -p "$d/bin" "$d/h/.claude" "$d/h/.codex"
+  printf '#!/bin/sh\necho "2.1.358 (Claude Code)"\n' > "$d/bin/claude"
+  printf '#!/bin/sh\necho "codex-cli 0.180.0"\n' > "$d/bin/codex"
+  chmod +x "$d/bin/claude" "$d/bin/codex"
+  sig() { env -u CLAUDE_CONFIG_DIR -u CODEX_HOME HOME="$d/h" PATH="$d/bin:$PATH" bash "$REPO_ROOT/mdnest" chat signal "$@" 2>&1 </dev/null; }
+  printf '{"model":"x","hooks":{"Stop":[{"hooks":[{"type":"command","command":"mdnest chat keepalive"}]}]}}' > "$d/h/.claude/settings.json"
+  cp "$d/h/.claude/settings.json" "$d/before.json"
+  sig on >/dev/null; eq "signal on: asks first" 1 "$?"
+  eq "signal on: nothing changed without a yes" "" "$(cmp "$d/before.json" "$d/h/.claude/settings.json" 2>&1)$(ls "$d/h/.codex")"
+  sig on --yes >/dev/null
+  eq "signal on: ten hooks in each" "10 10" "$(grep -c '"mdnest chat hook"' "$d/h/.claude/settings.json") $(grep -c '"mdnest chat hook"' "$d/h/.codex/hooks.json")"
+  case "$(sig on --yes)" in *"Claude Code: already on"*"Codex: already on"*) ok "signal on: twice is once" ;; *) bad "signal on: twice is once" "$(sig on --yes)" ;; esac
+  sig off --yes >/dev/null
+  eq "signal off: the other settings are as before" "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])))' "$d/before.json")" "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])))' "$d/h/.claude/settings.json")"
+  echo '{ // mine' > "$d/h/.claude/settings.json"
+  out=$(sig on claude --yes); eq "signal on: a file it cannot read stays" "{ // mine" "$(cat "$d/h/.claude/settings.json")"
+  printf '#!/bin/sh\necho "2.1.300 (Claude Code)"\n' > "$d/bin/claude"; rm "$d/h/.claude/settings.json"
+  case "$(sig on claude --yes)" in *"needs version 2.1.335"*) ok "signal on: an old Claude Code is left alone" ;; *) bad "signal on: an old Claude Code is left alone" "" ;; esac
+  while IFS= read -r line; do
+    case "$line" in "ok "*) ok "signal: ${line#ok }" ;; *) bad "signal: ${line#bad }" "" ;; esac
+  done < <(python3 "$REPO_ROOT/tests/chat-signal-session.py" "$REPO_ROOT/mdnest" "$d/s" 2>&1)
+  rm -rf "$d"
+}
+
 run_keepalive_suite() {
   echo "── chat keepalive (Stop hook) ──"
   local d; d=$(mktemp -d)
@@ -1320,6 +1349,7 @@ run_unreachable_suite
 run_install_source_suite
 run_version_suite
 run_keepalive_suite
+run_signal_suite
 run_keepalive_no_policy_suite
 run_approval_suite
 run_agent_suite

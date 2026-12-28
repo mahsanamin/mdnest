@@ -388,6 +388,7 @@ func TestPrivateChat_NonMemberCannotChangeIt(t *testing.T) {
 		{http.MethodPost, "/api/chat?" + secretQ, "hello"},
 		{http.MethodPost, "/api/chat/convert?" + secretQ, ""},
 		{http.MethodPost, "/api/chat/status?" + secretQ, `{"text":"x"}`},
+		{http.MethodPost, "/api/chat/turn?state=working&" + secretQ, ""},
 		{http.MethodPost, "/api/chat/agents?name=spy&" + secretQ, "spy on them"},
 		{http.MethodPost, "/api/chat?as=spy&" + secretQ, "/role spy on them"},
 		{http.MethodPost, "/api/chat/members?" + secretQ, ""},
@@ -1103,6 +1104,7 @@ func TestPrivateChat_RefusalSaysWhy(t *testing.T) {
 		{http.MethodPost, "/api/chat?" + secretQ + "&as=bot"},
 		{http.MethodGet, "/api/note?" + secretQ},
 		{http.MethodPost, "/api/chat/status?" + secretQ + "&as=bot"},
+		{http.MethodPost, "/api/chat/turn?" + secretQ + "&as=bot&state=working"},
 	} {
 		code, body := cs.do(nate, req.method, req.path, strings.NewReader("hi"), "text/plain")
 		if code != http.StatusForbidden || !strings.Contains(body, "private") || !strings.Contains(body, "user6") {

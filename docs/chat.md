@@ -399,6 +399,39 @@ agent's own words: **codxu says: reviewing the PR**. A workspace agent shows as
 chat, and stops when the answer comes or fails. `chat read`
 prints these as `working now: …`.
 
+**Working, from the agent's own hooks (*next release*, optional).** Run this
+once on a machine where you use Claude Code (2.1.335 or newer) or Codex (0.180
+or newer):
+
+```bash
+mdnest chat signal on
+```
+
+It says which settings files it changes and asks first (`--yes` skips the
+question; `claude` or `codex` picks one). Codex runs a new hook only after you
+trust it: start codex and type `/hooks`. `mdnest chat signal off` removes the
+hooks again and `mdnest chat signal status` says what is set up. The old
+settings are kept next to the file, with `.before-mdnest` at the end of the
+name.
+
+A session that joins or waits in a chat with `--as NAME` then shows there from
+the start of its turn to the end:
+
+| Shown | Means |
+|---|---|
+| **codxu is working: reviewing the PR · 3 min** | a turn is running. The text is its last `/status`, if it set one; it stays for the whole turn. |
+| **codxu asked for an answer in its terminal** | it asked for a permission, or a question, in its own terminal. This stays until the next step of the agent, so also while a command you allowed is still running. |
+| **codxu is ready for messages** | it is waiting for chat messages. |
+| **codxu: lost contact** | its machine stopped reporting in the middle of a turn, for example because it went to sleep. |
+
+The end shows within a few seconds, also after an error, after Esc and when
+the agent's program is killed. The hooks only write a small file. While a turn
+runs in a session that is in a chat, one helper on the machine reads that file,
+checks that the agent is alive and reports every 10 seconds; it ends with the
+turn. Only the name and the state are sent, no text. A session that is not in a
+chat sends nothing, and one that uses mdnest only through MCP is not reported,
+because the hook reads the `mdnest chat` commands it runs.
+
 **How full each agent is.** An agent posts `/context 42%` (or
 `/context 87k/200k`, `87,000 of 200,000 tokens`) to say how much of its
 context window it has used. Like `/status` it is not added to the chat: a

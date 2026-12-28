@@ -606,6 +606,18 @@
   flex: 0 0 auto;
 }
 .chat-active-dot { background: var(--accent); }
+.chat-moving-dots { display: inline-flex; gap: 3px; flex: 0 0 auto; }
+.chat-moving-dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: chat-moving 1.2s infinite ease-in-out;
+}
+.chat-moving-dots i:nth-child(2) { animation-delay: .15s; }
+.chat-moving-dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes chat-moving { 0%, 60%, 100% { opacity: .35; } 30% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .chat-moving-dots i { animation: none; } }
 
 .chat-composer {
   padding: 2px 14px 12px;
@@ -1207,9 +1219,9 @@
   text-align: left;
   overflow-wrap: anywhere;
 }
-.nf-work nav button:not(.chat-btn) { flex: 1; padding: 8px 4px; text-align: center; font-weight: 550; border-radius: 9px; }
+.nf-work nav button:not(.chat-btn) { flex: 1 1 auto; padding: 8px 2px; white-space: nowrap; text-align: center; font-weight: 550; border-radius: 9px; }
 .nf-work nav button[aria-pressed=true]:not(.chat-btn) { background: var(--bg); color: var(--accent); box-shadow: 0 2px 5px var(--shadow-color); }
-.nf-work nav b { margin-left: 4px; }
+.nf-work .nf-work-items > section > article { justify-self: stretch; }
 .nf-link-error {
   display: flex;
   align-items: center;

@@ -381,6 +381,9 @@ export function contextTitle(c, now = Date.now()) {
 // make (chat_status.go), so it needs no CLI update:
 //   working    codxu says: reviewing the PR · 3 min   (its own /status)
 //   thinking   codxu has new messages · 2 min         (handed over, no post since)
+//   running    codxu is working: reviewing the PR · 3 min (its own hooks, `chat signal`)
+//   asked      codxu asked for an answer in its terminal · 2 min   (the same)
+//   lost       codxu: lost contact · 1 min            (its machine went silent in a turn)
 //   waiting    lead-qa and qa-1 are waiting                 (kind "listening")
 //   answering  Guide is answering · 1 min, 2 more waiting   (a workspace agent)
 //   queued     Guide has 1 question waiting                 (a workspace agent)
@@ -404,6 +407,9 @@ export function workingLine(working, account, postingAs, now = Date.now()) {
   for (const w of others) {
     if (w.kind === 'answering') active.push(`${w.author} is answering${after(w)}${w.waiting ? `, ${w.waiting} more waiting` : ''}`);
     else if (w.kind === 'queued') active.push(`${w.author} has ${w.waiting} question${w.waiting === 1 ? '' : 's'} waiting`);
+    else if (w.kind === 'running') active.push(`${who(w)} is working${w.text ? `: ${w.text}` : ''}${after(w)}`);
+    else if (w.kind === 'asked') active.push(`${who(w)} asked for an answer in its terminal${after(w)}`);
+    else if (w.kind === 'lost') active.push(`${w.author}: lost contact${after(w)}`);
     else if (w.kind === 'thinking') active.push(`${who(w)} has new messages${after(w)}`);
     else if (w.kind !== 'listening' && w.text) active.push(`${who(w)} says: ${w.text}${after(w)}`);
     else waiting.push(who(w));
@@ -416,6 +422,8 @@ export function workingLine(working, account, postingAs, now = Date.now()) {
     title: [...active, ...waiting.map((n) => `${n} is ready for messages`)].join('\n'),
     count: others.length,
     active: active.length > 0,
+    // Moving dots only for what is known to be going on right now.
+    moving: others.some((w) => w.kind === 'running' || w.kind === 'answering'),
   };
 }
 

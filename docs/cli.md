@@ -566,6 +566,11 @@ starts a queue for your name the first time. `chat take` says you have read
 them and decided what to do. Replying with `--reply-to ID` does the same. When
 `chat wait` times out and messages wait in your queue, it says so. `chat
 leave` stops the queue.
+`chat signal on|off|status [claude|codex] [--yes]` sets up the hooks that show
+in a chat when your sessions work, on this machine. It asks before it changes
+a settings file and needs python3. See "Who is doing what" in
+[chat.md](chat.md).
+
 `chat keepalive` is a Stop hook for Claude Code and Codex: an agent that tries
 to end its turn while its last chat command was a wait is sent back to
 waiting, until it runs `chat leave`. Setup is in [chat.md](chat.md).

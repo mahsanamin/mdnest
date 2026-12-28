@@ -1955,6 +1955,7 @@ Example: mdnest chat roster notes/Chats/team.md
 Example: mdnest chat watch notes/Chats/team.md --as reviewer --exec 'cat' --mentions
 Example: mdnest chat crew "Review the tests" --note notes/Chats/new.md --agent 'reviewer:Review tests:cat'
 Example: mdnest chat crew "Plan a launch" --note notes/Chats/new.md --agent "writer:Proposes ideas:mdnest chat reply --with 'claude -p'"
+  mdnest chat signal on|off|status [claude|codex]   (show when your sessions work; asks first, once per machine)
   mdnest chat keepalive      (a Stop hook for Claude Code / Codex; reads the hook JSON on stdin)
 
 --as is your name in the chat (default: $MDNEST_CHAT_AS, else your account).
@@ -1970,6 +1971,10 @@ status shows a quiet "name says: ..." line under the chat for 2 minutes
 Set it only while you are really working: a waiting agent shows as waiting.
 Post "/context 42%" (or "/context 87k/200k") to show how full your context
 window is by your name; like /status it is not added to the chat.
+
+Show when agents work: `mdnest chat signal on` adds a hook to Claude Code and
+Codex on this machine. A session that is in a chat then shows there as working
+from the start of a turn to its end, with no /status needed.
 
 Keep agents awake: an agent sometimes ends its turn instead of waiting again.
 Add `mdnest chat keepalive` as a Stop hook in Claude Code or Codex (see
@@ -2000,12 +2005,18 @@ KEEPALIVE_PATTERN="mdnest chat (wait|leave) ('[^']*'|[^ \"\\\\']+)[^\"\\\\]*"
 # it reads Claude Code and Codex transcripts alike (the command is a JSON
 # string in both) and needs no python3 or jq.
 chat_keepalive_target() {
-  local last rest target as=""
+  local last
   last=$(grep -oE "$KEEPALIVE_PATTERN" "$1" 2>/dev/null | tail -n 1) || last=""
   case "$last" in
-    "mdnest chat wait "*) rest="${last#mdnest chat wait }" ;;
-    *) return 0 ;;
+    "mdnest chat wait "*) chat_ref_and_name "${last#mdnest chat wait }" ;;
   esac
+  return 0
+}
+
+# chat_ref_and_name <arguments>: "TARGET<TAB>NAME" from the text after
+# `mdnest chat wait `. The name is empty without --as.
+chat_ref_and_name() {
+  local rest="$1" target as=""
   if [ "${rest:0:1}" = "'" ]; then
     target="${rest#\'}"
     target="'${target%%\'*}'"
@@ -2020,6 +2031,314 @@ chat_keepalive_target() {
   [ "${target:0:1}" = "'" ] || target="${target%%[;&|<>)]*}"
   as="${as%%[;&|<>)]*}"
   printf '%s\t%s\n' "$target" "$as"
+  return 0
+}
+
+# ─── chat signal: an agent's own hooks say when it works ────────────────────
+# Three parts. `chat signal on` adds `mdnest chat hook` to the hooks of Claude
+# Code and Codex. The hook runs at the start and end of a turn and around each
+# tool call: it only writes the new state to a small file, so the agent never
+# waits for the network. While a turn runs in a session that is in a chat, one
+# helper (`chat hook-watch`) reads that file, checks that the agent's process
+# is alive and tells the server. A session that is not in a chat sends nothing
+# and has no helper.
+#
+# Which hooks fire was tested with Claude Code 2.1.358 and Codex 0.180: a
+# normal end, an API error, Esc and a kill. Codex has no hook for a failed
+# turn, only PostModelRequest with status "failed".
+SIGNAL_DIR="$CONFIG_DIR/sessions"
+SIGNAL_CLAUDE_EVENTS="SessionStart UserPromptSubmit PreToolUse PostToolUse PostToolUseFailure PermissionRequest Stop StopFailure Interrupt SessionEnd"
+SIGNAL_CODEX_EVENTS="SessionStart UserPromptSubmit PreToolUse PostToolUse PermissionRequest PreModelRequest PostModelRequest Stop Interrupt SessionEnd"
+
+# hook_field <name>: the first string value of that name in HOOK_INPUT, still
+# JSON-escaped, as HOOK_VALUE. A name inside another string has escaped quotes
+# and does not match. No subshell: this runs on every tool call.
+hook_field() {
+  local re="\"$1\"[[:space:]]*:[[:space:]]*\"(([^\"\\\\]|\\\\.)*)\""
+  HOOK_VALUE=""
+  if [[ "$HOOK_INPUT" =~ $re ]]; then HOOK_VALUE="${BASH_REMATCH[1]}"; fi
+  return 0
+}
+
+# signal_chats <shell command>: the chats it joins, waits in or leaves, one per
+# line as "join|wait|leave<TAB>TARGET<TAB>NAME". Only where a command can start,
+# so a text that mentions `mdnest chat wait` does not count, and only with a
+# name: without one the report would be about the person's own account.
+signal_chats() {
+  local line verb found q="'" tab=$'\t' start='(^|[;&|(]|\\n)[[:space:]]*'
+  local before='([A-Za-z_]+=[^ ]* +|nohup +|exec +|g?timeout +[0-9smh]+ +)*([^ ;&|"]*/)?'
+  printf '%s\n' "$1" | grep -oE "${start}${before}mdnest chat (join|wait|leave) ('[^']*'|[^ \\\\;&|]+)[^\\\\;&|]*" | while IFS= read -r line; do
+    line="${line#*mdnest chat }"
+    verb="${line%% *}"
+    found=$(chat_ref_and_name "${line#* }") || found=""
+    [[ "$found" == */*$'\t'?* ]] || continue
+    found="${found#"$q"}"
+    printf '%s\t%s\n' "$verb" "${found/"$q$tab"/$tab}"
+  done
+  return 0
+}
+
+# signal_agent_pid: the agent that ran this hook, past any shell in between.
+signal_agent_pid() {
+  local p="$PPID" c
+  while [ "$p" -gt 1 ] 2>/dev/null; do
+    c=$(ps -o comm= -p "$p" 2>/dev/null) || break
+    case "${c##*/}" in sh|bash|zsh|dash|fish|-*) ;; *) break ;; esac
+    c=$(ps -o ppid= -p "$p" 2>/dev/null) || break
+    c="${c//[^0-9]/}"
+    [ "${c:-0}" -gt 1 ] || break
+    p="$c"
+  done
+  printf '%s' "$p"
+}
+
+# chat hook: run by the agent with the hook's JSON on stdin. Prints nothing
+# (some hooks add their output to the conversation) and never fails.
+cmd_chat_hook() {
+  local HOOK_INPUT HOOK_VALUE event sid dir state="" turn cmd chats="" verb ref line old="" n pid="" q="'" tab=$'\t'
+  local LC_ALL=C
+  HOOK_INPUT=$(head -c 16384 2>/dev/null; cat >/dev/null 2>&1) || true
+  hook_field session_id; sid="${HOOK_VALUE//[^A-Za-z0-9_-]/_}"
+  hook_field hook_event_name; event="$HOOK_VALUE"
+  [ -n "$sid" ] && [ -n "$event" ] || return 0
+  # A subagent's hooks carry its id. The turn is the main agent's.
+  hook_field agent_id; [ -z "$HOOK_VALUE" ] || return 0
+  dir="$SIGNAL_DIR/$sid"
+
+  if [ "$event" = "SessionStart" ] && [ ! -d "$dir" ]; then
+    # Resumed, and it joined before the signal was turned on.
+    hook_field transcript_path
+    [ -r "$HOOK_VALUE" ] || return 0
+    line=$(chat_keepalive_target "$HOOK_VALUE") || line=""
+    [[ "$line" == */*$'\t'?* ]] || return 0
+    line="${line#"$q"}"; chats="join$tab${line/"$q$tab"/$tab}"
+  elif [ "$event" = "PreToolUse" ] && [[ "$HOOK_INPUT" == *"mdnest chat "* ]]; then
+    hook_field command
+    cmd="${HOOK_VALUE//\\\"/$q}"
+    chats=$(signal_chats "$cmd") || chats=""
+  fi
+  if [ -n "$chats" ]; then
+    mkdir -p "$dir" 2>/dev/null && chmod 700 "$SIGNAL_DIR" 2>/dev/null || return 0
+    while IFS=$'\t' read -r verb ref; do
+      line=$(grep -vxF -- "$ref" "$dir/chats" 2>/dev/null) || true
+      if [ "$verb" != "leave" ]; then line="${line:+$line$'\n'}$ref"; fi
+      printf '%s' "${line:+$line$'\n'}" > "$dir/chats"
+    done <<< "$chats"
+  fi
+  [ -f "$dir/chats" ] || return 0
+
+  hook_field turn_id; turn="$HOOK_VALUE"
+  if [ -r "$dir/state" ]; then IFS= read -r old < "$dir/state" || true; fi
+  case "$event" in
+    UserPromptSubmit|SessionStart) ;;
+    *) # Codex numbers its turns; another number is a subagent's.
+       line="${old#*$'\t'}"; line="${line%%$'\t'*}"
+       if [ -n "$turn" ] && [ -n "$line" ] && [ "$turn" != "$line" ]; then return 0; fi ;;
+  esac
+  case "$event" in
+    UserPromptSubmit|PostToolUse|PostToolUseFailure) state="working" ;;
+    PreModelRequest) if [[ "$HOOK_INPUT" == *'"kind":"sampling"'* ]]; then state="working"; fi ;;
+    PostModelRequest) hook_field status; if [ "$HOOK_VALUE" = "failed" ]; then state="ended"; fi ;;
+    PermissionRequest) state="asked" ;;
+    Stop|StopFailure|Interrupt|SessionEnd) state="ended" ;;
+    PreToolUse)
+      state="working"
+      hook_field tool_name
+      case "$HOOK_VALUE" in
+        AskUserQuestion|ExitPlanMode) state="asked" ;;
+        write_stdin) state="" ;; # Codex looks at a command that still runs
+      esac
+      # A wait in the background is not what the turn is doing.
+      local bg='wait[^;&|]*[^&]&([^&>]|$)' flag='"run_in_background"[[:space:]]*:[[:space:]]*true'
+      if [[ "$chats" == *"wait"$'\t'* ]] && ! [[ "${cmd//>&/}" =~ $bg ]] && ! [[ "$HOOK_INPUT" =~ $flag ]]; then state="waiting"; fi ;;
+  esac
+  [ -n "$state" ] || return 0
+  n=$(grep -c '' "$dir/chats" 2>/dev/null) || n=0
+  line="$state"$'\t'"$turn"$'\t'"$n"
+  if [ "$line" = "$old" ] && [ "$state" = "ended" ]; then return 0; fi
+  [ -n "$old" ] || [ "$state" != "ended" ] || return 0
+  printf '%s\n' "$line" > "$dir/state" 2>/dev/null || return 0
+  if [ "$n" = "0" ]; then return 0; fi
+  if [ -r "$dir/pid" ]; then read -r pid < "$dir/pid" || true; fi
+  if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
+    # Its own process group, so it outlives the hook and the terminal. The pid
+    # is written here: a busy machine starts it slowly, and the next hook must
+    # not start another.
+    ( set -m; nohup bash "$0" chat hook-watch "$dir" "$(signal_agent_pid)" >/dev/null 2>&1 </dev/null & echo "$!" > "$dir/pid" ) 2>/dev/null
+  fi
+  return 0
+}
+
+# signal_send <dir> <state>: tells the server of every chat the session is in.
+# Returns 1 when one could not be reached. A chat the server refuses (gone, no
+# access, an older server) is left out until the next turn.
+signal_send() {
+  local target name code rc=0
+  while IFS=$'\t' read -r target name; do
+    [ -n "$name" ] || continue
+    case "$SIGNAL_REFUSED" in *"|$target|"*) continue ;; esac
+    code=$( load_default; parse_path "$target" >/dev/null 2>&1; [ -n "$MDNEST_URL" ] && [ -n "$PARSED_PATH" ] || { echo 400; exit 0; }
+      curl -s -o /dev/null -w '%{http_code}' --connect-timeout 5 --max-time 8 -X POST -H "Authorization: Bearer $MDNEST_TOKEN" \
+        "${MDNEST_URL}/api/chat/turn?ns=$(urlencode "$PARSED_NS")&path=$(urlencode "$PARSED_PATH")&as=$(urlencode "$name")&state=$2" 2>/dev/null ) || code=000
+    case "$code" in
+      2??) ;;
+      429|4[0-9][0-9]) [ "$code" = 429 ] || SIGNAL_REFUSED="$SIGNAL_REFUSED|$target|" ;;
+      *) rc=1 ;;
+    esac
+  done < "$1/chats"
+  return "$rc"
+}
+
+# chat hook-watch <dir> <agent pid>: runs while a turn runs, one per session.
+cmd_chat_hook_watch() {
+  local dir="$1" agent="$2" line="" sent="" next=0 state born pid try
+  local SIGNAL_REFUSED=""
+  [ -f "$dir/chats" ] && [ -n "$agent" ] || return 0
+  trap '' HUP
+  find "$SIGNAL_DIR" -mindepth 1 -maxdepth 1 -type d -mtime +14 -exec rm -rf {} + 2>/dev/null || true
+  born=$(ps -o lstart= -p "$agent" 2>/dev/null) || born=""
+  while :; do
+    pid=""; read -r pid < "$dir/pid" 2>/dev/null || true
+    [ "$pid" = "$$" ] || return 0 # another one took over
+    pid=""; IFS= read -r pid < "$dir/state" 2>/dev/null || true
+    [ -z "$pid" ] || line="$pid"
+    state="${line%%$'\t'*}"
+    # A process that is gone, or another one that got its number.
+    if ! kill -0 "$agent" 2>/dev/null; then state="ended"
+    elif [ "$SECONDS" -ge "$next" ] && [ "$(ps -o lstart= -p "$agent" 2>/dev/null)" != "$born" ]; then state="ended"
+    fi
+    if [ "$state" = "ended" ]; then
+      for try in 1 2 3 4 5; do signal_send "$dir" ended && break; sleep 2; done
+      # First the pid, then the state again: a hook that starts a turn writes
+      # the state first and then looks for the pid, so no turn is missed.
+      rm -f "$dir/pid"
+      pid=""; IFS= read -r pid < "$dir/state" 2>/dev/null || true
+      if [ "${pid%%$'\t'*}" = "ended" ] || ! kill -0 "$agent" 2>/dev/null; then return 0; fi
+      echo "$$" > "$dir/pid"
+      sent=""
+      continue
+    fi
+    if [ "$line" != "$sent" ] || [ "$SECONDS" -ge "$next" ]; then
+      signal_send "$dir" "$state" || true
+      sent="$line"; next=$((SECONDS + 10))
+    fi
+    sleep 1
+  done
+}
+
+# signal_edit <on|off|status> <settings file> <events>: adds or removes our
+# hook, and nothing else, in a JSON settings file. Prints on, off or partly.
+signal_edit() {
+  python3 -S -E - "$@" <<'PY'
+import json, os, shutil, sys
+mode, path, events = sys.argv[1], os.path.realpath(sys.argv[2]), sys.argv[3].split()
+COMMAND = "mdnest chat hook"
+try:
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+except FileNotFoundError:
+    text = ""
+try:
+    conf = json.loads(text) if text.strip() else {}
+    hooks = conf.setdefault("hooks", {})
+    ours = lambda h: isinstance(h, dict) and h.get("command") == COMMAND
+    there = [e for e in hooks if any(ours(h) for g in hooks[e] for h in g.get("hooks", []))]
+except (ValueError, AttributeError, TypeError) as e:
+    sys.exit("Error: %s is not a settings file this can change (%s). Nothing was changed." % (path, e))
+if mode == "status":
+    print("on" if set(events) <= set(there) else "partly" if there else "off")
+    sys.exit()
+for e in there:
+    for g in hooks[e]:
+        g["hooks"] = [h for h in g.get("hooks", []) if not ours(h)]
+    hooks[e] = [g for g in hooks[e] if g["hooks"]]
+    if not hooks[e]:
+        del hooks[e]
+if mode == "on":
+    for e in events:
+        hooks.setdefault(e, []).append({"hooks": [{"type": "command", "command": COMMAND, "timeout": 3}]})
+if not hooks:
+    del conf["hooks"]
+os.makedirs(os.path.dirname(path), exist_ok=True)
+if text:
+    shutil.copy2(path, path + ".before-mdnest")
+tmp = path + ".mdnest-new"
+with open(tmp, "w", encoding="utf-8") as f:
+    json.dump(conf, f, indent=2, ensure_ascii=False)
+    f.write("\n")
+if text:
+    shutil.copymode(path, tmp)
+os.replace(tmp, path)
+print(mode)
+PY
+}
+
+# signal_new_enough <command> <version>: 0 when that program is installed and
+# at least that version.
+signal_new_enough() {
+  local v
+  v=$("$1" --version 2>/dev/null </dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1) || v=""
+  SIGNAL_FOUND="$v"
+  [ -n "$v" ] && ! version_gt "$2" "$v"
+}
+
+cmd_chat_signal() {
+  local mode="${1:-status}" yes=0 only="" tool cmd file events min state answer todo="" n=0
+  [ $# -eq 0 ] || shift
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --yes|-y) yes=1 ;;
+      claude|codex) only="$1" ;;
+      *) mode="" ;;
+    esac
+    shift
+  done
+  case "$mode" in
+    on|off|status) ;;
+    *) echo "Usage: mdnest chat signal on|off|status [claude|codex] [--yes]" >&2; return 1 ;;
+  esac
+  have python3 || { echo "Error: this needs python3, to change the settings file safely." >&2; return 1; }
+  while IFS='|' read -r tool cmd min file events; do
+    [ -z "$only" ] || [ "$only" = "$cmd" ] || continue
+    if ! have "$cmd"; then
+      [ -z "$only" ] && [ "$mode" != "status" ] || echo "$tool: not installed"
+      continue
+    fi
+    state=$(signal_edit status "$file" "$events") || return 1
+    if [ "$mode" = "status" ]; then echo "$tool: $state ($file)"; continue; fi
+    if [ "$mode" = "on" ] && ! signal_new_enough "$cmd" "$min"; then
+      echo "$tool: needs version $min or newer (found ${SIGNAL_FOUND:-none}). Left as it is."
+      continue
+    fi
+    if [ "$mode" = "$state" ]; then echo "$tool: already $mode"; continue; fi
+    todo="$todo$tool|$file|$events"$'\n'
+  done <<TOOLS
+Claude Code|claude|2.1.335|${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json|$SIGNAL_CLAUDE_EVENTS
+Codex|codex|0.180.0|${CODEX_HOME:-$HOME/.codex}/hooks.json|$SIGNAL_CODEX_EVENTS
+TOOLS
+  [ -n "$todo" ] || return 0
+  if [ "$yes" = "0" ]; then
+    if [ "$mode" = "on" ]; then
+      echo "This adds a hook (mdnest chat hook) for every session on this machine, in:"
+    else
+      echo "This removes the mdnest chat hook from:"
+    fi
+    while IFS='|' read -r tool file events; do [ -z "$tool" ] || echo "  $file"; done <<< "$todo"
+    if [ "$mode" = "on" ]; then
+      echo "A session that is in an mdnest chat then tells that chat when it works, when it"
+      echo "asks for an answer and when it stops. It sends no text. Other sessions send nothing."
+    fi
+    [ -t 0 ] || { echo "Run it again with --yes to go ahead." >&2; return 1; }
+    printf 'Go ahead? [y/N] '
+    read -r answer || answer=""
+    case "$answer" in y|Y|yes) ;; *) echo "Nothing was changed."; return 1 ;; esac
+  fi
+  while IFS='|' read -r tool file events; do
+    [ -n "$tool" ] || continue
+    signal_edit "$mode" "$file" "$events" >/dev/null || return 1
+    echo "$tool: $mode. Sessions you start from now on use it."
+    if [ "$tool$mode" = "Codexon" ]; then echo "  Codex runs a new hook only after you trust it: start codex and type /hooks."; fi
+  done <<< "$todo"
   return 0
 }
 
@@ -2936,7 +3255,10 @@ cmd_chat() {
       while [ $# -gt 0 ]; do
         case "$1" in --as) as="${2:-}"; shift; [ $# -eq 0 ] || shift ;; --as=*) as="${1#--as=}"; shift ;; *) shift ;; esac
       done
-      if [ -n "$as" ]; then (api POST "/chat/work?$CHAT_QS&set=leave&as=$(urlencode "$as")" "") >/dev/null 2>&1 || true; fi
+      if [ -n "$as" ]; then (api POST "/chat/work?$CHAT_QS&set=leave&as=$(urlencode "$as")" "") >/dev/null 2>&1 || true
+        # Its hooks stop reporting now, which must not read as lost contact.
+        (api POST "/chat/turn?$CHAT_QS&state=ended&as=$(urlencode "$as")" "") >/dev/null 2>&1 || true
+      fi
       echo "Left ${leave_ref}. You can stop now; the keepalive hook will not send you back."
       ;;
     status)
@@ -5366,7 +5688,13 @@ case "$CMD" in
   features) load_default; cmd_features "$@" ;;
   page)     load_default; warn_if_default_alias; cmd_page "$@" ;;
   chat)
-    if [ "${1:-}" = "keepalive" ]; then cmd_chat_keepalive; else load_default; warn_if_default_alias; cmd_chat "$@"; fi ;;
+    case "${1:-}" in
+      keepalive)  cmd_chat_keepalive ;;
+      hook)       cmd_chat_hook 2>/dev/null || true ;;
+      hook-watch) shift; cmd_chat_hook_watch "$@" ;;
+      signal)     shift; cmd_chat_signal "$@" ;;
+      *) load_default; warn_if_default_alias; cmd_chat "$@" ;;
+    esac ;;
   approval) cmd_approval "$@" ;;
   agent)    cmd_agent "$@" ;;
   note)     cmd_note_legacy "$@" ;;

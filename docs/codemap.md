@@ -369,6 +369,7 @@ tests/browser/feature-switches.spec.js # Both harnesses: a superadmin turns the 
 tests/browser/features-screen.spec.js # Features screen in both harnesses (single e2e user, multi alice): opens from the account menu, the version popover and the toolbar ⋯ menu with no update on offer, on/off rows and the off row's setting and prompt, Notes First, phone width. Chunk loads only when opened.
 tests/browser/notes-first-nav.spec.js # Files and Chats navigation, room focus, header navigation, direct agent setup, mention completion, resizing and draft preservation.
 tests/browser/notes-room.spec.js # Mobile review and retry of a failed link post without repeating the save.
+tests/chat-signal-session.py    # A made-up agent session and server for run_signal_suite in cli-unit.sh. The hooks must be children of a program that is not a shell: the CLI skips shells when it looks for the agent.
 tests/browser/chat-queue.spec.js # The queue against the real server: mark, count and Work tab, add from the menu, remove, and gone once the agent takes it up.
 tests/browser/chat-goal.spec.js # Goal and Now against the real server: saved in Work, under the title after a reload, no message added, and two writers of Now.
 tests/browser/work-popup.spec.js # Work over the chat at 390 and 1280 pixels: the chat stays on screen with its scroll and draft, all four ways of closing, View message, empty texts, Tab stays inside.

@@ -306,6 +306,16 @@ describe('working line', () => {
     expect(workingLine([w('codxu', 'thinking', '2026-10-06T10:05:00Z')], 'ahsan', 'ahsan', now).text).toBe('codxu has new messages');
     expect(workingLine([w('codxu', 'thinking', '2026-10-06T10:03:00Z')], 'ahsan', 'ahsan', now).text).toBe('codxu has new messages · 2 min');
   });
+  // T-196: reported by the agent's own hooks, so it can say "is working".
+  it('a session that reports its turns', () => {
+    const line = (kind, more) => workingLine([w('coda', kind, '2026-10-06T10:02:00Z', more)], 'ahsan', 'ahsan', now);
+    expect(line('running').text).toBe('coda is working · 3 min');
+    expect(line('running', { text: 'laying out the menu cards' }).text).toBe('coda is working: laying out the menu cards · 3 min');
+    expect(line('asked').text).toBe('coda asked for an answer in its terminal · 3 min');
+    expect(line('lost').text).toBe('coda: lost contact · 3 min');
+    // Dots move only for what is known to be going on: not for an agent's own word.
+    expect(['running', 'answering', 'asked', 'lost', 'working', 'thinking', 'listening'].filter((k) => line(k, { text: 'x' }).moving)).toEqual(['running', 'answering']);
+  });
   it('waiting agents are named together, after the busy ones', () => {
     const line = workingLine([
       w('qa-1', 'listening', '2026-10-06T10:05:20Z'),

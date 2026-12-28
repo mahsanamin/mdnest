@@ -17,6 +17,12 @@ All notable changes to mdnest are documented here.
   agents on)*. The line above the message box says which agent is answering
   and how many questions wait, also for a question sent with Ask agent. It
   stops when the answer comes or fails.
+- **See when a Claude Code or Codex session is really working** *(optional,
+  off until you turn it on)*. `mdnest chat signal on`, once per machine, adds a
+  hook to these tools after asking you. A session in a chat then shows as
+  working from the start of its turn to the end, as asking for an answer in its
+  terminal, or as lost contact when its machine goes silent. It stops within
+  seconds after an error, Esc or a killed program.
 - **A queue for a busy agent** *(Notes First, optional preview)*. A message
   that names an agent waits in Work until the agent says it took it up, and
   the message shows which of the two it is. You can add any message from its

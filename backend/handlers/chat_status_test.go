@@ -228,3 +228,81 @@ func TestBusyHeaderForTextReads(t *testing.T) {
 		t.Fatalf("X-Chat-Working = %q", got)
 	}
 }
+
+const turnURL = "/api/chat/turn?ns=work&path=Chats/release.md&as=codxu&state="
+
+// A session that reports its turns is shown from those reports, not from
+// guesses: waiting in the background or two quiet minutes do not end it.
+func TestAReportedTurnIsShownUntilItEnds(t *testing.T) {
+	h, now := newStatusTestChat(t)
+	turn := func(state string, want int) {
+		t.Helper()
+		if w := chatDo(t, h.HandleTurn, http.MethodPost, turnURL+state, "", nil); w.Code != want {
+			t.Fatalf("%s: %d %s", state, w.Code, w.Body)
+		}
+	}
+	one := func() ChatStatus {
+		t.Helper()
+		st := chatPresenceOf(t, h)
+		if len(st) != 1 {
+			t.Fatalf("want one entry, got %+v", st)
+		}
+		return st[0]
+	}
+	turn("napping", http.StatusBadRequest)
+	turn("working", http.StatusNoContent)
+	chatDo(t, h.HandleStatus, http.MethodPost, "/api/chat/status?ns=work&path=Chats/release.md&as=codxu", "reviewing the PR", nil)
+	start := *now
+	for range 30 { // 5 minutes, with a wait running in the background
+		*now = now.Add(10 * time.Second)
+		turn("working", http.StatusNoContent)
+		chatDo(t, h.Handle, http.MethodGet, statusChatURL+"&after=0&exclude=codxu&format=text", "", nil)
+	}
+	if s := one(); s.Kind != statusRunning || s.Text != "reviewing the PR" || !s.Since.Equal(start) {
+		t.Fatalf("a long turn: %+v", s)
+	}
+	if hdr := chatDo(t, h.Handle, http.MethodGet, statusChatURL+"&format=text", "", nil).Header().Get("X-Chat-Working"); hdr != "codxu: reviewing the PR" {
+		t.Fatalf("header %q", hdr)
+	}
+	turn("asked", http.StatusNoContent)
+	if s := one(); s.Kind != statusAsked || s.Text != "" || !s.Since.Equal(*now) {
+		t.Fatalf("asked: %+v", s)
+	}
+	turn("waiting", http.StatusNoContent)
+	if s := one(); s.Kind != statusListening {
+		t.Fatalf("waiting: %+v", s)
+	}
+	turn("working", http.StatusNoContent)
+	turn("ended", http.StatusNoContent)
+	if s := one(); s.Kind != statusListening { // its background wait still runs
+		t.Fatalf("ended while waiting: %+v", s)
+	}
+	*now = now.Add(chatListenWindow)
+	if st := chatPresenceOf(t, h); len(st) != 0 {
+		t.Fatalf("ended: %+v", st)
+	}
+}
+
+func TestASilentMachineIsLostContact(t *testing.T) {
+	h, now := newStatusTestChat(t)
+	chatDo(t, h.HandleTurn, http.MethodPost, turnURL+"working", "", nil)
+	last := *now
+	*now = now.Add(chatTurnSilence - time.Second)
+	if k := presenceKind(chatPresenceOf(t, h), "codxu"); k != statusRunning {
+		t.Fatalf("still within the limit, got %q", k)
+	}
+	*now = now.Add(time.Second)
+	st := chatPresenceOf(t, h)
+	if len(st) != 1 || st[0].Kind != statusLost || !st[0].Since.Equal(last) {
+		t.Fatalf("after 45 seconds of silence: %+v", st)
+	}
+	// It polls: it is there after all.
+	chatDo(t, h.Handle, http.MethodGet, statusChatURL+"&after=0&exclude=codxu&format=text", "", nil)
+	if k := presenceKind(chatPresenceOf(t, h), "codxu"); k != statusListening {
+		t.Fatalf("a poll shows it is there, got %q", k)
+	}
+	*now = now.Add(chatThinkingMax)
+	if st := chatPresenceOf(t, h); len(st) != 0 {
+		t.Fatalf("lost contact does not stay forever: %+v", st)
+	}
+}

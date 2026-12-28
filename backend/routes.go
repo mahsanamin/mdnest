@@ -197,6 +197,7 @@ func registerContentRoutes(mux *http.ServeMux, c contentRoutes) {
 			// A status is presence, not content: same right as posting, and
 			// nothing is written, so no search invalidation.
 			mux.Handle("/api/chat/status", when(auth(perms.RequireWrite(http.HandlerFunc(c.chat.HandleStatus))), handlers.FeatureChat))
+			mux.Handle("/api/chat/turn", when(auth(perms.RequireWrite(http.HandlerFunc(c.chat.HandleTurn))), handlers.FeatureChat))
 			mux.Handle("/api/chat/agents", when(auth(perms.RequireWrite(http.HandlerFunc(c.chat.HandleAgents))), handlers.FeatureChat))
 			mux.Handle("/api/chat/work", when(auth(perms.ReadWriteRouter(invalidateSearch(http.HandlerFunc(c.chat.HandleWork)))), handlers.FeatureChat))
 			mux.Handle("/api/chat/stream", when(auth(perms.RequireRead(http.HandlerFunc(c.chat.HandleStream))), handlers.FeatureChat))
@@ -249,6 +250,7 @@ func registerContentRoutes(mux *http.ServeMux, c contentRoutes) {
 			mux.Handle("/api/chat", when(auth(agentManualReplyRoute(c.agents, invalidateSearch(http.HandlerFunc(c.chat.Handle)), invalidateSearch)), handlers.FeatureChat))
 			mux.Handle("/api/chat/convert", when(auth(invalidateSearch(http.HandlerFunc(c.chat.HandleConvert))), handlers.FeatureChat))
 			mux.Handle("/api/chat/status", when(auth(http.HandlerFunc(c.chat.HandleStatus)), handlers.FeatureChat))
+			mux.Handle("/api/chat/turn", when(auth(http.HandlerFunc(c.chat.HandleTurn)), handlers.FeatureChat))
 			mux.Handle("/api/chat/agents", when(auth(http.HandlerFunc(c.chat.HandleAgents)), handlers.FeatureChat))
 			mux.Handle("/api/chat/work", when(auth(invalidateSearch(http.HandlerFunc(c.chat.HandleWork))), handlers.FeatureChat))
 			mux.Handle("/api/chat/stream", when(auth(http.HandlerFunc(c.chat.HandleStream)), handlers.FeatureChat))

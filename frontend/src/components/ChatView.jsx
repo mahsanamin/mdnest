@@ -603,7 +603,9 @@ export function ChatPresence({ working, account, postingAs }) {
   return (
     <div className="chat-working" role="status" aria-live="polite" title={line?.title || ''} data-testid="chat-working">
       {line && <>
-        <span className={line.active ? 'chat-active-dot' : 'chat-listening-dot'} aria-hidden="true" />
+        {line.moving
+          ? <span className="chat-moving-dots" aria-hidden="true"><i /><i /><i /></span>
+          : <span className={line.active ? 'chat-active-dot' : 'chat-listening-dot'} aria-hidden="true" />}
         <span className="chat-working-text">{line.text}</span>
       </>}
     </div>

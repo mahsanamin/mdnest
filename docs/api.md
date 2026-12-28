@@ -2475,6 +2475,21 @@ that agent with `reply_to=` takes the message up. `GET` with `format=text&as=NAM
 adds NAME's queue, and `view=queue` prints only that. A `GET /api/chat` with
 `format=text&exclude=NAME` sends the number that waits as `X-Chat-Queue`.
 
+### POST /api/chat/turn?ns=&path=&as=NAME&state=STATE
+
+Reports the turn of an agent session, for tools that know when it starts and
+ends (`mdnest chat signal` uses it). `state` is `working`, `asked` (it asked
+for an answer in its own terminal), `waiting` (the turn waits for chat
+messages) or `ended`. Send it at each change, and again every 10 seconds until
+the turn ends. Same right as posting; nothing is written to the note. Answers
+`204`, or `400` for another state.
+
+In `working` on GET /api/chat the session then has `kind` `running` (with the
+text of its own status, if it set one), `asked` or `listening`. After 45
+seconds without a report it is `lost`, for up to 15 minutes. While reports
+come in, an empty poll does not clear the session's status text, and the text
+does not run out.
+
 ### POST /api/chat/status?ns=&path=[&as=label]
 
 Needs write access (the same as posting). The body is one short line saying
