@@ -72,6 +72,10 @@ All notable changes to mdnest are documented here.
 
 ### Fixed
 
+- **A new chat says that only you can see it** *(needs team setup)*. It looked
+  like any other chat, so you could wait for an answer from people who could
+  not open it. The line stays until somebody else is added, with Add people in
+  it. Who can read a chat has not changed.
 - **A phone no longer opens with a side panel over the note.** A Pages or
   Stickies panel left open on a wide screen covered the whole phone screen. It
   now stays closed there, and the wide screen still remembers it. The Pages
@@ -93,6 +97,14 @@ All notable changes to mdnest are documented here.
   note under a chat. On a phone it also closes Settings and the other full
   screens. If a note is gone, Back goes one step further. If there is no
   connection, you stay where you are and your text is kept.
+- **Back left mdnest after choosing a workspace while the page was loading.**
+  On a slow connection the workspace list can be used before loading is
+  complete. A workspace chosen then is now a Back step like any other.
+- **The ⋯ menu closed by itself right after a reload** *(Notes First, optional
+  preview)*. It closed when the rest of the page arrived, so a click on Dark
+  mode or Light mode could do nothing. It now stays open.
+- **A theme chosen right after a reload could switch back on the screen.** It was
+  saved, but the older choice arrived later and was shown until the next reload.
 - **Reloading the Admin Panel went back to your notes** *(needs team setup)*.
   The panel now has its own address, so a reload stays on the same tab and Back
   leaves the panel.

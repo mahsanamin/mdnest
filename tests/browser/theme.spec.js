@@ -141,3 +141,85 @@ test.describe('theme', () => {
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   });
 });
+
+// T-252: right after a reload the page is usable before the server has said
+// which layout and which theme are in use. Each test holds one of those
+// answers back for as long as the person is quicker than it.
+const storedTheme = (page) => page.evaluate(async () => {
+  const r = await fetch('/api/preferences?read=1', { headers: { Authorization: 'Bearer ' + localStorage.getItem('mdnest_token') } });
+  return (await r.json()).theme;
+});
+async function reloadHolding(page, address) {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(address, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const answer = await route.fetch(); // as it was when the page asked
+    await held;
+    return route.fulfill({ response: answer });
+  });
+  await page.reload();
+  await expect(page.locator('.ns-label, .ns-select')).toBeVisible({ timeout: 20_000 });
+  return release;
+}
+
+// Escape and a press outside close the menu, whichever bar shows it.
+async function closesTheMenu(page) {
+  const menu = page.locator('.toolbar-more-menu');
+  for (const close of [() => page.keyboard.press('Escape'), () => page.mouse.click(640, 600)]) {
+    await page.locator('.toolbar-more-btn').click();
+    await expect(menu).toBeVisible();
+    await close();
+    await expect(menu).toHaveCount(0);
+  }
+}
+
+test('the more menu stays open when the Notes First bar takes over after a reload', async ({ page }) => {
+  await signIn(page);
+  const config = await page.evaluate(async () => (await fetch('/api/config')).json());
+  test.skip(!config.notesFirst || !config.chat, 'Requires Notes First and chat');
+  await clearPreference(page);
+  await page.goto('/?notesFirst=1');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark'); // not what an earlier test left
+  const release = await reloadHolding(page, '**/api/config');
+  await expect(page.locator('.note-bar')).toHaveCount(0); // the other bar, for now
+  await closesTheMenu(page);
+  await page.locator('.toolbar-more-btn').click();
+  await expect(page.locator('.toolbar-more-theme')).toBeVisible();
+  release();
+  await expect(page.locator('.note-bar')).toBeVisible();
+  await page.locator('.toolbar-more-theme').click({ timeout: 5_000 });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect.poll(() => storedTheme(page)).toBe('light');
+  await closesTheMenu(page);
+});
+
+test('a theme picked before the stored one has arrived is kept', async ({ page }) => {
+  await signIn(page);
+  await clearPreference(page);
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark'); // not what an earlier test left
+  await page.locator('.toolbar-more-btn').click();
+  await page.locator('.toolbar-more-theme').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect.poll(() => storedTheme(page)).toBe('light');
+
+  // Light is on screen, the computer is dark, and the answer is on its way.
+  const answered = page.waitForResponse((r) => r.url().endsWith('/api/preferences') && r.request().method() === 'GET');
+  const release = await reloadHolding(page, '**/api/preferences');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await page.locator('.toolbar-more-btn').click();
+  const item = page.locator('.toolbar-more-theme');
+  await expect(item).toHaveText('Dark mode');
+  await item.click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect.poll(() => storedTheme(page)).toBe('dark');
+  // The answer from before the pick (light) arrives last, and must not win.
+  release();
+  await answered;
+  await page.waitForTimeout(500);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.unroute('**/api/preferences'); // the last load is an ordinary one
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+});

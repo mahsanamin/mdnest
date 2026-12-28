@@ -137,3 +137,40 @@ test('On a phone the mention count does not cover the word Chats', async ({ page
     expect(badge.x).toBeGreaterThanOrEqual(label.x + label.width);
   }
 });
+
+// T-203: a new chat is private to the person who made it, and nothing said so.
+test('A new chat says only you can see it, until you add somebody there', async ({ page, browser }) => {
+  const headers = await signIn(page, process.env.MDNEST_USER || 'alice', process.env.MDNEST_PASSWORD || 'alicepass123');
+  const title = `Morning shift ${Date.now().toString(36)}`;
+  const bobContext = await browser.newContext();
+  let url;
+  try {
+    const bob = await bobContext.newPage();
+    const bobHeaders = await signIn(bob, process.env.MDNEST_USER2, process.env.MDNEST_PASSWORD2);
+    await page.goto(`/?notesFirst=1#${ns}/`);
+    await page.getByTestId('nf-chats').click();
+    await page.locator('.chat-list-actions .chat-btn-primary').click();
+    await page.getByPlaceholder('Chat name').fill(title);
+    const made = page.waitForResponse((r) => r.url().includes('/api/chat/convert'));
+    await page.keyboard.press('Enter');
+    url = '/api/note?' + new URLSearchParams({ ns, path: new URL((await made).url()).searchParams.get('path') });
+
+    const line = page.getByTestId('chat-only-you');
+    await expect(line).toHaveText('Only you can see this chat. Add people to share it.');
+    expect((await bob.request.get(url, { headers: bobHeaders })).status()).toBe(403);
+    // Not only before the first message.
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Good morning');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.chat-messages')).toContainText('Good morning');
+    await expect(line).toBeVisible();
+
+    await line.getByRole('button', { name: 'Add people' }).click();
+    await page.getByTestId('chat-member-pick').selectOption({ label: process.env.MDNEST_USER2 });
+    await page.getByTestId('chat-member-add').click();
+    await expect(line).toHaveCount(0);
+    expect((await bob.request.get(url, { headers: bobHeaders })).status()).toBe(200);
+  } finally {
+    await bobContext.close();
+    if (url) await page.request.delete(url, { headers });
+  }
+});

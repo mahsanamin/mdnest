@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import AgentDenIcon from './AgentDenIcon.jsx';
 import { useDismiss } from '../useDismiss.js';
 
@@ -89,11 +89,11 @@ export default function NoteBar(props) {
     saveStatus, approvalCount, onShowApprovals, commentCount, onToggleComments, panelButtons, panelIcons, backToRoom,
     previewActions, onOpenAgents, agentsNamespace, onRevealInTree, onRefresh, onHistory, onRename, onDelete,
     theme, themeIcon, onToggleTheme, onManageUsers, onChangePassword, onShowFeatures,
+    moreOpen: open, setMoreOpen: setOpen,
   } = props;
   const bar = useRef(null);
   const more = useRef(null);
   const moreButton = useRef(null);
-  const [open, setOpen] = useState(false);
   useDismiss(open, more, () => setOpen(false));
 
   // ── The note's name ────────────────────────────────────────────────

@@ -125,6 +125,40 @@ test('Back and Forward go through the notes, the board and the workspaces', asyn
   await expect(errors(page)).toHaveCount(0);
 });
 
+// T-242: the workspace list can be used before the first load is complete. A
+// workspace picked then was written over the only entry, so Back left mdnest.
+test('a workspace picked while the page still loads is a Back step', async ({ page }) => {
+  const a = await api.note('early', '# Early\n');
+  await start(page, a);
+  const workspaces = page.locator('.sidebar .ns-select');
+  test.skip(!(await workspaces.locator(`option[value="${other}"]`).count()), 'Requires a second workspace');
+  for (const [from, first] of [['/', `#${ns}`], [`/#${ns}/${a}`, `#${ns}/${a}`]]) {
+    await page.evaluate((w) => localStorage.removeItem(`mdnest_last_path:${w}`), ns);
+    await page.goto('/api/config');
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    await page.route('**/api/config', async (route) => {
+      if (route.request().resourceType() !== 'document') await held;
+      await route.continue();
+    });
+    await page.goto(from);
+    await expect(workspaces).toHaveValue(ns, { timeout: 20_000 });
+    await workspaces.selectOption(other);
+    await expect.poll(() => address(page)).toBe(`#${other}`);
+    release();
+    // The Chats button waits for the held answer: the load is complete.
+    await expect(page.getByTestId('toolbar-chats')).toBeVisible();
+    await expect(workspaces).toHaveValue(other);
+    await page.goBack();
+    await expect(workspaces).toHaveValue(ns);
+    await expect.poll(() => address(page)).toBe(first);
+    await page.goForward();
+    await expect(workspaces).toHaveValue(other);
+    await expect(errors(page)).toHaveCount(0);
+    await page.unroute('**/api/config');
+  }
+});
+
 for (const phone of [true, false]) {
   test(`classic layout, ${phone ? 'phone' : 'wide'}: Back from a chat shows the note, Back again the note before`, async ({ page }) => {
     const a = await api.note('one', '# One\n');
