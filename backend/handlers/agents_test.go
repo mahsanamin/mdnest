@@ -89,6 +89,12 @@ func TestAgentsAskGrantCleanupPrefersExactDiskSpelling(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// A Mac disk keeps one folder for both names, so there is nothing to tell apart.
+	if dirs, err := os.ReadDir(filepath.Join(root, "notes")); err != nil {
+		t.Fatal(err)
+	} else if len(dirs) != 2 {
+		t.Skip("this disk treats Chats and chats as one name; the check runs Go tests in a container, where they are two")
+	}
 	if err := os.WriteFile(filepath.Join(root, "notes/Chats/ask-Expert-2.md"), []byte("example"), 0644); err != nil {
 		t.Fatal(err)
 	}
