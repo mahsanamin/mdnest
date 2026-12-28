@@ -238,6 +238,10 @@ All notable changes to mdnest are documented here.
 - **The sidebar said "Not a git repo" on an install without git.** That line is
   gone where there is no git backup to report on.
 
+- **Opening a note could wait a long time for the live connection** *(needs
+  team setup and live collaboration)*. When the connection had failed for a
+  while, the next try could be 30 seconds away. Opening a note now tries at
+  once.
 - **The chat forgot it was beside the note** *(Notes First, optional
   preview)*. Choosing "Beside note" or "Expand chat" is now kept in the browser
   and used every time a chat opens, also after a workspace switch or in a new
