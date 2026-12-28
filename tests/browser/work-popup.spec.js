@@ -26,6 +26,8 @@ async function open(page, list = messages) {
   // Two steps, so that Back stays in the app instead of leaving the page.
   await page.goto('/?notesFirst=1');
   await expect(page.locator('.ns-label, .ns-select').first()).toBeVisible();
+  // Loaded: the app numbered this entry, which Back needs.
+  await expect.poll(() => page.evaluate(() => typeof history.state?.mdnest?.n)).toBe('number');
   await page.goto(`/?notesFirst=1#!chats/${ns}/${path}`);
 }
 

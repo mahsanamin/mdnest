@@ -104,13 +104,11 @@ test('Opening a chat from Files focuses the room and keeps drafts across layouts
     await expect(header.getByRole('button', { name: 'Work', exact: true })).toHaveAttribute('aria-expanded', 'false');
     const noteShortcut = header.getByRole('button', { name: 'Back to note' });
     await expect(noteShortcut).toContainText(file);
-    const tabs = header.getByRole('group', { name: 'Chat view' });
     const shortcutBox = await noteShortcut.boundingBox();
-    // A wide header is one row, so the note shortcut sits right of the tabs
-    // and never over them.
-    const tabsBox = await tabs.boundingBox();
-    expect(shortcutBox.x).toBeGreaterThanOrEqual(tabsBox.x + tabsBox.width);
-    expect(Math.abs(shortcutBox.y + shortcutBox.height / 2 - (tabsBox.y + tabsBox.height / 2))).toBeLessThan(16);
+    // A wide header is one row, and the note shortcut is never over Work.
+    const workBox = await header.getByRole('button', { name: 'Work', exact: true }).boundingBox();
+    expect(shortcutBox.x + shortcutBox.width <= workBox.x || workBox.x + workBox.width <= shortcutBox.x).toBe(true);
+    expect(Math.abs(shortcutBox.y + shortcutBox.height / 2 - (workBox.y + workBox.height / 2))).toBeLessThan(16);
     const short = await message.boundingBox();
     await message.fill('One\nTwo\nThree\nFour');
     await expect.poll(async () => (await message.boundingBox()).height).toBeGreaterThan(short.height);
@@ -664,10 +662,10 @@ test('The chat picker shows a file path only when two chats share a title', asyn
     for (const c of chats) expect((await page.request.post('/api/chat/convert?' + c, { headers })).status()).toBe(201);
     expect((await page.request.post('/api/chat/decision?' + chats[0], { headers, data: { action: 'message', text: 'A message with a background' } })).ok()).toBe(true);
     await page.goto('/?notesFirst=1#!chats/' + ns + '/' + chats[0].get('path'));
-    // With room to spare the header is one row: title, tabs, buttons.
+    // With room to spare the header is one row: title, buttons.
     const header = page.locator('.chat-room-header');
     const tops = [];
-    for (const part of [header.getByRole('button', { name: 'Switch chat' }), header.getByRole('group', { name: 'Chat view' }), header.getByTestId('chat-agents-toggle'), header.getByRole('button', { name: 'Close chat' })]) {
+    for (const part of [header.getByRole('button', { name: 'Switch chat' }), header.getByRole('button', { name: 'Work', exact: true }), header.getByTestId('chat-agents-toggle'), header.getByRole('button', { name: 'Close chat' })]) {
       const box = await part.boundingBox();
       tops.push(box.y + box.height / 2);
     }

@@ -77,8 +77,8 @@ test('Work links keep their place through a phone note visit and a failed open',
   await work.getByLabel('Share an outcome').fill('Hold this thought');
   const links = work.getByRole('button', { name: /Inputs 14/ });
   await links.click();
-  // Six link rows fit on a phone, including the source action for each.
-  await expect(work.locator('article').nth(5)).toBeInViewport({ ratio: 1 });
+  // Four link rows fit under the goal on a phone, with the source of each.
+  await expect(work.locator('article').nth(3)).toBeInViewport({ ratio: 1 });
   const missing = work.getByRole('button', { name: 'missing-12.md' });
   await Promise.all([page.waitForResponse(r => r.url().includes('note?') && r.url().includes('missing-12.md')), missing.click()]);
   await expect(work).toBeVisible({ timeout: 2000 });
