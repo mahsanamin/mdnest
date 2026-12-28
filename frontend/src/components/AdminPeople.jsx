@@ -23,6 +23,7 @@ import {
   adminDeleteWorkspace,
 } from '../api.js';
 import PathPicker from './PathPicker.jsx';
+import { PermSelect, useAskRemoveAccess } from './AccessControls.jsx';
 import { GitBackup, AddNamespace, GitConnections, SyncState } from './AdminGit.jsx';
 import { buildDirectory, name, pathLabel, viaLabel, accessSummary, matchesPerson, pickerChoices, pickerLabel, personalBackupOf } from '../adminDirectory.js';
 import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
@@ -76,19 +77,6 @@ function useAction(reload) {
     await reload();
   }, [reload]);
   return { error, setError, run };
-}
-
-function PermToggle({ permission, onToggle, disabled }) {
-  return (
-    <button
-      className={`share-perm-btn ${permission}`}
-      onClick={onToggle}
-      disabled={disabled}
-      title={disabled ? undefined : `Switch to ${permission === 'write' ? 'view only' : 'can edit'}`}
-    >
-      {permission === 'write' ? 'Can edit' : 'Can view'}
-    </button>
-  );
 }
 
 function Chip({ children, onRemove, removeLabel, tone }) {
@@ -213,6 +201,7 @@ export function PeopleTab({ isSuperAdmin, namespaces, isFederated, userProvider,
 }
 
 function PersonCard({ person, open, onToggle, isSuperAdmin, namespaces, groups, grantMaxDepth, canReset, run, git, onReset, onDeleted }) {
+  const [askRemove, removeDialog] = useAskRemoveAccess();
   const u = person.user;
   const isSuper = u.role === 'superadmin';
   const summary = accessSummary(person);
@@ -315,8 +304,8 @@ function PersonCard({ person, open, onToggle, isSuperAdmin, namespaces, groups, 
                     {g.label && <span className="admin-hint">{g.label}</span>}
                   </div>
                   <div className="grants-item-actions">
-                    <PermToggle permission={g.permission} onToggle={() => run(() => adminUpdateGrant(g.id, g.permission === 'write' ? 'read' : 'write'))} />
-                    <button className="share-revoke-btn" onClick={() => run(() => adminDeleteGrant(g.id))} title="Remove this access" aria-label="Remove this access">×</button>
+                    <PermSelect permission={g.permission} who={name(u)} onChange={(perm) => run(() => adminUpdateGrant(g.id, perm))} />
+                    <button className="share-revoke-btn" onClick={() => askRemove({ who: name(u), ...g, remove: () => run(() => adminDeleteGrant(g.id)) })} title="Remove this access" aria-label="Remove this access">×</button>
                   </div>
                 </div>
               ))}
@@ -369,6 +358,7 @@ function PersonCard({ person, open, onToggle, isSuperAdmin, namespaces, groups, 
           )}
         </div>
       )}
+      {removeDialog}
     </div>
   );
 }
@@ -635,6 +625,7 @@ export function NamespacesTab({ isSuperAdmin, namespaces, grantMaxDepth, directo
 }
 
 function NamespaceCard({ ns, view, groups, people, open, onToggle, isSuperAdmin, grantMaxDepth, run, gitSection }) {
+  const [askRemove, removeDialog] = useAskRemoveAccess();
   const [subject, setSubject] = useState('');
   const [find, setFind] = useState('');
   const choices = pickerChoices(people, groups, find, subject);
@@ -691,12 +682,12 @@ function NamespaceCard({ ns, view, groups, people, open, onToggle, isSuperAdmin,
                             <code>{pathLabel(r.path)}</code>
                             {d?.label && <span className="admin-hint">{d.label}</span>}
                             {d ? (
-                              <PermToggle permission={d.permission} onToggle={() => run(() => adminUpdateGrant(d.id, d.permission === 'write' ? 'read' : 'write'))} />
+                              <PermSelect permission={d.permission} who={name(person.user)} onChange={(perm) => run(() => adminUpdateGrant(d.id, perm))} />
                             ) : (
                               <span className="adm-perm-static">{r.permission === 'write' ? 'Can edit' : 'Can view'}</span>
                             )}
                             <span className="adm-via">via {viaLabel(r.via)}</span>
-                            {d && <button className="share-revoke-btn" onClick={() => run(() => adminDeleteGrant(d.id))} title="Remove direct access" aria-label="Remove direct access">×</button>}
+                            {d && <button className="share-revoke-btn" onClick={() => askRemove({ who: name(person.user), ...d, remove: () => run(() => adminDeleteGrant(d.id)) })} title="Remove direct access" aria-label="Remove direct access">×</button>}
                           </div>
                         );
                       })}
@@ -727,8 +718,8 @@ function NamespaceCard({ ns, view, groups, people, open, onToggle, isSuperAdmin,
                       <code>{pathLabel(grant.path)}</code>
                     </div>
                     <div className="grants-item-actions">
-                      <PermToggle permission={grant.permission} onToggle={() => run(() => adminUpdateGroupGrant(grant.id, grant.permission === 'write' ? 'read' : 'write'))} />
-                      <button className="share-revoke-btn" onClick={() => run(() => adminDeleteGroupGrant(grant.id))} title="Remove this group's access" aria-label="Remove this group's access">×</button>
+                      <PermSelect permission={grant.permission} who={group.name} onChange={(perm) => run(() => adminUpdateGroupGrant(grant.id, perm))} />
+                      <button className="share-revoke-btn" onClick={() => askRemove({ who: `The group ${group.name}`, ...grant, namespace: ns, remove: () => run(() => adminDeleteGroupGrant(grant.id)) })} title="Remove this group's access" aria-label="Remove this group's access">×</button>
                     </div>
                   </div>
                 ))}
@@ -771,6 +762,7 @@ function NamespaceCard({ ns, view, groups, people, open, onToggle, isSuperAdmin,
           </section>
         </div>
       )}
+      {removeDialog}
     </div>
   );
 }

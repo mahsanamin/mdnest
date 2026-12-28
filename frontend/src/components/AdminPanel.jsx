@@ -23,6 +23,7 @@ import {
 } from '../api.js';
 import { clearMarpThemeCache } from '../marpThemes.js';
 import PathPicker from './PathPicker.jsx';
+import { PermSelect, useAskRemoveAccess } from './AccessControls.jsx';
 import { PeopleTab, NamespacesTab, useDirectory } from './AdminPeople.jsx';
 import { useGit } from './AdminGit.jsx';
 
@@ -381,7 +382,7 @@ export function GroupsTab({ namespaces, grantMaxDepth, userProvider = 'local' })
                 {isExpanded && (
                   <div className="grants-user-body">
                     <GroupMembers groupId={g.id} users={users} userProvider={userProvider} />
-                    <GroupGrants groupId={g.id} namespaces={namespaces} grantMaxDepth={grantMaxDepth} />
+                    <GroupGrants groupId={g.id} groupName={g.name} namespaces={namespaces} grantMaxDepth={grantMaxDepth} />
                     <div className="grants-add-row group-delete-row">
                       <button className="admin-action-btn danger" onClick={() => handleDelete(g.id)}>Delete group</button>
                     </div>
@@ -485,7 +486,7 @@ export function GroupMembers({ groupId, users, userProvider = 'local' }) {
 
 // GroupGrants — the namespace grants attached to a group (mirrors the per-user
 // Access Grants UI).
-function GroupGrants({ groupId, namespaces, grantMaxDepth }) {
+function GroupGrants({ groupId, groupName, namespaces, grantMaxDepth }) {
   const [grants, setGrants] = useState([]);
   const [ns, setNs] = useState('');
   const [path, setPath] = useState('/');
@@ -504,11 +505,13 @@ function GroupGrants({ groupId, namespaces, grantMaxDepth }) {
     try { await adminCreateGroupGrant(groupId, ns, path || '/', perm); setNs(''); setPath('/'); await load(); }
     catch (err) { setError(err.message); }
   };
-  const toggle = async (g) => {
-    try { await adminUpdateGroupGrant(g.id, g.permission === 'write' ? 'read' : 'write'); await load(); }
+  const change = async (g, permission) => {
+    setError('');
+    try { await adminUpdateGroupGrant(g.id, permission); await load(); }
     catch (err) { setError(err.message); }
   };
-  const revoke = async (g) => { try { await adminDeleteGroupGrant(g.id); await load(); } catch (err) { setError(err.message); } };
+  const [askRemove, removeDialog] = useAskRemoveAccess();
+  const revoke = (g) => askRemove({ who: `The group ${groupName}`, ...g, remove: async () => { await adminDeleteGroupGrant(g.id); await load(); } });
 
   return (
     <div className="group-grants">
@@ -523,10 +526,8 @@ function GroupGrants({ groupId, namespaces, grantMaxDepth }) {
               <code>{g.path === '/' ? '(all)' : g.path}</code>
             </div>
             <div className="grants-item-actions">
-              <button className={`share-perm-btn ${g.permission}`} onClick={() => toggle(g)} title={`Switch to ${g.permission === 'write' ? 'read' : 'write'}`}>
-                {g.permission === 'write' ? 'Can edit' : 'Can view'}
-              </button>
-              <button className="share-revoke-btn" onClick={() => revoke(g)} title="Remove">x</button>
+              <PermSelect permission={g.permission} who={groupName} onChange={(perm) => change(g, perm)} />
+              <button className="share-revoke-btn" onClick={() => revoke(g)} title="Remove this group's access" aria-label="Remove this group's access">×</button>
             </div>
           </div>
         ))}
@@ -544,6 +545,7 @@ function GroupGrants({ groupId, namespaces, grantMaxDepth }) {
         </select>
         <button type="submit" disabled={!ns}>+ Add</button>
       </form>
+      {removeDialog}
     </div>
   );
 }

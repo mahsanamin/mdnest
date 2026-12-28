@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import './TaskBoard.css';
 import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
 import BoardOffNotice, { useUnsaved } from './BoardOffNotice.jsx';
@@ -10,7 +10,8 @@ function slugify(s) {
 // BoardColumnsEditor is a small modal for editing the per-namespace kanban
 // column layout (.mdnest/board.json). Column ids are stable once created; the
 // user edits the title, the status value written into a task's `status:` field,
-// and which column holds checked ("done") items.
+// and which column holds checked ("done") items. `onSave` may throw: the window
+// stays open and says why next to Save.
 export default function BoardColumnsEditor({ board, onCancel, onSave, boardOff = false, onUnsaved }) {
   const [columns, setColumns] = useState(() =>
     (board?.columns || []).map((c) => ({ ...c }))
@@ -48,7 +49,10 @@ export default function BoardColumnsEditor({ board, onCancel, onSave, boardOff =
     });
   };
 
-  const handleSave = () => {
+  const saving = useRef(false); // a second click must not save twice
+  const handleSave = async () => {
+    if (saving.current) return;
+    setErr(null);
     // Assign a stable id to any column that lacks one, derived from its title.
     const ids = new Set();
     const normalized = columns.map((c, i) => {
@@ -64,7 +68,14 @@ export default function BoardColumnsEditor({ board, onCancel, onSave, boardOff =
     });
     if (normalized.length === 0) { setErr('At least one column is required'); return; }
     if (normalized.some((c) => !c.title)) { setErr('Every column needs a name'); return; }
-    onSave({ version: board?.version || 1, columns: normalized, defaultNote: defaultNote.trim() });
+    saving.current = true;
+    try {
+      await onSave({ version: board?.version || 1, columns: normalized, defaultNote: defaultNote.trim() });
+    } catch (e) {
+      setErr(e?.message || 'The board settings could not be saved');
+    } finally {
+      saving.current = false;
+    }
   };
 
   return (
@@ -85,7 +96,6 @@ export default function BoardColumnsEditor({ board, onCancel, onSave, boardOff =
           written in the task's <code>status:</code> line in its note. Tick{' '}
           <strong>Done</strong> on the column for finished tasks.
         </p>
-        {err && <div className="tb-error">{err}</div>}
         <div className="tb-col-editor">
           <div className="tb-col-row tb-col-head" aria-hidden="true"><span>Name</span><span>Status word</span></div>
           {columns.map((c, i) => (
@@ -122,6 +132,7 @@ export default function BoardColumnsEditor({ board, onCancel, onSave, boardOff =
         </div>
         <button className="tb-add-col" onClick={add}>+ Add column</button>
         {boardOff && <BoardOffNotice text={columns.map((c) => `${c.title} (${c.status || c.tag || ''})`).join('\n')} />}
+        {err && <div className="tb-error" role="alert">{err}</div>}
         <div className="tb-modal-actions">
           <button onClick={onCancel}>Cancel</button>
           <button className="primary" onClick={handleSave} disabled={boardOff}>Save</button>

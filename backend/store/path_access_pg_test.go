@@ -2,6 +2,7 @@ package store
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -52,6 +53,15 @@ func (w *accessWorld) give(user int, ns, path, perm string) *Grant {
 		w.t.Fatal(err)
 	}
 	return g
+}
+
+// giveAsStored writes a row in a spelling CreateGrant no longer produces.
+// Databases from before CleanGrantPath still hold them.
+func (w *accessWorld) giveAsStored(user int, ns, path, perm string) {
+	w.t.Helper()
+	if _, err := w.db.Exec(`INSERT INTO access_grants(user_id, namespace, path, permission) VALUES($1,$2,$3,$4)`, user, ns, path, perm); err != nil {
+		w.t.Fatal(err)
+	}
 }
 
 func (w *accessWorld) giveGroup(group int, ns, path, perm string) {
@@ -116,9 +126,9 @@ func TestPostgresAccessFollowsAMove(t *testing.T) {
 	gardeners := w.group("gardeners")
 	before := w.give(felix, w.ns, "/50%_Garden", "write")
 	w.give(nora, w.ns, "/50%_Garden/Kräuter.md", "read")
-	w.give(sami, w.ns, "50%_Garden/Beds", "read") // stored without its slash: works today
-	w.give(other, w.ns, "/50%_Garden 2", "write") // only shares the start of the name
-	w.give(other, w.ns, "/50xxGarden/a", "write") // what LIKE would have matched
+	w.giveAsStored(sami, w.ns, "50%_Garden/Beds", "read") // stored without its slash: works today
+	w.give(other, w.ns, "/50%_Garden 2", "write")         // only shares the start of the name
+	w.give(other, w.ns, "/50xxGarden/a", "write")         // what LIKE would have matched
 	w.give(other, w.ns, "/", "read")
 	w.give(felix, w.ns+"-b", "/50%_Garden", "read") // another workspace
 	w.giveGroup(gardeners, w.ns, "/50%_Garden", "read")
@@ -182,7 +192,7 @@ func TestPostgresAccessRemoveAndPutBack(t *testing.T) {
 	felix, nora, wendy := w.person("felix"), w.person("nora"), w.person("wendy")
 	gardeners := w.group("gardeners")
 	g := w.give(felix, w.ns, "/Garden", "write")
-	w.give(nora, w.ns, "Garden/Herbs.md", "read")
+	w.giveAsStored(nora, w.ns, "Garden/Herbs.md", "read")
 	w.give(wendy, w.ns, "/", "write")
 	w.give(wendy, w.ns, "/Garden 2", "read")
 	w.giveGroup(gardeners, w.ns, "/Garden/Beds", "read")
@@ -218,7 +228,7 @@ func TestPostgresAccessRows(t *testing.T) {
 	felix := w.person("felix")
 	gardeners := w.group("gardeners")
 	for _, p := range []string{"/", "/Team", "Team/Garden", "/Team/Garden/Herbs.md", "/Team/Gardens", "/Tea"} {
-		w.give(felix, w.ns, p, "read")
+		w.giveAsStored(felix, w.ns, p, "read")
 	}
 	w.giveGroup(gardeners, w.ns, "/Team/Garden", "write")
 	rows, err := w.access.Rows(w.ns, "Team/Garden")
@@ -237,7 +247,7 @@ func TestPostgresAccessSpellings(t *testing.T) {
 	felix := w.person("felix")
 	gardeners := w.group("gardeners")
 	for _, p := range []string{"/Garden", "garden/Beds", "/Garden 2", "/", "/GARDENS"} {
-		w.give(felix, w.ns, p, "read")
+		w.giveAsStored(felix, w.ns, p, "read")
 	}
 	w.giveGroup(gardeners, w.ns, "/GARDEN/x.md", "read")
 	got, err := w.access.Spellings(w.ns, "Garden")
@@ -251,4 +261,128 @@ func TestPostgresAccessSpellings(t *testing.T) {
 	if len(got) != 3 || !seen["/Garden"] || !seen["/garden"] || !seen["/GARDEN"] {
 		t.Errorf("spellings: %q", got)
 	}
+}
+
+// T-183: a path that ends in a slash was stored as typed and matched nothing.
+func TestPostgresAccessPathIsStoredClean(t *testing.T) {
+	w := newAccessWorld(t)
+	felix, gita := w.person("felix"), w.person("gita")
+	gardeners := w.group("gardeners")
+	if err := w.groups.AddUserMember(gardeners, gita); err != nil {
+		t.Fatal(err)
+	}
+	w.give(felix, w.ns, "/Garden/", "write")
+	w.giveGroup(gardeners, w.ns, "Garden//", "read")
+	w.want("felix", w.paths(felix, w.ns), "/Garden:write")
+	w.want("the group", w.groupPaths(gardeners, w.ns), "/Garden:read")
+	for _, c := range []struct {
+		what      string
+		got, want bool
+	}{
+		{"felix writes in the folder", w.grants.CheckAccess(felix, w.ns, "/Garden/Herbs.md", "write"), true},
+		{"felix reads beside it", w.grants.CheckAccess(felix, w.ns, "/Garden 2/Herbs.md", "read"), false},
+		{"felix reads the workspace", w.grants.CheckAccess(felix, w.ns, "/", "read"), false},
+		{"gita reads in the folder", w.groups.CheckGroupAccess(gita, nil, w.ns, "/Garden/Herbs.md", "read"), true},
+		{"gita writes in the folder", w.groups.CheckGroupAccess(gita, nil, w.ns, "/Garden/Herbs.md", "write"), false},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s: got %v, want %v", c.what, c.got, c.want)
+		}
+	}
+	// None of these may turn into the whole workspace, or into another folder.
+	for _, p := range []string{"//", "///", "/Garden/..", "/Garden/../Attic", "/.", "/.git"} {
+		if _, err := w.grants.CreateGrant(felix, w.ns, p, "write", nil); err == nil {
+			t.Errorf("access on %q was accepted for a person", p)
+		}
+		if _, err := w.groups.CreateGroupGrant(gardeners, w.ns, p, "write", nil); err == nil {
+			t.Errorf("access on %q was accepted for a group", p)
+		}
+	}
+	w.want("felix after the refusals", w.paths(felix, w.ns), "/Garden:write")
+}
+
+// Rows from before that, as the older server wrote them. The upgrade makes
+// them work, and gives nobody more than the row that already worked.
+func TestPostgresMigrateCorrectsAccessPaths(t *testing.T) {
+	w := newAccessWorld(t)
+	felix, dora, nora, slash := w.person("felix"), w.person("dora"), w.person("nora"), w.person("slash")
+	gardeners, cooks := w.group("gardeners"), w.group("cooks")
+	old := func(table, owner string, id int, ns, path, perm string) {
+		t.Helper()
+		if _, err := w.db.Exec(fmt.Sprintf(`INSERT INTO %s(%s, namespace, path, permission) VALUES($1,$2,$3,$4)`, table, owner), id, ns, path, perm); err != nil {
+			t.Fatal(err)
+		}
+	}
+	person := func(id int, path, perm string) { t.Helper(); old("access_grants", "user_id", id, w.ns, path, perm) }
+	group := func(id int, path, perm string) {
+		t.Helper()
+		old("access_group_grants", "group_id", id, w.ns, path, perm)
+	}
+	person(felix, "/Garden/", "write")
+	old("access_grants", "user_id", felix, w.ns+"-b", "/Garden/", "read") // another workspace
+	person(dora, "/Garden", "read")                                       // in force
+	person(dora, "/Garden/", "write")                                     // dead
+	person(dora, "Attic", "read")                                         // in force without its first slash
+	person(dora, "/Attic/", "write")
+	person(nora, "/Garden/", "write") // two dead rows for one folder
+	person(nora, "Garden//", "read")
+	person(nora, "/Attic/Box.md", "write") // nothing wrong with it
+	person(slash, "//", "write")
+	person(slash, "///", "read")
+	person(slash, "/", "read")
+	group(gardeners, "/Garden/", "read")
+	group(cooks, "/Kitchen", "write")
+	group(cooks, "/Kitchen/", "read")
+	count := func() (people, groups int) {
+		t.Helper()
+		if err := w.db.QueryRow(`SELECT (SELECT count(*) FROM access_grants WHERE namespace IN ($1, $2)),
+			(SELECT count(*) FROM access_group_grants WHERE namespace = $1)`, w.ns, w.ns+"-b").Scan(&people, &groups); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	p, g := count()
+	t.Logf("before: %d rows for people, %d for groups", p, g)
+	if p != 12 || g != 3 {
+		t.Fatalf("before: %d and %d rows", p, g)
+	}
+
+	for run := 1; run <= 2; run++ { // the second run must change nothing
+		if err := w.db.Migrate(); err != nil {
+			t.Fatal(err)
+		}
+		p, g := count()
+		t.Logf("after run %d: %d rows for people, %d for groups", run, p, g)
+		if p != 9 || g != 2 {
+			t.Errorf("after run %d: %d and %d rows, want 9 and 2", run, p, g)
+		}
+		w.want("felix", w.paths(felix, w.ns), "/Garden:write")
+		w.want("felix elsewhere", w.paths(felix, w.ns+"-b"), "/Garden:read")
+		// ORDER BY path follows the database's collation, so compare as a set.
+		w.want("dora", sorted(w.paths(dora, w.ns)), sorted("Attic:read /Garden:read"))
+		w.want("nora", sorted(w.paths(nora, w.ns)), sorted("/Attic/Box.md:write /Garden:read"))
+		w.want("slash", sorted(w.paths(slash, w.ns)), sorted("/:read //:write ///:read"))
+		w.want("gardeners", w.groupPaths(gardeners, w.ns), "/Garden:read")
+		w.want("cooks", w.groupPaths(cooks, w.ns), "/Kitchen:write")
+	}
+	if w.grants.CheckAccess(dora, w.ns, "/Garden/Herbs.md", "write") {
+		t.Error("dora may write now: her row in force only lets her read")
+	}
+	if w.grants.CheckAccess(slash, w.ns, "/Garden/Herbs.md", "write") {
+		t.Error("a row of only slashes opened the workspace for writing")
+	}
+	if !w.grants.CheckAccess(felix, w.ns, "/Garden/Herbs.md", "write") {
+		t.Error("felix still cannot open the folder he was given")
+	}
+
+	// A rename takes the corrected row along like any other.
+	w.follow("Garden", "Garden 2026")
+	w.want("felix after a rename", w.paths(felix, w.ns), "/Garden 2026:write")
+	w.want("gardeners after a rename", w.groupPaths(gardeners, w.ns), "/Garden 2026:read")
+}
+
+func sorted(rows string) string {
+	f := strings.Fields(rows)
+	sort.Strings(f)
+	return strings.Join(f, " ")
 }

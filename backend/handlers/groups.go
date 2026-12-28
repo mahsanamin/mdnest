@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"strconv"
@@ -230,6 +231,10 @@ func (h *GroupsHandler) HandleGrants(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		g, err := h.groups.CreateGroupGrant(req.GroupID, req.Namespace, req.Path, req.Permission, callerID(r))
+		if errors.Is(err, store.ErrGrantPath) {
+			http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusBadRequest)
+			return
+		}
 		if err != nil {
 			http.Error(w, `{"error":"could not create grant"}`, http.StatusBadRequest)
 			return
