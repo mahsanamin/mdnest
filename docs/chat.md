@@ -45,14 +45,13 @@ area when you open the task board or Pages there, and the button then reads
 or focus it and use the arrow keys to resize the chat. Select another chat
 from **Files** or **Chats** to change the conversation beside the note.
 Click the chat title to switch conversations or search by title or path.
-Each chat keeps its own unfinished reply. The **Chat** and **Work** tabs
-stay in place when you change the layout. Open **More chat options** to
+Each chat keeps its own unfinished reply. Open **More chat options** to
 change the theme, manage members in team mode, or open the chat as a note.
 
 **Expand chat** hides the note and keeps the chat list on the left.
 **Beside note** brings back the note and the **Files** tree at the chat
 width you chose. Reloading the tab restores your chat layout and the
-open Work view. On a phone,
+Work popup if it was open. On a phone,
 use **Back** to leave the conversation.
 
 Each message has a soft background in its author's color. The server gives
@@ -67,16 +66,17 @@ name gets a new color the next time it is shown.
 If you prefer one plain background for every message, open the chat's **...** menu
 and choose **Plain message backgrounds**. The same menu switches back.
 
-Open **Work** to see this chat's outcomes, shared drafts and links.
-Choose a note from **Outcomes** or **Links** to read it beside Work.
-The open note is highlighted. In a narrow pane, switch between **Chat** and
-**Work** without losing your draft. On a phone, **Back to Work** returns to
-your place in the list.
+**Work** opens over the chat, and on a phone it comes up from the bottom.
+The chat stays behind it with your unfinished reply. Close Work with **×**,
+Escape or a click outside. **Outcomes** lists finished results and shared
+drafts. **Inputs** lists the notes and links posted in the chat. Choose a note
+to read it beside the chat. On a phone the note fills the screen, and
+**Back to Work** returns to your place in the list.
 
 **Post outcome** shares a result, URL or note link in the conversation.
 You can also start a message with `Work outcome:`. Shared decision notes
 appear here automatically. **Discard** posts a record that removes an
-outcome from the pane. The original message stays in the conversation.
+outcome from the list. The original message stays in the conversation.
 Use **View message** to jump back to the discussion.
 
 To bring a running Claude or Codex session into an ordinary chat, choose

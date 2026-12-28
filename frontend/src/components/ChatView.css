@@ -1118,18 +1118,42 @@
 .nf-empty strong { font-size: 1.2rem; color: var(--text); }
 
 .nf-room-view .chat-msg:focus { outline: 2px solid var(--accent); border-radius: 10px; outline-offset: 3px; }
-.nf-work {
+/* The shared popup (Popup.jsx): over a dimmed screen, from the bottom on a
+   phone. The size does not follow the content, so changing a tab inside
+   does not move it. */
+.popup-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: var(--scrim);
+}
+.popup {
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
+  width: 640px;
+  max-width: 100%;
+  height: min(720px, 100%);
+  overflow: hidden;
   background: var(--bg);
-  font-size: .87rem;
-  min-width: 0;
-  overflow-y: auto;
-  border-left: 1px solid var(--border);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 12px 40px var(--shadow-color-strong);
 }
-/* Keep the header, switcher and layout controls outside the compact pane. */
+.popup:focus { outline: none; }
+.popup-head { display: flex; align-items: center; justify-content: space-between; flex: none; padding: 12px 12px 10px 18px; }
+.popup-head h2 { margin: 0; font-size: 1.04rem; }
+@media (max-width: 768px) {
+  .popup-backdrop { padding: 0; align-items: flex-end; }
+  .popup { width: 100%; height: 85dvh; border-width: 1px 0 0; border-radius: 18px 18px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+  .popup-head .dialog-close { width: 40px; height: 40px; }
+}
+.nf-work { font-size: .87rem; line-height: 1.5; overflow-wrap: anywhere; }
 .chat-panes, .chat-thread { display: contents; }
 .nf-room-view .chat-panes, .nf-room-view .chat-thread {
   display: flex;
@@ -1137,27 +1161,11 @@
   min-width: 0;
   min-height: 0;
 }
-.nf-room-view .chat-panes { position: relative; }
-/* On wide screens Work owns the right column from the top of the room. */
-.nf-room-view .nf-with-work {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(296px, 24vw, 372px);
-  grid-template-rows: auto minmax(0, 1fr);
-}
-.nf-room-view .nf-with-work .chat-panes { display: contents; }
-.nf-with-work .nf-work { grid-area: 1 / 2 / -1 / 3; }
 .nf-room-view .chat-thread { flex-direction: column; }
-.nf-room-view .chat-thread[inert] { visibility: hidden; }
-.nf-work[hidden] { display: none; }
-.nf-work.overlay { position: absolute; inset: 0; z-index: 1; border: 0; padding-top: 12px; }
 .nf-work article:has([aria-current=page]) { border-color: var(--accent); background: var(--accent-wash); }
-.nf-work header, .nf-mentions header, .nf-work footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.nf-work header { padding: 10px 18px; min-height: 36px; }
-.nf-with-work .nf-work > header { box-sizing: border-box; height: var(--bar-height); flex: none; padding-block: 0; border-bottom: 1px solid var(--border); }
-.nf-work header h3 { font-size: 1.04rem; margin: 0; }
-.nf-work header button { font-size: 20px; }
+.nf-mentions header, .nf-work footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .nf-work nav { display: flex; gap: 4px; padding: 4px; margin: 0 16px; background: var(--surface-2); border-radius: 12px; }
-.nf-work button:not(.chat-btn), .nf-mentions [role=option] {
+.nf-work button:not(.chat-btn, .dialog-close), .nf-mentions [role=option] {
   border: 0;
   background: transparent;
   font: inherit;
@@ -1264,9 +1272,6 @@
 .nf-references article > svg { position: absolute; left: 10px; top: 17px; color: var(--text-secondary); }
 .nf-references footer { margin-top: 0; }
 .nf-references footer button:not(.chat-btn) { padding-inline: 0; }
-.nf-work.overlay nav { align-self: flex-start; background: none; padding: 0; }
-.nf-work.overlay nav button:not(.chat-btn) { flex: none; padding-inline: 12px; }
-.nf-work.overlay nav button[aria-pressed=true]:not(.chat-btn) { background: var(--accent-wash); box-shadow: none; }
 .nf-mentions { padding: 10px; border-radius: 12px; background: var(--surface); }
 .nf-mentions header { padding: 0 6px 8px; }
 .nf-guide-empty { display: block; padding: 0 6px 6px; color: var(--text-muted); }
@@ -1374,8 +1379,7 @@
   background: var(--bg);
 }
 .nf-room-view .chat-room-header .chat-room-title { flex: 1 1 0; min-width: 0; }
-.nf-room-view .chat-room-header .nf-view-choice { margin-right: 6px; }
-.nf-room-view .chat-room-header .chat-btn:not(.nf-view-choice *) {
+.nf-room-view .chat-room-header .chat-btn {
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
@@ -1394,8 +1398,8 @@
   line-height: 1;
   white-space: nowrap;
 }
-.nf-room-view .chat-room-header .chat-btn:not(.nf-view-choice *):hover { background: var(--surface-2); color: var(--text); }
-.nf-room-view .chat-room-header .chat-back.chat-btn:not(.nf-view-choice *) { font-size: 20px; }
+.nf-room-view .chat-room-header .chat-btn:hover { background: var(--surface-2); color: var(--text); }
+.nf-room-view .chat-room-header .chat-back.chat-btn { font-size: 20px; }
 .nf-room-view .chat-room-header .nf-return-note { max-width: 180px; }
 .nf-return-note svg { flex: none; }
 @container (max-width: 900px) {
@@ -1406,12 +1410,7 @@
 }
 @media (max-width: 768px) {
   .nf-room-view .chat-room-header { padding-inline: 4px; gap: 0; }
-  .nf-room-view .chat-room-header .chat-btn:not(.nf-view-choice *) { min-width: 36px; }
-  .nf-room-view .chat-room-header .nf-view-choice { margin-inline: 4px; }
-}
-/* The Work column takes up to 372px of the room, so the names go sooner. */
-@container (max-width: 1280px) {
-  .nf-with-work .chat-room-header :is(.nf-layout span, .nf-return-long) { display: none; }
+  .nf-room-view .chat-room-header .chat-btn { min-width: 36px; }
 }
 /* Focus in the header is a soft fill, never a box: the title takes focus
    when a chat opens, and a box there ran into the first message. */

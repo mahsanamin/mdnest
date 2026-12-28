@@ -8294,7 +8294,7 @@ body.sidebar-resizing iframe {
 .notes-first .bar-btn .bar-short { display: none; }
 
 /* A choice between views of the same thing: Live | Basic | Preview over the
-   note, Chat | Work over the chat. */
+   note. */
 .bar-switch {
   box-sizing: border-box;
   display: inline-flex;

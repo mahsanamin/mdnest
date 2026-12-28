@@ -2944,7 +2944,7 @@ function App() {
       const snapshot = workSnapshot.current?.();
       const discussion = {
         key: preferenceKey, ns: room.ns, path: room.path, hash: location.hash, split: splitRoom,
-        work: snapshot ? { showLinks: snapshot.showLinks, scrollTop: snapshot.scrollTop } : null,
+        work: snapshot ? { tab: snapshot.tab, scrollTop: snapshot.scrollTop } : null,
       };
       try { sessionStorage.setItem('mdnest_room_reload', JSON.stringify(discussion)); } catch { /* private window */ }
     }
@@ -4140,6 +4140,7 @@ function App() {
       return;
     }
     if (path !== currentPath && !await openNote(path, null, true, reportError)) return;
+    // From here on the note is open: the answer closes the Work popup.
     move();
     setShowTaskBoard(false);
     setPagesViewOpen(false);
@@ -4149,6 +4150,7 @@ function App() {
       setChatList(false);
       chooseLayout(true);
     } else returnToNote();
+    return true;
   };
   openLinkedNoteRef.current = openLinkedNote;
   const workspaceChat = (list) => (
@@ -4159,7 +4161,6 @@ function App() {
           serverAlias={appConfig.serverAlias} agentsEnabled={!!appConfig.agents?.enabled}
           onOpenAgents={appConfig.agents?.enabled ? openAgents : null}
           isMobile={isMobile} openChat={roomShown ? room : null}
-          canSwitchChat={!list && splitRoom}
           currentNote={splitRoom && besideWhat === 'note' ? currentPath : null} restoreWork={discussion?.restoreWork} workSnapshot={workSnapshot}
           onSelectChat={chat => { move(); showDiscussion(chat, chat && quote ? true : undefined); }}
           chatHome={list && homeShown ? chatHome : null}

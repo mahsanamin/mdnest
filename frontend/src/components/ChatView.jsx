@@ -1010,7 +1010,7 @@ function ColorPicker({ name, colors, shared, onChoose, onClose }) {
   </dialog>;
 }
 
-function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, canSwitchChat, notesFirst, roomControls, isMobile, quote, onClearQuote, chat, account, serverAlias, agentsEnabled, onOpenNote, onOpenChat, onBack, onActivity, onDialog, onGone, onUnavailable, action }) {
+function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, notesFirst, roomControls, isMobile, quote, onClearQuote, chat, account, serverAlias, agentsEnabled, onOpenNote, onOpenChat, onBack, onActivity, onDialog, onGone, onUnavailable, action }) {
   const [agentUI, setAgentUI] = useState(null);
   const [globalAgents, setGlobalAgents] = useState([]);
   const [agentCalls, setAgentCalls] = useState([]);
@@ -1070,28 +1070,18 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, canSwitch
     try { localStorage.setItem('mdnest_chat_plain', plain ? '0' : '1'); } catch { /* private window */ }
     return !plain;
   });
-  // Mount Work on first use, then keep its filter, scroll and draft in this
-  // keyed room. A document can resize the room without changing the view.
+  // Work opens over the chat. It is mounted on first use and then stays, so
+  // its tab, scroll position and typed text are there the next time.
   const [workOpen, setWorkOpen] = useState(restoreWork ? true : null);
-  const [narrow, setNarrow] = useState(false);
-  const overlay = !!(canSwitchChat || isMobile || narrow);
   const workToggle = useRef(null);
   const roomRef = useRef(null);
-  useLayoutEffect(() => {
-    const panel = roomRef.current;
-    if (!notesFirst || !panel || typeof ResizeObserver === 'undefined') return;
-    const measure = () => setNarrow(panel.clientWidth < 840);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(panel);
-    return () => observer.disconnect();
-  }, [notesFirst]);
   const showWork = !!(workOpen && doc && !gone && !quote);
   function closeWork(n) {
     setWorkOpen(false);
-    requestAnimationFrame(() => {
-      const node = n == null ? null : scrollRef.current?.querySelector('[data-n="' + n + '"]');
-      if (!node) return workToggle.current?.focus();
+    if (n == null) return;
+    requestAnimationFrame(() => { // after the popup has given the focus back
+      const node = scrollRef.current?.querySelector('[data-n="' + n + '"]');
+      if (!node) return;
       node.tabIndex = -1;
       node.focus({ preventScroll: true });
       node.scrollIntoView({ block: 'center' });
@@ -1577,7 +1567,7 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, canSwitch
     <>
     {colorTarget && <ColorPicker name={colorTarget} colors={colors} shared={!!sharedColors && Object.hasOwn(sharedColors, colorTarget)} onClose={() => setColorTarget(null)}
       onChoose={(name, hue) => { chooseColor(name, hue); setColorTarget(null); }} />}
-    <section ref={roomRef} className={`chat-room${showWork && !overlay ? ' nf-with-work' : ''}${plainMessages ? ' nf-plain-messages' : ''}`} onContextMenu={openRoomMenu}>
+    <section ref={roomRef} className={`chat-room${plainMessages ? ' nf-plain-messages' : ''}`} onContextMenu={openRoomMenu}>
       <ContextMenu
         visible={!!roomMenu}
         trigger={roomMenu?.trigger}
@@ -1622,14 +1612,8 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, canSwitch
         )}
         <div className="chat-room-tools">
           {notesFirst && doc && !gone && !quote && (
-            <div className="nf-view-choice bar-switch" role="group" aria-label="Chat view"
-              onKeyDown={e => { if (showWork && e.key === 'Escape') { e.stopPropagation(); closeWork(); } }}>
-              <button type="button" className="chat-btn" aria-pressed={!showWork} title="Messages in this chat"
-                onClick={() => setWorkOpen(false)}>Chat</button>
-              <button type="button" ref={workToggle} className="chat-btn nf-work-toggle" aria-expanded={showWork}
-                aria-pressed={showWork}
-                onClick={() => setWorkOpen(open => overlay || !open)} title="Outcomes, drafts and links">Work</button>
-            </div>
+            <button type="button" ref={workToggle} className="chat-btn nf-work-toggle" aria-haspopup="dialog" aria-expanded={showWork}
+              onClick={() => setWorkOpen(true)} title="Outcomes, drafts and inputs">Work</button>
           )}
           {onDialog && !gone && (!notesFirst || doc) && (
             <button className="chat-btn chat-agents-btn" onClick={openAgents} title={decisionRoom ? 'Add agent' : 'Agents in this chat, and how to add one'} aria-label={decisionRoom ? 'Add agent' : 'Agents'} data-testid="chat-agents-toggle">
@@ -1690,7 +1674,7 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, canSwitch
       </header>
 
       <div className="chat-panes">
-      <div className="chat-thread" inert={showWork && overlay}>
+      <div className="chat-thread">
       {askAgent && <p className="chat-ask-banner" data-testid="chat-ask-banner">{askDirect ? 'Private chat' : 'Chat'} with {askAgent}. Other agents do not answer here.</p>}
       <div className="chat-messages-wrap">
         <div className="chat-messages" ref={scrollRef} onScroll={onScroll} onClick={(e) => {
@@ -1833,7 +1817,7 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, canSwitch
       </>)}
       </div>
       {notesFirst && workOpen !== null && doc && !gone && <SessionWork chat={chat} messages={messages}
-        overlay={overlay} open={showWork} currentNote={currentNote} restore={restoreWork} workSnapshot={workSnapshot}
+        open={showWork} returnTo={workToggle} currentNote={currentNote} restore={restoreWork} workSnapshot={workSnapshot}
         canPost={decisionRoom && doc.canPost && !doc.crew} onPosted={posted} onOpenNote={onOpenNote}
         onClose={() => closeWork()} onJump={closeWork} />}
       </div>
@@ -1864,7 +1848,7 @@ function ChatView(props) {
   return <ChatWorkspace key={key} {...props} />;
 }
 
-function ChatWorkspace({ listRefresh, currentNote, restoreWork, workSnapshot, canSwitchChat, notesFirst, chatHome, roomControls, listOnly, roomOnly, quote, onClearQuote, ns, namespaces, onSelectNs, account, serverAlias, agentsEnabled, onOpenAgents, isMobile, docked, roomAction, openChat, onSelectChat, onOpenNote, onDeleteChat, onClose }) {
+function ChatWorkspace({ listRefresh, currentNote, restoreWork, workSnapshot, notesFirst, chatHome, roomControls, listOnly, roomOnly, quote, onClearQuote, ns, namespaces, onSelectNs, account, serverAlias, agentsEnabled, onOpenAgents, isMobile, docked, roomAction, openChat, onSelectChat, onOpenNote, onDeleteChat, onClose }) {
   const [chats, setChats] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -2097,7 +2081,7 @@ function ChatWorkspace({ listRefresh, currentNote, restoreWork, workSnapshot, ca
           onBack={roomOnly ? onClose : compact ? () => onSelectChat(null) : null}
           onUnavailable={docked || roomOnly ? () => onSelectChat(null) : null}
           currentNote={currentNote} restoreWork={restoreWork} workSnapshot={workSnapshot}
-          canSwitchChat={canSwitchChat} action={roomAction} roomControls={roomControls}
+          action={roomAction} roomControls={roomControls}
           onOpenDen={onOpenAgents || null}
           onActivity={roomControls?.refreshChatList || refresh}
           onDialog={(kind, extra) => {

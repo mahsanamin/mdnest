@@ -4,6 +4,17 @@ All notable changes to mdnest are documented here.
 
 ---
 
+## Next release (not in v4.8.21)
+
+### Changed
+
+- **Work opens over the chat** *(Notes First, optional preview)*. It used to
+  take the place of the chat on a phone and beside a note. The chat now stays
+  behind it, at the same place and with your unfinished message. Links is now
+  called Inputs, and an empty list says what belongs in it.
+
+---
+
 ## v4.8.21 (in progress)
 
 ### Added

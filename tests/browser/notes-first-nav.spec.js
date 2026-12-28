@@ -189,15 +189,11 @@ test('Opening a chat from Files focuses the room and keeps drafts across layouts
       await expect(page.locator('.chat-bubble').first()).toContainText('@Guide');
       await expect(page.locator('.agent-call-list')).toHaveCount(0);
     }
-    const work = page.getByRole('complementary', { name: 'Chat work' });
+    const work = page.getByRole('dialog', { name: 'Work' });
     const toggleWork = page.getByRole('button', { name: 'Work', exact: true });
     await toggleWork.click();
     await expect(work).toBeVisible();
     await expect(message).toBeVisible();
-    const workBox = await work.boundingBox();
-    const headerBox = await header.boundingBox();
-    expect(Math.abs(headerBox.x + headerBox.width - workBox.x)).toBeLessThan(1);
-    expect(workBox.y).toBe(headerBox.y);
     await page.screenshot({ path: test.info().outputPath('wide-work.png') });
     await work.getByLabel('Share an outcome').fill('Approved the layout');
     await work.getByRole('button', { name: 'Post outcome' }).click();
@@ -271,7 +267,7 @@ test('Opening a chat from Files focuses the room and keeps drafts across layouts
     await expect(message).toHaveValue('Second draft');
     await toggleWork.click();
     await expect(work).toContainText('No outcomes yet');
-    await toggleWork.click();
+    await work.getByRole('button', { name: 'Close' }).click();
     await expect(editor).toBeHidden();
     await list.locator('.chat-list-item', { hasText: title }).click();
     await expect(message).toHaveValue('Can we try the new layout?');
@@ -283,7 +279,7 @@ test('Opening a chat from Files focuses the room and keeps drafts across layouts
     await expect(addAgent).toBeInViewport({ ratio: 1 });
     await expect(header.getByRole('button', { name: 'Close chat' })).toBeInViewport({ ratio: 1 });
     await expect(header.getByTestId('chat-expand')).toHaveAccessibleName('Expand chat');
-    await expect(header.getByRole('button', { name: 'Chat', exact: true })).toBeVisible();
+    await expect(header.getByRole('button', { name: 'Work', exact: true })).toBeVisible();
     await page.screenshot({ path: test.info().outputPath('narrow-header.png') });
     await switcher.click();
     await expect(picker).toBeInViewport({ ratio: 1 });

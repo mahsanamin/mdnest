@@ -127,6 +127,10 @@ layout (Notes First off) does not use any of this.
    and applies again when the window is wide.
 7. Stickies, Outline and Pages share the right side with the chat. When they
    close, or Chats is clicked, the chat comes back where it was.
+8. Work never takes the chat's place. It is a popup over it (`Popup.jsx`), at
+   every width, and closing it leaves the scroll position and the draft as
+   they were. A note opened from Work closes the popup once the note is there;
+   a note that cannot be opened leaves it open with the reason.
 
 ## The top bar in Notes First
 

@@ -2,6 +2,7 @@ import { useMemo, useEffect, useImperativeHandle, useLayoutEffect, useRef, useSt
 import { createPortal } from 'react-dom';
 import { getTree, request } from '../api.js';
 import { sessionWork } from '../sessionWork.js';
+import Popup from './Popup.jsx';
 import { completeMention, mentionQuery, mentionsName, roomSources } from '../chat.js';
 import { NO_GRAMMAR_ASSIST } from '../noGrammarAssist.js';
 import AgentDenIcon from './AgentDenIcon.jsx';
@@ -304,23 +305,36 @@ export function RoomComposer({ chat, onOpenDen, writers = [], readersOpen = fals
   </fieldset>;
 }
 
-export function SessionWork({ chat, messages, canPost, onPosted, onOpenNote, onJump, onClose, overlay, open, currentNote, restore, workSnapshot }) {
+// Work: what came out of the chat and what it starts from, in a popup over it.
+// It stays mounted while closed, so the tab, the scroll position and the typed
+// text are kept.
+const WORK_EMPTY = {
+  outcomes: ['No outcomes yet', 'Finished results belong here: a decision, a file or a link. A message that starts with “Work outcome:” is listed too.'],
+  inputs: ['No inputs yet', 'Notes and links the work starts from belong here. Post one in the chat and it is listed.'],
+};
+
+export function SessionWork({ chat, messages, canPost, onPosted, onOpenNote, onJump, onClose, open, returnTo, currentNote, restore, workSnapshot }) {
   const { outcomes, links, drafts } = useMemo(() => sessionWork(messages, chat.ns), [messages, chat.ns]);
-  const [showLinks, setLinks] = useState(!!restore?.showLinks);
+  const [tab, setTab] = useState(restore?.tab || 'outcomes');
   const [text, setText] = useState(restore?.text || '');
   const [openError, setOpenError] = useState('');
   const list = useRef(null);
+  const scrolled = useRef(restore?.scrollTop || 0);
   useImperativeHandle(workSnapshot, () => open
-    ? () => ({ showLinks, text, scrollTop: list.current.scrollTop }) : null, [open, showLinks, text]);
-  function visit(path) {
-    setOpenError('');
-    onOpenNote(chat.ns, path, setOpenError);
-  }
+    ? () => ({ tab, text, scrollTop: scrolled.current }) : null, [open, tab, text]);
   useLayoutEffect(() => {
-    if (restore) list.current.scrollTop = restore.scrollTop;
-  }, [restore]);
+    if (open) list.current.scrollTop = scrolled.current;
+  }, [open]);
   const { busy, error, submit } = useSubmit();
-  const items = showLinks ? links : outcomes;
+  if (!open) return null;
+
+  const pickTab = next => { scrolled.current = 0; list.current.scrollTop = 0; setTab(next); };
+  async function visit(path) {
+    setOpenError('');
+    if (await onOpenNote(chat.ns, path, setOpenError)) onClose();
+  }
+  const inputs = tab === 'inputs';
+  const items = inputs ? links : outcomes;
   const record = value => submit(() => post(chat, { action: 'message', text: value }), () => {
     if (value.startsWith('Work outcome:')) setText('');
     onPosted();
@@ -330,35 +344,33 @@ export function SessionWork({ chat, messages, canPost, onPosted, onOpenNote, onJ
       record('Work discarded: ' + (item.href || (item.path ? '[[' + item.path + ']]' : item.title)));
     }
   }
-  return <aside hidden={!open} className={'nf-work' + (overlay ? ' overlay' : '')} aria-label="Chat work"
-    onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }}>
-    {!overlay && <header><h3>Work</h3><button className="chat-btn" aria-label="Close work pane" onClick={onClose}>×</button></header>}
+  return <Popup title="Work" className="nf-work" onClose={onClose} returnTo={returnTo}>
     <nav aria-label="Work views">
-      <button aria-pressed={!showLinks} onClick={() => setLinks(false)}>Outcomes <b>{outcomes.length}</b></button>
-      <button aria-pressed={showLinks} onClick={() => setLinks(true)}>Links <b>{links.length}</b></button>
+      <button aria-pressed={!inputs} onClick={() => pickTab('outcomes')}>Outcomes <b>{outcomes.length}</b></button>
+      <button aria-pressed={inputs} onClick={() => pickTab('inputs')}>Inputs <b>{links.length}</b></button>
     </nav>
     {openError && <div className="nf-link-error" role="alert">
       <span>{openError}</span>
       <button className="chat-btn" aria-label="Dismiss error" onClick={() => setOpenError('')}>×</button>
     </div>}
-    <div ref={list} className={showLinks ? "nf-work-items nf-references" : "nf-work-items"}>
-      {!items.length && <div className="nf-work-empty"><strong>{showLinks ? 'No references yet' : 'No outcomes yet'}</strong>
-        <p>{showLinks ? 'Notes and web links shared here will appear together.' : 'Shared decisions and messages starting with “Work outcome:” appear here.'}</p></div>}
+    <div ref={list} className={inputs ? 'nf-work-items nf-references' : 'nf-work-items'}
+      onScroll={e => { scrolled.current = e.currentTarget.scrollTop; }}>
+      {!items.length && <div className="nf-work-empty"><strong>{WORK_EMPTY[tab][0]}</strong><p>{WORK_EMPTY[tab][1]}</p></div>}
       {items.map(item => <article key={item.key}>
-        {showLinks && item.path ? <NoteIcon /> : <small>{item.host || (item.path ? 'Note' : 'Outcome')}</small>}
+        {inputs && item.path ? <NoteIcon /> : <small>{item.host || (item.path ? 'Note' : 'Outcome')}</small>}
         {item.href ? <a href={item.href} target="_blank" rel="noopener noreferrer">{item.title} ↗</a>
           : item.path ? <button className="nf-work-note" aria-current={item.path === currentNote ? 'page' : undefined}
             onClick={() => visit(item.path)}>{item.path}</button>
           : <strong>{item.title}</strong>}
         <footer><button onClick={() => onJump(item.n)}>View message · {item.author}</button>
-          {!showLinks && canPost && <button disabled={busy} onClick={() => discard(item)}>Discard</button>}</footer>
+          {!inputs && canPost && <button disabled={busy} onClick={() => discard(item)}>Discard</button>}</footer>
       </article>)}
-      {!showLinks && !!drafts.length && <section><h4>Drafts</h4>
+      {!inputs && !!drafts.length && <section><h4>Drafts</h4>
         {drafts.map(d => <button className="nf-work-note" key={d.n} onClick={() => onJump(d.n)}>{d.title}</button>)}
       </section>}
     </div>
     {error && <div className="chat-error" role="alert">{error}</div>}
-    {!showLinks && canPost && <form onSubmit={e => {
+    {!inputs && canPost && <form onSubmit={e => {
       e.preventDefault();
       if (text.trim()) record('Work outcome: ' + text.trim());
     }}>
@@ -366,7 +378,7 @@ export function SessionWork({ chat, messages, canPost, onPosted, onOpenNote, onJ
         placeholder="Result, URL or [[note.md]]" onChange={e => setText(e.target.value)} /></label>
       <button className="chat-btn chat-btn-primary" disabled={!text.trim() || busy}>Post outcome</button>
     </form>}
-  </aside>;
+  </Popup>;
 }
 
 // Each forward step consumes only the preceding server receipt. Editing the
