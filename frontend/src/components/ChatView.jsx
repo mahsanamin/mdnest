@@ -116,6 +116,26 @@ const sameOr = (next) => (cur) => (JSON.stringify(cur) === JSON.stringify(next) 
 
 const AS_KEY = 'mdnest_chat_as';
 
+// Whether `account` is the only one who can open this chat (T-203). Asked
+// again with each new message, when the tab is shown again and after a change
+// in Members (`revision`), because a "yes" that is out of date is a promise
+// the chat does not keep. An open chat, or a list that cannot be read, is "no".
+function useOnlyYou({ ns, path, account, messages, revision }) {
+  const visible = useVisible();
+  const [alone, setAlone] = useState(null); // the ns/path it holds for
+  useEffect(() => {
+    if (!account || !visible) return undefined;
+    let live = true;
+    (async () => {
+      const info = await getChatMembers(ns, path).catch(() => null);
+      const only = !!info?.private && info.members?.length === 1 && info.members[0].username === account;
+      if (live) setAlone(only ? `${ns}/${path}` : null);
+    })();
+    return () => { live = false; };
+  }, [ns, path, account, messages, revision, visible]);
+  return !!account && alone === `${ns}/${path}`;
+}
+
 function useVisible() {
   const [visible, setVisible] = useState(() => document.visibilityState !== 'hidden');
   useEffect(() => {
@@ -1048,7 +1068,7 @@ function ColorPicker({ name, colors, shared, onChoose, onClose }) {
   </dialog>;
 }
 
-function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, notesFirst, roomControls, isMobile, quote, onClearQuote, chat, account, serverAlias, agentsEnabled, onOpenNote, onOpenChat, onBack, onActivity, onDialog, onGone, onUnavailable, action }) {
+function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, notesFirst, roomControls, isMobile, quote, onClearQuote, chat, account, serverAlias, agentsEnabled, onOpenNote, onOpenChat, onBack, onActivity, onDialog, onGone, onUnavailable, action, membersRevision }) {
   const [agentUI, setAgentUI] = useState(null);
   const [globalAgents, setGlobalAgents] = useState([]);
   const [agentCalls, setAgentCalls] = useState([]);
@@ -1082,6 +1102,7 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, notesFirs
   const askDirect = !!askAgent && doc.askPrivate; // your own ask-chat: no @name needed
   const [agents, setAgents] = useState({}); // each agent's saved role, by name (kept in the note)
   const [messages, setMessages] = useState([]);
+  const onlyYou = useOnlyYou({ ns: chat.ns, path: chat.path, account, messages: messages.length, revision: membersRevision });
   const [error, setError] = useState('');
   // Kept per chat, so opening another chat and coming back keeps what was typed.
   const scope = notesFirst ? account || null : undefined;
@@ -1728,6 +1749,11 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, notesFirs
         </button>
       )}
       {askAgent && <p className="chat-ask-banner" data-testid="chat-ask-banner">{askDirect ? 'Private chat' : 'Chat'} with {askAgent}. Other agents do not answer here.</p>}
+      {onlyYou && !askAgent && !gone && onDialog && (
+        <p className="chat-only-you" role="status" data-testid="chat-only-you">
+          Only you can see this chat. <button type="button" onClick={() => onDialog('members')}>Add people</button> to share it.
+        </p>
+      )}
       <div className="chat-messages-wrap">
         <div className="chat-messages" ref={scrollRef} onScroll={onScroll} onClick={(e) => {
           if (copyCodeFrom(e.target)) e.stopPropagation();
@@ -1909,6 +1935,7 @@ function ChatWorkspace({ listRefresh, currentNote, restoreWork, workSnapshot, no
   const [menu, setMenu] = useState(null); // {x, y, chat} while the right-click menu is open
   const [dialog, setDialog] = useState(null); // {kind: 'members' | 'agent' | 'delete', chat} while a popup is open
   const closeDialog = useCallback(() => setDialog(null), []);
+  const [membersRevision, setMembersRevision] = useState(0); // counts changes made in Members
   const scope = notesFirst ? account || null : undefined;
   const filterKey = 'mdnest_room_filter:' + JSON.stringify([account, ns]);
   const [filter, setFilter] = useState(() => {
@@ -2117,6 +2144,7 @@ function ChatWorkspace({ listRefresh, currentNote, restoreWork, workSnapshot, no
       )}
       {showRoom ? (
         <ChatRoom
+          membersRevision={membersRevision}
           isMobile={isMobile} notesFirst={notesFirst} quote={quote} onClearQuote={onClearQuote}
           agentsEnabled={agentsEnabled}
           key={`${openChat.ns}/${openChat.path}`}
@@ -2154,7 +2182,7 @@ function ChatWorkspace({ listRefresh, currentNote, restoreWork, workSnapshot, no
       )}
       {dialog?.kind === 'members' && account && (
         <ChatDialog label="Members" onClose={closeDialog}>
-          <ChatMembers chat={dialog.chat} account={account} onClose={closeDialog} onChanged={() => refresh()} />
+          <ChatMembers chat={dialog.chat} account={account} onClose={closeDialog} onChanged={() => { setMembersRevision((n) => n + 1); refresh(); }} />
         </ChatDialog>
       )}
       {dialog?.kind === 'delete' && onDeleteChat && (

@@ -115,6 +115,26 @@ it('keeps member controls and the file path accessible from More', async () => {
   expect(getChatMembers).toHaveBeenCalledWith(chat.ns, chat.path);
 });
 
+it('says that only you can see the chat until somebody is added, and offers to add people (T-203)', async () => {
+  const alone = '[data-testid=chat-only-you]';
+  getChatMembers.mockResolvedValue({ private: true, members: [{ id: 1, username: 'a' }] });
+  await render();
+  expect(find(alone).textContent).toBe('Only you can see this chat. Add people to share it.');
+  await act(async () => find(`${alone} button`).click());
+  expect(find('[data-testid=chat-members]')).toBeTruthy();
+  // It goes when somebody else is on the list, and never shows on an open
+  // chat, or when the list cannot be read.
+  for (const members of [
+    { private: true, members: [{ id: 1, username: 'a' }, { id: 2, username: 'b' }] },
+    { private: false, members: [] }, null, new Error('offline'),
+  ]) {
+    if (members instanceof Error) getChatMembers.mockRejectedValue(members); else getChatMembers.mockResolvedValue(members);
+    await render({ openChat: { ...chat, path: `other-${JSON.stringify(members)?.length}.md` } });
+    expect(find('.chat-messages')).toBeTruthy();
+    expect(find(alone)).toBeNull();
+  }
+});
+
 it('shows the private chat warning when a direct link has no membership metadata', async () => {
   getChatMembers.mockResolvedValue({ private: true });
   await render();

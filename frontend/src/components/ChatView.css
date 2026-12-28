@@ -308,6 +308,8 @@
 .chat-room-title { flex: 1; min-width: 0; }
 .chat-room-title h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-ask-banner { flex: none; margin: 0; padding: 8px 16px 0; font-size: 0.8rem; color: var(--text-secondary); overflow-wrap: anywhere; }
+.chat-only-you { flex: none; margin: 0; padding: 8px 16px; font-size: 0.85rem; color: var(--text); background: var(--surface-2); overflow-wrap: anywhere; }
+.chat-only-you button { padding: 0; border: none; background: none; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }
 .agent-elsewhere { margin-top: 6px; }
 .chat-room-path {
   background: none;
