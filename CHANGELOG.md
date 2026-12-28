@@ -91,6 +91,12 @@ All notable changes to mdnest are documented here.
   still ends the access, and the move dialog now says who loses it before you
   confirm. Access lost by an earlier rename does not come back by itself: give
   it again under Manage access.
+- **Access given on `/Garden/`, with a slash at the end, did not work** *(needs
+  team setup)*. It was accepted, and the person or group still could not open
+  the folder. The slash is now dropped, and a path that cannot name a folder is
+  refused with a reason. Old rows are corrected on upgrade: people get the
+  folder they were given. Where the same access was also given without the
+  slash, that one stays as it is.
 - **A folder could open to people from an older folder with the same name**
   *(needs team setup)*. Moving, renaming or copying onto such a name now
   removes the old access first. When you create something new where people

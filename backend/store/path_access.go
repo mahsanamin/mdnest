@@ -77,9 +77,9 @@ var accessTables = []accessTable{
 }
 
 // normPath is a stored path in the form GrantsAllow compares: with a leading
-// slash. Rows written without one work, so they have to follow too. A trailing
-// slash is left alone: such a row matches nothing today, and a move must not
-// be what switches it on.
+// slash. Rows written without one work, so they have to follow too. No trailing
+// slash can be here: CleanGrantPath keeps it out of new rows, Migrate corrects
+// old ones, and Follow writes a trimmed path plus the end of a stored one.
 const normPath = `('/' || ltrim(path, '/'))`
 
 type pgAccessTx struct {

@@ -245,6 +245,29 @@ ok(call("POST", "/api/chat/members?ns=alpha&path=" + q("Garden/plan.md"), T["fel
 move("wendy", "Garden", "Garden 2026")
 check("its members can still open it, the group still cannot", [read(n, "alpha", "Garden 2026/plan.md") for n in ("felix", "wendy", "gita")] == [200, 200, 403], [read(n, "alpha", "Garden 2026/plan.md") for n in ("felix", "wendy", "gita")])
 
+print("── access given on a path that ends in a slash (T-183)")
+def clean():
+    fresh()
+    for g in ok(call("GET", "/api/admin/grants", admin)):
+        if g["path"] != "/":
+            ok(call("DELETE", f"/api/admin/grants?id={g['id']}", admin))
+    for g in ok(call("GET", f"/api/admin/groups/grants?group_id={gid}", admin)) or []:
+        ok(call("DELETE", f"/api/admin/groups/grants?id={g['id']}", admin))
+    make("alpha", "Attic/Box.md")
+clean()
+check("before: felix and gita can read nothing", [read(n, "alpha", "Garden/Herbs.md") for n in ("felix", "gita")] == [403, 403])
+g = grant("felix", "alpha", "/Garden/")
+ggrant("alpha", "Garden/")
+check("it is stored without the slash", g["path"] == "/Garden" and [x["path"] for x in ok(call("GET", f"/api/admin/groups/grants?group_id={gid}", admin))] == ["/Garden"], g)
+check("the person and the group can open the folder", [read(n, "alpha", "Garden/Herbs.md") for n in ("felix", "gita")] == [200, 200])
+check("and nothing beside it", [read(n, "alpha", "Attic/Box.md") for n in ("felix", "gita")] == [403, 403])
+clean()
+for p in ("//", "/Garden/..", "/.git/"):
+    a = call("POST", "/api/admin/grants", admin, {"user_id": ids["felix"], "namespace": "alpha", "path": p, "permission": "write"})
+    b = call("POST", "/api/admin/groups/grants", admin, {"group_id": gid, "namespace": "alpha", "path": p, "permission": "write"})
+    check(f"{p} is refused with a reason, for a person and a group", [a[0], b[0]] == [400, 400] and "folder or a note" in a[1]["error"] and "folder or a note" in b[1]["error"], f"{a} {b}")
+check("and opened nothing", [read(n, "alpha", "Attic/Box.md") for n in ("felix", "gita")] == [403, 403])
+
 print("── the CLI")
 home = tempfile.mkdtemp()
 def cli(*args, stdin=""):
