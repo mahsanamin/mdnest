@@ -105,6 +105,9 @@ All notable changes to mdnest are documented here.
   board, needs team setup)*. They had no + New task, and could not tick, edit or
   move a card, although they may change the notes. Each task now follows the
   access to its own note, and a new task goes to a note in their folder.
+- **When Board settings could not be saved, the reason was hidden** *(optional
+  task board)*. It appeared on the board behind the window. It is now in the
+  window, next to Save, and what you changed stays there.
 - **A folder could open to people from an older folder with the same name**
   *(needs team setup)*. Moving, renaming or copying onto such a name now
   removes the old access first. When you create something new where people

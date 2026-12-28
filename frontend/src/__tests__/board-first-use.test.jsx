@@ -4,10 +4,10 @@ import { beforeEach, afterEach, describe, it, expect, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 
-const api = vi.hoisted(() => ({ getTasks: vi.fn(), createTask: vi.fn() }));
+const api = vi.hoisted(() => ({ getTasks: vi.fn(), createTask: vi.fn(), saveBoard: vi.fn() }));
 vi.mock('../api', () => ({
   getTasks: api.getTasks, createTask: api.createTask, getAllTasks: vi.fn(), patchTask: vi.fn(),
-  saveBoard: vi.fn(), deleteTask: vi.fn(), getNamespaceUsers: vi.fn(async () => []),
+  saveBoard: api.saveBoard, deleteTask: vi.fn(), getNamespaceUsers: vi.fn(async () => []),
 }));
 const { default: TaskBoard } = await import('../components/TaskBoard.jsx');
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -112,6 +112,28 @@ describe('Board settings (T-094)', () => {
     expect(dialog.querySelector('[aria-label="Status word of column 2"]')).not.toBeNull();
     // No words run together around the bold and code parts.
     expect(dialog.querySelector('.tb-modal-hint').textContent).toMatch(/status word is written in the task's status: line in its note\. Tick Done on the column/);
+  });
+
+  it('says in the window why it could not be saved, and keeps what was typed (T-171)', async () => {
+    const settings = () => host.querySelector('[role=dialog][aria-label="Board settings"]');
+    let fail;
+    api.saveBoard.mockReset().mockImplementationOnce(() => new Promise((_, no) => { fail = no; }));
+    await show();
+    await click(button('Board settings'));
+    await type(settings().querySelector('[aria-label="Name of column 2"]'), 'In progress');
+    const save = [...settings().querySelectorAll('button')].find((b) => b.textContent === 'Save');
+    await click(save);
+    await click(save); // still saving: not a second time
+    expect(api.saveBoard).toHaveBeenCalledTimes(1);
+    await act(async () => fail(new Error('the disk is full')));
+    expect(settings().querySelector('[role=alert]').textContent).toBe('the disk is full');
+    expect(host.querySelectorAll('.tb-error')).toHaveLength(1); // not on the board as well
+    expect(settings().querySelector('[aria-label="Name of column 2"]').value).toBe('In progress');
+
+    api.saveBoard.mockImplementation(async (ns, b) => b);
+    await click(save);
+    expect(settings()).toBeNull();
+    expect(host.querySelector('.tb-error')).toBeNull();
   });
 });
 

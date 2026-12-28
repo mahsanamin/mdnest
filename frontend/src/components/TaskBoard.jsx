@@ -1086,14 +1086,12 @@ export default function TaskBoard({ ns, canWriteIn, writableFolder = null, onOpe
           onUnsaved={onUnsaved}
           onCancel={() => setEditingColumns(false)}
           onSave={async (next) => {
-            try {
-              const saved = await saveBoard(ns, next);
-              setBoard(saved);
-              setEditingColumns(false);
-              await reload();
-            } catch (e) {
-              setError(e.message);
-            }
+            // A failure is shown in the window (BoardColumnsEditor), not here:
+            // the board's own message is behind it.
+            const saved = await saveBoard(ns, next);
+            setBoard(saved);
+            setEditingColumns(false);
+            await reload();
           }}
         />
       )}

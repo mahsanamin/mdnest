@@ -317,7 +317,7 @@ frontend/
       BoardColumn.jsx        # v4.2.0+ — one kanban column + drop target
       TaskEditor.jsx         # Rich task create/edit form used by the board
       BoardOffNotice.jsx     # Shown in a board form (task, columns, milestone) that holds typed text when a superadmin turns Task board off: says so and offers the text to copy. useUnsaved reports that text to App.jsx (boardUnsaved), which keeps the board on screen until the form is closed.
-      BoardColumnsEditor.jsx # Per-namespace column layout (.mdnest/board.json)
+      BoardColumnsEditor.jsx # Per-namespace column layout (.mdnest/board.json). onSave throws on failure; the window stays open and shows the reason
       ExcalidrawEditor.jsx   # v4.2.0+ — the drawing canvas for a .excalidraw.md note. React.lazy()'d, and Preview.jsx dynamic-imports the engine only when an embed is present, so the entry bundle grows ~1.8 KB gzipped rather than ~1.5 MB
       AttributionModal.jsx   # v4.2.0+ — created / last-edited / contributors, from the note context menu (multi mode only)
       MoveToModal.jsx        # Also checks and confirms a fixed destination for tree "Paste here". Destination picker for "Move to…" AND "Copy to…" (v3.8.0+; namespaces + name + dry run since issue #114). Offers the current namespace plus those writable at root (/api/namespaces?detail=1), dry-runs every choice and enables Confirm only on a 200 — it never infers permission. Stale dry-run answers are dropped by a sequence number.
