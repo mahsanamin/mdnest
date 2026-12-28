@@ -266,6 +266,7 @@ curl -X POST http://localhost:8286/api/auth/login \
 | 400 | `{"error":"invalid request body"}` | Malformed or missing JSON body |
 | 401 | `{"error":"invalid credentials"}` | Wrong username or password |
 | 403 | `{"error":"password login is disabled on this server; sign in with SSO or use an API token"}` | `USER_PROVIDER=sso` with `SSO_DISABLE_PASSWORD_LOGIN=true` (sent for right and wrong passwords alike) |
+| 429 | `{"error":"Too many wrong tries. Try again in 5 seconds."}` | More than 5 wrong tries for this account from this address. `Retry-After` holds the seconds left, 180 at most |
 
 ---
 
@@ -328,7 +329,7 @@ Disable 2FA. Requires password confirmation.
 Verify TOTP code during login (uses temp token, no auth required).
 
 **Body:** `{ "tempToken": "...", "code": "123456" }`
-**Response:** `{ "token": "jwt..." }`
+**Response:** `{ "token": "jwt..." }`. Wrong codes count together with wrong passwords: `429` as on `POST /api/auth/login`.
 
 #### POST /api/auth/totp/setup-with-temp
 Forced 2FA setup during login. Without `code`: returns QR + secret. With `code`: verifies and returns JWT.

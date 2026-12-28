@@ -300,7 +300,21 @@ The JWT is **signed**, not encrypted. Anyone with the token can read its claims.
 Changing your password, and turning off two-factor sign-in, ask for the current password.
 After 5 wrong tries in a row the server refuses more for that account for 15 minutes (`429`), also with the right password.
 The count is kept in memory: a restart clears it, and with several app replicas each one counts for itself.
-The sign-in endpoint has no such limit, so a password can still be guessed there. On a public hostname, put a limit on `POST /api/auth/login` in the reverse proxy.
+
+### Wrong tries at sign-in
+
+After 5 wrong tries, the next one has to wait 5 seconds, and the wait doubles with every further wrong try up to 3 minutes (`429` with `Retry-After`).
+During the wait the right password is refused too. After it, the right password works and the count starts again.
+Passwords and two-factor codes share one count. With two-factor sign-in on, only a right code clears it.
+The count is per account and visitor address together, in memory: a restart clears it, and with several app replicas each one counts for itself.
+
+The visitor address comes from the `X-Real-IP` header that the bundled nginx sets. The backend uses the header only when the connection comes from that nginx: it looks up the name `frontend`, or `FRONTEND_HOST`, which the Helm chart sets. From anyone else the header is ignored and the address of the connection counts. IPv6 addresses count per /64 network. Nothing except this limit uses the header.
+
+What it does not cover:
+
+- **A proxy in front of the bundled nginx** (Caddy from `setup.sh`, an ingress, Cloudflare Tunnel), and Docker Desktop. nginx then sees one address for everybody, so the limit works per account: somebody who keeps guessing at a name can make that person wait too, up to 3 minutes at a time.
+- **Many addresses.** Each address gets its own count. On a public hostname, also put a limit on `POST /api/auth/login` in the outer proxy.
+- **API tokens and SSO.** They do not go through this step.
 
 ### Unsaved text when a sign-in ends
 

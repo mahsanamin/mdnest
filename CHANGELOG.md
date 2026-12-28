@@ -217,7 +217,14 @@ All notable changes to mdnest are documented here.
   current passwords in a row, the form refuses further tries for 15 minutes and
   says how long to wait. Turning off two-factor sign-in asks for the same
   password and shares the count. For API clients: the answer is `429` with
-  `Retry-After`. The sign-in page is unchanged.
+  `Retry-After`.
+
+- **The sign-in page allowed any number of wrong passwords and codes.** After 5
+  wrong tries the next one has to wait 5 seconds, then twice as long each time,
+  up to 3 minutes. The page says how long. The count is per account and visitor
+  address. Behind another proxy, or on Docker Desktop, everybody has the same
+  address and it works per account. See "Wrong tries at sign-in" in
+  `docs/security.md`.
 
 - **A tab could save your text under another account.** The sign-in is shared by
   all tabs of a browser. When another tab signed in as a different person, a
