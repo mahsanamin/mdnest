@@ -691,7 +691,7 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
         return false;
       }
     });
-    try { setSaved(change); } catch { /* the save reports it */ }
+    setSaved((list) => { try { return change(list); } catch { return list; } }); // the save reports it
     return run;
   };
   const fillSession = (agent) => {
