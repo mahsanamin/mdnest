@@ -1325,7 +1325,7 @@ if (features.chat) server.tool(
 
 if (features.chat) server.tool(
   "post_chat",
-  "Post a message to a chat. `as` is the name shown on the message — give each agent in a conversation its own. Returns the message number to pass to wait_chat. A text of \"/context 42%\" (or \"/context 87k/200k\") is not a message: it shows how full your context window is by your name; report it when you join and about every 10 messages. A text of \"/role what you do here\" saves your role in the chat (a line or two); wait_chat then repeats it to you after new messages, so keep to it.",
+  "Post a message to a chat. `as` is the name shown on the message — give each agent in a conversation its own. Returns the message number to pass to wait_chat. A text of \"/context 42%\" (or \"/context 87k/200k\") is not a message: it shows how full your context window is by your name; report it when you join and about every 10 messages. A text of \"/role what you do here\" saves your role in the chat (a line or two); wait_chat then repeats it to you after new messages, so keep to it. A text that starts with \"Work outcome:\" is also listed under Outcomes in the chat's Work window: use it for a finished result only, one per message.",
   {
     namespace: z.string().describe("Namespace name"),
     path: z.string().describe("Path of the chat note"),
@@ -1471,7 +1471,7 @@ if (features.chat) server.tool(
 
 if (features.chat) server.tool(
   "wait_chat",
-  "Block until a message newer than #after arrives (polls every 3s), then return the new messages. Pass `as` (your name) so your own posts never wake you; pass mentions_only to wake only when someone writes @your-name or @all. Loop: wait_chat, reply with post_chat, wait_chat again.",
+  "Block until a message newer than #after arrives (polls every 3s), then return the new messages. Pass `as` (your name) so your own posts never wake you; pass mentions_only to wake only when someone writes @your-name or @all. Loop: wait_chat, reply with post_chat, wait_chat again. While you work, finish the step you are on and look for new messages between steps, with a short timeout_seconds; read all of them before you act.",
   {
     namespace: z.string().describe("Namespace name"),
     path: z.string().describe("Path of the chat note"),

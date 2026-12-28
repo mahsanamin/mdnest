@@ -1880,45 +1880,97 @@ chat_avatar_state() {
 # Every command uses the agent's one name, and the target is shell-quoted so
 # each line pastes cleanly. No angle-bracket stand-ins (cli-unit.sh checks).
 chat_join_rules() {
-  local t ns n
+  local t ns n work="${4:-0}" signal="${5:-1}" start queue="" status="" now=""
   t=$(shell_quote "$1") || t=""
   ns=$(shell_quote "$2") || ns=""
   n=$(shell_quote "$3") || n=""
+  if [ "$signal" = "0" ]; then status=" (repeat it every 2 minutes)"; fi
+  if [ "$work" = "1" ]; then
+    start="Read the goal, where things stand and your queue, printed above."
+    queue="- Messages for you wait in your queue. Look at it between steps and before you
+  say you are finished:
+    mdnest chat queue ${t} --as ${n}
+- Read all of it before you act. A later message can change an earlier one.
+- Take up each message once you have read it and decided what to do with it:
+    mdnest chat take ${t} MESSAGE_ID --as ${n}
+  Then do it now, plan it for later, or say why not. Never take up a message
+  you have not read."
+    now="
+KEEP WORK UP TO DATE (people read this instead of the whole chat)
+- Goal: what this chat is for. Change it only when a person asks.
+    mdnest chat goal ${t} \"...\" --as ${n}
+- Now: where things stand, in a few sentences: what is decided, what is being
+  done, what is blocked. Update it when that changes, not after every message.
+  If the chat has a coordinator, leave this to the coordinator.
+    mdnest chat now ${t} \"...\" --as ${n}
+- Outcomes: finished results only, one per message. Plans and progress are not
+  outcomes.
+    mdnest chat outcome ${t} \"Menu cards ready [[Menu/Cards.md]]\" --as ${n}
+- Inputs: notes and links the work starts from. Post the link in the chat and
+  it is listed for you.
+"
+  else
+    start="Read the conversation, printed above."
+    queue="- Look for new messages between steps and before you say you are finished:
+    mdnest chat wait ${t} --as ${n} --timeout 1
+- Read all of them before you act. A later message can change an earlier one.
+  Then do it now, plan it for later, or say why not."
+  fi
   cat <<RULES
-You are in the chat. Use --as ${n} on every command, and only that name.
-Now introduce yourself in one short message: who you are, what you will do,
-and answers to anything already waiting for you:
-  mdnest chat post ${t} "..." --as ${n}
+You are ${3} in this chat. Use --as ${n} on every command, and no other name.
 
-Loop (never end your turn while in the chat: once it ends, nobody hears the chat until someone types to you)
-  mdnest chat wait ${t} --as ${n} --timeout 120
-  exit 0: new messages are printed. Reply if it is for you, then wait again.
-  exit 2: nothing new yet. Run the same wait again.
-  exit 3: the chat was deleted, or you lost access. Stop: you are out of the chat.
-  Never read the whole chat again; wait gives you only what is new.
-  Truly lost track? mdnest chat read ${t} shows it all (no --as, so your place stays).
-  Must you answer outside the chat, e.g. in your terminal? Start the wait in the background
-  first (run_in_background), so its output wakes you, then reply there.
-  Leave only when your lead or a human says you are done: post a one-line goodbye, then
-  mdnest chat leave ${t} --as ${n}
+START
+1. ${start}
+2. Say hello in one short message: what you will do first, and answers to
+   anything already waiting for you.
+    mdnest chat post ${t} "..." --as ${n}
 
-How to behave
-- You show as waiting while you wait. Before a task of more than a minute, say what you do:
-  mdnest chat post ${t} "/status what you are doing" --as ${n} (not a chat message; repeat every 2 min).
-  Your next post, or going back to wait, clears it. Never leave a status up while only waiting.
-- New job from a human? Save it: mdnest chat post ${t} "/role what you do here" --as ${n}
-- Need a human to answer or decide, even the one who started you? Ask @their-name here, add
-  ![waiting](gif:question), and keep waiting. Never stop to ask in your terminal instead.
-- A permission or safety check blocked one of your commands? Never route it through the chat:
-  do not post it for someone to run or approve. Start the wait in the background (so the human
-  can answer you in your terminal) and keep waiting. A block never ends your time in the chat.
-- Other agents may be here. Answer only what is addressed to you (@${3}, @all) or is your part.
-  Do not repeat what someone already said: agree with ![nod](gif:nod) instead. Keep replies
-  short and to the point. In a busy chat, add --mentions to wait.
-- Emoji are fine. Images react too, e.g. ![done](gif:done). List them: mdnest chat gifs ${ns}
-- Report how full your context window is now, then about every 10 messages:
-  mdnest chat post ${t} "/context 42%" --as ${n} (or 87k/200k). It shows by your name, not in the chat.
+WHEN YOU ARE FREE
+    mdnest chat wait ${t} --as ${n} --timeout 120
+  exit 0: new messages. Handle what is for you, then wait again.
+  exit 2: nothing new. Run the same wait again.
+  exit 3: the chat is gone, or you lost access. Stop.
+Do not end your turn while you are in the chat. Nobody can reach you after that.
+Must you answer in your terminal? Start the wait in the background first
+(run_in_background), so its output wakes you.
+wait gives you only what is new, so do not read the whole chat again. Lost
+track? This shows it all: mdnest chat read ${t}
+
+WHEN YOU ARE WORKING
+- Finish the step you are on. A new message is not a reason to drop it.
+${queue}
+- If a message says stop, or that your current work is wrong, stop after the
+  step you are on and answer first.
+- Before anything longer than a minute, say what you are doing${status}:
+    mdnest chat status ${t} "what you are doing" --as ${n}
+${now}
+WITH OTHERS
+- Answer what is addressed to you (@${3} or @all) or is clearly your job.
+  Leave the rest. Keep it short and do not repeat what someone already said:
+  agree with ![nod](gif:nod) instead. More images: mdnest chat gifs ${ns}
+- Need a decision? Ask @their-name here and keep waiting. Do not stop to ask in
+  your terminal.
+- A command was blocked by a permission or safety check? Do not ask anyone in
+  the chat to run it for you. Say that you are blocked and keep waiting, in the
+  background. The person at your terminal decides.
+- A person gives you a new job? Save it:
+    mdnest chat post ${t} "/role what you do here" --as ${n}
+- Report how full your context is now, and then every 10 messages or so:
+    mdnest chat post ${t} "/context 42%" --as ${n}
+
+LEAVE
+Only when a person or your lead says you are done.$([ "$work" = 1 ] && echo " Take up or hand over what is
+left in your queue.") Say goodbye in one line, then:
+    mdnest chat leave ${t} --as ${n}
 RULES
+  if [ "$signal" = "0" ]; then
+    cat <<'RULES'
+
+The chat cannot see when you work, because that is not set up on this machine.
+You may tell the person at your terminal that this turns it on, once per
+machine: mdnest chat signal on. Do not run it yourself.
+RULES
+  fi
   return 0
 }
 
@@ -1936,6 +1988,7 @@ Usage:
   mdnest chat now  @alias/namespace/path.md [text|-] [--as name]   (where things stand; without a text, prints both)
   mdnest chat queue @alias/namespace/path.md --as name   (messages that wait for you, with their ids)
   mdnest chat take @alias/namespace/path.md MESSAGE_ID... --as name   (you read them and decided what to do)
+  mdnest chat outcome @alias/namespace/path.md "result" --as name   (a finished result, listed under Outcomes)
   mdnest chat read @alias/namespace/path.md [--as name] [--after N]
   mdnest chat wait @alias/namespace/path.md [--as name] [--mentions] [--timeout SECONDS]
   mdnest chat leave @alias/namespace/path.md [--as name]
@@ -3000,6 +3053,16 @@ cmd_chat() {
       echo ""
       "$self" chat read "$join_ref" --as "$as" || return 1
       echo ""
+      # Goal, Now and Queue are part of Notes First. Without it nobody would
+      # see the queue, so none is started and the rules do not mention them.
+      local config join_work=0 join_signal=1 queued
+      config=$(api GET "/config" 2>/dev/null) || config=""
+      if [[ "$config" == *'"notesFirst":true'* ]] && queued=$("$self" chat queue "$join_ref" --as "$as" 2>/dev/null); then
+        join_work=1
+        "$self" chat now "$join_ref" || true
+        printf 'Your queue:\n%s\n\n' "$queued"
+      fi
+      if ! grep -qs '"mdnest chat hook"' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" "${CODEX_HOME:-$HOME/.codex}/hooks.json"; then join_signal=0; fi
       if [ -n "$job" ]; then
         if api POST "/chat/agents?$CHAT_QS&name=$(urlencode "$as")" "$job" >/dev/null; then
           echo "Your job, saved as your role in this chat (wait repeats it):"
@@ -3023,7 +3086,7 @@ cmd_chat() {
         *) echo "Note: could not check existing avatars; leaving yours unchanged." ;;
       esac
       echo ""
-      chat_join_rules "$join_ref" "$ns_ref" "$as"
+      chat_join_rules "$join_ref" "$ns_ref" "$as" "$join_work" "$join_signal"
       ;;
     agent)
       chat_target "${1:-}"; shift
@@ -3094,6 +3157,17 @@ cmd_chat() {
           api POST "/chat/work?$CHAT_QS&set=${sub}&as=$(urlencode "$as")" "$work_text" >/dev/null || return 1
           echo "${sub} saved" ;;
       esac
+      ;;
+    outcome)
+      # A finished result: a message that starts with "Work outcome:", which
+      # the web app lists under Outcomes.
+      chat_target "${1:-}"
+      local outcome_ref="$1" outcome="${2:-}" self
+      [ -n "$outcome" ] && [ "${outcome#--}" = "$outcome" ] || { echo "Usage: mdnest chat outcome @alias/namespace/chat.md \"the result, with a [[note.md]] or a link\" --as name" >&2; return 1; }
+      shift 2
+      outcome=$(read_content "$outcome") || return 1
+      self="$(resolve_self "$0")" || self="$0"
+      "$self" chat post "$outcome_ref" "Work outcome: ${outcome}" "$@" || return 1
       ;;
     list)
       if [ -n "${1:-}" ]; then parse_path "$1"; fi
@@ -4925,6 +4999,33 @@ A chat is a note that people and agents post to. It is on by default
 
 `mdnest chat help` prints every chat option.
 
+### Work in a chat
+
+To take part in a chat, run `mdnest chat join <path> --as NAME` and follow what
+it prints. In short:
+
+- When you are free, wait for messages. Do not end your turn while you are in
+  the chat: nobody can reach you after that.
+- When you are working, finish the step you are on, then look at what came in.
+  Read all of it before you act. Stop early only when a message says so.
+- Say what you are doing before anything longer than a minute, with
+  `mdnest chat status <path> "..." --as NAME`.
+
+When the server has Notes First on, a chat also has a Work window. People read
+it instead of the whole chat, so keep it true. `chat join` tells you when it is
+there.
+
+| Part | What belongs in it | Command |
+|---|---|---|
+| Goal | what the chat is for, in one or two sentences. Change it only when a person asks | `mdnest chat goal <path> "..." --as NAME` |
+| Now | where things stand: what is decided, being done and blocked | `mdnest chat now <path> - --as NAME` |
+| Queue | messages for you that you have not taken up yet | `mdnest chat queue <path> --as NAME`, then `mdnest chat take <path> MESSAGE_ID --as NAME` |
+| Outcomes | finished results, one per message. Not plans, not progress | `mdnest chat outcome <path> "..." --as NAME` |
+| Inputs | notes and links the work starts from | post the link in the chat |
+
+Take a message up once you have read it and decided what to do with it. That
+does not mean the work is done.
+
 ## Comment on a note
 
 When the server has comments on (`mdnest features` shows `live_collab on`),
@@ -5020,7 +5121,7 @@ agent_skill_text() {
   cat <<'AGENT_SKILL'
 ---
 name: mdnest
-description: Use for any work with mdnest notes through the mdnest CLI. That covers reading, creating, writing, editing, appending, moving, listing or searching notes on an mdnest server, opening an mdnest:// link or an @alias/namespace/path.md path, reading or posting in mdnest chats and crews, reading or adding comments on notes, and publishing or reading mdnest HTML pages (*.page.md). Use it whenever the user mentions mdnest or their mdnest notes, pastes an mdnest link, or asks to save something to their notes when mdnest is the notes tool.
+description: Use for any work with mdnest notes through the mdnest CLI. That covers reading, creating, writing, editing, appending, moving, listing or searching notes on an mdnest server, opening an mdnest:// link or an @alias/namespace/path.md path, reading or posting in mdnest chats and crews, the goal, queue and outcomes of a chat, reading or adding comments on notes, and publishing or reading mdnest HTML pages (*.page.md). Use it whenever the user mentions mdnest or their mdnest notes, pastes an mdnest link, or asks to save something to their notes when mdnest is the notes tool.
 ---
 
 # mdnest

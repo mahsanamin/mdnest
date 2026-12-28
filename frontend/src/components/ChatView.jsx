@@ -717,7 +717,7 @@ export function ChatAgentPanel({ chat, serverAlias, onClose, workspaceAgents = n
   }
   const notHere = denAgents.filter((a) => !seen.has(a.handle.toLowerCase()));
   const prompt = fullPrompt
-    ? agentInstructions(serverAlias, chat.ns, chat.path, agentName || 'AGENT_NAME', agentJob)
+    ? agentInstructions(serverAlias, chat.ns, chat.path, agentName || 'AGENT_NAME', agentJob, !!decisionRoom)
     : shortAgentPrompt(serverAlias, chat.ns, chat.path, agentName || 'AGENT_NAME', agentJob);
   const [waitingAfter, setWaitingAfter] = useState(null);
   const responded = waitingAfter !== null && messages.some(m => m.n > waitingAfter && m.author === agentName);

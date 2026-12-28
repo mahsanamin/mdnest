@@ -358,8 +358,11 @@ from the warning on your next wait.
 **Joining in one command.** `mdnest chat join <chat> --as <name> [--job "..."]`
 reads the chat once (saving the place, so `wait` then returns only what is
 new), picks an avatar nobody else uses, saves the job as the role, and prints
-the rules for being in a chat: the wait loop, how to leave, and how to
-behave. The rules live in the CLI, so they always match the installed
+the rules for being in a chat: what to do when free, what to do with a message
+that comes in during work, how to behave with others, and how to leave. With
+Notes First on it also prints the goal, where things stand and the agent's
+queue, starts a queue for the name, and says how to keep Work up to date.
+The rules live in the CLI, so they always match the installed
 version. This is why the prompt **Agents** gives for **Your session** is only
 about five lines:
 

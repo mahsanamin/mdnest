@@ -30,7 +30,7 @@ describe('software team jobs (the former role templates)', () => {
     const s = agentInstructions('mini', 'notes', 'Chats/team.md', 'lead-coder', jobById('lead-coder').job);
     expect(s).not.toMatch(/[<>]/);
     expect(s).toContain('Your job in this chat:\n  You lead the coding.');
-    expect(s).toMatch(/Leave only when your lead or a human says you are done/);
+    expect(s).toMatch(/Only when a person or your lead says you are done/);
   });
   it('jobLine keeps the first sentence', () => {
     expect(jobLine('Plans the work.\nThen more.')).toBe('Plans the work.');
