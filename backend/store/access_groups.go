@@ -212,8 +212,9 @@ func (s *PostgresGroupStore) ListMembers(groupID int) ([]GroupMember, error) {
 }
 
 func (s *PostgresGroupStore) CreateGroupGrant(groupID int, namespace, path, permission string, grantedBy *int) (*GroupGrant, error) {
-	if path == "" {
-		path = "/"
+	path, err := CleanGrantPath(path)
+	if err != nil {
+		return nil, err
 	}
 	if permission == "" {
 		permission = "write"
@@ -222,7 +223,7 @@ func (s *PostgresGroupStore) CreateGroupGrant(groupID int, namespace, path, perm
 		return nil, fmt.Errorf("permission must be read or write")
 	}
 	g := &GroupGrant{}
-	err := s.db.QueryRow(
+	err = s.db.QueryRow(
 		`INSERT INTO access_group_grants (group_id, namespace, path, permission, granted_by)
 		 VALUES ($1, $2, $3, $4, $5)
 		 ON CONFLICT (group_id, namespace, path) DO UPDATE SET permission = EXCLUDED.permission

@@ -165,3 +165,28 @@ test('moving a card to Done checks the box in the note', async ({ page }) => {
   const disk = await noteOnDisk(page);
   expect(disk).toMatch(new RegExp(`\\[x\\]\\s+${BOARD_TASK}`));
 });
+
+// T-171: the reason was written on the board, behind the window.
+test('Board settings that cannot be saved say so in the window', async ({ page }) => {
+  await login(page);
+  await openBoardNote(page);
+  await page.locator('.toolbar-view-board').click();
+  let fail = true;
+  await page.route('**/api/board?*', (route) => (fail && route.request().method() === 'PUT'
+    ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"the board could not be written"}' })
+    : route.continue()));
+  await page.getByRole('button', { name: 'Board settings' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Board settings' });
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  const message = page.getByText('the board could not be written');
+  await expect(message).toHaveCount(1);
+  // On top of everything at its own place, so a person can read it.
+  await expect.poll(() => message.evaluate((el) => {
+    const b = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
+  })).toBe(true);
+  await expect(dialog.getByRole('alert')).toHaveText('the board could not be written');
+  fail = false;
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toHaveCount(0);
+});

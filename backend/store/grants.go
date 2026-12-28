@@ -2,10 +2,38 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/mdnest/mdnest/backend/relpath"
 )
+
+// ErrGrantPath refuses access on a path that no note or folder can have.
+var ErrGrantPath = errors.New("path must name a folder or a note, or be / for the whole namespace")
+
+// CleanGrantPath returns the one spelling a path is stored in when access is
+// given on it: "/Garden/" and "Garden" become "/Garden", empty becomes "/".
+// PathCovers compares text, so a row spelled any other way can match nothing.
+// Only "/" and empty mean the whole namespace: "//" is refused, never widened
+// to it, and so is a path with a "." or ".." segment or a reserved name.
+func CleanGrantPath(p string) (string, error) {
+	if p == "" || p == "/" {
+		return "/", nil
+	}
+	rel := strings.Trim(p, "/")
+	for _, seg := range strings.Split(rel, "/") {
+		if seg == "." || seg == ".." {
+			return "", ErrGrantPath
+		}
+	}
+	clean, ok := relpath.Clean(rel)
+	if !ok {
+		return "", ErrGrantPath
+	}
+	return "/" + clean, nil
+}
 
 // Grant represents a row in the access_grants table.
 type Grant struct {
@@ -79,8 +107,9 @@ func (s *PostgresGrantStore) UseTokenGroupsMaxAge(maxAge time.Duration) {
 }
 
 func (s *PostgresGrantStore) CreateGrant(userID int, namespace, path, permission string, grantedBy *int) (*Grant, error) {
-	if path == "" {
-		path = "/"
+	path, err := CleanGrantPath(path)
+	if err != nil {
+		return nil, err
 	}
 	if permission == "" {
 		permission = "write"
@@ -90,7 +119,7 @@ func (s *PostgresGrantStore) CreateGrant(userID int, namespace, path, permission
 	}
 
 	var g Grant
-	err := s.db.QueryRow(
+	err = s.db.QueryRow(
 		`INSERT INTO access_grants (user_id, namespace, path, permission, granted_by)
 		 VALUES ($1, $2, $3, $4, $5)
 		 RETURNING id, user_id, namespace, path, permission, granted_by, created_at, label`,

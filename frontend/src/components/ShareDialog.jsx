@@ -11,6 +11,7 @@ import {
   adminListGroupGrants,
 } from '../api.js';
 import { shareCandidates, reachesFromAbove } from '../adminDirectory.js';
+import { PermSelect, useAskRemoveAccess } from './AccessControls.jsx';
 import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
 
 function ShareDialog({ namespace, path, isSuperAdmin = false, onClose }) {
@@ -74,25 +75,21 @@ function ShareDialog({ namespace, path, isSuperAdmin = false, onClose }) {
     }
   };
 
-  const handleTogglePermission = async (grant) => {
-    const newPerm = grant.permission === 'write' ? 'read' : 'write';
+  const handleChangePermission = async (grant, permission) => {
+    setError('');
     try {
-      await adminUpdateGrant(grant.id, newPerm);
+      await adminUpdateGrant(grant.id, permission);
       await loadGrants();
     } catch (err) {
       setError(err.message);
     }
   };
 
-  const handleRevoke = async (grant) => {
-    if (!confirm(`Remove ${grant.username}'s access to ${displayPath}?`)) return;
-    try {
-      await adminDeleteGrant(grant.id);
-      await loadGrants();
-    } catch (err) {
-      setError(err.message);
-    }
-  };
+  const [askRemove, removeDialog] = useAskRemoveAccess();
+  const handleRevoke = (grant) => askRemove({
+    who: grant.username, namespace, path: displayPath, permission: grant.permission,
+    remove: async () => { await adminDeleteGrant(grant.id); await loadGrants(); },
+  });
 
   // Everyone who has no grant on this exact path and is not an admin of this
   // namespace, superadmins and admins of other namespaces included: none of
@@ -136,16 +133,8 @@ function ShareDialog({ namespace, path, isSuperAdmin = false, onClose }) {
                         <span className="share-username">{g.username}</span>
                       </div>
                       <div className="share-grant-actions">
-                        <button
-                          className={`share-perm-btn ${g.permission}`}
-                          onClick={() => handleTogglePermission(g)}
-                          title={`Click to switch to ${g.permission === 'write' ? 'read' : 'write'}`}
-                        >
-                          {g.permission === 'write' ? 'Can edit' : 'Can view'}
-                        </button>
-                        <button className="share-revoke-btn" onClick={() => handleRevoke(g)} title="Remove access">
-                          x
-                        </button>
+                        <PermSelect permission={g.permission} who={g.username} onChange={(perm) => handleChangePermission(g, perm)} />
+                        <button className="share-revoke-btn" onClick={() => handleRevoke(g)} title="Remove access" aria-label="Remove access">×</button>
                       </div>
                     </div>
                   ))}
@@ -199,6 +188,7 @@ function ShareDialog({ namespace, path, isSuperAdmin = false, onClose }) {
             </>
           )}
         </div>
+        {removeDialog}
       </div>
     </div>
   );

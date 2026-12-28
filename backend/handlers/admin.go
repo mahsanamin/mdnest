@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -559,13 +560,17 @@ func (h *AdminHandler) createGrant(w http.ResponseWriter, r *http.Request) {
 	}
 
 	grant, err := h.grantStore.CreateGrant(req.UserID, req.Namespace, req.Path, req.Permission, grantedBy)
+	if errors.Is(err, store.ErrGrantPath) {
+		http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusBadRequest)
+		return
+	}
 	if err != nil {
 		log.Printf("failed to create grant: %v", err)
 		http.Error(w, `{"error":"failed to create grant (may already exist)"}`, http.StatusConflict)
 		return
 	}
 
-	log.Printf("grant created: user=%d ns=%s path=%s perm=%s", req.UserID, req.Namespace, req.Path, req.Permission)
+	log.Printf("grant created: user=%d ns=%s path=%s perm=%s", req.UserID, req.Namespace, grant.Path, req.Permission)
 	h.notifyAccessChanged()
 
 	w.Header().Set("Content-Type", "application/json")

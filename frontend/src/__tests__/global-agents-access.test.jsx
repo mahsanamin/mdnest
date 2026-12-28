@@ -22,6 +22,7 @@ it('shows an ask-chat grant label and lets an admin revoke that exact grant', as
   expect(row).toBeTruthy();
   expect(row.textContent).toContain('Chats/ask-Expert-2.md');
   await act(async () => row.querySelector('[aria-label="Remove this access"]').click());
+  await act(async () => [...document.querySelectorAll('[data-testid="confirm-dialog"] button')].find((b) => b.textContent === 'Remove access').click());
   expect(adminDeleteGrant).toHaveBeenCalledWith(41);
   expect(reload).toHaveBeenCalledOnce();
 });

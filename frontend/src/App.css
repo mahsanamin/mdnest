@@ -5982,28 +5982,23 @@ pre:hover .code-copy-btn {
   gap: 6px;
 }
 
-.share-perm-btn {
-  background: none;
+.share-perm-select {
+  background: var(--surface);
   border: 1px solid var(--border-strong);
   border-radius: 4px;
-  padding: 3px 10px;
+  padding: 3px 6px;
   font-size: 0.78rem;
   cursor: pointer;
-  transition: all 0.15s;
 }
 
-.share-perm-btn.write {
+.share-perm-select.write {
   color: var(--success);
   border-color: var(--success-wash-3);
 }
 
-.share-perm-btn.read {
+.share-perm-select.read {
   color: var(--warning);
   border-color: var(--warning-wash-3);
-}
-
-.share-perm-btn:hover {
-  background: var(--surface-2);
 }
 
 .share-revoke-btn {
