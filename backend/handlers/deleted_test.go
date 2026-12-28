@@ -258,11 +258,20 @@ func TestDeletedAndUnsaved_WithoutHistoryAndOnAnAppReplica(t *testing.T) {
 	dir := t.TempDir()
 	os.Mkdir(filepath.Join(dir, "alpha"), 0o755)
 	h := NewHistoryHandler(dir)
-	for _, fn := range []http.HandlerFunc{h.HandleDeleted, h.HandleUnsaved} {
+	for _, want := range []struct {
+		name string
+		fn   http.HandlerFunc
+		code int
+		body string
+	}{
+		{"deleted", h.HandleDeleted, http.StatusNotFound, "not configured"},
+		// The app asks this before every delete: no history is an answer.
+		{"unsaved", h.HandleUnsaved, http.StatusOK, "null"},
+	} {
 		rec := httptest.NewRecorder()
-		fn(rec, httptest.NewRequest(http.MethodGet, "/x?ns=alpha&path=a.md", nil))
-		if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "not configured") {
-			t.Errorf("no git: %d %s", rec.Code, rec.Body)
+		want.fn(rec, httptest.NewRequest(http.MethodGet, "/x?ns=alpha&path=a.md", nil))
+		if rec.Code != want.code || !strings.Contains(rec.Body.String(), want.body) {
+			t.Errorf("no git, %s: %d %s", want.name, rec.Code, rec.Body)
 		}
 	}
 	h.SetWriterProxy(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) }))

@@ -71,6 +71,8 @@ All notable changes to mdnest are documented here.
 
 ### Fixed
 
+- **Deleting a plain note no longer sends requests that fail.** Nothing wrong
+  was shown, but the browser logged two errors each time.
 - **The browser's Back button left mdnest.** Back now goes to the screen
   before: the last note, the task board, the workspace you came from, or the
   note under a chat. On a phone it also closes Settings and the other full

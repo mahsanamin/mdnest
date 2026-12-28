@@ -465,7 +465,8 @@ export async function getDeletedNotes(ns) {
 }
 
 // Files at a path (usually a folder) whose text is in no commit yet:
-// {count, paths}, with the first names only. null where there is no history.
+// {count, paths}, with the first names only. null where there is no history
+// (the server answers null; a server from before that answers 404).
 export async function getUnsaved(ns, path) {
   const res = await request(`/note/unsaved?ns=${encodeURIComponent(ns)}&path=${encodeURIComponent(path)}`);
   if (res.status === 404) return null;
