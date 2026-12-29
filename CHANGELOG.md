@@ -72,6 +72,10 @@ All notable changes to mdnest are documented here.
 
 ### Fixed
 
+- **In Preview, a link to a heading in another note opens it at the heading**
+  *(needs team setup and live collaboration)*. The note opened at its top. A
+  link to a heading in the same note already worked. Reported by
+  [@riekusr](https://github.com/riekusr) (Riekus), #191.
 - **The CLI no longer runs Python files from the folder you are in.** With
   Python on your machine, a file named `json.py` in the current folder, for
   example in a downloaded project, was run when you used `mdnest` there.

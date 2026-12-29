@@ -2435,7 +2435,8 @@ function App() {
     const tryScroll = () => {
       const want = pendingHeadingRef.current;
       if (!want) return;
-      const h = findHeading(splitViewRef.current, want);
+      // Only a heading that is drawn: see findHeading's drawnOnly.
+      const h = findHeading(splitViewRef.current, want, 0, true);
       if (h) {
         h.scrollIntoView({ block: 'start' });
         pendingHeadingRef.current = null;
