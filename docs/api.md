@@ -926,7 +926,7 @@ Merges the supplied keys into the caller's preferences and returns the merged re
 {"theme": "dark"}
 ```
 
-**Response** (200 OK) — the merged state, without `saved_agents`:
+**Response** (200 OK): the merged state, without `saved_agents`:
 
 ```json
 {"theme": "dark"}
@@ -934,7 +934,7 @@ Merges the supplied keys into the caller's preferences and returns the merged re
 
 **Errors:**
 
-- `400` — unknown key, a value longer than its key allows (64 bytes for `theme`, 4096 for `chat_pins`, 327680 for `saved_agents`), an empty object, or a body that is not a JSON object. The whole request is rejected rather than the valid subset stored, so a `200` never means "some of what you sent was saved".
+- `400`: unknown key, a value longer than its key allows (64 bytes for `theme`, 4096 for `chat_pins`, 327680 for `saved_agents`), an empty object, or a body that is not a JSON object. The whole request is rejected rather than the valid subset stored, so a `200` never means "some of what you sent was saved".
 
 **Supported keys:**
 

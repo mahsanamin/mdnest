@@ -1493,6 +1493,13 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, notesFirs
                 {roomSources(m.text, chat.ns).map(path => (
                   <button key={path} onClick={() => onOpenNote(chat.ns, path)}>{path}</button>
                 ))}
+                {doc?.canPost && !quote && queueChoices(work.queue, m).length > 0 && (
+                  // Phones only (CSS): an iPhone never opens the right-click menu.
+                  <button className="nf-queue-add" aria-haspopup="menu" onClick={(e) => {
+                    const at = e.currentTarget.getBoundingClientRect();
+                    setRoomMenu({ x: at.left, y: at.bottom, n: m.n });
+                  }}>Add to queue</button>
+                )}
                 {!m.startsGroup && draftAction}
               </div>}
               {/* In a discussion an @name is plain text. Only a recorded
