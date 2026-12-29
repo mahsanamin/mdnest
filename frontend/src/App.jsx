@@ -153,6 +153,7 @@ import { initFirebase, signOutFirebase } from './firebase-config.js';
 import {
   resolveTheme,
   applyTheme,
+  currentTheme,
   osPrefersDark,
   cacheTheme,
   isTheme,
@@ -1120,7 +1121,11 @@ function App() {
   // --- Theme -----------------------------------------------------------
   // themePreference is what the USER chose ('auto' | 'dark' | 'light');
   // resolvedTheme is what is actually painted. They differ under 'auto'.
-  const [themePreference, setThemePreference] = useState('auto');
+  // A theme picked on this page wins over the stored one, which may still be
+  // on its way and was read before the pick.
+  const [storedTheme, setStoredTheme] = useState('auto');
+  const [pickedTheme, setPickedTheme] = useState(null);
+  const themePreference = pickedTheme ?? storedTheme;
   const [prefersDark, setPrefersDark] = useState(() => osPrefersDark());
 
   // Follow the OS while the preference is 'auto'. Without this listener a
@@ -1142,17 +1147,20 @@ function App() {
     let cancelled = false;
     fetchPreferences().then((prefs) => {
       if (cancelled) return;
-      if (isTheme(prefs?.theme)) setThemePreference(prefs.theme);
+      if (isTheme(prefs?.theme)) setStoredTheme(prefs.theme);
       setPrefsLoaded(true);
     });
     return () => { cancelled = true; };
   }, [authenticated]);
 
-  const resolvedTheme = resolveTheme({
+  // Ready once nothing still on its way can change the answer (see below).
+  // Until then the theme is the one on screen, so the switch offers the other.
+  const themeReady = !!pickedTheme || (!!appConfig && (!authenticated || prefsLoaded));
+  const resolvedTheme = themeReady ? resolveTheme({
     userPreference: themePreference,
     serverDefault: appConfig?.defaultTheme,
     prefersDark,
-  });
+  }) : currentTheme();
 
   // Paint, and remember for the next first paint.
   //
@@ -1164,7 +1172,7 @@ function App() {
   // reintroduce exactly the flash that script exists to prevent, only now
   // between two of our own paints. So wait for /api/config, and when there is
   // a session, for /api/preferences too.
-  const themeReady = !!appConfig && (!authenticated || prefsLoaded);
+  // A theme picked meanwhile is the answer, whatever the two say.
   useEffect(() => {
     if (!themeReady) return;
     applyTheme(resolvedTheme);
@@ -1176,7 +1184,7 @@ function App() {
   // and the next load falls back to the stored value.
   const changeTheme = useCallback((next) => {
     if (!isTheme(next)) return;
-    setThemePreference(next);
+    setPickedTheme(next);
     savePreferences({ theme: next }).catch(() => {});
   }, []);
 
@@ -2039,10 +2047,12 @@ function App() {
   // Remember the panel, not the board: the board has a URL, and restoring it
   // from storage as well would let a stale flag fight the address bar.
   useEffect(() => {
-    if (sidePanel === 'board' || sidePanel === 'discussion') return;
+    // A phone never shows the panel, so it does not change what is remembered
+    // for a wide screen.
+    if (isMobile || sidePanel === 'board' || sidePanel === 'discussion') return;
     localStorage.setItem('mdnest_stickies_open', sidePanel === 'closed' ? '0' : '1');
     if (sidePanel !== 'closed') localStorage.setItem('mdnest_side_panel_tab', sidePanel);
-  }, [sidePanel]);
+  }, [sidePanel, isMobile]);
   useEffect(() => {
     try {
       const v = serializeDockedChats(dockedChats);
@@ -2063,6 +2073,8 @@ function App() {
   // yet, which turned a pasted #!board/ns/note into #!board/ns.
   const hashNavPending = useRef(false);
   const [settled, setSettled] = useState(false);
+  // The address of what is on screen while the page still loads.
+  const loadingAt = useRef(null);
   // A heading to scroll to once the note on its way in has rendered: from a
   // copied heading link (#ns/note.md#Heading) or a [[note#Heading]] link.
   // While it is set it replaces the remembered scroll position.
@@ -2092,7 +2104,22 @@ function App() {
     if (!settled) {
       // Still loading. Moves made already are kept in the address, or the end
       // of the loading would undo them.
-      if (selectedNs && moves && !hashNavPending.current && !hashIsPending()) setHash(selectedNs, currentPath, false, showTaskBoard, boardMilestone);
+      if (!selectedNs || hashNavPending.current || opening.current || hashIsPending()) return;
+      const url = formatRoute({ ns: selectedNs, path: currentPath, board: showTaskBoard, milestone: boardMilestone });
+      const left = loadingAt.current;
+      loadingAt.current = url;
+      if (!moves) return;
+      // The person's move is a step here too. Written over the only entry, it
+      // left Back nowhere to go but out of mdnest. The entry being left may
+      // have no address yet: give it the one that was on screen.
+      if (moves !== handledMove.current && left && left !== url) {
+        handledMove.current = moves;
+        if (!here?.url) writeRoute(left);
+        const from = here;
+        here = { ...from, url, n: from.n + 1, prev: from };
+        writePlace(here, { push: true });
+        here.url = window.location.hash;
+      } else if (here?.url !== url) writeRoute(url);
       return;
     }
     if (steering.current || hashNavPending.current || opening.current || hashIsPending()) return;
@@ -2771,7 +2798,10 @@ function App() {
   // Pin button is offered. While full-screen chats are open the docked chat
   // is not shown, so the same chat is never mounted, and polled, twice.
   const chatCanDock = chatEnabled && !isMobile && canDockChat(viewportWidth, sidebarWidth);
-  const chatDocked = !notesFirst && sidePanel === 'chat' && chatCanDock && !chatsOpen;
+  // On a phone the panel would cover the note, so one remembered from a wide
+  // screen stays closed there (T-254). The outline has its own drawer below.
+  const dockedPanel = isMobile ? 'closed' : sidePanel;
+  const chatDocked = !notesFirst && dockedPanel === 'chat' && chatCanDock && !chatsOpen;
   featuresInUse.current = {
     chat: chatDocked || roomShown, // full-screen chats say it themselves
     notesFirst,
@@ -2781,15 +2811,15 @@ function App() {
   };
   // The Pages tab (HTML pages on): a compact list beside the note. A Pages
   // tab remembered from before pages were turned off shows Stickies.
-  const pagesDocked = sidePanel === 'pages' && pagesEnabled && !!selectedNs;
+  const pagesDocked = dockedPanel === 'pages' && pagesEnabled && !!selectedNs;
   // The Outline tab: the open note's headings. Only beside a note that shows
   // them, so it steps aside for the board, chats, pages, drawings and decks,
   // and comes back with the note.
   // A phone has no room beside the note: there it is a drawer from the ⋯ menu.
   const outlineAvailable = !!currentPath && !showTaskBoard && !chatsOpen && !pagesViewShown
     && !pageHandleActive && !excalidrawActive && !marpActive && (isMobile || canDockPages(viewportWidth, sidebarWidth));
-  const outlineDocked = outlineAvailable && (isMobile ? phoneOutline === `${selectedNs}/${currentPath}` : sidePanel === 'outline');
-  const panelShown = sidePanel === 'stickies' || chatDocked || sidePanel === 'pages' || outlineDocked;
+  const outlineDocked = outlineAvailable && (isMobile ? phoneOutline === `${selectedNs}/${currentPath}` : dockedPanel === 'outline');
+  const panelShown = dockedPanel === 'stickies' || chatDocked || dockedPanel === 'pages' || outlineDocked;
   const panelTabs = [outlineAvailable && 'outline', chatCanDock && !chatsOpen && 'chat', 'stickies', pagesEnabled && selectedNs && 'pages'].filter(Boolean);
   // Where the narrow Pages list fits beside the note (never on a phone).
   const pagesCanDock = !isMobile && canDockPages(viewportWidth, sidebarWidth);
@@ -2848,10 +2878,10 @@ function App() {
       id: 'stickies',
       label: 'Stickies',
       title: 'Stickies, your private notes on this server',
-      active: sidePanel === 'stickies' || sidePanel === 'board',
+      active: dockedPanel === 'stickies' || sidePanel === 'board',
       onClick: () => {
         move();
-        if (sidePanel === 'stickies' || sidePanel === 'board') { setSidePanel('closed'); return; }
+        if (dockedPanel === 'stickies' || sidePanel === 'board') { setSidePanel('closed'); return; }
         // A phone has no side panel: the stickies open full screen.
         openSidePanel(isMobile ? 'board' : 'stickies');
       },

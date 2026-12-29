@@ -68,6 +68,16 @@ describe('a new task (T-090)', () => {
     await act(async () => { saved({ path: 'tasks.md', text: 'Order balloons' }); });
     expect(host.querySelector('.tb-editor')).toBeNull();
   });
+  it('goes to a note inside the open folder, also when the board has a default note elsewhere (T-259)', async () => {
+    api.getTasks.mockResolvedValue({ board: { columns, defaultNote: 'Plans/todo.md' }, tasks: [] });
+    const focusFolder = { path: 'Party/Food', n: 1 };
+    await create({ focusFolder, writableFolder: 'Party/Food' }, () => { expect(field('Note').value).toBe('Party/Food/tasks.md'); });
+    expect(api.createTask).toHaveBeenCalledWith('alpha', expect.objectContaining({ note: 'Party/Food/tasks.md' }));
+    // Back on the whole workspace: the default note again.
+    await click(button('Workspace'));
+    await click(button('+ New task'));
+    expect(field('Note').value).toBe('Plans/todo.md');
+  });
   it('goes to the default note of the board, also when the field is emptied', async () => {
     api.getTasks.mockResolvedValue({ board: { columns, defaultNote: 'Plans/todo.md' }, tasks: [] });
     await create({}, () => type(field('Note'), ''));

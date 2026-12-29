@@ -528,6 +528,7 @@ export default function TaskBoard({ ns, canWriteIn, writableFolder = null, onOpe
   // The note the New task form starts with; null when they may write nowhere.
   const newNote = useMemo(() => (isGlobal ? null : newTaskNote({
     notes: [effectiveScope === 'note' && currentPath, board?.defaultNote],
+    folder: effectiveScope === 'folder' ? folder : '',
     folders: [effectiveScope === 'folder' ? folder : null, writableFolder],
     taskNotes: [currentPath, ...tasks.map((t) => t.path)],
     canWrite: (path) => canWriteIn(ns, path),

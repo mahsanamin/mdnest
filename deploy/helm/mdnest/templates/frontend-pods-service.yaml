@@ -1,0 +1,24 @@
+# Resolves to the addresses of the nginx pods themselves. The backend compares
+# them with who is connecting, to know when X-Real-IP comes from our own nginx
+# (the sign-in limit, docs/security.md). Visitors use frontend-service.yaml.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "mdnest.frontend.podsName" . }}
+  labels:
+    {{- include "mdnest.labels" . | nindent 4 }}
+    app.kubernetes.io/component: frontend
+  {{- with .Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  clusterIP: None
+  ports:
+    - name: http
+      port: {{ .Values.frontend.service.port }}
+      targetPort: http
+      protocol: TCP
+  selector:
+    {{- include "mdnest.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: frontend

@@ -529,15 +529,16 @@ have() { command -v "$1" >/dev/null 2>&1; }
 #       (a stale .pth left behind by e.g. matplotlib) makes python3 print a
 #       traceback to stderr on EVERY start; without -S that noise lands in the
 #       middle of mdnest's output and looks like an mdnest crash (issue #87).
-#   -E  ignore PYTHON* env vars, so a stray PYTHONPATH/PYTHONWARNINGS can't
-#       inject imports or warnings either.
+#   -I  isolated mode. Python otherwise imports from the current folder first,
+#       so a json.py in a downloaded folder would run as you. It also ignores
+#       PYTHON* env vars (-E) and the user's own site-packages.
 # stderr is dropped and a non-zero exit is returned to the caller, because every
 # call site has a pure-bash/awk fallback: a python3 that is present but broken
 # must degrade to the fallback, not fail the command. Snippets here use only the
-# standard library, which -S/-E do not affect.
+# standard library, which -I/-S do not affect.
 py() {
   have python3 || return 127
-  python3 -S -E "$@" 2>/dev/null
+  python3 -I -S "$@" 2>/dev/null
 }
 
 # Resolve this script's real path (following symlinks) WITHOUT depending on

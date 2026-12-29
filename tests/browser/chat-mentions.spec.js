@@ -120,3 +120,57 @@ test('A mention in a chat you cannot read tells you nothing', async ({ page, bro
     for (const path of made) await page.request.delete('/api/note?' + new URLSearchParams({ ns, path }), { headers: aliceHeaders });
   }
 });
+
+// T-254: the count sat on the last letter of "Chats".
+test('On a phone the mention count does not cover the word Chats', async ({ page }) => {
+  await page.route(/\/api\/chats\?/, (route) => route.fulfill({ json: { chats: [
+    { ns, path: 'made-up.md', title: 'Made up', count: 3, mentionedAt: 3 },
+  ] } }));
+  await signIn(page, process.env.MDNEST_USER || 'alice', process.env.MDNEST_PASSWORD || 'alicepass123');
+  for (const width of [390, 700]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto(`/?notesFirst=1&w=${width}#${ns}/`);
+    const button = page.getByTestId('toolbar-chats');
+    await expect(button.locator('.mention-badge')).toHaveText('1');
+    await expect(button.locator('.bar-label')).toBeVisible();
+    const [label, badge] = await Promise.all([button.locator('.bar-label').boundingBox(), button.locator('.mention-badge').boundingBox()]);
+    expect(badge.x).toBeGreaterThanOrEqual(label.x + label.width);
+  }
+});
+
+// T-203: a new chat is private to the person who made it, and nothing said so.
+test('A new chat says only you can see it, until you add somebody there', async ({ page, browser }) => {
+  const headers = await signIn(page, process.env.MDNEST_USER || 'alice', process.env.MDNEST_PASSWORD || 'alicepass123');
+  const title = `Morning shift ${Date.now().toString(36)}`;
+  const bobContext = await browser.newContext();
+  let url;
+  try {
+    const bob = await bobContext.newPage();
+    const bobHeaders = await signIn(bob, process.env.MDNEST_USER2, process.env.MDNEST_PASSWORD2);
+    await page.goto(`/?notesFirst=1#${ns}/`);
+    await page.getByTestId('nf-chats').click();
+    await page.locator('.chat-list-actions .chat-btn-primary').click();
+    await page.getByPlaceholder('Chat name').fill(title);
+    const made = page.waitForResponse((r) => r.url().includes('/api/chat/convert'));
+    await page.keyboard.press('Enter');
+    url = '/api/note?' + new URLSearchParams({ ns, path: new URL((await made).url()).searchParams.get('path') });
+
+    const line = page.getByTestId('chat-only-you');
+    await expect(line).toHaveText('Only you can see this chat. Add people to share it.');
+    expect((await bob.request.get(url, { headers: bobHeaders })).status()).toBe(403);
+    // Not only before the first message.
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Good morning');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.chat-messages')).toContainText('Good morning');
+    await expect(line).toBeVisible();
+
+    await line.getByRole('button', { name: 'Add people' }).click();
+    await page.getByTestId('chat-member-pick').selectOption({ label: process.env.MDNEST_USER2 });
+    await page.getByTestId('chat-member-add').click();
+    await expect(line).toHaveCount(0);
+    expect((await bob.request.get(url, { headers: bobHeaders })).status()).toBe(200);
+  } finally {
+    await bobContext.close();
+    if (url) await page.request.delete(url, { headers });
+  }
+});

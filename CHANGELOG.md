@@ -49,8 +49,9 @@ All notable changes to mdnest are documented here.
   already shorter still signs in, and the rule applies when they change it.
 
 - **A new task needs only a title** *(optional task board)*. The note is
-  already filled in: the board's default note, or `tasks.md`. After saving, the
-  board says which note the task went to and links to it.
+  already filled in: the board's default note, or `tasks.md`. With a folder
+  open on the board, it is a note inside that folder. After saving, the board
+  says which note the task went to and links to it.
 - **A shorter task form** *(optional task board)*. It shows the five main
   fields and keeps the rest under More. Save and Cancel stay in view while the
   form scrolls.
@@ -71,11 +72,43 @@ All notable changes to mdnest are documented here.
 
 ### Fixed
 
+- **The CLI no longer runs Python files from the folder you are in.** With
+  Python on your machine, a file named `json.py` in the current folder, for
+  example in a downloaded project, was run when you used `mdnest` there.
+
+- **A new chat says that only you can see it** *(needs team setup)*. It looked
+  like any other chat, so you could wait for an answer from people who could
+  not open it. The line stays until somebody else is added, with Add people in
+  it. Who can read a chat has not changed.
+- **A phone no longer opens with a side panel over the note.** A Pages or
+  Stickies panel left open on a wide screen covered the whole phone screen. It
+  now stays closed there, and the wide screen still remembers it. The Pages
+  search box on a phone is one line high again.
+- **On a phone, the count on Chats covered the end of the word** *(Notes First,
+  optional preview)*. It now stands next to it.
+- **Escape closes every side panel the same way.** Pages, Stickies, Outline and
+  Chats closed only after a click inside them. An open menu closes first, and
+  while you type in the note Escape does not close the panel.
+- **An error when leaving the Live editor** *(needs team setup)*. Switching to
+  Basic in a note with shared editing raised an error in the browser. No text
+  was lost.
+- **No Live, Basic and Preview buttons while no note is open** *(Notes First,
+  optional preview)*.
+- **Deleting a plain note no longer sends requests that fail.** Nothing wrong
+  was shown, but the browser logged two errors each time.
 - **The browser's Back button left mdnest.** Back now goes to the screen
   before: the last note, the task board, the workspace you came from, or the
   note under a chat. On a phone it also closes Settings and the other full
   screens. If a note is gone, Back goes one step further. If there is no
   connection, you stay where you are and your text is kept.
+- **Back left mdnest after choosing a workspace while the page was loading.**
+  On a slow connection the workspace list can be used before loading is
+  complete. A workspace chosen then is now a Back step like any other.
+- **The ⋯ menu closed by itself right after a reload** *(Notes First, optional
+  preview)*. It closed when the rest of the page arrived, so a click on Dark
+  mode or Light mode could do nothing. It now stays open.
+- **A theme chosen right after a reload could switch back on the screen.** It was
+  saved, but the older choice arrived later and was shown until the next reload.
 - **Reloading the Admin Panel went back to your notes** *(needs team setup)*.
   The panel now has its own address, so a reload stays on the same tab and Back
   leaves the panel.
@@ -217,7 +250,14 @@ All notable changes to mdnest are documented here.
   current passwords in a row, the form refuses further tries for 15 minutes and
   says how long to wait. Turning off two-factor sign-in asks for the same
   password and shares the count. For API clients: the answer is `429` with
-  `Retry-After`. The sign-in page is unchanged.
+  `Retry-After`.
+
+- **The sign-in page allowed any number of wrong passwords and codes.** After 5
+  wrong tries the next one has to wait 5 seconds, then twice as long each time,
+  up to 3 minutes. The page says how long. The count is per account and visitor
+  address. Behind another proxy, or on Docker Desktop, everybody has the same
+  address and it works per account. See "Wrong tries at sign-in" in
+  `docs/security.md`.
 
 - **A tab could save your text under another account.** The sign-in is shared by
   all tabs of a browser. When another tab signed in as a different person, a

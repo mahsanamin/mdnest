@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import AgentDenIcon from './AgentDenIcon.jsx';
 import { useDismiss } from '../useDismiss.js';
 
@@ -89,11 +89,11 @@ export default function NoteBar(props) {
     saveStatus, approvalCount, onShowApprovals, commentCount, onToggleComments, panelButtons, panelIcons, backToRoom,
     previewActions, onOpenAgents, agentsNamespace, onRevealInTree, onRefresh, onHistory, onRename, onDelete,
     theme, themeIcon, onToggleTheme, onManageUsers, onChangePassword, onShowFeatures,
+    moreOpen: open, setMoreOpen: setOpen,
   } = props;
   const bar = useRef(null);
   const more = useRef(null);
   const moreButton = useRef(null);
-  const [open, setOpen] = useState(false);
   useDismiss(open, more, () => setOpen(false));
 
   // ── The note's name ────────────────────────────────────────────────
@@ -110,7 +110,8 @@ export default function NoteBar(props) {
     else if (next !== viewMode) onViewModeChange?.(next);
     if (next === 'editor') onEditorModeChange(mode);
   };
-  const modes = boardActive || !onEditorModeChange ? [] : drawingDoc ? [
+  // Nothing to choose a mode for while no note is open.
+  const modes = !currentPath || boardActive || !onEditorModeChange ? [] : drawingDoc ? [
     { id: 'basic', label: 'Basic', title: 'Markdown source behind this drawing', active: drawingSource, choose: () => onDrawingSourceChange(true) },
     { id: 'drawing', label: 'Drawing', title: 'Drawing canvas', active: !drawingSource, choose: () => onDrawingSourceChange(false) },
   ] : [
