@@ -300,3 +300,36 @@ test('taking a person out of a group asks first, in People and in Groups', async
     await request.delete(`/api/admin/groups?id=${g.id}`, { headers });
   }
 });
+
+// T-047: on a server that keeps its workspaces in git, a new superadmin adds
+// the first one in the Admin Panel. Back on the notes the page still said
+// "No namespaces found" with the Docker mount lines, and had no way to get
+// access, because the list was not read again. A superadmin opens notes only
+// through access they give themselves, so the page must say that. The two
+// answers are faked: before the workspace exists, and after.
+test('back from the admin panel, a superadmin with no access is shown how to get it', async ({ page }) => {
+  if (!ADMIN) test.skip(true, 'needs multi mode and an admin');
+  let added = false;
+  await page.route('**/api/namespaces', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    headers: { 'X-Namespaces-Empty-Reason': added ? 'no-access' : 'none-mounted' },
+    body: '[]',
+  }));
+  await login(page, ADMIN, ADMIN_PASS);
+  const box = page.getByTestId('empty-namespaces');
+  await expect(box).toContainText('No namespaces found', { timeout: 20_000 });
+
+  await page.locator('.toolbar-more-btn').first().click();
+  await page.getByRole('menuitem', { name: 'Manage users & access' }).click();
+  await expect(page.locator('.admin-panel')).toBeVisible({ timeout: 10_000 });
+  added = true;
+  await page.locator('.admin-close').click();
+
+  await expect(box).toContainText('No namespaces you can open yet');
+  await expect(box).toContainText('Admins do not get access automatically');
+  await expect(box.getByRole('button', { name: 'Give me access to all namespaces' })).toBeVisible();
+  // The place named in the text can be opened from here.
+  await box.getByRole('button', { name: 'Manage users & access' }).click();
+  await expect(page.locator('.admin-panel')).toBeVisible();
+});

@@ -138,6 +138,13 @@ All notable changes to mdnest are documented here.
   small x beside a group member, and the x on a group in a person's card,
   removed them at once, and with that went every access the group gives. Both
   now ask first, with Cancel selected, and name the person and the group.
+- **A super-admin with no access is told how to get it, also after adding the
+  first namespace** *(needs team setup)*. A super-admin opens notes only
+  through access they are given. On a server that keeps namespaces in git,
+  the page still said "No namespaces found" after one was added in the admin
+  panel. It now checks again when the admin panel closes, says "No namespaces
+  you can open yet", and offers **Give me access to all namespaces**. The page
+  also has a **Manage users & access** button.
 - **MCP: `create_task` works for a person who may edit one folder** *(optional
   task board, needs team setup)*. The tool named only the namespace, so the
   server asked for access to all of it and answered 403, also for a note

@@ -68,6 +68,8 @@ Where each role comes from:
 - **Admin** is *namespace-scoped*, assigned per namespace. Admin panel → **People** → open the person → **Make admin of…**, or **Namespaces** → open the namespace → **Make admin** next to the person. The promotion auto-grants the user `write` access on `/` of that namespace and bumps their `users.role` from `collaborator` to `admin`; removing their last namespace turns them back into a collaborator.
 - **Collaborator** is the default for newly-invited users. They get explicit `access_grants` rows for the namespaces / paths the inviting admin scoped them to.
 
+**A super-admin opens notes only through access they are given** (v3.12.0+). Managing is not reading. A super-admin with no access sees an empty file list, and the page says "No namespaces you can open yet". **Give me access to all namespaces** on that page gives them **Can edit** on every namespace they manage. **Manage users & access** opens the admin panel, to choose namespaces one by one. When they come back from the admin panel the page checks again, so a namespace they just added or opened for themselves shows up without a reload.
+
 If you can see the **Admin** button in the top-right of the app, you have at least namespace-admin scope. The admin panel shows your scope as a yellow `Admin of: <namespace list>` badge so you know what you're managing. Super-admins see "Admin of: (none)" and full reign over everything.
 
 ### The admin panel
