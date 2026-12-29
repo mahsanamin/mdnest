@@ -82,6 +82,7 @@ test.describe('on an iPhone', () => {
       const choice = page.getByText('Add to queue for coda');
       await expect(choice).toBeInViewport({ ratio: 1 });
       await expect(page.getByText('Delete chat')).toHaveCount(0); // only the queue choices
+      expect(await page.locator('.context-menu-sep').count()).toBeLessThan(2); // no lines of empty groups
       await page.waitForTimeout(300); // the menu fades in
       await page.screenshot({ path: test.info().outputPath('queue-phone-menu.png') });
       await choice.tap();

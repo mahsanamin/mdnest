@@ -1665,7 +1665,7 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, notesFirs
             { label: plainMessages ? 'Colorful message backgrounds' : 'Plain message backgrounds', action: 'toggle-message-colors', icon: 'theme' },
             { label: 'Refresh chat', action: 'refresh-chat', icon: 'refresh' },
           ]] : []),
-        ].map(group => (roomMenu?.queueOnly ? group.filter(item => item.action.startsWith('queue:')) : group))}
+        ].map(group => (roomMenu?.queueOnly ? group.filter(item => item.action.startsWith('queue:')) : group)).filter(group => group.length)}
         onClose={() => setRoomMenu(null)}
         onAction={(action) => onRoomMenuAction(action)}
       />
