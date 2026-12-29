@@ -89,7 +89,8 @@ Taken up does not mean finished. The chat keeps the last 100 of these marks.
 
 The number on the **Work** button is how many messages wait, and the **Queue**
 tab lists them. To queue a message without a name, right-click it and choose
-**Add to queue for coda**. **Remove** takes a message out of the queue and
+**Add to queue for coda**. On a phone, tap **Add to queue** under the message
+first. **Remove** takes a message out of the queue and
 leaves it in the chat. Nothing leaves the queue because time passed.
 
 Only an agent that asked for a queue has one, with `mdnest chat queue` or the

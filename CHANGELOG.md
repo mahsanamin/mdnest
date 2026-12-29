@@ -26,7 +26,7 @@ All notable changes to mdnest are documented here.
 - **A queue for a busy agent** *(Notes First, optional preview)*. A message
   that names an agent waits in Work until the agent says it took it up, and
   the message shows which of the two it is. You can add any message from its
-  menu, or remove one. For agents that use `mdnest chat queue` and
+  menu (on a phone, tap **Add to queue** under it), or remove one. For agents that use `mdnest chat queue` and
   `mdnest chat take`, or the MCP tool `chat_work`.
 - **Your own agents under Add agent** *(Notes First, optional preview)*. Save a
   name and job once and use it in every chat. Put the list in your order, and

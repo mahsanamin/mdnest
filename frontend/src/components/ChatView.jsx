@@ -1493,6 +1493,13 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, notesFirs
                 {roomSources(m.text, chat.ns).map(path => (
                   <button key={path} onClick={() => onOpenNote(chat.ns, path)}>{path}</button>
                 ))}
+                {doc?.canPost && !quote && queueChoices(work.queue, m).length > 0 && (
+                  // Phones only (CSS): an iPhone never opens the right-click menu.
+                  <button className="nf-queue-add" aria-haspopup="menu" onClick={(e) => {
+                    const at = e.currentTarget.getBoundingClientRect();
+                    setRoomMenu({ x: at.left, y: at.bottom, n: m.n, queueOnly: true });
+                  }}>Add to queue</button>
+                )}
                 {!m.startsGroup && draftAction}
               </div>}
               {/* In a discussion an @name is plain text. Only a recorded
@@ -1658,7 +1665,7 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, notesFirs
             { label: plainMessages ? 'Colorful message backgrounds' : 'Plain message backgrounds', action: 'toggle-message-colors', icon: 'theme' },
             { label: 'Refresh chat', action: 'refresh-chat', icon: 'refresh' },
           ]] : []),
-        ]}
+        ].map(group => (roomMenu?.queueOnly ? group.filter(item => item.action.startsWith('queue:')) : group)).filter(group => group.length)}
         onClose={() => setRoomMenu(null)}
         onAction={(action) => onRoomMenuAction(action)}
       />
