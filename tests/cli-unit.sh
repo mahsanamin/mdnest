@@ -1076,8 +1076,8 @@ run_planted_module_suite() {
   # The trap works: Python on its own does run the planted file.
   (cd "$d/here" && python3 -c 'import json' >/dev/null 2>&1); eq "planted module: the trap works" "$d/ran-json" "$(ls "$d"/ran-* 2>/dev/null)"
   rm -f "$d"/ran-*
-  # In a shell of its own: this one says there is no python3 by now.
-  eq "planted module: reading an answer still works" "9.9.9-test a%20b" "$(cd "$d/here" && printf '%s' "$CONFIG_JSON" | MDNEST_LIB=1 bash -c 'source "$1"; printf "%s " "$(json_top_string version)"; urlencode "a b"' _ "$REPO_ROOT/mdnest" 2>/dev/null)"
+  # In a shell of its own, so a pass that hides python3 cannot make this empty.
+  eq "planted module: reading an answer still works" "9.9.9-test a%20b a b" "$(cd "$d/here" && printf '%s' "$CONFIG_JSON" | MDNEST_LIB=1 bash -c 'source "$1"; printf "%s " "$(json_top_string version)"; urlencode "a b"; urldecode " a%20b"' _ "$REPO_ROOT/mdnest" 2>/dev/null)"
   eq "planted module: reading an answer does not run it" "" "$(ls "$d"/ran-* 2>/dev/null)"
   rm -f "$d"/ran-*
   (cd "$d/here" && env -u CLAUDE_CONFIG_DIR -u CODEX_HOME HOME="$d/h" PATH="$d/bin:$PATH" bash "$REPO_ROOT/mdnest" chat signal on claude --yes) >/dev/null 2>&1 </dev/null
@@ -1315,6 +1315,8 @@ run_list_suite "list rendering"
 run_comment_format_suite "python3"
 run_splice_suite
 run_transfer_suite "python3"
+# Here, while python3 is the real one: the passes below replace or hide it.
+run_planted_module_suite
 
 # Passes 2 and 3 need a python3 stand-in on PATH, so they're driven through a
 # shim directory. This is the issue-#87 class of bug: on the reporter's Fedora
@@ -1381,7 +1383,6 @@ run_install_source_suite
 run_version_suite
 run_keepalive_suite
 run_signal_suite
-run_planted_module_suite
 run_keepalive_no_policy_suite
 run_approval_suite
 run_agent_suite
