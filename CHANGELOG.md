@@ -51,6 +51,12 @@ All notable changes to mdnest are documented here.
   behind it, at the same place and with your unfinished message. Links is now
   called Inputs, and an empty list says what belongs in it.
 
+### Fixed
+
+- **The CLI no longer runs Python files from the folder you are in.** With
+  Python on your machine, a file named `json.py` in the current folder, for
+  example in a downloaded project, was run when you used `mdnest` there.
+
 ---
 
 ## v4.8.21 (in progress)
