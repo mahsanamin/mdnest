@@ -72,6 +72,10 @@ All notable changes to mdnest are documented here.
 
 ### Fixed
 
+- **The CLI no longer runs Python files from the folder you are in.** With
+  Python on your machine, a file named `json.py` in the current folder, for
+  example in a downloaded project, was run when you used `mdnest` there.
+
 - **A new chat says that only you can see it** *(needs team setup)*. It looked
   like any other chat, so you could wait for an answer from people who could
   not open it. The line stays until somebody else is added, with Add people in
