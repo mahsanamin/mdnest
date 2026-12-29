@@ -1497,7 +1497,7 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, notesFirs
                   // Phones only (CSS): an iPhone never opens the right-click menu.
                   <button className="nf-queue-add" aria-haspopup="menu" onClick={(e) => {
                     const at = e.currentTarget.getBoundingClientRect();
-                    setRoomMenu({ x: at.left, y: at.bottom, n: m.n });
+                    setRoomMenu({ x: at.left, y: at.bottom, n: m.n, queueOnly: true });
                   }}>Add to queue</button>
                 )}
                 {!m.startsGroup && draftAction}
@@ -1665,7 +1665,7 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, notesFirs
             { label: plainMessages ? 'Colorful message backgrounds' : 'Plain message backgrounds', action: 'toggle-message-colors', icon: 'theme' },
             { label: 'Refresh chat', action: 'refresh-chat', icon: 'refresh' },
           ]] : []),
-        ]}
+        ].map(group => (roomMenu?.queueOnly ? group.filter(item => item.action.startsWith('queue:')) : group))}
         onClose={() => setRoomMenu(null)}
         onAction={(action) => onRoomMenuAction(action)}
       />

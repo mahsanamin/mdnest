@@ -81,6 +81,8 @@ test.describe('on an iPhone', () => {
       await add.tap();
       const choice = page.getByText('Add to queue for coda');
       await expect(choice).toBeInViewport({ ratio: 1 });
+      await expect(page.getByText('Delete chat')).toHaveCount(0); // only the queue choices
+      await page.waitForTimeout(300); // the menu fades in
       await page.screenshot({ path: test.info().outputPath('queue-phone-menu.png') });
       await choice.tap();
       await expect(message.getByTestId('nf-queue-mark')).toHaveText('In coda’s queue');
