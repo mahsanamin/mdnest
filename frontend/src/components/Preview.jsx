@@ -10,6 +10,7 @@ import { isExcalidrawDoc, noteRelativePath } from '../excalidraw.js';
 import { getNote, getToken } from '../api.js';
 import { resolveImgSrc } from '../img-src.js';
 import { tocMarkedExtension, fillTocs } from '../toc.js';
+import { imageScaleExtension, scaledImageHtml } from '../imageScale.js';
 import { formatRoute } from '../hashRoute.js';
 
 
@@ -108,6 +109,8 @@ function renderMarkdownUnsafe(source, ns, notePath, pathIndex) {
   const inst = new Marked({ breaks: true, gfm: true });
   // [TOC] renders as a placeholder; the post-pass fills it from the headings.
   inst.use(tocMarkedExtension);
+  // An image's size set in the Live editor (imageScale.js).
+  inst.use(imageScaleExtension);
   // Obsidian-style [[wikilinks]], resolved against the namespace tree.
   // Registered as an inline extension so code spans and fenced blocks
   // keep their normal precedence (no links inside code).
@@ -125,7 +128,7 @@ function renderMarkdownUnsafe(source, ns, notePath, pathIndex) {
         const titleAttr = title ? ` title="${title}"` : '';
         return `<a href="${href}"${titleAttr} target="_blank" rel="noopener noreferrer">${text}</a>`;
       },
-      image({ href, title, text }) {
+      image({ href, title, text, scale }) {
         // An Excalidraw drawing embeds as a rendered, read-only SVG (loaded
         // lazily post-render), not an <img>.
         if (isExcalidrawDoc(href)) {
@@ -137,6 +140,8 @@ function renderMarkdownUnsafe(source, ns, notePath, pathIndex) {
         // so without it every image in Preview 401s (the Live editor's
         // proxyDomURL already does this).
         const src = resolveImgSrc(href, baseDir, getToken());
+        // The alt text of this one is its size, not a description.
+        if (scale) return scaledImageHtml(src, title, scale);
         const titleAttr = title ? ` title="${title}"` : '';
         return `<img src="${src}" alt="${text || ''}"${titleAttr} />`;
       },
