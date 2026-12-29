@@ -23,7 +23,7 @@ import {
 } from '../api.js';
 import { clearMarpThemeCache } from '../marpThemes.js';
 import PathPicker from './PathPicker.jsx';
-import { PermSelect, useAskRemoveAccess } from './AccessControls.jsx';
+import { PermSelect, useAskRemoveAccess, fromGroup } from './AccessControls.jsx';
 import { PeopleTab, NamespacesTab, useDirectory } from './AdminPeople.jsx';
 import { useGit } from './AdminGit.jsx';
 
@@ -381,7 +381,7 @@ export function GroupsTab({ namespaces, grantMaxDepth, userProvider = 'local' })
                 </div>
                 {isExpanded && (
                   <div className="grants-user-body">
-                    <GroupMembers groupId={g.id} users={users} userProvider={userProvider} />
+                    <GroupMembers groupId={g.id} groupName={g.name} users={users} userProvider={userProvider} />
                     <GroupGrants groupId={g.id} groupName={g.name} namespaces={namespaces} grantMaxDepth={grantMaxDepth} />
                     <div className="grants-add-row group-delete-row">
                       <button className="admin-action-btn danger" onClick={() => handleDelete(g.id)}>Delete group</button>
@@ -397,9 +397,12 @@ export function GroupsTab({ namespaces, grantMaxDepth, userProvider = 'local' })
   );
 }
 
+const userName = (m) => m.username || `user #${m.user_id}`;
+const oidcName = (m) => m.oidc_label || m.oidc_group;
+
 // GroupMembers — user members (via a picker) and OIDC-group members (free-text
 // group ID + optional human label for the superadmin's own reference).
-export function GroupMembers({ groupId, users, userProvider = 'local' }) {
+export function GroupMembers({ groupId, groupName = 'this group', users, userProvider = 'local' }) {
   const companySignIn = userProvider === 'sso';
   const [members, setMembers] = useState([]);
   const [pickUserId, setPickUserId] = useState('');
@@ -428,8 +431,10 @@ export function GroupMembers({ groupId, users, userProvider = 'local' }) {
     try { await adminAddGroupOIDC(groupId, oidcId.trim(), oidcLabel.trim()); setOidcId(''); setOidcLabel(''); await load(); }
     catch (err) { setError(err.message); }
   };
-  const removeUser = async (uid) => { try { await adminRemoveGroupUser(groupId, uid); await load(); } catch (err) { setError(err.message); } };
-  const removeOIDC = async (gid) => { try { await adminRemoveGroupOIDC(groupId, gid); await load(); } catch (err) { setError(err.message); } };
+  // Both ask first: leaving a group takes away every access it gives (T-241).
+  const [askRemove, removeDialog] = useAskRemoveAccess();
+  const removeUser = (m) => askRemove(fromGroup(userName(m), groupName, async () => { await adminRemoveGroupUser(groupId, m.user_id); await load(); }));
+  const removeOIDC = (m) => askRemove(fromGroup(`Everyone in the company sign-in group ${oidcName(m)}`, groupName, async () => { await adminRemoveGroupOIDC(groupId, m.oidc_group); await load(); }));
 
   const userMembers = members.filter((m) => m.user_id != null);
   const oidcMembers = members.filter((m) => m.oidc_group != null);
@@ -441,9 +446,9 @@ export function GroupMembers({ groupId, users, userProvider = 'local' }) {
       <div className="grants-list">
         {userMembers.map((m) => (
           <div key={`u${m.user_id}`} className="grants-item">
-            <div className="grants-item-path"><span className="grants-item-ns">{m.username || `user #${m.user_id}`}</span></div>
+            <div className="grants-item-path"><span className="grants-item-ns">{userName(m)}</span></div>
             <div className="grants-item-actions">
-              <button className="share-revoke-btn" onClick={() => removeUser(m.user_id)} title="Remove">x</button>
+              <button className="share-revoke-btn" onClick={() => removeUser(m)} title={`Remove ${userName(m)} from ${groupName}`} aria-label={`Remove ${userName(m)} from ${groupName}`}>x</button>
             </div>
           </div>
         ))}
@@ -455,7 +460,7 @@ export function GroupMembers({ groupId, users, userProvider = 'local' }) {
               <code>{m.oidc_group}</code>
             </div>
             <div className="grants-item-actions">
-              <button className="share-revoke-btn" onClick={() => removeOIDC(m.oidc_group)} title="Remove">x</button>
+              <button className="share-revoke-btn" onClick={() => removeOIDC(m)} title={`Remove ${oidcName(m)} from ${groupName}`} aria-label={`Remove ${oidcName(m)} from ${groupName}`}>x</button>
             </div>
           </div>
         ))}
@@ -480,6 +485,7 @@ export function GroupMembers({ groupId, users, userProvider = 'local' }) {
           <button type="submit" disabled={!oidcId.trim()}>+ Add sign-in group</button>
         </form>
       )}
+      {removeDialog}
     </div>
   );
 }

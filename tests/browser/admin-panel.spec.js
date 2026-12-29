@@ -251,3 +251,52 @@ test('access changes only when chosen, and Enter does not remove it', async ({ p
   await expect.poll(stored).toEqual([]);
   await expect(dialog).toHaveCount(0);
 });
+
+// T-241: one click on the x took a person out of a group, and with that went
+// every access the group gives. Both places ask first now, with Cancel
+// selected. Read back through the API: the list on screen is not the proof.
+test('taking a person out of a group asks first, in People and in Groups', async ({ page, request }) => {
+  if (!ADMIN) test.skip(true, 'needs multi mode and an admin');
+  const tok = (await (await request.post('/api/auth/login', { data: { username: ADMIN, password: ADMIN_PASS } })).json()).token;
+  const headers = { Authorization: `Bearer ${tok}` };
+  const who = `member${Date.now()}`;
+  const group = `Gardeners ${Date.now()}`;
+  const u = await (await request.post('/api/admin/invite', { headers, data: { email: `${who}@e2e.local`, username: who, password: 'tempPass123', role: 'collaborator' } })).json();
+  const g = await (await request.post('/api/admin/groups', { headers, data: { name: group, description: '' } })).json();
+  const join = async () => expect((await request.post('/api/admin/groups/members', { headers, data: { group_id: g.id, user_id: u.id } })).status()).toBeLessThan(300);
+  const members = async () => (await (await request.get(`/api/admin/groups/members?group_id=${g.id}`, { headers })).json()).map((m) => m.user_id);
+  const dialog = page.getByRole('dialog', { name: 'Remove from this group?' });
+  // One click removes nobody, Enter on the selected Cancel changes nothing,
+  // and only the confirm button takes the person out.
+  const askThenRemove = async (x) => {
+    await x.click();
+    await expect(dialog).toContainText(`${who} is taken out of ${group} and loses the access that group gives.`);
+    expect(await members()).toEqual([u.id]);
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(dialog).toHaveCount(0);
+    expect(await members()).toEqual([u.id]);
+    await x.click();
+    await dialog.getByRole('button', { name: 'Remove from group' }).click();
+    await expect.poll(members).toEqual([]);
+    await expect(dialog).toHaveCount(0);
+  };
+
+  try {
+    await join();
+    await login(page, ADMIN, ADMIN_PASS);
+    await page.locator('.toolbar-more-btn').first().click();
+    await page.getByRole('menuitem', { name: 'Manage users & access' }).click();
+    const person = page.locator('[data-testid="adm-person"]', { hasText: who });
+    await person.locator('.grants-user-header').click();
+    await askThenRemove(person.getByRole('button', { name: `Remove from ${group}` }));
+
+    await join();
+    await page.locator('.admin-tabs button', { hasText: 'Groups' }).click();
+    const card = page.locator('.grants-user-card', { hasText: group });
+    await card.locator('.grants-user-header').click();
+    await askThenRemove(card.getByRole('button', { name: `Remove ${who} from ${group}` }));
+  } finally {
+    await request.delete(`/api/admin/groups?id=${g.id}`, { headers });
+  }
+});

@@ -134,6 +134,10 @@ All notable changes to mdnest are documented here.
   A click on "Can edit" switched it to "Can view", and the small x removed the
   access at once. Can edit / Can view is now a list to choose from, and
   removing asks first, with Cancel selected.
+- **One click could take a person out of a group** *(needs team setup)*. The
+  small x beside a group member, and the x on a group in a person's card,
+  removed them at once, and with that went every access the group gives. Both
+  now ask first, with Cancel selected, and name the person and the group.
 - **The task board works for a person who may edit one folder** *(optional task
   board, needs team setup)*. They had no + New task, and could not tick, edit or
   move a card, although they may change the notes. Each task now follows the
