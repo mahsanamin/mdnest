@@ -581,7 +581,7 @@ run_transfer_suite() {
   eq "json_str: utf-8 untouched"  '"ملاحظات.md"'              "$(json_str 'ملاحظات.md')"
   if have python3; then
     eq "json_str: python parses it back" $'q"\\\nz' \
-       "$(python3 -S -E -c 'import json,sys; sys.stdout.write(json.loads(sys.argv[1]))' "$(json_str $'q"\\\nz')" 2>/dev/null)"
+       "$(python3 -I -S -c 'import json,sys; sys.stdout.write(json.loads(sys.argv[1]))' "$(json_str $'q"\\\nz')" 2>/dev/null)"
   fi
   eq "disposition: plain"         "Proj.zip"     "$(disposition_filename 'Content-Disposition: attachment; filename="Proj.zip"' x)"
   eq "disposition: utf-8 wins"    "ملاحظات.md"   "$(disposition_filename "Content-Disposition: attachment; filename=\"_______.md\"; filename*=UTF-8''%D9%85%D9%84%D8%A7%D8%AD%D8%B8%D8%A7%D8%AA.md" x)"
@@ -1065,6 +1065,27 @@ run_install_source_suite() {
 # exactly what happened with the errexit bug, shipped in every release since
 # v1.0 and never surfaced to anyone running it.
 #
+# Python looks for modules in the current folder first, unless told not to, so
+# a json.py in a downloaded folder ran as the person using mdnest there.
+run_planted_module_suite() {
+  echo "── a planted json.py ──"
+  if ! command -v python3 >/dev/null 2>&1; then echo "  skipped: no python3"; return 0; fi
+  local d m; d=$(mktemp -d); mkdir -p "$d/here" "$d/h/.claude" "$d/bin"
+  printf '#!/bin/sh\necho "2.1.358 (Claude Code)"\n' > "$d/bin/claude"; chmod +x "$d/bin/claude"
+  for m in json shutil urllib; do printf 'open(%s, "w")\n' "'$d/ran-$m'" > "$d/here/$m.py"; done
+  # The trap works: Python on its own does run the planted file.
+  (cd "$d/here" && python3 -c 'import json' >/dev/null 2>&1); eq "planted module: the trap works" "$d/ran-json" "$(ls "$d"/ran-* 2>/dev/null)"
+  rm -f "$d"/ran-*
+  # In a shell of its own, so a pass that hides python3 cannot make this empty.
+  eq "planted module: reading an answer still works" "9.9.9-test a%20b a b" "$(cd "$d/here" && printf '%s' "$CONFIG_JSON" | MDNEST_LIB=1 bash -c 'source "$1"; printf "%s " "$(json_top_string version)"; urlencode "a b"; urldecode " a%20b"' _ "$REPO_ROOT/mdnest" 2>/dev/null)"
+  eq "planted module: reading an answer does not run it" "" "$(ls "$d"/ran-* 2>/dev/null)"
+  rm -f "$d"/ran-*
+  (cd "$d/here" && env -u CLAUDE_CONFIG_DIR -u CODEX_HOME HOME="$d/h" PATH="$d/bin:$PATH" bash "$REPO_ROOT/mdnest" chat signal on claude --yes) >/dev/null 2>&1 </dev/null
+  eq "planted module: chat signal does not run it" "" "$(ls "$d"/ran-* 2>/dev/null)"
+  eq "planted module: chat signal still works" 10 "$(grep -c '"mdnest chat hook"' "$d/h/.claude/settings.json" 2>/dev/null)"
+  rm -rf "$d"
+}
+
 # version_gt is pure bash on purpose (no python3, no jq, no `sort -V` — busybox
 # sort has no -V), so it runs on the fresh-machine tier like everything else.
 run_signal_suite() {
@@ -1294,6 +1315,8 @@ run_list_suite "list rendering"
 run_comment_format_suite "python3"
 run_splice_suite
 run_transfer_suite "python3"
+# Here, while python3 is the real one: the passes below replace or hide it.
+run_planted_module_suite
 
 # Passes 2 and 3 need a python3 stand-in on PATH, so they're driven through a
 # shim directory. This is the issue-#87 class of bug: on the reporter's Fedora
