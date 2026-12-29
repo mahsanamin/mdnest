@@ -2210,7 +2210,19 @@ who left, drops off the list after that time.
 Create a task by appending a rendered task block to a note. The note is created
 if it does not exist.
 
-**Query parameters:** `ns` (required).
+**Query parameters:**
+
+| Parameter | Description |
+|-----------|-------------|
+| `ns`   | Namespace name (required) |
+| `path` | The note the task goes to, the same as `note` in the body. Send it in multi mode. |
+
+In multi mode the caller needs write access to `path`. Without `path` that
+check asks for the whole namespace, so a person who may edit one folder gets
+`403` even for a note inside it. The server then checks the `note` in the body
+as well, so `path` cannot be used to write to another note. With no `note` the
+task goes to the board's `defaultNote`, and the caller needs write access to
+that note.
 
 **Body:** a task spec.
 
@@ -2236,7 +2248,7 @@ edit keeps them.
 **Response:** `201 Created` with the created `Task`.
 
 ```bash
-curl -X POST "http://localhost:8286/api/tasks?ns=work" \
+curl -X POST "http://localhost:8286/api/tasks?ns=work&path=tasks.md" \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"note":"tasks.md","title":"Design UI","column":"doing","priority":"high","tags":["ui"],"steps":[{"text":"Wireframes","checked":true}]}'
 ```

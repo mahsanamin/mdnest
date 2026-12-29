@@ -1971,14 +1971,20 @@ if (features.taskBoard) server.tool(
   },
   async ({ namespace, title, note, column, status, due, priority, workload, assignee, milestone, tags, dependsOn, blockedBy, relatedTo, notes, steps, defaultExpanded }) => {
     try {
-      const res = await api(`/api/tasks?ns=${encodeURIComponent(namespace)}`, {
+      // The server checks access on `path`, and on the whole namespace when
+      // there is none. Name the note there too, as the web app does, so a
+      // person who may edit one folder can add a task in it (T-240). The
+      // server checks the note in the body as well, so this opens nothing.
+      const q = note ? `&path=${encodeURIComponent(note)}` : "";
+      const res = await api(`/api/tasks?ns=${encodeURIComponent(namespace)}${q}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ title, note, column, status, due, priority, workload, assignee, milestone, tags, dependsOn, blockedBy, relatedTo, notes, steps, defaultExpanded }),
       });
       if (!res.ok) {
         const text = await res.text().catch(() => "");
-        return { content: [{ type: "text", text: `Error ${res.status}: ${text}` }], isError: true };
+        const hint = res.status === 403 && !note ? " Without `note` the task goes to the board's default note. Pass `note` with a note you can edit." : "";
+        return { content: [{ type: "text", text: `Error ${res.status}: ${text}${hint}` }], isError: true };
       }
       const data = await res.json();
       return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }] };

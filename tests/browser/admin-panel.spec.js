@@ -251,3 +251,85 @@ test('access changes only when chosen, and Enter does not remove it', async ({ p
   await expect.poll(stored).toEqual([]);
   await expect(dialog).toHaveCount(0);
 });
+
+// T-241: one click on the x took a person out of a group, and with that went
+// every access the group gives. Both places ask first now, with Cancel
+// selected. Read back through the API: the list on screen is not the proof.
+test('taking a person out of a group asks first, in People and in Groups', async ({ page, request }) => {
+  if (!ADMIN) test.skip(true, 'needs multi mode and an admin');
+  const tok = (await (await request.post('/api/auth/login', { data: { username: ADMIN, password: ADMIN_PASS } })).json()).token;
+  const headers = { Authorization: `Bearer ${tok}` };
+  const who = `member${Date.now()}`;
+  const group = `Gardeners ${Date.now()}`;
+  const u = await (await request.post('/api/admin/invite', { headers, data: { email: `${who}@e2e.local`, username: who, password: 'tempPass123', role: 'collaborator' } })).json();
+  const g = await (await request.post('/api/admin/groups', { headers, data: { name: group, description: '' } })).json();
+  const join = async () => expect((await request.post('/api/admin/groups/members', { headers, data: { group_id: g.id, user_id: u.id } })).status()).toBeLessThan(300);
+  const members = async () => (await (await request.get(`/api/admin/groups/members?group_id=${g.id}`, { headers })).json()).map((m) => m.user_id);
+  const dialog = page.getByRole('dialog', { name: 'Remove from this group?' });
+  // One click removes nobody, Enter on the selected Cancel changes nothing,
+  // and only the confirm button takes the person out.
+  const askThenRemove = async (x) => {
+    await x.click();
+    await expect(dialog).toContainText(`${who} is taken out of ${group} and loses the access that group gives.`);
+    expect(await members()).toEqual([u.id]);
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(dialog).toHaveCount(0);
+    expect(await members()).toEqual([u.id]);
+    await x.click();
+    await dialog.getByRole('button', { name: 'Remove from group' }).click();
+    await expect.poll(members).toEqual([]);
+    await expect(dialog).toHaveCount(0);
+  };
+
+  try {
+    await join();
+    await login(page, ADMIN, ADMIN_PASS);
+    await page.locator('.toolbar-more-btn').first().click();
+    await page.getByRole('menuitem', { name: 'Manage users & access' }).click();
+    const person = page.locator('[data-testid="adm-person"]', { hasText: who });
+    await person.locator('.grants-user-header').click();
+    await askThenRemove(person.getByRole('button', { name: `Remove from ${group}` }));
+
+    await join();
+    await page.locator('.admin-tabs button', { hasText: 'Groups' }).click();
+    const card = page.locator('.grants-user-card', { hasText: group });
+    await card.locator('.grants-user-header').click();
+    await askThenRemove(card.getByRole('button', { name: `Remove ${who} from ${group}` }));
+  } finally {
+    await request.delete(`/api/admin/groups?id=${g.id}`, { headers });
+  }
+});
+
+// T-047: on a server that keeps its workspaces in git, a new superadmin adds
+// the first one in the Admin Panel. Back on the notes the page still said
+// "No namespaces found" with the Docker mount lines, and had no way to get
+// access, because the list was not read again. A superadmin opens notes only
+// through access they give themselves, so the page must say that. The two
+// answers are faked: before the workspace exists, and after.
+test('back from the admin panel, a superadmin with no access is shown how to get it', async ({ page }) => {
+  if (!ADMIN) test.skip(true, 'needs multi mode and an admin');
+  let added = false;
+  await page.route('**/api/namespaces', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    headers: { 'X-Namespaces-Empty-Reason': added ? 'no-access' : 'none-mounted' },
+    body: '[]',
+  }));
+  await login(page, ADMIN, ADMIN_PASS);
+  const box = page.getByTestId('empty-namespaces');
+  await expect(box).toContainText('No namespaces found', { timeout: 20_000 });
+
+  await page.locator('.toolbar-more-btn').first().click();
+  await page.getByRole('menuitem', { name: 'Manage users & access' }).click();
+  await expect(page.locator('.admin-panel')).toBeVisible({ timeout: 10_000 });
+  added = true;
+  await page.locator('.admin-close').click();
+
+  await expect(box).toContainText('No namespaces you can open yet');
+  await expect(box).toContainText('Admins do not get access automatically');
+  await expect(box.getByRole('button', { name: 'Give me access to all namespaces' })).toBeVisible();
+  // The place named in the text can be opened from here.
+  await box.getByRole('button', { name: 'Manage users & access' }).click();
+  await expect(page.locator('.admin-panel')).toBeVisible();
+});

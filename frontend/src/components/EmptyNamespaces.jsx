@@ -5,10 +5,11 @@ import { grantSelfAllNamespaces } from '../api';
 
 // The page shown when there are no namespaces (GitHub issue #123). It says why,
 // and offers what can be done from here: an admin with no grants can give
-// themselves access in one click, and a mount problem gets the exact lines to
+// themselves access in one click, or open Manage users & access to choose
+// namespaces, and a mount problem gets the exact lines to
 // paste plus "Check again", so nobody has to reload or guess whether a fix on
 // the server worked. Mounts themselves can only change on the server.
-export default function EmptyNamespaces({ reason, isAdmin, isMulti, userId, onRecheck }) {
+export default function EmptyNamespaces({ reason, isAdmin, isMulti, userId, onRecheck, onManageAccess }) {
   const m = emptyNamespacesMessage(reason, { isAdmin });
   const fix = emptyNamespacesFix(reason, { isAdmin, isMulti });
   const [busy, setBusy] = useState('');
@@ -56,6 +57,10 @@ export default function EmptyNamespaces({ reason, isAdmin, isMulti, userId, onRe
           <button type="button" className="empty-namespaces-primary" onClick={grantSelf} disabled={!!busy || !userId}>
             {busy === 'grant' ? 'Granting…' : 'Give me access to all namespaces'}
           </button>
+        )}
+        {/* The place the text names, for choosing namespaces one by one. */}
+        {fix.grantSelf && onManageAccess && (
+          <button type="button" onClick={onManageAccess} disabled={!!busy}>Manage users &amp; access</button>
         )}
         <button type="button" onClick={recheck} disabled={!!busy}>
           {busy === 'check' ? 'Checking…' : 'Check again'}
