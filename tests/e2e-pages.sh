@@ -89,7 +89,7 @@ boot() {
     -e AUTH_MODE=single -e MDNEST_USER=e2e -e MDNEST_PASSWORD=e2epass123 \
     -e MDNEST_JWT_SECRET="$SECRET" -e NOTES_DIR=/data/notes \
     -e FRONTEND_ORIGIN="$BASE_URL" -e DISABLE_UPDATE_CHECK=true \
-    -e ENABLE_PAGES=true -e PAGES_DIR=/data/notes/.mdnest-pages -e PAGES_MAX_MB=1 -e PAGES_MAX_FILES=50 \
+    -e ENABLE_NOTES_FIRST=true -e ENABLE_PAGES=true -e PAGES_DIR=/data/notes/.mdnest-pages -e PAGES_MAX_MB=1 -e PAGES_MAX_FILES=50 \
     ${extra[@]+"${extra[@]}"} \
     -v "$NOTES_DIR:/data/notes" "$BE_IMAGE" >/dev/null
   docker run -d --name "$FE" --network "$NET" -p "127.0.0.1:$app_port:80" "$FE_IMAGE" >/dev/null
@@ -126,7 +126,7 @@ for mode in static script; do
        MDNEST_BASE_URL="$BASE_URL" MDNEST_USER=e2e MDNEST_PASSWORD=e2epass123 \
        MDNEST_PAGES_MODE="$mode" MDNEST_PAGES_ORIGIN="$PAGES_ORIGIN" MDNEST_JWT_SECRET="$SECRET" \
        MDNEST_NOTES_DIR="$NOTES_DIR" \
-       npx playwright test pages.spec.js pages-settings.spec.js --output="../browser-results/pages-$mode" ${MDNEST_E2E_ARGS:-} ); then
+       npx playwright test pages.spec.js pages-settings.spec.js side-popups.spec.js --output="../browser-results/pages-$mode" ${MDNEST_E2E_ARGS:-} ); then
     pass "$mode mode: pages.spec.js passed"
   else
     fail "$mode mode: pages.spec.js failed"; rc=1

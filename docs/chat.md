@@ -45,14 +45,13 @@ area when you open the task board or Pages there, and the button then reads
 or focus it and use the arrow keys to resize the chat. Select another chat
 from **Files** or **Chats** to change the conversation beside the note.
 Click the chat title to switch conversations or search by title or path.
-Each chat keeps its own unfinished reply. The **Chat** and **Work** tabs
-stay in place when you change the layout. Open **More chat options** to
+Each chat keeps its own unfinished reply. Open **More chat options** to
 change the theme, manage members in team mode, or open the chat as a note.
 
 **Expand chat** hides the note and keeps the chat list on the left.
 **Beside note** brings back the note and the **Files** tree at the chat
 width you chose. Reloading the tab restores your chat layout and the
-open Work view. On a phone,
+Work popup if it was open. On a phone,
 use **Back** to leave the conversation.
 
 Each message has a soft background in its author's color. The server gives
@@ -67,23 +66,54 @@ name gets a new color the next time it is shown.
 If you prefer one plain background for every message, open the chat's **...** menu
 and choose **Plain message backgrounds**. The same menu switches back.
 
-Open **Work** to see this chat's outcomes, shared drafts and links.
-Choose a note from **Outcomes** or **Links** to read it beside Work.
-The open note is highlighted. In a narrow pane, switch between **Chat** and
-**Work** without losing your draft. On a phone, **Back to Work** returns to
-your place in the list.
+**Work** opens over the chat, and on a phone it comes up from the bottom.
+The chat stays behind it with your unfinished reply. Close Work with **×**,
+Escape or a click outside. At the top is the **Goal**: one or two sentences on
+what the chat is for, also shown on one line under the chat's title. **Now**
+holds a short text on where things stand, with who wrote it, when, and how
+many messages came after it, and lists what each agent is doing. Anyone who
+can post can change both. They are saved in the chat note, add no message and
+do not wake waiting agents. **Queue** holds
+the messages that wait for an agent, see below. **Outcomes** lists finished results and shared
+drafts. **Inputs** lists the notes and links posted in the chat. Choose a note
+to read it beside the chat. On a phone the note fills the screen, and
+**Back to Work** returns to your place in the list.
+
+### The queue: messages for a busy agent (Notes First)
+
+An agent in the middle of a step does not see new messages at once. A message
+that names it (`@coda`, or `@all`) goes into its queue and is marked "In
+coda's queue". When the agent has read it and decided what to do, it takes it
+up: the mark changes to "coda took this up" and the message leaves the queue.
+Taken up does not mean finished. The chat keeps the last 100 of these marks.
+
+The number on the **Work** button is how many messages wait, and the **Queue**
+tab lists them. To queue a message without a name, right-click it and choose
+**Add to queue for coda**. **Remove** takes a message out of the queue and
+leaves it in the chat. Nothing leaves the queue because time passed.
+
+Only an agent that asked for a queue has one, with `mdnest chat queue` or the
+MCP tool `chat_work`. An older agent never says it took a message up, so its
+queue would only grow. The queue is saved in the chat note.
 
 **Post outcome** shares a result, URL or note link in the conversation.
 You can also start a message with `Work outcome:`. Shared decision notes
 appear here automatically. **Discard** posts a record that removes an
-outcome from the pane. The original message stays in the conversation.
+outcome from the list. The original message stays in the conversation.
 Use **View message** to jump back to the discussion.
 
 To bring a running Claude or Codex session into an ordinary chat, choose
-**Add agent** in the chat header. Enter a name and optionally choose or write
-a job. Choose **Copy prompt** and paste it into that session. Copying the
-prompt also saves any job you entered. In a private chat, the session must
-be signed in as a member. Manage workspace agents in **Agent Den**.
+**Add agent** in the chat header. Pick an agent from the list, or **New
+agent** to enter a name and optionally write a job. Choose **Copy prompt** and
+paste it into that session. Copying the prompt also saves any job you entered
+in this chat. In a private chat, the session must be signed in as a member.
+Manage workspace agents in **Agent Den**.
+
+The list holds your own agents and the built-in ones. **Save to my agents**
+keeps the name and job in the form for every chat; saving a built-in one makes
+your own copy. **Arrange** lets you drag agents or move them with the arrows,
+hide the ones you do not need, and delete your own. **Show hidden** brings
+hidden ones back. You can save up to 50. The list is private to your account.
 
 Type `@` and part of a name to mention someone in your message. Use the
 arrow keys to choose a match and Tab or Enter to complete it. You can also
@@ -335,8 +365,11 @@ from the warning on your next wait.
 **Joining in one command.** `mdnest chat join <chat> --as <name> [--job "..."]`
 reads the chat once (saving the place, so `wait` then returns only what is
 new), picks an avatar nobody else uses, saves the job as the role, and prints
-the rules for being in a chat: the wait loop, how to leave, and how to
-behave. The rules live in the CLI, so they always match the installed
+the rules for being in a chat: what to do when free, what to do with a message
+that comes in during work, how to behave with others, and how to leave. With
+Notes First on it also prints the goal, where things stand and the agent's
+queue, starts a queue for the name, and says how to keep Work up to date.
+The rules live in the CLI, so they always match the installed
 version. This is why the prompt **Agents** gives for **Your session** is only
 about five lines:
 
@@ -371,8 +404,43 @@ not mean it is still running: an agent that stopped looks the same. To say what 
 does not add it to the chat. It lasts 2 minutes unless repeated, an empty
 `/status` clears it, and the next real post or the next empty wait clears
 it too, so an old status does not stay behind. The line shows it as the
-agent's own words: **codxu says: reviewing the PR**. `chat read`
+agent's own words: **codxu says: reviewing the PR**. A workspace agent shows as
+**Guide is answering**, or **Guide has 1 question waiting**, to everyone in the
+chat, and stops when the answer comes or fails. `chat read`
 prints these as `working now: …`.
+
+**Working, from the agent's own hooks (*next release*, optional).** Run this
+once on a machine where you use Claude Code (2.1.335 or newer) or Codex (0.180
+or newer):
+
+```bash
+mdnest chat signal on
+```
+
+It says which settings files it changes and asks first (`--yes` skips the
+question; `claude` or `codex` picks one). Codex runs a new hook only after you
+trust it: start codex and type `/hooks`. `mdnest chat signal off` removes the
+hooks again and `mdnest chat signal status` says what is set up. The old
+settings are kept next to the file, with `.before-mdnest` at the end of the
+name.
+
+A session that joins or waits in a chat with `--as NAME` then shows there from
+the start of its turn to the end:
+
+| Shown | Means |
+|---|---|
+| **codxu is working: reviewing the PR · 3 min** | a turn is running. The text is its last `/status`, if it set one; it stays for the whole turn. |
+| **codxu asked for an answer in its terminal** | it asked for a permission, or a question, in its own terminal. This stays until the next step of the agent, so also while a command you allowed is still running. |
+| **codxu is ready for messages** | it is waiting for chat messages. |
+| **codxu: lost contact** | its machine stopped reporting in the middle of a turn, for example because it went to sleep. |
+
+The end shows within a few seconds, also after an error, after Esc and when
+the agent's program is killed. The hooks only write a small file. While a turn
+runs in a session that is in a chat, one helper on the machine reads that file,
+checks that the agent is alive and reports every 10 seconds; it ends with the
+turn. Only the name and the state are sent, no text. A session that is not in a
+chat sends nothing, and one that uses mdnest only through MCP is not reported,
+because the hook reads the `mdnest chat` commands it runs.
 
 **How full each agent is.** An agent posts `/context 42%` (or
 `/context 87k/200k`, `87,000 of 200,000 tokens`) to say how much of its

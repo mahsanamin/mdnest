@@ -10,6 +10,17 @@ import { test, expect } from '@playwright/test';
 const USER = process.env.MDNEST_USER || 'e2e';
 const PASS = process.env.MDNEST_PASSWORD || 'e2epass123';
 
+// A task list left behind opens on the task board for whichever spec clicks it.
+let seeded = null;
+test.afterEach(async ({ page }) => {
+  if (seeded) await page.evaluate(async ({ ns, file }) => {
+    await fetch(`/api/note?ns=${encodeURIComponent(ns)}&path=${encodeURIComponent(file)}`, {
+      method: 'DELETE', headers: { Authorization: 'Bearer ' + localStorage.getItem('mdnest_token') },
+    });
+  }, seeded);
+  seeded = null;
+});
+
 test('the board scrolls sideways instead of hiding columns', async ({ page }) => {
   test.setTimeout(120_000);
   // Narrow enough that the default columns cannot all fit.
@@ -32,7 +43,7 @@ test('the board scrolls sideways instead of hiding columns', async ({ page }) =>
   // state. It must go into the namespace the UI is actually showing, not
   // whichever one the API lists first.
   const file = `boardscroll-${Date.now()}.md`;
-  await page.evaluate(async ({ file }) => {
+  const ns = await page.evaluate(async ({ file }) => {
     const t = localStorage.getItem('mdnest_token');
     const ns = document.querySelector('.ns-select')?.value
       || document.querySelector('.ns-label')?.textContent.trim();
@@ -47,7 +58,9 @@ test('the board scrolls sideways instead of hiding columns', async ({ page }) =>
       body: '# board scroll\n\n- [ ] alpha\n- [ ] beta\n- [x] gamma\n',
     });
     if (!put.ok) throw new Error(`seed failed: ${put.status}`);
+    return ns;
   }, { file });
+  seeded = { ns, file };
 
   await board.click();
   await expect(page.locator('.tb-board')).toBeVisible({ timeout: 30_000 });

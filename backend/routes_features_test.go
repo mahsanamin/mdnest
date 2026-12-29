@@ -51,7 +51,7 @@ var featureRoutes = []struct {
 	needs  string
 	routes []string
 }{
-	{"chat", "", []string{"GET /api/chat", "POST /api/chat", "POST /api/chat/convert", "POST /api/chat/status", "POST /api/chat/agents",
+	{"chat", "", []string{"GET /api/chat", "POST /api/chat", "POST /api/chat/convert", "POST /api/chat/status", "POST /api/chat/turn", "POST /api/chat/agents",
 		"GET /api/chat/stream", "PUT /api/chat/colors", "POST /api/chat/claim", "POST /api/chat/ack", "POST /api/chat/stop",
 		"GET /api/chat/room", "GET /api/chats", "GET /api/chat/gifs", "GET " + handlers.BuiltinGifRoute + "done.svg"}},
 	{"notesFirst", "chat", []string{"POST /api/chat/decision", "POST /api/agents/guide", "POST /api/agents/selection-audience"}},

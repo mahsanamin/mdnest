@@ -1,8 +1,9 @@
 import { useMemo, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { getTree, request } from '../api.js';
+import { getTree, request, saveChatWork, changeChatQueue } from '../api.js';
 import { sessionWork } from '../sessionWork.js';
-import { completeMention, mentionQuery, mentionsName, roomSources } from '../chat.js';
+import Popup from './Popup.jsx';
+import { completeMention, formatChatTime, mentionQuery, mentionsName, queueMarks, roomSources, workingLine } from '../chat.js';
 import { NO_GRAMMAR_ASSIST } from '../noGrammarAssist.js';
 import AgentDenIcon from './AgentDenIcon.jsx';
 
@@ -304,23 +305,124 @@ export function RoomComposer({ chat, onOpenDen, writers = [], readersOpen = fals
   </fieldset>;
 }
 
-export function SessionWork({ chat, messages, canPost, onPosted, onOpenNote, onJump, onClose, overlay, open, currentNote, restore, workSnapshot }) {
+// Work: what came out of the chat and what it starts from, in a popup over it.
+// It stays mounted while closed, so the tab, the scroll position and the typed
+// text are kept.
+const WORK_TABS = [['now', 'Now'], ['queue', 'Queue'], ['outcomes', 'Outcomes'], ['inputs', 'Inputs']];
+const WORK_EMPTY = {
+  outcomes: ['No outcomes yet', 'Finished results belong here: a decision, a file or a link. A message that starts with “Work outcome:” is listed too.'],
+  inputs: ['No inputs yet', 'Notes and links the work starts from belong here. Post one in the chat and it is listed.'],
+};
+
+// One saved text of Work (the goal, or where things stand) with its editor.
+// The unfinished edit lives in SessionWork, so closing Work does not lose it.
+function WorkText({ chat, set, value, was, name, placeholder, hint, max, rows, canEdit, edit, onEdit, onSaved, refresh, children }) {
+  const { busy, error, submit, clear } = useSubmit();
+  const editing = edit != null;
+  const save = text => submit(async () => {
+    try {
+      return await saveChatWork(chat.ns, chat.path, set, text, edit.stale ? was : edit.was);
+    } catch (e) {
+      if (e.status !== 409) throw e;
+      // Somebody saved another text meanwhile. Show it; saving again replaces it.
+      await refresh();
+      onEdit({ ...edit, stale: true });
+      return null;
+    }
+  }, work => { if (work) { onSaved(work); onEdit(null); } });
+  if (!editing) return <>
+    {value ? <p className="nf-work-text">{value}</p> : <p className="nf-work-hint">{hint}</p>}
+    {children}
+    {canEdit && <button className="chat-btn" onClick={() => onEdit({ text: value, was })}>{value ? 'Edit' : 'Write'} {name}</button>}
+  </>;
+  return <form className="nf-work-edit" onSubmit={e => { e.preventDefault(); save(edit.text.trim()); }}>
+    {edit.stale && <div className="nf-work-stale" role="alert">
+      <b>Somebody changed this while you were writing. It now says:</b>
+      <p className="nf-work-text">{value || '(nothing)'}</p>
+      <button type="button" className="chat-btn" onClick={() => onEdit(null)}>Keep theirs</button>
+    </div>}
+    <textarea {...NO_GRAMMAR_ASSIST} className="chat-input" aria-label={name[0].toUpperCase() + name.slice(1)} autoFocus rows={rows} maxLength={max}
+      placeholder={placeholder} value={edit.text} disabled={busy}
+      onChange={e => onEdit({ ...edit, text: e.target.value })} />
+    {error && <div className="chat-error" role="alert">{error}</div>}
+    <div className="nf-buttons">
+      <button type="button" className="chat-btn" disabled={busy} onClick={() => { clear(); onEdit(null); }}>Cancel</button>
+      <button className="chat-btn chat-btn-primary" disabled={busy || edit.text.trim() === value}>{edit.stale ? 'Replace it' : 'Save'}</button>
+    </div>
+  </form>;
+}
+
+// The mark under a message that is, or was, in an agent's queue.
+export function QueueMark({ queue, id }) {
+  const { waiting, taken } = queueMarks(queue, id);
+  if (!waiting.length && !taken.length) return null;
+  return <div className="nf-queue-mark" data-testid="nf-queue-mark">
+    {waiting.map(name => <span key={'w' + name}>In {name}’s queue</span>)}
+    {taken.map(t => <span key={'t' + t.for}>{t.for}{t.via && ` (via ${t.via})`} took this up</span>)}
+  </div>;
+}
+
+function QueueList({ chat, queue, messages, canEdit, onChanged, onMessage }) {
+  const { busy, error, submit } = useSubmit();
+  const change = (...args) => submit(() => changeChatQueue(chat.ns, chat.path, ...args), onChanged);
+  const waiting = queue?.waiting || [];
+  // An agent that left may still have messages nobody took up.
+  const names = [...new Set([...(queue?.agents || []), ...waiting.map(item => item.for)])];
+  if (!names.length) return <div className="nf-work-empty"><strong>Nothing is waiting</strong>
+    <span>A message that names an agent waits here until the agent takes it up. This works for agents that joined with “mdnest chat join”.</span></div>;
+  return <>
+    {error && <div className="chat-error" role="alert">{error}</div>}
+    {names.map(name => {
+      const items = waiting.filter(item => item.for === name)
+        .map(item => messages.find(m => m.id === item.id)).filter(Boolean);
+      return <section key={name} aria-label={`Queue of ${name}`}>
+        <h4>For {name}</h4>
+        {!items.length && <p className="nf-work-hint">Nothing is waiting.</p>}
+        {items.map(m => <article key={m.id}>
+          <p className="nf-queue-text">{m.text}</p>
+          <small>{m.author} · {formatChatTime(m.time)}</small>
+          <div className="nf-buttons">
+            <button className="chat-btn" onClick={() => onMessage(m.n)}>View message</button>
+            {canEdit && <button className="chat-btn" disabled={busy} title="The message stays in the chat"
+              onClick={() => change('unqueue', name, m.id)}>Remove</button>}
+          </div>
+        </article>)}
+        {canEdit && queue.agents.includes(name) && <button className="chat-link-btn" disabled={busy}
+          title={`Use this when ${name} is gone. New messages wait again when it joins again.`} onClick={() => change('leave', name)}>Stop queueing for {name}</button>}
+      </section>;
+    })}
+  </>;
+}
+
+export function SessionWork({ work, onWork, refresh, working, account, canEdit, chat, messages, canPost, onPosted, onOpenNote, onJump, onClose, open, returnTo, currentNote, restore, workSnapshot }) {
   const { outcomes, links, drafts } = useMemo(() => sessionWork(messages, chat.ns), [messages, chat.ns]);
-  const [showLinks, setLinks] = useState(!!restore?.showLinks);
+  const [tab, setTab] = useState(restore?.tab || 'now');
   const [text, setText] = useState(restore?.text || '');
+  const [edits, setEdits] = useState(restore?.edits || {});
   const [openError, setOpenError] = useState('');
   const list = useRef(null);
-  useImperativeHandle(workSnapshot, () => open
-    ? () => ({ showLinks, text, scrollTop: list.current.scrollTop }) : null, [open, showLinks, text]);
-  function visit(path) {
-    setOpenError('');
-    onOpenNote(chat.ns, path, setOpenError);
-  }
+  const scrolled = useRef(restore?.scrollTop || 0);
+  // Taken when the chat leaves the screen, also with Work closed: what was
+  // typed in it must be there again.
+  useImperativeHandle(workSnapshot, () => () => ({ open, tab, text, edits, scrollTop: scrolled.current }), [open, tab, text, edits]);
   useLayoutEffect(() => {
-    if (restore) list.current.scrollTop = restore.scrollTop;
-  }, [restore]);
+    if (open) list.current.scrollTop = scrolled.current;
+  }, [open]);
   const { busy, error, submit } = useSubmit();
-  const items = showLinks ? links : outcomes;
+  if (!open) return null;
+
+  const pickTab = next => { scrolled.current = 0; list.current.scrollTop = 0; setTab(next); };
+  async function visit(path) {
+    setOpenError('');
+    if (await onOpenNote(chat.ns, path, setOpenError)) onClose();
+  }
+  const inputs = tab === 'inputs';
+  const outcomesTab = tab === 'outcomes';
+  const items = inputs ? links : outcomesTab ? outcomes : [];
+  const counts = { queue: work.queue?.waiting.length || 0, outcomes: outcomes.length, inputs: links.length };
+  const people = workingLine(working, account, '')?.title;
+  const texts = set => ({ chat, set, canEdit, refresh, onSaved: onWork,
+    edit: edits[set], onEdit: edit => setEdits(all => ({ ...all, [set]: edit })) });
   const record = value => submit(() => post(chat, { action: 'message', text: value }), () => {
     if (value.startsWith('Work outcome:')) setText('');
     onPosted();
@@ -330,35 +432,52 @@ export function SessionWork({ chat, messages, canPost, onPosted, onOpenNote, onJ
       record('Work discarded: ' + (item.href || (item.path ? '[[' + item.path + ']]' : item.title)));
     }
   }
-  return <aside hidden={!open} className={'nf-work' + (overlay ? ' overlay' : '')} aria-label="Chat work"
-    onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }}>
-    {!overlay && <header><h3>Work</h3><button className="chat-btn" aria-label="Close work pane" onClick={onClose}>×</button></header>}
+  return <Popup title="Work" className="nf-work" onClose={onClose} returnTo={returnTo}>
+    <section className="nf-work-goal" aria-label="Goal">
+      <h3>Goal</h3>
+      <WorkText {...texts('goal')} value={work.goal || ''} name="goal" max={300} rows={2}
+        placeholder="One or two sentences" hint="What this chat is for, in one or two sentences." />
+    </section>
     <nav aria-label="Work views">
-      <button aria-pressed={!showLinks} onClick={() => setLinks(false)}>Outcomes <b>{outcomes.length}</b></button>
-      <button aria-pressed={showLinks} onClick={() => setLinks(true)}>Links <b>{links.length}</b></button>
+      {WORK_TABS.map(([key, name]) => <button key={key} aria-pressed={tab === key} onClick={() => pickTab(key)}>
+        {name}{key in counts && <> <b>{counts[key]}</b></>}</button>)}
     </nav>
     {openError && <div className="nf-link-error" role="alert">
       <span>{openError}</span>
       <button className="chat-btn" aria-label="Dismiss error" onClick={() => setOpenError('')}>×</button>
     </div>}
-    <div ref={list} className={showLinks ? "nf-work-items nf-references" : "nf-work-items"}>
-      {!items.length && <div className="nf-work-empty"><strong>{showLinks ? 'No references yet' : 'No outcomes yet'}</strong>
-        <p>{showLinks ? 'Notes and web links shared here will appear together.' : 'Shared decisions and messages starting with “Work outcome:” appear here.'}</p></div>}
+    <div ref={list} className={inputs ? 'nf-work-items nf-references' : 'nf-work-items'}
+      onScroll={e => { scrolled.current = e.currentTarget.scrollTop; }}>
+      {tab === 'now' && <>
+        <section aria-label="Where things stand">
+          <h4>Where things stand</h4>
+          <WorkText {...texts('now')} value={work.now?.text || ''} was={work.now?.at || ''} name="where things stand" max={2000} rows={7}
+            placeholder="What is decided, what is being done, what is blocked"
+            hint="A few sentences belong here: what is decided, what is being done and what is blocked.">
+            {work.now && <small>{[work.now.by, work.now.at && formatChatTime(work.now.at),
+              work.now.since === 1 ? '1 message since' : work.now.since + ' messages since'].filter(Boolean).join(' · ')}</small>}
+          </WorkText>
+        </section>
+        <section aria-label="Agents"><h4>What agents are doing</h4>
+          <p className={people ? 'nf-work-text' : 'nf-work-hint'}>{people || 'No agent is in this chat right now.'}</p></section>
+      </>}
+      {tab === 'queue' && <QueueList chat={chat} queue={work.queue} messages={messages} canEdit={canEdit} onChanged={onWork} onMessage={onJump} />}
+      {(inputs || outcomesTab) && !items.length && <div className="nf-work-empty"><strong>{WORK_EMPTY[tab][0]}</strong><p>{WORK_EMPTY[tab][1]}</p></div>}
       {items.map(item => <article key={item.key}>
-        {showLinks && item.path ? <NoteIcon /> : <small>{item.host || (item.path ? 'Note' : 'Outcome')}</small>}
+        {inputs && item.path ? <NoteIcon /> : <small>{item.host || (item.path ? 'Note' : 'Outcome')}</small>}
         {item.href ? <a href={item.href} target="_blank" rel="noopener noreferrer">{item.title} ↗</a>
           : item.path ? <button className="nf-work-note" aria-current={item.path === currentNote ? 'page' : undefined}
             onClick={() => visit(item.path)}>{item.path}</button>
           : <strong>{item.title}</strong>}
         <footer><button onClick={() => onJump(item.n)}>View message · {item.author}</button>
-          {!showLinks && canPost && <button disabled={busy} onClick={() => discard(item)}>Discard</button>}</footer>
+          {!inputs && canPost && <button disabled={busy} onClick={() => discard(item)}>Discard</button>}</footer>
       </article>)}
-      {!showLinks && !!drafts.length && <section><h4>Drafts</h4>
+      {outcomesTab && !!drafts.length && <section><h4>Drafts</h4>
         {drafts.map(d => <button className="nf-work-note" key={d.n} onClick={() => onJump(d.n)}>{d.title}</button>)}
       </section>}
     </div>
     {error && <div className="chat-error" role="alert">{error}</div>}
-    {!showLinks && canPost && <form onSubmit={e => {
+    {outcomesTab && canPost && <form onSubmit={e => {
       e.preventDefault();
       if (text.trim()) record('Work outcome: ' + text.trim());
     }}>
@@ -366,7 +485,7 @@ export function SessionWork({ chat, messages, canPost, onPosted, onOpenNote, onJ
         placeholder="Result, URL or [[note.md]]" onChange={e => setText(e.target.value)} /></label>
       <button className="chat-btn chat-btn-primary" disabled={!text.trim() || busy}>Post outcome</button>
     </form>}
-  </aside>;
+  </Popup>;
 }
 
 // Each forward step consumes only the preceding server receipt. Editing the

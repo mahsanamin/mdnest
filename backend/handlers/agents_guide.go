@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 )
 
 type guideRequest struct {
@@ -112,6 +113,12 @@ func (h *AgentsHandler) freezeGuide(r *http.Request, ns, room string, q guideReq
 	return s, nil
 }
 
+// guideInFlight is an Ask agent question while its answer is on the way.
+type guideInFlight struct {
+	ns, room, handle string
+	started          time.Time
+}
+
 // HandleGuide is deliberately separate from mention dispatch. A failed ask
 // leaves the composer intact and never publishes a question on its own.
 func (h *AgentsHandler) HandleGuide(w http.ResponseWriter, r *http.Request) {
@@ -152,7 +159,7 @@ func (h *AgentsHandler) HandleGuide(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := runnerKey(ns, strings.ToLower(q.ID))
-	if _, busy := h.guideBusy.LoadOrStore(key, true); busy {
+	if _, busy := h.guideBusy.LoadOrStore(key, guideInFlight{ns, room, q.ID, h.runtime.now()}); busy {
 		chatJSONError(w, 409, "Guide is busy. Try again shortly.")
 		return
 	}

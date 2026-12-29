@@ -134,6 +134,8 @@ type chatResponse struct {
 	// Agents is each agent's saved role, by name (chat_traits.go).
 	Agents  map[string]string `json:"agents"`
 	Prompts map[string]string `json:"prompts"`
+	// Goal and Now: what the chat is for and where it stands (chat_work.go).
+	ChatWork
 	// Owner is the account that owns the chat, and CanDelete whether this
 	// caller may delete it (chat_owner.go), so the page offers Delete only
 	// to those who may.
@@ -304,9 +306,17 @@ func (h *ChatHandler) read(w http.ResponseWriter, r *http.Request) {
 		for _, m := range msgs {
 			b.WriteString(formatChatMessageText(m))
 		}
+		// How much waits in the poller's queue. A person can queue an older
+		// message without posting, and this is how a waiting agent hears of it.
+		queue := readChatQueue(string(data), doc.Messages)
+		waiting := queue.waitingFor(exclude, doc.Messages)
+		if len(waiting) > 0 {
+			w.Header().Set("X-Chat-Queue", strconv.Itoa(len(waiting)))
+		}
 		// A waiting agent that is handed new messages is reminded of its
 		// saved role, last, so it is the freshest thing it reads.
 		if exclude != "" && len(msgs) > 0 {
+			b.WriteString(chatQueueReminder(exclude, waiting))
 			if trait := chatTraitFor(doc.Agents, exclude); trait != "" {
 				b.WriteString(chatTraitReminder(exclude, trait))
 			}
@@ -318,8 +328,10 @@ func (h *ChatHandler) read(w http.ResponseWriter, r *http.Request) {
 	var agentCalls []AgentCallState
 	var canPost *bool
 	askAgent, askPrivate := "", false
+	working := h.status.list(ns, relPath, h.now())
 	if h.globalAgents != nil {
 		agentCalls = h.globalAgents.CallStates(r, ns, relPath)
+		working = append(h.globalAgents.Working(ns, relPath), working...)
 		askAgent = askChatOwner(string(data))
 		askPrivate = h.globalAgents.ownAskChat(r, ns, relPath, string(data))
 		allowed := middleware.UserFromContext(r.Context()) == nil
@@ -331,8 +343,8 @@ func (h *ChatHandler) read(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(chatResponse{Namespace: ns, Path: relPath, Title: chatTitle(doc, relPath),
 		Description: doc.Description, Count: len(doc.Messages), Messages: msgs, You: you,
-		Working: h.status.list(ns, relPath, h.now()), Contexts: h.status.contexts(ns, relPath, h.now()),
-		Agents: agentsOrEmpty(doc.Agents), Prompts: ChatPrompts(string(data)), Owner: ChatOwner(string(data)), CanDelete: mayRemoveChat(r, ns, string(data)), Room: coordination, AgentCalls: agentCalls, CanPost: canPost, AskAgent: askAgent, AskPrivate: askPrivate, Colors: h.chatColors(ns, doc), ColorNames: h.editableColors(r, ns, doc)})
+		Working: working, Contexts: h.status.contexts(ns, relPath, h.now()),
+		Agents: agentsOrEmpty(doc.Agents), Prompts: ChatPrompts(string(data)), ChatWork: readChatWork(string(data), doc.Messages), Owner: ChatOwner(string(data)), CanDelete: mayRemoveChat(r, ns, string(data)), Room: coordination, AgentCalls: agentCalls, CanPost: canPost, AskAgent: askAgent, AskPrivate: askPrivate, Colors: h.chatColors(ns, doc), ColorNames: h.editableColors(r, ns, doc)})
 }
 
 // formatChatMessageText is the terminal rendering the CLI prints verbatim, so
@@ -435,6 +447,16 @@ func (h *ChatHandler) post(w http.ResponseWriter, r *http.Request) {
 	// "/role one or two lines" saves the poster's own role (chat_traits.go).
 	if trait, isRole := slashRole(text); isRole {
 		h.applyTrait(w, r, ns, relPath, label, trait)
+		return
+	}
+	// "/goal ..." and "/now ..." save the chat's goal and where it stands,
+	// "/take ID" takes a message out of the poster's queue.
+	if set, value, isWork := slashWork(text); isWork {
+		if set == "take" {
+			h.changeQueue(w, r, ns, relPath, label, via, set, value)
+			return
+		}
+		h.saveWork(w, r, ns, relPath, label, via, set, value)
 		return
 	}
 
@@ -551,8 +573,13 @@ func (h *ChatHandler) appendChatLocked(r *http.Request, ns, relPath, label, via,
 	// fields existed: no metadata line, so the note on disk does not change
 	// format for people who never use them. Its ID is then the legacy one,
 	// which claims and acks accept the same way.
+	// A queued message gets a fixed id too: the queue points at it.
 	id := ""
-	if options.Type != "" || options.ReplyTo != "" || len(options.Meta) > 0 || c.MaxTurns > 0 {
+	earlier := ParseChat(content).Messages
+	before := len(earlier)
+	queue := readChatQueue(content, earlier)
+	queueFor := queue.addressed(text, label)
+	if options.Type != "" || options.ReplyTo != "" || len(options.Meta) > 0 || c.MaxTurns > 0 || len(queueFor) > 0 {
 		var err error
 		if id, err = newChatMessageID(); err != nil {
 			unlock()
@@ -561,8 +588,19 @@ func (h *ChatHandler) appendChatLocked(r *http.Request, ns, relPath, label, via,
 		boundary := strings.Index(block[1:], "\n") + 1
 		block = block[:boundary+1] + metadataLine(ChatMessage{ID: id, Type: options.Type, ReplyTo: options.ReplyTo, Meta: options.Meta}) + "\n" + block[boundary+1:]
 	}
-	before := len(ParseChat(content).Messages)
 	updated := AppendChatMessage(content, block)
+	stamp := at.UTC().Format(time.RFC3339)
+	for _, name := range queueFor {
+		queue.add(id, name, stamp)
+	}
+	// Answering a queued message says it was taken up.
+	answered := options.ReplyTo != "" && queueIndex(queue.Waiting, options.ReplyTo, label) >= 0
+	if answered {
+		queue.take(options.ReplyTo, label, via, stamp)
+	}
+	if len(queueFor) > 0 || answered {
+		updated = setChatQueue(updated, queue)
+	}
 	if crew {
 		if human {
 			c.Turns = 0
@@ -1188,6 +1226,9 @@ func (h *ChatHandler) summarize(ctx context.Context, ns, relPath string) (ChatSu
 // Frontmatter sits at the top, so this is plenty for any real chat.
 const chatHeadBytes = 8 << 10
 
+// chatHeadMax is how much more is read when a chat's front matter is longer.
+const chatHeadMax = 1 << 20
+
 func (h *ChatHandler) headIsChat(ctx context.Context, ns, relPath string) bool {
 	f, err := h.store.Open(ctx, ns, relPath)
 	if err != nil {
@@ -1197,6 +1238,15 @@ func (h *ChatHandler) headIsChat(ctx context.Context, ns, relPath string) bool {
 	head, err := io.ReadAll(io.LimitReader(f, chatHeadBytes))
 	if err != nil {
 		return false
+	}
+	// Roles, the goal and other state live in the front matter, so a busy
+	// chat's can be longer than the first read.
+	if _, _, closed := splitFrontMatter(string(head)); !closed && strings.Contains(string(head), "\n"+chatMarkerKey+":") {
+		more, err := io.ReadAll(io.LimitReader(f, chatHeadMax))
+		if err != nil {
+			return false
+		}
+		head = append(head, more...)
 	}
 	return IsChatNote(string(head))
 }

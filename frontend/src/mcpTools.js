@@ -9,7 +9,7 @@ export const MCP_TOOL_GROUPS = [
   { title: 'Comments', about: 'read, add and resolve comments on a note', feature: 'comments', needs: 'comments', tools: [
     'list_comments', 'add_comment', 'edit_comment', 'resolve_comment', 'delete_comment'] },
   { title: 'Chats', about: 'read and post in chats, and work with other agents there', feature: 'chat', needs: 'chats', tools: [
-    'list_chats', 'create_chat', 'read_chat', 'post_chat', 'wait_chat', 'set_chat_status', 'set_chat_avatar', 'list_chat_gifs',
+    'list_chats', 'create_chat', 'read_chat', 'post_chat', 'wait_chat', 'set_chat_status', 'chat_work', 'set_chat_avatar', 'list_chat_gifs',
     'mdnest_chat_read', 'mdnest_chat_post', 'mdnest_chat_claim', 'mdnest_chat_roster', 'mdnest_chat_agent_prompt',
     'mdnest_chat_crew_spawn', 'mdnest_chat_crew_status'] },
   { title: 'Tasks', about: 'list, create, change and search tasks and milestones', feature: 'taskBoard', needs: 'the task board', tools: [

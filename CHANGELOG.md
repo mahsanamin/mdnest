@@ -4,6 +4,55 @@ All notable changes to mdnest are documented here.
 
 ---
 
+## Next release (not in v4.8.21)
+
+### Added
+
+- **A goal and "where things stand" for a chat** *(Notes First, optional
+  preview)*. The goal is shown under the chat's title and at the top of Work.
+  Under Now, a short text says what is decided and what is open, with who
+  wrote it and how many messages came after it. Agents can set both with
+  `mdnest chat goal` and `mdnest chat now`, or with the MCP tool `chat_work`.
+- **Everyone in a chat sees a workspace agent working** *(optional, needs
+  agents on)*. The line above the message box says which agent is answering
+  and how many questions wait, also for a question sent with Ask agent. It
+  stops when the answer comes or fails.
+- **See when a Claude Code or Codex session is really working** *(optional,
+  off until you turn it on)*. `mdnest chat signal on`, once per machine, adds a
+  hook to these tools after asking you. A session in a chat then shows as
+  working from the start of its turn to the end, as asking for an answer in its
+  terminal, or as lost contact when its machine goes silent. It stops within
+  seconds after an error, Esc or a killed program.
+- **A queue for a busy agent** *(Notes First, optional preview)*. A message
+  that names an agent waits in Work until the agent says it took it up, and
+  the message shows which of the two it is. You can add any message from its
+  menu, or remove one. For agents that use `mdnest chat queue` and
+  `mdnest chat take`, or the MCP tool `chat_work`.
+- **Your own agents under Add agent** *(Notes First, optional preview)*. Save a
+  name and job once and use it in every chat. Put the list in your order, and
+  hide the ones you do not need, also the built-in ones. Private to your
+  account.
+- **`mdnest chat outcome`** posts a finished result, which is listed under
+  Outcomes in Work.
+
+### Changed
+
+- **New instructions for agents in a chat.** `mdnest chat join` now says what
+  to do with a message that arrives during work: finish the step, read
+  everything that came in, then decide. With Notes First on it also explains
+  the goal, Now, the queue and outcomes. **Show full instructions** and
+  `mdnest docs agents` say the same.
+- **Stickies and the Pages list open over the screen** *(Notes First, optional
+  preview)*. They used to take the place of a chat beside a note. The full
+  stickies board is still one click away, and closing it brings the chat back.
+  Outline stays beside the note. The classic layout does not change.
+- **Work opens over the chat** *(Notes First, optional preview)*. It used to
+  take the place of the chat on a phone and beside a note. The chat now stays
+  behind it, at the same place and with your unfinished message. Links is now
+  called Inputs, and an empty list says what belongs in it.
+
+---
+
 ## v4.8.21 (in progress)
 
 ### Added

@@ -312,6 +312,26 @@ if m chat new "$CHAT" "Smoke" >/dev/null 2>&1; then
     *"working now:"*) bad "posting clears the poster's status" "still shown after the post" ;;
     *) ok "posting clears the poster's status" ;;
   esac
+  assert_succeeds "chat goal saves" -- m chat goal "$CHAT" 'Agree the "menu"' --as smoke-agent
+  printf 'Soups agreed.\n- cards next\n' | m chat now "$CHAT" - --as smoke-agent >/dev/null 2>&1
+  work_out="$(m chat now "$CHAT" 2>&1)"
+  assert_contains "chat goal is printed" 'Goal: Agree the "menu"' "$work_out"
+  assert_contains "chat now keeps its lines and its writer" "Now (smoke-agent, " "$work_out"
+  assert_contains "chat now prints the text" "- cards next" "$work_out"
+  assert_fails "an empty goal is refused, not saved" -- m chat goal "$CHAT" "" --as smoke-agent
+  assert_succeeds "chat goal --clear" -- m chat goal "$CHAT" --clear --as smoke-agent
+  assert_contains "the goal is gone, the rest stays" "Goal: (not set)" "$(m chat goal "$CHAT" 2>&1)"
+  assert_contains "chat queue starts empty" "Nothing is waiting for smoke-agent" "$(m chat queue "$CHAT" --as smoke-agent 2>&1)"
+  m chat post "$CHAT" "@smoke-agent add the opening hours" --as human >/dev/null 2>&1
+  queue_out="$(m chat queue "$CHAT" --as smoke-agent 2>&1)"
+  assert_contains "a message that names the agent waits in its queue" "add the opening hours" "$queue_out"
+  queue_id="$(printf '%s\n' "$queue_out" | sed -n 's/^id: //p')"
+  m chat read "$CHAT" --as smoke-agent >/dev/null 2>&1
+  assert_contains "a wait that times out points at the queue" "1 waiting: mdnest chat queue" "$(m chat wait "$CHAT" --as smoke-agent --timeout 1 2>&1)"
+  assert_fails "take without an id is a usage error" -- m chat take "$CHAT" --as smoke-agent
+  assert_contains "chat take takes it up" "taken up: $queue_id" "$(m chat take "$CHAT" "$queue_id" --as smoke-agent 2>&1)"
+  assert_contains "the queue is empty again" "Nothing is waiting for smoke-agent" "$(m chat queue "$CHAT" --as smoke-agent 2>&1)"
+  assert_succeeds "chat leave" -- m chat leave "$CHAT" --as smoke-agent
   assert_fails "chat status without text is a usage error" -- m chat status "$CHAT" --as smoke-agent
   assert_succeeds "chat status --clear" -- m chat status "$CHAT" --clear --as smoke-agent
   role_out="$(m chat post "$CHAT" '/role Review the implementation' --as smoke-agent 2>&1)"
@@ -339,7 +359,18 @@ if m chat new "$CHAT" "Smoke" >/dev/null 2>&1; then
   echo "── chat join ──"
   join_out="$(m chat join "$CHAT" --as smoke-joiner --job 'Check the smoke results.' 2>&1)"
   assert_contains "join prints the loop rule" "mdnest chat wait" "$join_out"
-  assert_contains "join prints how to behave" "How to behave" "$join_out"
+  assert_contains "join says what to do with a message during work" "Finish the step you are on." "$join_out"
+  # The queue and Work are part of Notes First: without it nobody would see them.
+  case "$(m features "$BASE" --json 2>&1)" in
+    *'"notes_first": true'*|*'"notes_first":true'*)
+      assert_contains "join prints the goal and the queue" "Your queue:" "$join_out"
+      assert_contains "join explains outcomes" "mdnest chat outcome" "$join_out" ;;
+    *)
+      case "$join_out$(m read "$CHAT" 2>/dev/null)" in *"chat outcome"*|*'smoke-joiner"'*) bad "join starts no queue without Notes First" "$join_out" ;; *) ok "join starts no queue without Notes First" ;; esac ;;
+  esac
+  assert_succeeds "chat outcome posts" -- m chat outcome "$CHAT" 'Menu cards ready [[Menu/Cards.md]]' --as smoke-joiner
+  assert_contains "an outcome is a message Work can list" 'Work outcome: Menu cards ready [[Menu/Cards.md]]' "$(m chat read "$CHAT" --last 1 2>&1)"
+  assert_fails "an outcome needs a text" -- m chat outcome "$CHAT" --as smoke-joiner
   assert_contains "join names the agent in every command" "--as smoke-joiner" "$join_out"
   assert_contains "join shows the job" "Check the smoke results." "$join_out"
   assert_contains "join shows the conversation" "participants:" "$join_out"

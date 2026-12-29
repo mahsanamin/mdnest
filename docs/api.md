@@ -926,7 +926,7 @@ Merges the supplied keys into the caller's preferences and returns the merged re
 {"theme": "dark"}
 ```
 
-**Response** (200 OK) — the full merged state:
+**Response** (200 OK) — the merged state, without `saved_agents`:
 
 ```json
 {"theme": "dark"}
@@ -934,13 +934,14 @@ Merges the supplied keys into the caller's preferences and returns the merged re
 
 **Errors:**
 
-- `400` — unknown key, a value longer than its key allows (64 bytes for `theme`, 4096 for `chat_pins`), an empty object, or a body that is not a JSON object. The whole request is rejected rather than the valid subset stored, so a `200` never means "some of what you sent was saved".
+- `400` — unknown key, a value longer than its key allows (64 bytes for `theme`, 4096 for `chat_pins`, 327680 for `saved_agents`), an empty object, or a body that is not a JSON object. The whole request is rejected rather than the valid subset stored, so a `200` never means "some of what you sent was saved".
 
 **Supported keys:**
 
 | Key | Values | Meaning |
 |---|---|---|
 | `theme` | `auto` \| `dark` \| `light` | Colour theme. Overrides the server's `DEFAULT_THEME`. |
+| `saved_agents` | JSON array, as a string | The agents under **Add agent** in Notes First, in the person's order. Large, so `GET` returns it only with `?with=saved_agents`, and `PATCH` never returns it. Saved whole. |
 | `chat_pins` | JSON array of `"namespace/path"` strings, as a string | The chats pinned in the chat list, newest first. Saved whole, so the web UI only writes it after a successful read. |
 
 Preferences are stored server-side — Postgres (`user_preferences`) in multi mode, `preferences.json` in the secrets volume in single mode — so a theme follows the person across browsers and devices rather than living in one browser's local storage. The key set is an allowlist: this endpoint is writable by any authenticated user, so an open bag would be a per-user blob store anyone could fill.
@@ -2322,7 +2323,10 @@ was deleted or moved; a `403`, that this account was removed from it.
 agent set), `thinking` (its last poll delivered new messages and it has not
 posted since; the web UI shows it as "has new messages", because that does
 not prove the agent is still running) or `listening` (it polled with `exclude=NAME` in the last 20
-seconds; the web UI shows it as "ready for messages"). An empty poll with
+seconds; the web UI shows it as "ready for messages"). A workspace agent has
+`answering` (since when, with `waiting` for how many more questions wait) or
+`queued` (only questions that wait), read from its calls, also for a question
+sent with Ask agent. An empty poll with
 `exclude=NAME` also clears that poster's status. A GET with `exclude=NAME` is what records listening and thinking;
 a POST whose body starts with `/status` sets the status instead of adding a
 message (an empty `/status` clears it) and answers `200 {"status":"status
@@ -2441,6 +2445,52 @@ fallback. Streaming requires a single-writer backend.
 Needs write access. The raw body saves a prompt of up to 2000 characters;
 an empty body removes it. Quotes/newlines are preserved in the full prompt,
 while the legacy `agents` map stays a short role reminder.
+
+### GET, POST /api/chat/work?ns=&path=
+
+What the chat is for and where it stands. `GET` needs read access and answers
+`{"goal":"…","now":{"text":"…","by":"coda","at":"2026-12-29T09:30:00Z","since":3}}`,
+where `since` is how many messages were posted after the text was written.
+`now` is absent when nothing is written. `format=text` prints the same for a
+terminal. The two fields are also on `GET /api/chat`.
+
+`POST` needs write access. `set=goal` (up to 300 characters, one line) or
+`set=now` (up to 2,000) saves the raw body, and an empty body removes it. A
+longer text is a `400`. With `set=now`, `was=` is the `at` of the text you
+started from (empty for none), and the answer is a `409` when another one was
+saved since. Both are kept in the note's front matter and add no message. A
+`POST /api/chat` whose body starts with `/goal` or `/now` does the same.
+
+The answer also has `queue`: `agents` (who has a queue), `waiting` and `taken`
+(the last 100), as `{"id":"m_…","for":"coda","at":"…"}`, with `via` for the account
+behind the name that took it up. More values of `set`
+change it, with message ids in the body, separated by spaces:
+
+| `set` | Does |
+|---|---|
+| `join`, `leave` | Starts or stops a queue for `as`. No body |
+| `take` | `as` took the messages up. Also `/take ID` as a post. `409` when one is not in its queue |
+| `queue`, `unqueue` | Adds the messages to the queue of `for=NAME`, or removes them |
+
+A post that names an agent with a queue is queued by the server, and a post by
+that agent with `reply_to=` takes the message up. `GET` with `format=text&as=NAME`
+adds NAME's queue, and `view=queue` prints only that. A `GET /api/chat` with
+`format=text&exclude=NAME` sends the number that waits as `X-Chat-Queue`.
+
+### POST /api/chat/turn?ns=&path=&as=NAME&state=STATE
+
+Reports the turn of an agent session, for tools that know when it starts and
+ends (`mdnest chat signal` uses it). `state` is `working`, `asked` (it asked
+for an answer in its own terminal), `waiting` (the turn waits for chat
+messages) or `ended`. Send it at each change, and again every 10 seconds until
+the turn ends. Same right as posting; nothing is written to the note. Answers
+`204`, or `400` for another state.
+
+In `working` on GET /api/chat the session then has `kind` `running` (with the
+text of its own status, if it set one), `asked` or `listening`. After 45
+seconds without a report it is `lost`, for up to 15 minutes. While reports
+come in, an empty poll does not clear the session's status text, and the text
+does not run out.
 
 ### POST /api/chat/status?ns=&path=[&as=label]
 

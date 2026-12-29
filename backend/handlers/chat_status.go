@@ -33,6 +33,10 @@ import (
 // make, or a slash command in an ordinary post, so nobody has to update a
 // CLI to get them.
 //
+// A session set up with `mdnest chat signal on` also reports its turns
+// (HandleTurn): these come from the agent's own hooks and a check that its
+// process is alive, so they win over everything inferred here.
+//
 // In memory only: presence is not content, nothing is written to the note
 // and nothing survives a restart. Per process, like the note lock: chat is
 // not offered on the multi-replica app tier (ChatEnabled).
@@ -42,6 +46,7 @@ const (
 	chatListenWindow  = 20 * time.Second // wait polls every few seconds
 	chatThinkingMax   = 15 * time.Minute // an agent that never comes back is not "thinking" forever
 	chatRecentPoll    = 2 * time.Minute  // a session between two waits is still in the chat
+	chatTurnSilence   = 45 * time.Second // the helper reports every 10 seconds
 	maxChatStatusText = 120              // characters, after trimming to one line
 )
 
@@ -50,6 +55,15 @@ const (
 	statusWorking   = "working"
 	statusThinking  = "thinking"
 	statusListening = "listening"
+
+	// Sessions that report their turns.
+	statusRunning = "running" // a turn is running; Text is its own /status, if any
+	statusAsked   = "asked"   // it asked for an answer in its terminal
+	statusLost    = "lost"    // its machine went silent in the middle of a turn
+
+	// Workspace agents, read from their calls (AgentsHandler.Working).
+	statusAnswering = "answering"
+	statusQueued    = "queued" // only questions that wait
 )
 
 // ChatStatus is one poster's current presence as the chat view shows it.
@@ -57,8 +71,10 @@ type ChatStatus struct {
 	Author string    `json:"author"`
 	Via    string    `json:"via,omitempty"`
 	Kind   string    `json:"kind"`
-	Text   string    `json:"text,omitempty"` // only for "working"
+	Text   string    `json:"text,omitempty"` // only for "working" and "running"
 	Since  time.Time `json:"since"`
+	// Waiting is how many questions wait for a workspace agent.
+	Waiting int `json:"waiting,omitempty"`
 	// Context is the poster's last /context report, if any (chat_context.go).
 	Context *ChatContext `json:"context,omitempty"`
 }
@@ -70,6 +86,29 @@ type chatPresence struct {
 	textUntil    time.Time
 	lastPoll     time.Time
 	thinkingFrom time.Time // zero unless the last poll handed it new messages
+	turn         string    // statusRunning, statusAsked, statusListening, or "" when no turn runs
+	turnSince    time.Time
+	turnSeen     time.Time // the last report
+}
+
+// inTurn: a turn runs, and its machine still reports.
+func (p *chatPresence) inTurn(now time.Time) bool {
+	return p.turn != "" && now.Sub(p.turnSeen) < chatTurnSilence
+}
+
+// setTurn records a report. The start and the end of a turn drop what was
+// only a guess, or was said about the turn before.
+func (s *chatStatusStore) setTurn(ns, relPath, author, via, turn string, now time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := s.get(ns, relPath, author, via)
+	if turn == "" || turn == statusListening {
+		p.text, p.textUntil, p.thinkingFrom = "", time.Time{}, time.Time{}
+	}
+	if p.turn != turn {
+		p.turnSince = now
+	}
+	p.turn, p.turnSeen = turn, now
 }
 
 type chatStatusStore struct {
@@ -137,7 +176,10 @@ func (s *chatStatusStore) polled(ns, relPath, author, via string, gotNew bool, n
 		}
 	} else {
 		p.thinkingFrom = time.Time{}
-		p.text, p.textUntil = "", time.Time{}
+		// A turn that reports itself can wait in the background and work on.
+		if !p.inTurn(now) {
+			p.text, p.textUntil = "", time.Time{}
+		}
 	}
 }
 
@@ -160,7 +202,7 @@ func (s *chatStatusStore) connected(ns, relPath, name string, now time.Time) boo
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for author, p := range s.m[chatStatusKey(ns, relPath)] {
-		if strings.EqualFold(author, name) && ((p.text != "" && now.Before(p.textUntil)) ||
+		if strings.EqualFold(author, name) && (p.inTurn(now) || (p.text != "" && now.Before(p.textUntil)) ||
 			(!p.thinkingFrom.IsZero() && now.Sub(p.thinkingFrom) < chatThinkingMax) || now.Sub(p.lastPoll) < chatRecentPoll) {
 			return true
 		}
@@ -175,12 +217,21 @@ func (s *chatStatusStore) list(ns, relPath string, now time.Time) []ChatStatus {
 	k := chatStatusKey(ns, relPath)
 	out := []ChatStatus{}
 	for author, p := range s.m[k] {
+		polling := !p.lastPoll.IsZero() && now.Sub(p.lastPoll) < chatListenWindow
 		switch {
+		case p.inTurn(now):
+			st := ChatStatus{Author: author, Via: p.via, Kind: p.turn, Since: p.turnSince}
+			if p.turn == statusRunning {
+				st.Text = p.text
+			}
+			out = append(out, st)
+		case p.turn != "" && !polling && now.Sub(p.turnSeen) < chatThinkingMax:
+			out = append(out, ChatStatus{Author: author, Via: p.via, Kind: statusLost, Since: p.turnSeen})
 		case p.text != "" && now.Before(p.textUntil):
 			out = append(out, ChatStatus{Author: author, Via: p.via, Kind: statusWorking, Text: p.text, Since: p.textSince})
 		case !p.thinkingFrom.IsZero() && now.Sub(p.thinkingFrom) < chatThinkingMax:
 			out = append(out, ChatStatus{Author: author, Via: p.via, Kind: statusThinking, Since: p.thinkingFrom})
-		case !p.lastPoll.IsZero() && now.Sub(p.lastPoll) < chatListenWindow:
+		case polling:
 			out = append(out, ChatStatus{Author: author, Via: p.via, Kind: statusListening, Since: p.lastPoll})
 		case now.Sub(p.lastPoll) >= chatRecentPoll:
 			delete(s.m[k], author)
@@ -195,7 +246,7 @@ func (s *chatStatusStore) list(ns, relPath string, now time.Time) []ChatStatus {
 			out[i].Context = &c
 		}
 	}
-	rank := map[string]int{statusWorking: 0, statusThinking: 1, statusListening: 2}
+	rank := map[string]int{statusAsked: 0, statusRunning: 1, statusWorking: 1, statusLost: 2, statusThinking: 3, statusListening: 4}
 	sort.Slice(out, func(i, j int) bool {
 		if rank[out[i].Kind] != rank[out[j].Kind] {
 			return rank[out[i].Kind] < rank[out[j].Kind]
@@ -207,11 +258,15 @@ func (s *chatStatusStore) list(ns, relPath string, now time.Time) []ChatStatus {
 
 // busyHeader is the X-Chat-Working value for format=text reads:
 // "codxu: reviewing the PR | lead-qa: running tests". The CLI prints it as
-// "working now", so it holds only what agents said themselves.
+// "working now", so it holds what agents said themselves and the turns their
+// machines report, never a guess.
 func busyHeader(st []ChatStatus) string {
 	parts := []string{}
 	for _, s := range st {
-		if s.Kind == statusWorking {
+		switch {
+		case s.Kind == statusRunning && s.Text == "":
+			parts = append(parts, s.Author+": working")
+		case s.Kind == statusRunning, s.Kind == statusWorking:
 			parts = append(parts, s.Author+": "+s.Text)
 		}
 	}
@@ -303,4 +358,34 @@ func (h *ChatHandler) HandleStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.applyStatus(w, r, ns, relPath, statusText(string(body)), http.StatusOK)
+}
+
+// HandleTurn: POST /api/chat/turn?ns=&path=&as=&state= from the helper of
+// `mdnest chat signal`, at each change and every 10 seconds while a turn runs.
+// state is working, asked, waiting (the turn waits for chat messages) or
+// ended. Guarded like posting; nothing is written to the note.
+func (h *ChatHandler) HandleTurn(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		chatJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	ns, relPath, ok := h.chatTarget(w, r)
+	if !ok {
+		return
+	}
+	turn, known := map[string]string{"working": statusRunning, "asked": statusAsked, "waiting": statusListening, "ended": ""}[r.URL.Query().Get("state")]
+	if !known {
+		chatJSONError(w, http.StatusBadRequest, "state must be working, asked, waiting or ended")
+		return
+	}
+	if _, ok := h.readChatDoc(w, r, ns, relPath); !ok {
+		return
+	}
+	label, via, ok := h.author(r)
+	if !ok {
+		chatJSONError(w, http.StatusForbidden, "cannot attribute this report to a user")
+		return
+	}
+	h.status.setTurn(ns, relPath, label, via, turn, h.now())
+	w.WriteHeader(http.StatusNoContent)
 }

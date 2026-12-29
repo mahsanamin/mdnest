@@ -114,12 +114,14 @@ export function contextMenuGroups({
 // mdnest's menu rather than the browser's. hasMessage: the click was on a
 // message; hasSelection: text is selected. The composer keeps the browser's
 // own menu, which carries the spelling suggestions.
-export function chatRoomMenuGroups({ hasMessage = false, hasSelection = false, canDelete = false, canMembers = false } = {}) {
+// queueFor: agents whose queue the message can go in (chat.js queueChoices).
+export function chatRoomMenuGroups({ queueFor = [], hasMessage = false, hasSelection = false, canDelete = false, canMembers = false } = {}) {
   return [
     [
       ...(hasSelection ? [{ label: 'Copy selected text', action: 'copy-selection', icon: 'copy' }] : []),
       ...(hasMessage ? [{ label: 'Copy message', action: 'copy-message', icon: 'copy', hint: 'Copies the message as written, in Markdown' }] : []),
     ],
+    queueFor.map((name) => ({ label: `Add to queue for ${name}`, action: `queue:${name}`, icon: 'link', hint: `${name} finds this message in its queue when it is done with its current step` })),
     [
       ...(canMembers ? [{ label: 'Members…', action: 'chat-members', icon: 'people', hint: 'See who can open this chat, and add people' }] : []),
       { label: 'Agents…', action: 'connect-agent', icon: 'link', hint: 'See the agents in this chat, and add one' },

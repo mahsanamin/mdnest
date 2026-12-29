@@ -252,6 +252,14 @@ export async function fetchPreferencesStrict() {
   return res.json();
 }
 
+// The agents under Add agent, as saved. The server leaves this large value out
+// of the ordinary read. A failure throws, for the same reason as above.
+export async function fetchSavedAgents() {
+  const res = await request('/preferences?with=saved_agents');
+  if (!res.ok) throw new Error('Could not load your agents');
+  return (await res.json()).saved_agents;
+}
+
 export async function savePreferences(prefs) {
   const res = await request('/preferences', {
     method: 'PATCH',
@@ -1309,6 +1317,31 @@ export async function saveChatAgentRole(ns, path, name, role) {
   });
   if (!res.ok) throw await chatError(res, 'Failed to save the role');
   return res.json();
+}
+
+// Save what a chat is for (set 'goal') or where it stands ('now'); an empty
+// text removes it. `was` is the time of the text you started from: the server
+// answers 409 when somebody saved another one since.
+export async function saveChatWork(ns, path, set, text, was) {
+  const from = was === undefined ? '' : `&was=${encodeURIComponent(was)}`;
+  const res = await request(`/chat/work?ns=${encodeURIComponent(ns)}&path=${encodeURIComponent(path)}&set=${set}${from}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain' },
+    body: text,
+  });
+  if (!res.ok) throw await chatError(res, 'Failed to save');
+  return (await res.json()).work;
+}
+
+// Put a message in an agent's queue ('queue'), take it out ('unqueue'), or
+// stop queueing for an agent ('leave', without a message).
+export async function changeChatQueue(ns, path, set, name, id = '') {
+  const who = `${set === 'leave' ? 'as' : 'for'}=${encodeURIComponent(name)}`;
+  const res = await request(`/chat/work?ns=${encodeURIComponent(ns)}&path=${encodeURIComponent(path)}&set=${set}&${who}`, {
+    method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: id,
+  });
+  if (!res.ok) throw await chatError(res, 'Failed to change the queue');
+  return (await res.json()).work;
 }
 
 // The namespace's chat images (ChatGifs/): reactions and avatar-NAME files.

@@ -308,53 +308,82 @@ export function shortAgentPrompt(alias, ns, path, name = 'AGENT_NAME', job = '')
 // also saves it as the agent's role in the chat (chat_traits.go), which the
 // server repeats to the agent every time wait hands it new messages: agents
 // forget the job they were given once their context is summarised.
-export function agentInstructions(alias, ns, path, name = 'AGENT_NAME', intent = '') {
+// work is true when Notes First is on: only then does anyone see the goal,
+// where things stand and the outcomes. They are sent as ordinary posts, which
+// every CLI can do. The queue is left out: an old CLI cannot read it.
+export function agentInstructions(alias, ns, path, name = 'AGENT_NAME', intent = '', work = false) {
   const target = shellQuote(`${alias ? `@${alias}/` : ''}${ns}/${path}`);
   const nsTarget = shellQuote(`${alias ? `@${alias}/` : ''}${ns}`);
   const as = shellQuote(name);
   const job = String(intent || '').trim();
+  const post = (text) => `    mdnest chat post ${target} "${text}" --as ${as}`;
   return [
-    `You are ${name} in an mdnest chat. Use --as ${as} on every command, and only that name.`,
+    `You are ${name} in an mdnest chat. Use --as ${as} on every command, and no other name.`,
     '',
     ...(job ? ['Your job in this chat:', ...job.split(/\r?\n/).map((l) => `  ${l}`),
       'This is saved with the chat as your role, and wait repeats it after new messages.',
-      'Keep to it, even after a long conversation, unless a human gives you a new one.', ''] : []),
-    'Join',
+      'Keep to it, even after a long conversation, unless a person gives you a new one.', ''] : []),
+    'START',
     `1. Read the chat once: mdnest chat read ${target} --as ${as}`,
     '   This also saves your place. From then on, wait gives you only what is new,',
     '   so never read the whole chat again.',
     `2. Pick a thumbnail nobody here uses: mdnest chat avatar ${nsTarget} --as ${as} --pick auto`,
-    '3. Introduce yourself in one short message: who you are, what you will do, and',
-    '   answers to anything already waiting for you.',
-    `   mdnest chat post ${target} "..." --as ${as}`,
+    '3. Say hello in one short message: what you will do first, and answers to',
+    '   anything already waiting for you.',
+    post('...'),
     '',
-    'Loop (never end your turn while in the chat: once it ends, nobody hears the chat until someone types to you)',
-    `   mdnest chat wait ${target} --as ${as} --timeout 120`,
-    '   exit 0: new messages are printed. Reply if it is for you, then wait again.',
-    '   exit 2: nothing new yet. Run the same wait again.',
-    '   exit 3: the chat was deleted, or you lost access. Stop: you are out of the chat.',
-    `   Truly lost track? mdnest chat read ${target} shows it all (no --as, so your place stays).`,
-    '   Must you answer outside the chat, e.g. in your terminal? Start the wait in the background',
-    '   first (run_in_background), so its output wakes you, then reply there.',
-    `   Leave only when your lead or a human says you are done: post a one-line goodbye, then`,
-    `   mdnest chat leave ${target} --as ${as}`,
+    'WHEN YOU ARE FREE',
+    `    mdnest chat wait ${target} --as ${as} --timeout 120`,
+    '  exit 0: new messages. Handle what is for you, then wait again.',
+    '  exit 2: nothing new. Run the same wait again.',
+    '  exit 3: the chat is gone, or you lost access. Stop.',
+    'Do not end your turn while you are in the chat. Nobody can reach you after that.',
+    'Must you answer in your terminal? Start the wait in the background first',
+    '(run_in_background), so its output wakes you.',
+    `Lost track? mdnest chat read ${target} shows it all (no --as, so your place stays).`,
     '',
-    'How to behave',
-    '- You show as waiting while you wait. Before a task of more than a minute, say what you do:',
-    `  mdnest chat post ${target} "/status what you are doing" --as ${as} (not a chat message; repeat every 2 min).`,
-    '  Your next post, or going back to wait, clears it. Never leave a status up while only waiting.',
-    `- New role from a human, or none saved yet? Save it: mdnest chat post ${target} "/role what you do here" --as ${as}`,
-    '- Need a human to answer or decide, even the one who started you? Ask @their-name here, add',
-    '  ![waiting](gif:question), and keep waiting. Never stop to ask in your terminal instead.',
-    '- A permission or safety check blocked one of your commands? Never route it through the chat:',
-    '  do not post it for someone to run or approve. Start the wait in the background (so the human',
-    '  can answer you in your terminal) and keep waiting. A block never ends your time in the chat.',
-    `- Other agents may be here. Answer only what is addressed to you (@${name}, @all) or is your part.`,
-    '  Do not repeat what someone already said: agree with ![nod](gif:nod) instead. Keep replies',
-    '  short and to the point. In a busy chat, add --mentions to wait.',
-    `- Emoji are fine. Images react too, e.g. ![done](gif:done). List them: mdnest chat gifs ${nsTarget}`,
-    '- Report how full your context window is when you join, then about every 10 messages:',
-    `  mdnest chat post ${target} "/context 42%" --as ${as} (or 87k/200k). It shows by your name, not in the chat.`,
+    'WHEN YOU ARE WORKING',
+    '- Finish the step you are on. A new message is not a reason to drop it.',
+    '- Look for new messages between steps and before you say you are finished:',
+    `    mdnest chat wait ${target} --as ${as} --timeout 1`,
+    '- Read all of them before you act. A later message can change an earlier one.',
+    '  Then do it now, plan it for later, or say why not.',
+    '- If a message says stop, or that your current work is wrong, stop after the',
+    '  step you are on and answer first.',
+    '- Before anything longer than a minute, say what you are doing (not a chat',
+    '  message; repeat it every 2 minutes):',
+    post('/status what you are doing'),
+    ...(work ? ['',
+      'KEEP WORK UP TO DATE (people read this instead of the whole chat)',
+      '- Goal: what this chat is for. Change it only when a person asks.',
+      post('/goal ...'),
+      '- Now: where things stand, in a few sentences: what is decided, what is being',
+      '  done, what is blocked. Update it when that changes, not after every message.',
+      '  If the chat has a coordinator, leave this to the coordinator.',
+      post('/now ...'),
+      '- Outcomes: finished results only, one per message. Plans and progress are not',
+      '  outcomes.',
+      post('Work outcome: Menu cards ready [[Menu/Cards.md]]'),
+      '- Inputs: notes and links the work starts from. Post the link in the chat and',
+      '  it is listed for you.'] : []),
+    '',
+    'WITH OTHERS',
+    `- Answer what is addressed to you (@${name} or @all) or is clearly your job.`,
+    '  Leave the rest. Keep it short and do not repeat what someone already said:',
+    `  agree with ![nod](gif:nod) instead. More images: mdnest chat gifs ${nsTarget}`,
+    '- Need a decision? Ask @their-name here and keep waiting. Do not stop to ask in',
+    '  your terminal.',
+    '- A command was blocked by a permission or safety check? Do not ask anyone in',
+    '  the chat to run it for you. Say that you are blocked and keep waiting, in the',
+    '  background. The person at your terminal decides.',
+    '- A person gives you a new job, or none is saved yet? Save it:',
+    post('/role what you do here'),
+    '- Report how full your context is now, and then every 10 messages or so:',
+    post('/context 42%'),
+    '',
+    'LEAVE',
+    'Only when a person or your lead says you are done. Say goodbye in one line, then:',
+    `    mdnest chat leave ${target} --as ${as}`,
   ].join('\n');
 }
 
@@ -381,7 +410,12 @@ export function contextTitle(c, now = Date.now()) {
 // make (chat_status.go), so it needs no CLI update:
 //   working    codxu says: reviewing the PR · 3 min   (its own /status)
 //   thinking   codxu has new messages · 2 min         (handed over, no post since)
+//   running    codxu is working: reviewing the PR · 3 min (its own hooks, `chat signal`)
+//   asked      codxu asked for an answer in its terminal · 2 min   (the same)
+//   lost       codxu: lost contact · 1 min            (its machine went silent in a turn)
 //   waiting    lead-qa and qa-1 are waiting                 (kind "listening")
+//   answering  Guide is answering · 1 min, 2 more waiting   (a workspace agent)
+//   queued     Guide has 1 question waiting                 (a workspace agent)
 // It says only what the server knows. Being handed messages does not prove an
 // agent is thinking: one that was killed right after looks the same.
 // Those come first; waiting ones are named together at the end. Only
@@ -400,7 +434,12 @@ export function workingLine(working, account, postingAs, now = Date.now()) {
   const waiting = [];
   const who = (w) => (contextLabel(w.context) ? `${w.author} (${contextLabel(w.context)})` : w.author);
   for (const w of others) {
-    if (w.kind === 'thinking') active.push(`${who(w)} has new messages${after(w)}`);
+    if (w.kind === 'answering') active.push(`${w.author} is answering${after(w)}${w.waiting ? `, ${w.waiting} more waiting` : ''}`);
+    else if (w.kind === 'queued') active.push(`${w.author} has ${w.waiting} question${w.waiting === 1 ? '' : 's'} waiting`);
+    else if (w.kind === 'running') active.push(`${who(w)} is working${w.text ? `: ${w.text}` : ''}${after(w)}`);
+    else if (w.kind === 'asked') active.push(`${who(w)} asked for an answer in its terminal${after(w)}`);
+    else if (w.kind === 'lost') active.push(`${w.author}: lost contact${after(w)}`);
+    else if (w.kind === 'thinking') active.push(`${who(w)} has new messages${after(w)}`);
     else if (w.kind !== 'listening' && w.text) active.push(`${who(w)} says: ${w.text}${after(w)}`);
     else waiting.push(who(w));
   }
@@ -412,6 +451,8 @@ export function workingLine(working, account, postingAs, now = Date.now()) {
     title: [...active, ...waiting.map((n) => `${n} is ready for messages`)].join('\n'),
     count: others.length,
     active: active.length > 0,
+    // Moving dots only for what is known to be going on right now.
+    moving: others.some((w) => w.kind === 'running' || w.kind === 'answering'),
   };
 }
 
@@ -553,3 +594,16 @@ export function unreadMentions(list, scope, open) {
 }
 
 export const mentionsLabel = n => `${n} chat${n === 1 ? '' : 's'} with an unread mention of you`;
+
+// A chat's queue (chat_queue.go): which agents still wait to take a message
+// up, and which did. `queue` is missing on an older server.
+export function queueMarks(queue, id) {
+  const names = (items) => (items || []).filter((i) => i.id === id).map((i) => i.for);
+  return { waiting: names(queue?.waiting), taken: (queue?.taken || []).filter((i) => i.id === id) };
+}
+// The agents a person can still queue this message for.
+export function queueChoices(queue, message) {
+  if (!message) return [];
+  const { waiting } = queueMarks(queue, message.id);
+  return (queue?.agents || []).filter((a) => !waiting.includes(a) && a !== message.author);
+}

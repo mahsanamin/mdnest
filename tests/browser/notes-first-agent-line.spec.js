@@ -60,3 +60,51 @@ for (const [name, width, height] of [['desktop', 1280, 800], ['phone', 390, 844]
     }
   });
 }
+
+// T-195: a workspace agent that was asked shows as working to everyone in the
+// chat, not only to the person who asked.
+test('A second person sees a workspace agent working, and sees it stop', async ({ page, browser, request }) => {
+  test.setTimeout(90_000);
+  const config = await (await request.get('/api/config')).json();
+  test.skip(!config.notesFirst || !config.chat || !config.agents?.enabled, 'Requires Notes First, chat and agents');
+  const id = Date.now().toString(36);
+  const handle = `Guide-${id}`, runner = `e2e_runner_${id}_123456`, folder = `working-${id}`, chat = `${folder}/room.md`;
+  const qs = `ns=${NS}&path=${encodeURIComponent(chat)}`;
+  const signIn = async (p) => {
+    await p.goto('/');
+    await p.fill('input[name=username]', process.env.MDNEST_USER || 'e2e');
+    await p.fill('input[name=password]', process.env.MDNEST_PASSWORD || 'e2epass123');
+    await p.click('button:has-text("Sign in")');
+    await expect(p.locator('.ns-label, .ns-select').first()).toBeVisible();
+  };
+  const call = (path, body) => page.evaluate(async ([p, b]) => {
+    const r = await fetch(p, { method: 'POST', body: b, headers: { Authorization: 'Bearer ' + localStorage.getItem('mdnest_token') } });
+    return { status: r.status, body: await r.json().catch(() => null) };
+  }, [path, body]);
+  await signIn(page);
+  const context = await browser.newContext();
+  try {
+    expect((await call(`/api/note?ns=${NS}&path=${encodeURIComponent(folder + '/knowledge/a.md')}`, '# Example')).status).toBe(201);
+    const definition = `---\nmdnest-agent: true\nhandle: ${handle}\nmode: login\ncli: claude\nknowledge: ${folder}/knowledge\ncan-write: false\n---\n\n## Prompt\nHelp.\n\n## Memory\n`;
+    expect((await call(`/api/agents?ns=${NS}&path=${encodeURIComponent(`Agents/working-${id}/Guide.md`)}`, definition)).status).toBe(201);
+    expect((await call(`/api/agents/runner?ns=${NS}`, JSON.stringify({ id: runner, clis: ['claude'] }))).status).toBe(200);
+    expect((await call(`/api/chat/convert?${qs}&title=Room`)).status).toBe(201);
+
+    const other = await context.newPage();
+    await signIn(other);
+    await other.goto(`/?notesFirst=1#!chats/${NS}/${chat}`);
+    const line = other.getByTestId('chat-working');
+    await expect(line).toHaveText('', { timeout: 20_000 });
+    expect((await call(`/api/chat?${qs}`, `@${handle} what is here?`)).status).toBe(201);
+    await expect(line).toHaveText(`${handle} has 1 question waiting`, { timeout: 10_000 });
+    const { body: { call: job } } = await call(`/api/agents/claim?ns=${NS}`, JSON.stringify({ runner }));
+    await expect(line).toHaveText(new RegExp(`^${handle} is answering`), { timeout: 10_000 });
+    await other.screenshot({ path: test.info().outputPath('agent-answering.png') });
+    expect((await call(`/api/agents/result?ns=${NS}`, JSON.stringify({ id: job.id, lease: job.lease, runner, answer: 'An example.' }))).status).toBe(200);
+    await expect(line).toHaveText('', { timeout: 10_000 });
+  } finally {
+    await context.close();
+    await api(page, 'DELETE', `/api/agents/runner?ns=${NS}`, JSON.stringify({ id: runner }));
+    for (const p of [`Agents/working-${id}`, folder]) await api(page, 'DELETE', `/api/note?ns=${NS}&path=${encodeURIComponent(p)}`);
+  }
+});

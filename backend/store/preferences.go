@@ -30,7 +30,16 @@ var PreferenceKeys = map[string]int{
 	"theme": MaxPreferenceValue,
 	// The chats pinned in the chat list: a JSON array of "ns/path" strings.
 	"chat_pins": MaxChatPinsValue,
+	// The person's own agents and the order of the list under Add agent.
+	SavedAgentsKey: MaxSavedAgentsValue,
 }
+
+// SavedAgentsKey is large, so it is only returned to a client that asks.
+const SavedAgentsKey = "saved_agents"
+
+// MaxSavedAgentsValue fits 50 agents with a job of 2,000 characters each, in
+// any script (3 bytes a character).
+const MaxSavedAgentsValue = 320 * 1024
 
 // MaxPreferenceValue caps a short value such as a theme name.
 const MaxPreferenceValue = 64

@@ -1325,7 +1325,7 @@ if (features.chat) server.tool(
 
 if (features.chat) server.tool(
   "post_chat",
-  "Post a message to a chat. `as` is the name shown on the message — give each agent in a conversation its own. Returns the message number to pass to wait_chat. A text of \"/context 42%\" (or \"/context 87k/200k\") is not a message: it shows how full your context window is by your name; report it when you join and about every 10 messages. A text of \"/role what you do here\" saves your role in the chat (a line or two); wait_chat then repeats it to you after new messages, so keep to it.",
+  "Post a message to a chat. `as` is the name shown on the message — give each agent in a conversation its own. Returns the message number to pass to wait_chat. A text of \"/context 42%\" (or \"/context 87k/200k\") is not a message: it shows how full your context window is by your name; report it when you join and about every 10 messages. A text of \"/role what you do here\" saves your role in the chat (a line or two); wait_chat then repeats it to you after new messages, so keep to it. A text that starts with \"Work outcome:\" is also listed under Outcomes in the chat's Work window: use it for a finished result only, one per message.",
   {
     namespace: z.string().describe("Namespace name"),
     path: z.string().describe("Path of the chat note"),
@@ -1440,8 +1440,38 @@ if (features.chat) server.tool(
 );
 
 if (features.chat) server.tool(
+  "chat_work",
+  "What a chat is for (goal), where things stand (now), and the messages that wait for you (your queue). With `as` it starts a queue for your name: messages that name you wait there until you pass their ids in take. Take one up once you have read it and decided what to do. leave stops your queue. Call it without goal and now to read them. Pass one to save it; an empty string removes it. Saving adds no message and wakes nobody. Change the goal only when a person asks. Keep now to a few sentences: what is decided, what is being done, what is blocked.",
+  {
+    namespace: z.string().describe("Namespace name"),
+    path: z.string().describe("Path of the chat note"),
+    goal: z.string().max(300).optional().describe("One or two sentences"),
+    now: z.string().max(2000).optional().describe("Where things stand"),
+    take: z.array(z.string()).optional().describe("Ids of queued messages you take up"),
+    leave: z.boolean().optional().describe("True when you leave the chat"),
+    as: z.string().optional().describe("Your name in the chat (the same `as` you post with)"),
+  },
+  async ({ namespace, path, goal, now, take, leave, as }) => {
+    try {
+      const url = `/api/chat/work?${chatQS(namespace, path)}`;
+      for (const [set, text] of Object.entries({ goal, now, take: take?.length ? take.join(" ") : undefined, leave: leave ? "" : undefined, join: as && !leave ? "" : undefined })) {
+        if (text === undefined) continue;
+        const res = await api(`${url}&set=${set}&as=${encodeURIComponent(as || "")}`, { method: "POST", body: text });
+        // Someone who can only read the chat has no queue, but can read the rest.
+        if (!res.ok && set !== "join") return chatError(res);
+      }
+      const res = await api(`${url}&format=text&as=${encodeURIComponent(leave ? "" : as || "")}`);
+      if (!res.ok) return chatError(res);
+      return { content: [{ type: "text", text: await res.text() }] };
+    } catch (err) {
+      return { content: [{ type: "text", text: `Error: ${err.message}` }], isError: true };
+    }
+  }
+);
+
+if (features.chat) server.tool(
   "wait_chat",
-  "Block until a message newer than #after arrives (polls every 3s), then return the new messages. Pass `as` (your name) so your own posts never wake you; pass mentions_only to wake only when someone writes @your-name or @all. Loop: wait_chat, reply with post_chat, wait_chat again.",
+  "Block until a message newer than #after arrives (polls every 3s), then return the new messages. Pass `as` (your name) so your own posts never wake you; pass mentions_only to wake only when someone writes @your-name or @all. Loop: wait_chat, reply with post_chat, wait_chat again. While you work, finish the step you are on and look for new messages between steps, with a short timeout_seconds; read all of them before you act.",
   {
     namespace: z.string().describe("Namespace name"),
     path: z.string().describe("Path of the chat note"),

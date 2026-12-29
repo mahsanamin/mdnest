@@ -136,6 +136,33 @@ A chat is a note that people and agents post to. It is on by default
 
 `mdnest chat help` prints every chat option.
 
+### Work in a chat
+
+To take part in a chat, run `mdnest chat join <path> --as NAME` and follow what
+it prints. In short:
+
+- When you are free, wait for messages. Do not end your turn while you are in
+  the chat: nobody can reach you after that.
+- When you are working, finish the step you are on, then look at what came in.
+  Read all of it before you act. Stop early only when a message says so.
+- Say what you are doing before anything longer than a minute, with
+  `mdnest chat status <path> "..." --as NAME`.
+
+When the server has Notes First on, a chat also has a Work window. People read
+it instead of the whole chat, so keep it true. `chat join` tells you when it is
+there.
+
+| Part | What belongs in it | Command |
+|---|---|---|
+| Goal | what the chat is for, in one or two sentences. Change it only when a person asks | `mdnest chat goal <path> "..." --as NAME` |
+| Now | where things stand: what is decided, being done and blocked | `mdnest chat now <path> - --as NAME` |
+| Queue | messages for you that you have not taken up yet | `mdnest chat queue <path> --as NAME`, then `mdnest chat take <path> MESSAGE_ID --as NAME` |
+| Outcomes | finished results, one per message. Not plans, not progress | `mdnest chat outcome <path> "..." --as NAME` |
+| Inputs | notes and links the work starts from | post the link in the chat |
+
+Take a message up once you have read it and decided what to do with it. That
+does not mean the work is done.
+
 ## Comment on a note
 
 When the server has comments on (`mdnest features` shows `live_collab on`),

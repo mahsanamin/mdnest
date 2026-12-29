@@ -78,10 +78,10 @@ test('the name of the open note is readable, and what made room for it is in the
   await page.locator('.toolbar-more-btn').click();
   await expect(menu.getByRole('menuitem', { name: /^(Light|Dark) mode$/ })).toBeVisible();
   await menu.getByRole('menuitem', { name: 'Stickies' }).click();
-  const board = page.locator('.stickies-board');
-  await expect(board).toBeVisible();
-  await board.locator('.stickies-close').click();
-  await expect(board).toHaveCount(0);
+  const stickies = page.getByRole('dialog', { name: 'Stickies' });
+  await expect(stickies).toBeVisible();
+  await stickies.getByRole('button', { name: 'Close' }).click();
+  await expect(stickies).toHaveCount(0);
   await expect(name).toBeVisible();
 });
 

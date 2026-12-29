@@ -239,23 +239,25 @@ describe('chat images', () => {
     expect(s).not.toContain('mdnest chat status');
     // How the agent tells the keepalive hook it is done.
     expect(s).toContain('mdnest chat leave @mini/notes/Chats/team.md --as codxu');
-    expect(s).toContain('![waiting](gif:question)');
-    expect(s).toMatch(/Do not repeat what someone already said/);
-    expect(s).toMatch(/Emoji are fine/);
-    // concise: the whole prompt stays short enough to read at a glance
-    // (38 since the rule on blocked commands: Claude Code's auto mode refused
-    // chat posts that relayed a blocked command, and the agent then stopped)
-    expect(s.split('\n').length).toBeLessThanOrEqual(38);
-    expect(s).toMatch(/blocked one of your commands\? Never route it through the chat/);
-    expect(s).toMatch(/A block never ends your time in the chat/);
-    expect(s).toMatch(/exit 3: the chat was deleted/);
+    expect(s).toMatch(/do not repeat what someone already said/);
+    // What to do with a message that comes in during work.
+    expect(s).toContain('Finish the step you are on.');
+    expect(s).toContain('mdnest chat wait @mini/notes/Chats/team.md --as codxu --timeout 1\n');
+    // Without Notes First nobody sees Work, so it is not mentioned.
+    expect(s).not.toMatch(/WORK UP TO DATE|\/goal|Work outcome/);
+    const work = agentInstructions('mini', 'notes', 'Chats/team.md', 'codxu', '', true);
+    // As posts: a CLI that needs these instructions has no goal or now command.
+    for (const text of ['/goal ...', '/now ...', 'Work outcome: ']) expect(work).toContain(`mdnest chat post @mini/notes/Chats/team.md "${text}`);
+    expect(work).not.toMatch(/[<>]|chat (goal|now|outcome|queue|take) /);
+    expect(s).toMatch(/blocked by a permission or safety check\? Do not ask anyone in\s+the chat to run it for you/);
+    expect(s).toMatch(/Say that you are blocked and keep waiting/);
+    expect(s).toMatch(/exit 3: the chat is gone, or you lost access\. Stop/);
   });
   it('the prompt keeps the agent in the chat when it needs its own human', () => {
     const s = agentInstructions('mini', 'notes', 'Chats/team.md', 'codxu');
     // Agents ended their turn to ask in the terminal and went deaf to the chat.
-    expect(s).toMatch(/even the one who started you\? Ask @their-name here/);
-    expect(s).toMatch(/Never stop to ask in your terminal/);
-    expect(s).toMatch(/Start the wait in the background\s+first \(run_in_background\)/);
+    expect(s).toMatch(/Ask @their-name here and keep waiting\. Do not stop to ask in\s+your terminal/);
+    expect(s).toMatch(/Start the wait in the background first\s+\(run_in_background\)/);
     // No promise of a keepalive hook the machine may not have.
     expect(s).not.toMatch(/keepalive/);
   });
@@ -301,8 +303,20 @@ describe('working line', () => {
   // The server only knows the messages were handed over. An agent that was
   // killed right after still looked like it was "thinking", for 15 minutes.
   it('an agent that was handed messages has new messages, it is not said to be thinking', () => {
+    expect(workingLine([w('Guide', 'answering', '2026-10-06T10:03:00Z', { waiting: 2 })], 'ahsan', 'ahsan', now).text).toBe('Guide is answering · 2 min, 2 more waiting');
+    expect(workingLine([w('Guide', 'queued', '2026-10-06T10:03:00Z', { waiting: 1 })], 'ahsan', 'ahsan', now).text).toBe('Guide has 1 question waiting');
     expect(workingLine([w('codxu', 'thinking', '2026-10-06T10:05:00Z')], 'ahsan', 'ahsan', now).text).toBe('codxu has new messages');
     expect(workingLine([w('codxu', 'thinking', '2026-10-06T10:03:00Z')], 'ahsan', 'ahsan', now).text).toBe('codxu has new messages · 2 min');
+  });
+  // T-196: reported by the agent's own hooks, so it can say "is working".
+  it('a session that reports its turns', () => {
+    const line = (kind, more) => workingLine([w('coda', kind, '2026-10-06T10:02:00Z', more)], 'ahsan', 'ahsan', now);
+    expect(line('running').text).toBe('coda is working · 3 min');
+    expect(line('running', { text: 'laying out the menu cards' }).text).toBe('coda is working: laying out the menu cards · 3 min');
+    expect(line('asked').text).toBe('coda asked for an answer in its terminal · 3 min');
+    expect(line('lost').text).toBe('coda: lost contact · 3 min');
+    // Dots move only for what is known to be going on: not for an agent's own word.
+    expect(['running', 'answering', 'asked', 'lost', 'working', 'thinking', 'listening'].filter((k) => line(k, { text: 'x' }).moving)).toEqual(['running', 'answering']);
   });
   it('waiting agents are named together, after the busy ones', () => {
     const line = workingLine([
@@ -335,8 +349,7 @@ describe('working line', () => {
   });
   it('the prompt tells agents to say working only while working', () => {
     const s = agentInstructions('mini', 'notes', 'Chats/team.md', 'codxu');
-    expect(s).toMatch(/show as waiting while you wait/);
-    expect(s).toMatch(/going back to wait, clears it/);
+    expect(s).toMatch(/Before anything longer than a minute, say what you are doing/);
     expect(s).not.toMatch(/listening/);
   });
   it('leaves out your own presence and is null when nobody else is here', () => {

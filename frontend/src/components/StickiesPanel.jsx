@@ -2,6 +2,7 @@ import { useRef, useEffect, useCallback } from 'react';
 import StickyCard from './StickyCard.jsx';
 import { useDeleteSticky } from './useDeleteSticky.jsx';
 import StickiesLoadError from './StickiesLoadError.jsx';
+import Popup from './Popup.jsx';
 import { escapeIsElsewhere, useEscapeToClose } from './DialogClose.jsx';
 import {
   newSticky,
@@ -107,6 +108,8 @@ function StickiesPanel({
   // Chat tab it is offered only while the chat list shows (an open chat
   // carries its own expand button).
   onExpandTab, expandChatInPanel = true,
+  // Notes First: the same content as a popup, so the chat keeps its place.
+  popup = false,
 }) {
   const focusIdRef = useRef(null); // card to focus after the next render
   const tabs = onTab && offered && offered.length > 1 ? offered : null;
@@ -136,7 +139,96 @@ function StickiesPanel({
   }, [stickies]);
 
   const panelRef = useRef(null);
-  useEscapeToClose(onClose, { panel: true, keep: () => escapeIsElsewhere(panelRef.current) });
+  useEscapeToClose(onClose, { enabled: !popup, panel: true, keep: () => escapeIsElsewhere(panelRef.current) });
+
+  const tools = <>
+    {onExpandTab && ((showChat && expandChatInPanel) || showPages) && (
+      <button
+        className="stickies-expand"
+        onClick={() => onExpandTab(tab)}
+        title={showPages ? 'Open the full Pages view' : 'Open chats full screen'}
+        aria-label={showPages ? 'Open the full Pages view' : 'Open chats full screen'}
+        data-testid="side-panel-expand"
+      >
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <polyline points="15 3 21 3 21 9" /><polyline points="9 21 3 21 3 15" />
+          <line x1="21" y1="3" x2="14" y2="10" /><line x1="3" y1="21" x2="10" y2="14" />
+        </svg>
+      </button>
+    )}
+    {showStickies && <>
+      {/* The save state is shown, not hidden behind a silent autosave. The
+          board is the one place in mdnest holding content that exists
+          nowhere else — no namespace, no git remote — so "did that land?"
+          is a fair question and an error must be visible, not console-only. */}
+      <span className={`stickies-save-state ${saveState}`}>
+        {saveState === 'saving' && 'Saving…'}
+        {saveState === 'error' && 'Not saved'}
+      </span>
+      <button
+        className="stickies-expand"
+        onClick={onExpand}
+        title="Open the full board"
+        aria-label="Open the full board"
+      >
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <polyline points="15 3 21 3 21 9" /><polyline points="9 21 3 21 3 15" />
+          <line x1="21" y1="3" x2="14" y2="10" /><line x1="3" y1="21" x2="10" y2="14" />
+        </svg>
+      </button>
+    </>}
+  </>;
+  const body = (
+    <div
+      className="side-panel-body"
+      id="side-panel-body"
+    >
+      {showChat ? chat : showPages ? pages : showOutline ? outline : <>
+        <div className="stickies-add-row">
+          <button
+            className="stickies-add"
+            onClick={handleAdd}
+            disabled={full || loadState !== 'ready'}
+            title={full ? `A board holds at most ${MAX_STICKIES} stickies` : 'Add a sticky'}
+          >
+            + New sticky
+          </button>
+        </div>
+
+        <div className="stickies-list">
+          {loadState === 'error' && <StickiesLoadError onRetry={onRetry} />}
+          {loadState === 'loading' && <div className="stickies-empty">Loading…</div>}
+
+          {loadState === 'ready' && stickies.length === 0 && (
+            <div className="stickies-empty">
+              <p>No stickies yet.</p>
+              {/* Said here rather than in the docs alone: this is the one place
+                  in mdnest where content is deliberately not backed up, and the
+                  moment to know that is before you paste something into it. */}
+              <p className="stickies-empty-note">
+                Private to you and kept on this server only. Stickies are never
+                synced to a git remote. Anything you need backed up belongs in a note.
+              </p>
+            </div>
+          )}
+
+          {loadState === 'ready' && stickies.map((c) => (
+            <StickyCard
+              key={c.id}
+              card={c}
+              onCardChange={(next) => onChange(editSticky(stickies, c.id, next))}
+              onDelete={() => askDelete(c)}
+            />
+          ))}
+        </div>
+      </>}
+    </div>
+  );
+
+  if (popup) return (<>
+    <Popup title={TAB_LABELS[shownTab]} className="side-popup" tools={tools} onClose={onClose}>{body}</Popup>
+    {deleteDialog}
+  </>);
 
   return (<>
     <div
@@ -151,41 +243,7 @@ function StickiesPanel({
         <h3 data-testid="side-panel-title" data-tab={shownTab}>
           {TAB_LABELS[shownTab]}
         </h3>
-        {onExpandTab && ((showChat && expandChatInPanel) || showPages) && (
-          <button
-            className="stickies-expand"
-            onClick={() => onExpandTab(tab)}
-            title={showPages ? 'Open the full Pages view' : 'Open chats full screen'}
-            aria-label={showPages ? 'Open the full Pages view' : 'Open chats full screen'}
-            data-testid="side-panel-expand"
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <polyline points="15 3 21 3 21 9" /><polyline points="9 21 3 21 3 15" />
-              <line x1="21" y1="3" x2="14" y2="10" /><line x1="3" y1="21" x2="10" y2="14" />
-            </svg>
-          </button>
-        )}
-        {showStickies && <>
-          {/* The save state is shown, not hidden behind a silent autosave. The
-              board is the one place in mdnest holding content that exists
-              nowhere else — no namespace, no git remote — so "did that land?"
-              is a fair question and an error must be visible, not console-only. */}
-          <span className={`stickies-save-state ${saveState}`}>
-            {saveState === 'saving' && 'Saving…'}
-            {saveState === 'error' && 'Not saved'}
-          </span>
-          <button
-            className="stickies-expand"
-            onClick={onExpand}
-            title="Open the full board"
-            aria-label="Open the full board"
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <polyline points="15 3 21 3 21 9" /><polyline points="9 21 3 21 3 15" />
-              <line x1="21" y1="3" x2="14" y2="10" /><line x1="3" y1="21" x2="10" y2="14" />
-            </svg>
-          </button>
-        </>}
+        {tools}
         <button
           className="stickies-close"
           onClick={onClose}
@@ -194,50 +252,7 @@ function StickiesPanel({
         >&times;</button>
       </div>
 
-      <div
-        className="side-panel-body"
-        id="side-panel-body"
-      >
-        {showChat ? chat : showPages ? pages : showOutline ? outline : <>
-          <div className="stickies-add-row">
-            <button
-              className="stickies-add"
-              onClick={handleAdd}
-              disabled={full || loadState !== 'ready'}
-              title={full ? `A board holds at most ${MAX_STICKIES} stickies` : 'Add a sticky'}
-            >
-              + New sticky
-            </button>
-          </div>
-
-          <div className="stickies-list">
-            {loadState === 'error' && <StickiesLoadError onRetry={onRetry} />}
-            {loadState === 'loading' && <div className="stickies-empty">Loading…</div>}
-
-            {loadState === 'ready' && stickies.length === 0 && (
-              <div className="stickies-empty">
-                <p>No stickies yet.</p>
-                {/* Said here rather than in the docs alone: this is the one place
-                    in mdnest where content is deliberately not backed up, and the
-                    moment to know that is before you paste something into it. */}
-                <p className="stickies-empty-note">
-                  Private to you and kept on this server only. Stickies are never
-                  synced to a git remote. Anything you need backed up belongs in a note.
-                </p>
-              </div>
-            )}
-
-            {loadState === 'ready' && stickies.map((c) => (
-              <StickyCard
-                key={c.id}
-                card={c}
-                onCardChange={(next) => onChange(editSticky(stickies, c.id, next))}
-                onDelete={() => askDelete(c)}
-              />
-            ))}
-          </div>
-        </>}
-      </div>
+      {body}
     </div>
     {deleteDialog}
   </>);

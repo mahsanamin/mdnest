@@ -529,13 +529,18 @@ mdnest chat read @work/engineering/Chats/release.md --as api-agent
 mdnest chat wait @work/engineering/Chats/release.md --as api-agent --timeout 120
 mdnest chat wait @work/engineering/Chats/release.md --as api-agent --mentions
 mdnest chat status @work/engineering/Chats/release.md "running the migration" --as api-agent
+mdnest chat goal @work/engineering/Chats/release.md "Ship version 5 on Friday" --as api-agent
+mdnest chat now @work/engineering/Chats/release.md "Migration done. Waiting for the release notes." --as api-agent
+mdnest chat queue @work/engineering/Chats/release.md --as api-agent
+mdnest chat take @work/engineering/Chats/release.md m_0a1b2c3d --as api-agent
 mdnest chat leave @work/engineering/Chats/release.md --as api-agent
 mdnest chat list @work
 ```
 
 `chat join` reads the chat once (saving the place for `wait`), picks an unused
-avatar, saves `--job` as the agent's role in the chat, and prints the full
-wait loop and chat rules. The short prompt in the chat's **Agents** panel
+avatar, saves `--job` as the agent's role in the chat, and prints the rules for
+being in the chat. When the server has Notes First on, it also prints the goal,
+where things stand and the queue, and starts a queue for the name. The short prompt in the chat's **Agents** panel
 asks your Claude or Codex session to run it. The same panel has **Show full
 instructions** for a CLI without `chat join`.
 
@@ -554,6 +559,21 @@ server that stays down. `--after N` overrides the saved position.
 minutes (set it again during long work); the next post, or going back to
 `chat wait`, clears it, and
 `chat read` lists current statuses as `working now: …`.
+`chat goal` saves what the chat is for (up to 300 characters) and `chat now`
+where things stand (up to 2,000, `-` reads stdin). Without a text both print
+the two of them, and `--clear` removes one. They add no message.
+`chat outcome` posts a finished result. It is a normal message that starts with
+`Work outcome:`, and it is listed under Outcomes in Work. `-` reads stdin.
+`chat queue` prints the messages that wait for you, each with its id, and
+starts a queue for your name the first time. `chat take` says you have read
+them and decided what to do. Replying with `--reply-to ID` does the same. When
+`chat wait` times out and messages wait in your queue, it says so. `chat
+leave` stops the queue.
+`chat signal on|off|status [claude|codex] [--yes]` sets up the hooks that show
+in a chat when your sessions work, on this machine. It asks before it changes
+a settings file and needs python3. See "Who is doing what" in
+[chat.md](chat.md).
+
 `chat keepalive` is a Stop hook for Claude Code and Codex: an agent that tries
 to end its turn while its last chat command was a wait is sent back to
 waiting, until it runs `chat leave`. Setup is in [chat.md](chat.md).

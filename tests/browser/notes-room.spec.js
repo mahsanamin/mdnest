@@ -31,9 +31,9 @@ test('Notes First keeps creation and link sharing separate on mobile', async ({ 
   await page.goto(`/?notesFirst=1#!chats/${ns}/${path}`);
   const toggle = page.getByRole('button', { name: 'Work', exact: true });
   await toggle.click();
-  await expect(page.locator('.nf-work.overlay')).toBeVisible();
-  await page.getByRole('button', { name: /Links 0/ }).click();
-  await expect(page.locator('.nf-work')).toContainText('No references yet');
+  await expect(page.getByRole('dialog', { name: 'Work' })).toBeVisible();
+  await page.getByRole('button', { name: /Inputs 0/ }).click();
+  await expect(page.locator('.nf-work')).toContainText('No inputs yet');
   await page.keyboard.press('Escape');
   await expect(toggle).toBeFocused();
   await page.getByLabel('Message', { exact: true }).fill('# Decision');
@@ -72,12 +72,13 @@ test('Work links keep their place through a phone note visit and a failed open',
   await expect(page.locator('.ns-label, .ns-select').first()).toBeVisible();
   await page.goto('/?notesFirst=1#!chats/' + ns + '/' + path);
   await page.getByRole('button', { name: 'Work', exact: true }).click();
-  const work = page.getByRole('complementary', { name: 'Chat work' });
+  const work = page.getByRole('dialog', { name: 'Work' });
+  await work.getByRole('button', { name: /Outcomes/ }).click();
   await work.getByLabel('Share an outcome').fill('Hold this thought');
-  const links = work.getByRole('button', { name: /Links 14/ });
+  const links = work.getByRole('button', { name: /Inputs 14/ });
   await links.click();
-  // Six link rows fit on a phone, including the source action for each.
-  await expect(work.locator('article').nth(5)).toBeInViewport({ ratio: 1 });
+  // Four link rows fit under the goal on a phone, with the source of each.
+  await expect(work.locator('article').nth(3)).toBeInViewport({ ratio: 1 });
   const missing = work.getByRole('button', { name: 'missing-12.md' });
   await Promise.all([page.waitForResponse(r => r.url().includes('note?') && r.url().includes('missing-12.md')), missing.click()]);
   await expect(work).toBeVisible({ timeout: 2000 });
@@ -92,9 +93,12 @@ test('Work links keep their place through a phone note visit and a failed open',
   await expect(links).toHaveAttribute('aria-pressed', 'true');
   await expect(source).toBeInViewport();
   await page.screenshot({ path: test.info().outputPath('phone-work.png') });
+  // Work covers the chat, so it is closed first. It reopens where it was.
+  await work.getByRole('button', { name: 'Close' }).click();
   await page.getByRole('button', { name: 'Back to note' }).click();
-  await expect(back).toContainText('Back to Work');
   await back.click();
+  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  await expect(links).toHaveAttribute('aria-pressed', 'true');
   await expect(source).toBeInViewport();
   await work.getByRole('button', { name: /Outcomes/ }).click();
   await expect(work.getByLabel('Share an outcome')).toHaveValue('Hold this thought');

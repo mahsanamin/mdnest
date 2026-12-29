@@ -129,6 +129,12 @@ func TestGuide(t *testing.T) {
 // gate, when set, holds each provider call until it is closed.
 func guideFixture(t *testing.T, dailyLimit int, gate chan struct{}) (post func(room, body string) *httptest.ResponseRecorder, write func(p, body string), calls *atomic.Int32) {
 	t.Helper()
+	post, write, calls, _ = guideFixtureChat(t, dailyLimit, gate)
+	return post, write, calls
+}
+
+func guideFixtureChat(t *testing.T, dailyLimit int, gate chan struct{}) (post func(room, body string) *httptest.ResponseRecorder, write func(p, body string), calls *atomic.Int32, chat *ChatHandler) {
+	t.Helper()
 	root := t.TempDir()
 	write = func(p, body string) {
 		t.Helper()
@@ -155,9 +161,10 @@ func guideFixture(t *testing.T, dailyLimit int, gate chan struct{}) (post func(r
 	if err != nil {
 		t.Fatal(err)
 	}
-	chat := NewChatHandler(st, func(_ *http.Request, n []string) []string { return n }, func(*http.Request, string, string) bool { return true }, "owner", false)
+	chat = NewChatHandler(st, func(_ *http.Request, n []string) []string { return n }, func(*http.Request, string, string) bool { return true }, "owner", false)
 	chat.SetNotesFirst(root, nil, nil, nil)
 	h := NewAgentsHandler(st, NewNoteHandler(st))
+	chat.SetGlobalAgents(h)
 	h.SetExecution(chat, func(next http.Handler) http.Handler { return next })
 	h.SetOpenRouter(AgentsOpenRouterConfig{Key: "test", BaseURL: server.URL, Models: []string{"example"}, DailyLimit: dailyLimit})
 	post = func(room, body string) *httptest.ResponseRecorder {
@@ -165,7 +172,7 @@ func guideFixture(t *testing.T, dailyLimit int, gate chan struct{}) (post func(r
 		h.HandleGuide(w, httptest.NewRequest("POST", "/api/agents/guide?ns=notes&path="+room, strings.NewReader(body)))
 		return w
 	}
-	return post, write, calls
+	return post, write, calls, chat
 }
 
 const (
@@ -225,6 +232,48 @@ func TestGuideOneAtATimeAndDailyLimit(t *testing.T) {
 	}
 	if w := post("room.md", strings.Replace(guideAsk, "How many?", "And why?", 1)); w.Code != http.StatusTooManyRequests || calls.Load() != 1 {
 		t.Fatalf("an ask past the daily limit of 1: %d %s (%d calls)", w.Code, strings.TrimSpace(w.Body.String()), calls.Load())
+	}
+}
+
+// Everyone in the chat sees that an agent is answering an Ask agent question,
+// only in that chat, and it stops when the answer comes or fails.
+func TestAskAgentShowsInTheChatWhileItAnswers(t *testing.T) {
+	gate := make(chan struct{})
+	post, write, calls, chat := guideFixtureChat(t, 1, gate)
+	write("other.md", guideRoom)
+	working := func(room string) []ChatStatus {
+		t.Helper()
+		var got chatResponse
+		w := chatDo(t, chat.Handle, "GET", "/api/chat?ns=notes&path="+room, "", nil)
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil {
+			t.Fatalf("read: %d %s", w.Code, w.Body)
+		}
+		return got.Working
+	}
+	done := make(chan int)
+	go func() { done <- post("room.md", guideAsk).Code }()
+	for deadline := time.Now().Add(3 * time.Second); calls.Load() == 0 && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := working("room.md"); len(got) != 1 || got[0].Author != "Guide" || got[0].Kind != statusAnswering {
+		t.Fatalf("while it answers: %+v", got)
+	}
+	if got := working("other.md"); len(got) != 0 {
+		t.Fatalf("another chat: %+v", got)
+	}
+	close(gate)
+	if code := <-done; code != 200 {
+		t.Fatalf("ask: %d", code)
+	}
+	if got := working("room.md"); len(got) != 0 {
+		t.Fatalf("after the answer: %+v", got)
+	}
+	// Past the daily limit it fails, and must not stay either.
+	if code := post("room.md", strings.Replace(guideAsk, "How many?", "And why?", 1)).Code; code != 429 {
+		t.Fatalf("over the limit: %d", code)
+	}
+	if got := working("room.md"); len(got) != 0 {
+		t.Fatalf("after a failure: %+v", got)
 	}
 }
 

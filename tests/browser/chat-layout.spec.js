@@ -319,11 +319,13 @@ test('The task board, Stickies, Outline and Pages give the chat back where it wa
     await u.beside.click();
     await expect(u.room).toHaveClass(/nf-split/);
 
-    // Stickies take the right side, the Chats tab gives the chat back.
+    // Stickies open over the screen (T-192): the chat never leaves.
     await page.getByTestId('toolbar-stickies').click();
-    await expect(u.room).toHaveCount(0);
-    await u.chatsTab.click();
+    const stickies = page.getByRole('dialog', { name: 'Stickies' });
+    await expect(stickies).toBeVisible();
     await expect(u.room).toHaveClass(/nf-split/);
+    await page.keyboard.press('Escape');
+    await expect(stickies).toHaveCount(0);
 
     const outline = page.getByTestId('toolbar-outline');
     if (await outline.count()) {
@@ -336,7 +338,8 @@ test('The task board, Stickies, Outline and Pages give the chat back where it wa
     if (config.pages?.enabled) {
       await page.locator('.toolbar-more-btn').click();
       await page.getByTestId('more-pages').click();
-      await u.chatsTab.click();
+      await expect(page.getByRole('dialog', { name: 'Pages' })).toBeVisible();
+      await page.keyboard.press('Escape');
       await expect(u.room).toHaveClass(/nf-split/);
       await expect(u.heading).toHaveText(s.a.title);
     }

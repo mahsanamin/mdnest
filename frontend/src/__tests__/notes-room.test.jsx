@@ -145,6 +145,9 @@ it('shows the private chat warning when a direct link has no membership metadata
 it('opens a join prompt directly, while single-agent rooms stay restricted', async () => {
   await render();
   await act(async () => find('[data-testid=chat-agents-toggle]').click());
+  // It opens on the person's agents; a new one starts with its name (T-198).
+  expect(find('[data-testid=saved-agents]')).toBeTruthy();
+  await act(async () => find('.nf-agents-head button').click());
   expect(find('[aria-label="Agent name"]')).toBe(document.activeElement);
   expect(find('[data-testid=chat-agent-prompt]')).toBeTruthy();
   await act(async () => find('.chat-agent-close').click());
@@ -152,6 +155,7 @@ it('opens a join prompt directly, while single-agent rooms stay restricted', asy
   await render({ agentsEnabled: true, openChat: { ...chat, path: 'solo.md' } });
   await act(async () => find('[data-testid=chat-agents-toggle]').click());
   expect(find('[data-testid=chat-agent-only]')).toBeTruthy();
+  expect(find('[data-testid=saved-agents]')).toBeNull();
   expect(find('[aria-label="Agent name"]')).toBeNull();
 });
 
@@ -215,23 +219,24 @@ it('identifies local citations only, deduplicated and decoded', () => {
   expect(roomSources('[[a.md]] [[../bad.md]] [a](#space/a.md) [b](#space/a%20b.md) [c](#other/c.md)', 'space')).toEqual(['a.md', 'a b.md']);
 });
 
-it('keeps the Work view on a note request and lets Chat restore a draft', async () => {
-  const openNote = vi.fn();
+it('keeps Work open until the note it opens is there, and keeps its tab and the draft', async () => {
+  const openNote = vi.fn().mockResolvedValue(undefined);
   const workSnapshot = { current: null };
-  await render({ canSwitchChat: true, onOpenNote: openNote, workSnapshot });
+  await render({ onOpenNote: openNote, workSnapshot });
   await type('Message', 'Unsent');
   await act(async () => find('.nf-work-toggle').click());
-  await act(async () => find('.nf-work nav button:last-child').click());
-  await act(async () => find('.nf-work-note').click());
+  await act(async () => document.querySelector('.nf-work nav button:last-child').click());
+  await act(async () => document.querySelector('.nf-work-note').click());
   expect(openNote).toHaveBeenCalledWith('space', 'folder/file.md', expect.any(Function));
-  expect(workSnapshot.current().showLinks).toBe(true);
-  expect(find('.nf-work').hidden).toBe(false);
-  expect(find('.nf-work nav button:last-child').getAttribute('aria-pressed')).toBe('true');
-  await act(async () => find('.nf-view-choice button').click());
-  expect(find('.nf-work').hidden).toBe(true);
+  expect(workSnapshot.current().tab).toBe('inputs');
+  expect(document.querySelector('.nf-work nav button:last-child').getAttribute('aria-pressed')).toBe('true');
+  openNote.mockResolvedValue(true); // this time it opens
+  await act(async () => document.querySelector('.nf-work-note').click());
+  expect(document.querySelector('.nf-work')).toBe(null);
+  expect(workSnapshot.current()).toMatchObject({ open: false, tab: 'inputs' });
   expect(find('textarea').value).toBe('Unsent');
   await act(async () => find('.nf-work-toggle').click());
-  expect(find('.nf-work nav button:last-child').getAttribute('aria-pressed')).toBe('true');
+  expect(document.querySelector('.nf-work nav button:last-child').getAttribute('aria-pressed')).toBe('true');
 });
 
 it('keeps distinct participant colors across rooms and allows a personal change', async () => {

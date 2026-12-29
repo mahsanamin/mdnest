@@ -1,0 +1,38 @@
+/* The shared popup (Popup.jsx): over a dimmed screen, from the bottom on a
+   phone. The size does not follow the content, so changing a tab inside
+   does not move it. */
+.popup-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: var(--scrim);
+}
+.popup {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 640px;
+  max-width: 100%;
+  height: min(720px, 100%);
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 12px 40px var(--shadow-color-strong);
+}
+.popup:focus { outline: none; }
+.popup-head { display: flex; align-items: center; justify-content: space-between; flex: none; padding: 12px 12px 10px 18px; }
+.popup-head h2 { margin: 0 auto 0 0; font-size: 1.04rem; }
+@media (max-width: 768px) {
+  .popup-backdrop { padding: 0; align-items: flex-end; }
+  .popup { width: 100%; height: 85dvh; border-width: 1px 0 0; border-radius: 18px 18px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+  .popup-head .dialog-close { width: 40px; height: 40px; }
+}
+
+/* Stickies and the Pages list (Notes First). */
+.side-popup .side-panel-body { flex: 1 1 auto; border-top: 1px solid var(--border); }
