@@ -397,7 +397,7 @@ and rewrite that markdown.
 | Tool | Purpose | Key inputs |
 |------|---------|------------|
 | `list_tasks` | Board columns and milestones + every task in a namespace (or one note). Returns each task's `path`, `line` and `raw` — needed to mutate it. | `namespace`, `note?` |
-| `create_task` | Append a whole task to a note (the note, else the board's default note; created if missing). mdnest records who created it and when. | `namespace`, `title`, `note?`, `column?`, `status?`, `due?`, `priority?`, `workload?`, `assignee?`, `milestone?`, `tags?`, `dependsOn?`, `blockedBy?`, `relatedTo?`, `notes?`, `steps?`, `defaultExpanded?` |
+| `create_task` | Append a whole task to a note (the note, else the board's default note; created if missing). mdnest records who created it and when. A person who may edit only one folder passes `note` with a note in that folder. | `namespace`, `title`, `note?`, `column?`, `status?`, `due?`, `priority?`, `workload?`, `assignee?`, `milestone?`, `tags?`, `dependsOn?`, `blockedBy?`, `relatedTo?`, `notes?`, `steps?`, `defaultExpanded?` |
 | `move_task` | Move a task to a column (sets its status; checks the box for the Done column). | `namespace`, `path`, `line`, `raw`, `column` |
 | `edit_task` | Replace a task's whole definition (omitted fields are cleared; pass `ref` to keep the stable id; who created it and when are kept). | `namespace`, `path`, `line`, `raw`, `title`, `ref?`, `column?`, `status?`, `due?`, `priority?`, `workload?`, `assignee?`, `milestone?`, `tags?`, `dependsOn?`, `blockedBy?`, `relatedTo?`, `notes?`, `steps?`, `defaultExpanded?` |
 | `set_task_field` | Set or clear a single field (including `milestone`) without resending the whole task. | `namespace`, `path`, `line`, `raw`, `key`, `value` |

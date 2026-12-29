@@ -15,6 +15,7 @@ const ok = (name, cond, extra = "") => { (cond ? passed++ : failed++); console.l
 const columns = [{ id: "todo", title: "To Do" }, { id: "done", title: "Done", done: true }];
 let board = { version: 1, columns, defaultNote: "tasks.md", milestones: [{ id: "m1", title: "Reset" }] };
 const posted = [];
+const postedTo = [];
 const readBody = (req) => new Promise((resolve) => { let b = ""; req.on("data", (c) => { b += c; }); req.on("end", () => resolve(b)); });
 
 const backend = createServer(async (req, res) => {
@@ -29,6 +30,8 @@ const backend = createServer(async (req, res) => {
     return json(200, board);
   }
   if (req.method === "POST" && url.pathname === "/api/tasks") {
+    postedTo.push(url.search);
+    if (url.searchParams.get("ns") === "locked") return json(403, { error: "access denied" });
     posted.push(JSON.parse(await readBody(req)));
     return json(201, { text: "t", milestone: posted.at(-1).milestone });
   }
@@ -69,6 +72,17 @@ async function run() {
 
   await call("create_task", { namespace: "ns", title: "Shard promtool", milestone: "m2-ci" });
   ok("create_task passes the milestone", posted.at(-1)?.milestone === "m2-ci");
+
+  // T-240: the server checks access on `path`, and on the whole namespace
+  // without one. The tool sent only `ns`, so a person who may edit one folder
+  // was refused for a note inside it.
+  ok("create_task without a note names no path", postedTo.at(-1) === "?ns=ns", postedTo.at(-1));
+  await call("create_task", { namespace: "ns", title: "Buy seeds", note: "Garden/to do.md" });
+  ok("create_task names the note as the path to check", postedTo.at(-1) === "?ns=ns&path=Garden%2Fto%20do.md" && posted.at(-1)?.note === "Garden/to do.md", postedTo.at(-1));
+  const refused = await call("create_task", { namespace: "locked", title: "No note" });
+  ok("a refusal without a note says to pass one", refused.isError && /Error 403/.test(refused.text) && /Pass `note`/.test(refused.text), refused.text);
+  const refusedNote = await call("create_task", { namespace: "locked", title: "With note", note: "a.md" });
+  ok("a refusal for a named note is the server's answer only", refusedNote.isError && /Error 403/.test(refusedNote.text) && !/Pass `note`/.test(refusedNote.text), refusedNote.text);
 
   const del = await call("delete_milestone", { namespace: "ns", id: "m1" });
   ok("delete_milestone removes it", !del.isError && board.milestones.map((m) => m.id).join() === "m2-ci");

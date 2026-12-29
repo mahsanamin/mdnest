@@ -138,6 +138,13 @@ All notable changes to mdnest are documented here.
   small x beside a group member, and the x on a group in a person's card,
   removed them at once, and with that went every access the group gives. Both
   now ask first, with Cancel selected, and name the person and the group.
+- **MCP: `create_task` works for a person who may edit one folder** *(optional
+  task board, needs team setup)*. The tool named only the namespace, so the
+  server asked for access to all of it and answered 403, also for a note
+  inside the folder. The tool now names the note, as the web app does. A note
+  outside the folder is still refused. Without `note` the task goes to the
+  board's default note, and a refusal there now says to pass `note`. API
+  clients: send `path` with `POST /api/tasks`, see [docs/api.md](docs/api.md).
 - **The task board works for a person who may edit one folder** *(optional task
   board, needs team setup)*. They had no + New task, and could not tick, edit or
   move a card, although they may change the notes. Each task now follows the
