@@ -89,6 +89,9 @@ test('a new note lands in the folder selected in the tree', async ({ page }) => 
 
 test("dropping onto an open folder's contents moves the file in, not to the root", async ({ page }) => {
   test.setTimeout(120_000);
+  // Both rows on screen however many notes other specs left: a scroll between
+  // the mouse press and the first move drags whatever row slid under it.
+  await page.setViewportSize({ width: 1280, height: 4000 });
   await login(page);
 
   // A file at the root to drag...

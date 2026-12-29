@@ -410,18 +410,29 @@ test.describe('stickies', () => {
   test('the drawer does not take over the URL', async ({ page }) => {
     await signIn(page);
     await clearBoard(page);
-    const files = page.locator('.tree-row:has(.tree-icon-svg.file)');
-    await expect(files.first()).toBeVisible({ timeout: 20_000 });
-    await files.first().click();
-    // Wait for the note hash to land before capturing it. The click resolves
-    // before the URL is rewritten, so reading it immediately captures the
-    // bare namespace and the test then "fails" on the note arriving.
-    await expect.poll(() => page.url()).toMatch(/#[^/]+\/.+/);
-    const noteUrl = page.url();
+    // Its own note, with text. The first file in the tree can be a task list
+    // another spec made, and that opens on the task board, which has a URL.
+    const file = `drawer-${Date.now()}.md`;
+    const note = (method, body) => page.evaluate(async ({ file, method, body }) => {
+      const headers = { Authorization: 'Bearer ' + localStorage.getItem('mdnest_token') };
+      const [ns] = await (await fetch('/api/namespaces', { headers })).json();
+      await fetch(`/api/note?ns=${encodeURIComponent(ns)}&path=${file}`, { method, headers, body });
+    }, { file, method, body });
+    await note('POST');
+    await note('PUT', '# Drawer\n\nPlain text.\n');
+    try {
+      await page.reload();
+      await page.locator('.tree-row', { hasText: file }).click();
+      // The click resolves before the URL is rewritten.
+      await expect.poll(() => page.url()).toContain(file);
+      const noteUrl = page.url();
 
-    await openPanel(page);
-    await expect(page.locator('.stickies-panel')).toBeVisible();
-    expect(page.url()).toBe(noteUrl);
+      await openPanel(page);
+      await expect(page.locator('.stickies-panel')).toBeVisible();
+      expect(page.url()).toBe(noteUrl);
+    } finally {
+      await note('DELETE');
+    }
   });
 
   test('a long to-do wraps instead of being cut off', async ({ page }) => {
