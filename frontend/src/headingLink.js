@@ -18,11 +18,15 @@ export function headingText(el) {
 
 // The first heading under root whose text matches, or null. occurrence picks
 // a later one when several headings read the same (0 = the first).
-export function findHeading(root, heading, occurrence = 0) {
+// drawnOnly leaves out headings that are not drawn: a shared note keeps its
+// Live editor mounted but hidden in Preview, with a copy of every heading
+// ahead of Preview's, and scrolling to a hidden one does nothing.
+export function findHeading(root, heading, occurrence = 0, drawnOnly = false) {
   const want = String(heading || '').replace(/\s+/g, ' ').trim().toLowerCase();
   if (!root || !want) return null;
   let seen = 0;
   for (const h of root.querySelectorAll(HEADING_SELECTOR)) {
+    if (drawnOnly && h.getClientRects().length === 0) continue;
     if (headingText(h).toLowerCase() === want && seen++ === occurrence) return h;
   }
   return null;
