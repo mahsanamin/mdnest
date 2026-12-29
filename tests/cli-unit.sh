@@ -1076,7 +1076,8 @@ run_planted_module_suite() {
   # The trap works: Python on its own does run the planted file.
   (cd "$d/here" && python3 -c 'import json' >/dev/null 2>&1); eq "planted module: the trap works" "$d/ran-json" "$(ls "$d"/ran-* 2>/dev/null)"
   rm -f "$d"/ran-*
-  (cd "$d/here" && printf '%s' "$CONFIG_JSON" | json_top_string version && urlencode 'a b') >/dev/null 2>&1
+  # In a shell of its own: this one says there is no python3 by now.
+  eq "planted module: reading an answer still works" "9.9.9-test a%20b" "$(cd "$d/here" && printf '%s' "$CONFIG_JSON" | MDNEST_LIB=1 bash -c 'source "$1"; printf "%s " "$(json_top_string version)"; urlencode "a b"' _ "$REPO_ROOT/mdnest" 2>/dev/null)"
   eq "planted module: reading an answer does not run it" "" "$(ls "$d"/ran-* 2>/dev/null)"
   rm -f "$d"/ran-*
   (cd "$d/here" && env -u CLAUDE_CONFIG_DIR -u CODEX_HOME HOME="$d/h" PATH="$d/bin:$PATH" bash "$REPO_ROOT/mdnest" chat signal on claude --yes) >/dev/null 2>&1 </dev/null
