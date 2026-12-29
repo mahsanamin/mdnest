@@ -23,7 +23,7 @@ import {
   adminDeleteWorkspace,
 } from '../api.js';
 import PathPicker from './PathPicker.jsx';
-import { PermSelect, useAskRemoveAccess } from './AccessControls.jsx';
+import { PermSelect, useAskRemoveAccess, fromGroup } from './AccessControls.jsx';
 import { GitBackup, AddNamespace, GitConnections, SyncState } from './AdminGit.jsx';
 import { buildDirectory, name, pathLabel, viaLabel, accessSummary, matchesPerson, pickerChoices, pickerLabel, personalBackupOf } from '../adminDirectory.js';
 import { CloseButton, useEscapeToClose } from './DialogClose.jsx';
@@ -265,7 +265,7 @@ function PersonCard({ person, open, onToggle, isSuperAdmin, namespaces, groups, 
               <h4>Groups</h4>
               <div className="adm-chips">
                 {person.groups.map((g) => (
-                  <Chip key={g.id} removeLabel={`Remove from ${g.name}`} onRemove={() => run(() => adminRemoveGroupUser(g.id, u.id))}>{g.name}</Chip>
+                  <Chip key={g.id} removeLabel={`Remove from ${g.name}`} onRemove={() => askRemove(fromGroup(name(u), g.name, () => run(() => adminRemoveGroupUser(g.id, u.id))))}>{g.name}</Chip>
                 ))}
                 {person.groups.length === 0 && <span className="admin-hint">In no group.</span>}
                 <PickToAdd placeholder={groups.length ? 'Add to a group…' : ''} options={groupOptions} testId="adm-add-group"

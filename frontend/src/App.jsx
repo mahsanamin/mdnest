@@ -2568,6 +2568,15 @@ function App() {
     return names;
   }, [loadNamespaces, handleSelectNs, isMulti]);
 
+  // Back from the Admin Panel with no namespace open: read the list again. A
+  // superadmin may have added the first namespace there, or given themselves
+  // access, and the empty page still showed the answer from before (T-047).
+  const adminPanelWasOpen = useRef(false);
+  useEffect(() => {
+    if (adminPanelWasOpen.current && !showAdminPanel && namespaces.length === 0) recheckNamespaces();
+    adminPanelWasOpen.current = showAdminPanel;
+  }, [showAdminPanel, namespaces.length, recheckNamespaces]);
+
   const openNoteNow = useCallback(async (path, heading, fromRoom = false, reportError = text => setNotice({ kind: 'error', text })) => {
     if (!selectedNs) return;
     pendingHeadingRef.current = heading || null;
@@ -4762,6 +4771,7 @@ function App() {
                   isMulti={isMulti}
                   userId={userInfo?.id}
                   onRecheck={recheckNamespaces}
+                  onManageAccess={mayAdmin ? openAdminPanel : null}
                 />
               ) : (
                 <div className="empty-start">

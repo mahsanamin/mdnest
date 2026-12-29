@@ -22,7 +22,7 @@ if (mode === 'init') {
   }
   const pgPassword = secret(), password = secret();
   await privateWrite(join(dir, 'postgres.env'), `POSTGRES_USER=mdnest\nPOSTGRES_DB=mdnest\nPOSTGRES_PASSWORD=${pgPassword}\n`);
-  await privateWrite(join(dir, 'backend.env'), `AUTH_MODE=multi\nPOSTGRES_HOST=${args[0]}\nPOSTGRES_PASSWORD=${pgPassword}\nMDNEST_USER=admin\nMDNEST_PASSWORD=${password}\nMDNEST_JWT_SECRET=${secret()}\nNOTES_DIR=/notes\nFRONTEND_ORIGIN=http://localhost\nENABLE_CHAT=true\nENABLE_LIVE_COLLAB=false\n`);
+  await privateWrite(join(dir, 'backend.env'), `AUTH_MODE=multi\nPOSTGRES_HOST=${args[0]}\nPOSTGRES_PASSWORD=${pgPassword}\nMDNEST_USER=admin\nMDNEST_PASSWORD=${password}\nMDNEST_JWT_SECRET=${secret()}\nNOTES_DIR=/notes\nFRONTEND_ORIGIN=http://localhost\nENABLE_CHAT=true\nENABLE_LIVE_COLLAB=false\nENABLE_TASK_BOARD=true\n`);
   await privateWrite(join(dir, 'bootstrap.json'), JSON.stringify({ password }));
 } else if (mode === 'configure') {
   const [base, backendURL, backend, frontend, postgres, network, backendImage, frontendImage, notes] = args;
@@ -31,7 +31,7 @@ if (mode === 'init') {
 } else if (mode === 'manifest') {
   const f=JSON.parse(await readFile(join(dir,'fixture.json'),'utf8'));
   const inspect=await new Promise((resolve,reject)=>{const p=spawn('docker',['inspect',f.backend,f.frontend],{stdio:['ignore','pipe','ignore']});let out='';p.stdout.on('data',c=>out+=c);p.on('close',code=>code===0?resolve(JSON.parse(out)):reject(Error('fixture inspect failed')));});
-  await privateWrite(join(dir,'manifest.json'),JSON.stringify({head:process.env.GIT_HEAD,sourceTree:process.env.GIT_TREE,base:f.base,namespaces:['team-alpha','team-beta'],images:inspect.map(c=>({name:c.Name,image:c.Image,configuredImage:c.Config.Image})),mounts:inspect[0].Mounts.map(m=>({source:m.Source,destination:m.Destination})),roles:{admin:'write both namespaces','alpha-admin':'namespace admin team-alpha','alpha-writer':'write team-alpha','alpha-reader':'read team-alpha','beta-writer':'write team-beta'}},null,2));
+  await privateWrite(join(dir,'manifest.json'),JSON.stringify({head:process.env.GIT_HEAD,sourceTree:process.env.GIT_TREE,base:f.base,namespaces:['team-alpha','team-beta'],images:inspect.map(c=>({name:c.Name,image:c.Image,configuredImage:c.Config.Image})),mounts:inspect[0].Mounts.map(m=>({source:m.Source,destination:m.Destination})),roles:{admin:'write both namespaces','alpha-admin':'namespace admin team-alpha','alpha-writer':'write team-alpha','alpha-reader':'read team-alpha','beta-writer':'write team-beta','garden-writer':'write team-alpha/Garden only'}},null,2));
 } else if (mode === 'run') {
   const f = JSON.parse(await readFile(join(dir, 'fixture.json'), 'utf8'));
   const results = [];
@@ -71,15 +71,15 @@ if (mode === 'init') {
   async function up(url) { try { const res = await fetch(url + '/api/config', { signal: AbortSignal.timeout(2000) }); return res.status === 200; } catch { return false; } }
   try {
     f.accounts.admin.browserToken = await login('admin', f.accounts.admin.password);
-    for (const name of ['alpha-writer', 'alpha-reader', 'beta-writer', 'alpha-admin']) {
+    for (const name of ['alpha-writer', 'alpha-reader', 'beta-writer', 'alpha-admin', 'garden-writer']) {
       const password = secret();
       await expect('POST', '/api/admin/invite', f.accounts.admin.browserToken, { username: name, email: `${name}@example.com`, password, role: 'collaborator' }, 201);
       f.accounts[name] = { password };
     }
     const users = await expect('GET', '/api/admin/users', f.accounts.admin.browserToken, undefined, 200);
     const ids = Object.fromEntries(users.map(u => [u.username, u.id]));
-    for (const [name, ns, permission] of [['admin', 'team-alpha', 'write'], ['admin', 'team-beta', 'write'], ['alpha-writer', 'team-alpha', 'write'], ['alpha-reader', 'team-alpha', 'read'], ['beta-writer', 'team-beta', 'write']]) {
-      await expect('POST', '/api/admin/grants', f.accounts.admin.browserToken, { user_id: ids[name], namespace: ns, path: '/', permission }, 201);
+    for (const [name, ns, permission, path = '/'] of [['admin', 'team-alpha', 'write'], ['admin', 'team-beta', 'write'], ['alpha-writer', 'team-alpha', 'write'], ['alpha-reader', 'team-alpha', 'read'], ['beta-writer', 'team-beta', 'write'], ['garden-writer', 'team-alpha', 'write', '/Garden']]) {
+      await expect('POST', '/api/admin/grants', f.accounts.admin.browserToken, { user_id: ids[name], namespace: ns, path, permission }, 201);
     }
     await expect('POST', '/api/admin/namespace-admins', f.accounts.admin.browserToken, { user_id: ids['alpha-admin'], namespace: 'team-alpha' }, 201);
     for (const [name, a] of Object.entries(f.accounts)) {
@@ -191,6 +191,28 @@ if (mode === 'init') {
       const denied = await client.callTool({ name: 'mdnest_chat_read', arguments: { namespace: 'team-beta', path: 'Welcome.md', last: 1 } });
       check('MCP cross-namespace error is surfaced', denied.isError && denied.content[0].text.includes('403'));
     } finally { await client.close(); await transport.close(); }
+    // T-240: a person who may edit one folder adds a task there through the
+    // MCP tool. The tool sent only the namespace, so the server asked for the
+    // whole namespace and refused. The note on disk is the proof, and a note
+    // outside the folder is still refused, by the tool and straight at the API.
+    const garden = f.accounts['garden-writer'];
+    const gardenTransport = new StdioClientTransport({ command: process.execPath, args: [join(root, 'mcp-server/index.js')], env: { PATH: process.env.PATH, HOME: garden.profileHome, MDNEST_URL: f.base, MDNEST_TOKEN: garden.apiToken, MCP_TRANSPORT: 'stdio' }, stderr: 'pipe' });
+    const gardenClient = new Client({ name: 'real-multi-fixture-one-folder', version: '1' });
+    try {
+      await gardenClient.connect(gardenTransport);
+      const made = await gardenClient.callTool({ name: 'create_task', arguments: { namespace: 'team-alpha', note: 'Garden/tasks.md', title: 'Water the beds' } });
+      const saved = await readFile(join(f.notes, 'team-alpha', 'Garden', 'tasks.md'), 'utf8').catch(() => '');
+      check('MCP create_task works for a person who may edit one folder', !made.isError && /^- \[ \] Water the beds$/m.test(saved));
+      const served = await api('GET', '/api/note?' + query('team-alpha', 'Garden/tasks.md'), garden.apiToken);
+      check('the task is plain Markdown in the note the API serves', served.status === 200 && served.text === saved);
+      const outside = await gardenClient.callTool({ name: 'create_task', arguments: { namespace: 'team-alpha', note: 'Shed/tasks.md', title: 'Not mine' } });
+      check('MCP create_task is refused for a note outside the folder', outside.isError && outside.content[0].text.includes('403'));
+      const aimed = await api('POST', '/api/tasks?' + query('team-alpha', 'Garden/tasks.md'), garden.apiToken, { note: 'Shed/tasks.md', title: 'Not mine' });
+      check('a path the person may edit does not open another note in the body', aimed.status === 403);
+      const noNote = await gardenClient.callTool({ name: 'create_task', arguments: { namespace: 'team-alpha', title: 'No note' } });
+      check('without a note the default note is refused, and the tool says to pass one', noNote.isError && noNote.content[0].text.includes('403') && noNote.content[0].text.includes('Pass `note`'));
+      check('nothing was written outside the folder', !(await stat(join(f.notes, 'team-alpha', 'Shed')).catch(() => null)) && !(await stat(join(f.notes, 'team-alpha', 'tasks.md')).catch(() => null)) && !/Not mine|No note/.test(await readFile(join(f.notes, 'team-alpha', 'Garden', 'tasks.md'), 'utf8')));
+    } finally { await gardenClient.close(); await gardenTransport.close(); }
     check('both mounted files remain present and namespace denial wrote nothing', (await readFile(join(f.notes, 'team-alpha', 'Welcome.md'), 'utf8')).includes('team-alpha') && (await readFile(join(f.notes, 'team-beta', 'Welcome.md'), 'utf8')).includes('team-beta') && !(await stat(join(f.notes, 'team-beta', 'denied.md')).catch(() => null)));
     console.log(`RESULT ${results.length} passed, 0 failed`);
   } catch (e) {
