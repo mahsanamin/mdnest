@@ -1710,6 +1710,7 @@ print_note() {
 # Resolve note content from a positional arg and/or stdin.
 #   "-"          → read stdin; error if stdin is a TTY (nothing was piped)
 #   "" (omitted) → read stdin if piped; otherwise leave empty (never block a TTY)
+# create, write and append go through note_content, where a given "" stays "".
 #   anything else→ use the literal arg
 # Prints content to stdout; on error prints to stderr and returns non-zero.
 # Call as: content=$(read_content "$2") || exit 1
@@ -1738,6 +1739,29 @@ require_content() {
     exit 1
   fi
   return 0
+}
+
+# The content of create, write and append, from the arguments after the path.
+# An argument that is there and empty is an empty note: a script that passes an
+# empty variable never waits on stdin or stores what happens to be on it. With
+# no argument at all, stdin is read when it is a pipe, as before.
+note_content() {
+  if [ $# -ge 1 ] && [ "$1" != "-" ]; then
+    printf '%s' "$1"
+    return 0
+  fi
+  local content; content=$(read_content "${1-}") || exit 1
+  require_content "$content"
+  printf '%s' "$content"
+}
+
+# The server keeps a note that has text from being emptied by accident: `write`
+# has to ask. Only a content argument that is literally "" asks, so an argument
+# of line breaks only, which $(...) strips to nothing, is still refused.
+allow_empty_query() {
+  if [ $# -ge 1 ] && [ -z "$1" ]; then
+    printf '&allow-empty=1'
+  fi
 }
 
 # ─── Literal string splicing (for `edit`) ───────────────────────────────────
@@ -1798,17 +1822,15 @@ cmd_write() {
   parse_path "$1"
   require_server
   [ -z "$PARSED_NS" ] || [ -z "$PARSED_PATH" ] && { echo "Usage: mdnest write @alias/namespace/path.md <content|->" >&2; exit 1; }
-  local content; content=$(read_content "$2") || exit 1
-  require_content "$content"
-  api PUT "/note?ns=$(urlencode "$PARSED_NS")&path=$(urlencode "$PARSED_PATH")" "$content"
+  local content; content=$(note_content "${@:2}") || exit 1
+  api PUT "/note?ns=$(urlencode "$PARSED_NS")&path=$(urlencode "$PARSED_PATH")$(allow_empty_query "${@:2}")" "$content"
 }
 
 cmd_create() {
   parse_path "$1"
   require_server
   [ -z "$PARSED_NS" ] || [ -z "$PARSED_PATH" ] && { echo "Usage: mdnest create @alias/namespace/path.md <content|->" >&2; exit 1; }
-  local content; content=$(read_content "$2") || exit 1
-  require_content "$content"
+  local content; content=$(note_content "${@:2}") || exit 1
   api POST "/note?ns=$(urlencode "$PARSED_NS")&path=$(urlencode "$PARSED_PATH")" "$content"
 }
 
@@ -1816,8 +1838,7 @@ cmd_append() {
   parse_path "$1"
   require_server
   [ -z "$PARSED_NS" ] || [ -z "$PARSED_PATH" ] && { echo "Usage: mdnest append @alias/namespace/path.md <content|->" >&2; exit 1; }
-  local content; content=$(read_content "$2") || exit 1
-  require_content "$content"
+  local content; content=$(note_content "${@:2}") || exit 1
   local out; out=$(api PATCH "/note?ns=$(urlencode "$PARSED_NS")&path=$(urlencode "$PARSED_PATH")&position=bottom" "$content") || exit $?
   if [ -t 1 ]; then append_done_text "$PARSED_NS" "$PARSED_PATH"; echo; else printf '%s\n' "$out"; fi
 }
@@ -4382,10 +4403,10 @@ cmd_note_legacy() {
     # /note if that failed — so for a path that exists it printed the tree entry
     # (name/type/path JSON) instead of the note body.
     read)     print_note "$1" "$2" ;;
-    write)    local ns="$1" p="$2" c; c=$(read_content "$3") || exit 1; require_content "$c"; api PUT "/note?ns=$(urlencode "$ns")&path=$(urlencode "$p")" "$c" ;;
+    write)    local ns="$1" p="$2" c; c=$(note_content "${@:3}") || exit 1; api PUT "/note?ns=$(urlencode "$ns")&path=$(urlencode "$p")$(allow_empty_query "${@:3}")" "$c" ;;
     edit)     cmd_edit "$1/$2" "$3" "$4" "$5" ;;
-    create)   local ns="$1" p="$2" c; c=$(read_content "$3") || exit 1; require_content "$c"; api POST "/note?ns=$(urlencode "$ns")&path=$(urlencode "$p")" "$c" ;;
-    append)   local ns="$1" p="$2" c; c=$(read_content "$3") || exit 1; require_content "$c"; api PATCH "/note?ns=$(urlencode "$ns")&path=$(urlencode "$p")&position=bottom" "$c" ;;
+    create)   local ns="$1" p="$2" c; c=$(note_content "${@:3}") || exit 1; api POST "/note?ns=$(urlencode "$ns")&path=$(urlencode "$p")" "$c" ;;
+    append)   local ns="$1" p="$2" c; c=$(note_content "${@:3}") || exit 1; api PATCH "/note?ns=$(urlencode "$ns")&path=$(urlencode "$p")&position=bottom" "$c" ;;
     prepend)  local ns="$1" p="$2" c; c=$(read_content "$3") || exit 1; require_content "$c"; api PATCH "/note?ns=$(urlencode "$ns")&path=$(urlencode "$p")&position=top" "$c" ;;
     delete)   api DELETE "/note?ns=$(urlencode "$1")&path=$(urlencode "$2")" ;;
     move)     api POST "/move?ns=$(urlencode "$1")&from=$(urlencode "$2")&to=$(urlencode "$3")" ;;
@@ -4458,6 +4479,9 @@ mdnest create @alias/ns/folder/note.md - < /tmp/note.md
 ```
 
 `printf '%s\n' "$text" | mdnest create <path> -` works too.
+
+An empty content argument means an empty note: `mdnest write <path> ""` empties
+it. Check that a variable is set before you pass it as content.
 
 - Never put backslashes in front of backticks to get content through a shell
   argument. The backslashes are stored in the note, and code fences and

@@ -91,6 +91,152 @@ resolve_conflicts() {
   echo "git-sync [$name]: conflict resolved — local versions saved as .sync-conflict files"
 }
 
+# A round that is killed between "git stash push" and "git stash pop" leaves the
+# edits it set aside in the stash, and the older text on disk. Each file goes
+# back without replacing anything written since: a change to other lines is
+# merged in, and otherwise the set aside text is saved beside the note, as
+# resolve_conflicts does. A note the user deleted or renamed after the round was
+# cut off comes back at its old path with the set aside edit: that edit was
+# never on disk for them to see, so it is not dropped with the delete.
+put_back_file() { # <tree with the set aside version> <path> <blob before> <blob set aside> <copy tag>
+  from="$1"; file="$2"; was="$3"; saved="$4"; tag="$5"
+  disk="./$file"
+  [ "$was" != - ] || was=
+  [ "$saved" != - ] || saved=
+  now=
+  if [ -e "$file" ] || [ -L "$file" ]; then
+    now=$(git hash-object -- "$file" 2>/dev/null || echo unreadable)
+  fi
+
+  # Deleted by the edit. When the file changed since, it stays.
+  if [ -z "$saved" ]; then
+    [ -z "$now" ] || [ "$now" != "$was" ] || rm -f -- "$file"
+    return
+  fi
+  [ "$now" != "$saved" ] || return 0
+  # Gone, or untouched since it was set aside.
+  if [ -z "$now" ] || [ "$now" = "$was" ]; then
+    # Literal: "Notes [1].md" is one file, not a pattern that also names others.
+    git --literal-pathspecs checkout -q "$from" -- "$file"
+    return
+  fi
+
+  tmp=$(mktemp -d) || return 1
+  git cat-file blob "$saved" > "$tmp/saved" || { rm -rf "$tmp"; return 1; }
+  merged=
+  case "$file" in
+    .mdnest/*|*/.mdnest/*) ;;  # app data: a line merge can break it
+    *)
+      if [ -n "$was" ] && [ -f "$file" ] && [ ! -L "$file" ] \
+         && git cat-file blob "$was" > "$tmp/was" \
+         && git merge-file -p "$disk" "$tmp/was" "$tmp/saved" > "$tmp/merged" 2>/dev/null; then
+        cat "$tmp/merged" > "$file" && merged=1
+      fi ;;
+  esac
+  rc=0
+  if [ -z "$merged" ]; then
+    copy="${disk}.sync-conflict-${tag}"
+    n=1
+    while [ -e "$copy" ] && ! cmp -s "$tmp/saved" "$copy"; do
+      n=$((n + 1)); copy="${disk}.sync-conflict-${tag}-${n}"
+    done
+    if cp "$tmp/saved" "$copy"; then
+      echo "git-sync [$name]: $file changed since it was set aside, saved that text as ${copy#./}"
+    else
+      rc=1
+    fi
+  fi
+  rm -rf "$tmp"
+  return "$rc"
+}
+
+# The blob a tree holds at a name, "-" when it has none. Fails when git does.
+blob_at() { # <tree> <path>
+  entry=$(git --literal-pathspecs ls-tree "$1" -- "$2") || return 1
+  [ -n "$entry" ] || { echo -; return 0; }
+  entry=${entry%%"$(printf '\t')"*}
+  echo "${entry##* }"
+}
+
+# Read all of a stash before any of it is written: a line "<list> <blob before>
+# <blob set aside> <path>" for each file, in <folder>/plan. Fails on anything
+# unclear, and the stash is then kept whole with the notes as they are.
+plan_stash() { # <stash commit> <folder>
+  commit="$1"; dir="$2"
+  parents=$(git rev-list --parents -n 1 "$commit") || return 1
+  git diff --no-renames --name-only -z "$commit^1" "$commit" > "$dir/tracked" || return 1
+  : > "$dir/new"
+  # New files are kept apart from the changed ones, in a third parent.
+  if [ "$(echo "$parents" | wc -w)" -ge 4 ]; then
+    git ls-tree -r --name-only -z "$commit^3" > "$dir/new" || return 1
+  fi
+  # A line break in a name cannot be told from two names.
+  [ "$(cat "$dir/tracked" "$dir/new" | tr -dc '\n' | wc -c)" -eq 0 ] || return 1
+  : > "$dir/plan"
+  for list in tracked new; do
+    tree="$commit"; [ "$list" = tracked ] || tree="$commit^3"
+    tr '\0' '\n' < "$dir/$list" > "$dir/names" || return 1
+    while IFS= read -r path; do
+      before=$(blob_at "$commit^1" "$path") || return 1
+      aside=$(blob_at "$tree" "$path") || return 1
+      # A name neither side knows was read wrong.
+      [ "$before$aside" != -- ] || return 1
+      # A folder of the path is a file or a link now: writing would replace it.
+      parent="$path"
+      while [ "$parent" != "${parent%/*}" ]; do
+        parent="${parent%/*}"
+        [ ! -L "./$parent" ] || return 1
+        [ ! -e "./$parent" ] || [ -d "./$parent" ] || return 1
+      done
+      printf '%s %s %s %s\n' "$list" "$before" "$aside" "$path" >> "$dir/plan" || return 1
+    done < "$dir/names"
+  done
+}
+
+# Put back what one stash holds, each file on its own. Fails when the stash is
+# unclear, with nothing written, or when a file could not be written.
+put_back_stash() { # <stash commit>
+  copy_tag=$(git log -1 --format=%cd --date=format:%Y%m%d-%H%M%S "$1") || return 1
+  work=$(mktemp -d) || return 1
+  if ! plan_stash "$1" "$work"; then
+    rm -rf "$work"
+    return 1
+  fi
+  all=0
+  while IFS= read -r line; do
+    list=${line%% *}; line=${line#* }
+    before=${line%% *}; line=${line#* }
+    aside=${line%% *}; path=${line#* }
+    tree="$1"; [ "$list" = tracked ] || tree="$1^3"
+    put_back_file "$tree" "$path" "$before" "$aside" "$copy_tag" || all=1
+  done < "$work/plan"
+  rm -rf "$work"
+  return "$all"
+}
+
+# Succeeds when it found something, which then needs a commit. Each stash is
+# tried once: applying it again would undo what was changed since, such as a
+# file restored after the stash deleted it. One that could not be put back whole
+# moves to refs/git-sync/kept/, where nothing replays or removes it.
+recover_stashes() {
+  name="$1"
+  recovered=1
+  # Oldest first, which also keeps the numbers of the ones still to do.
+  for ref in $(git stash list --format='%gd %gs' 2>/dev/null \
+      | awk '/: git-sync-autostash$/ { ref[++n] = $1 } END { while (n) print ref[n--] }'); do
+    echo "git-sync [$name]: an earlier round was cut off, putting back the edits it set aside"
+    recovered=0
+    commit=$(git rev-parse "$ref") || break
+    if ! put_back_stash "$commit"; then
+      kept="refs/git-sync/kept/$commit"
+      git update-ref "$kept" "$commit" || break
+      echo "git-sync [$name]: could not put all of it back, the set aside text is kept in $kept"
+    fi
+    git stash drop -q "$ref"
+  done
+  return "$recovered"
+}
+
 pull_remote() {
   name="$1"
 
@@ -308,6 +454,12 @@ sync_repo() {
   # Commit local changes. When that fails, pulling on top of them would only
   # hide it.
   commit_changes "$name" || return
+
+  # After the commit, so that what was written since is in the history first.
+  # Not while files cannot be added: nothing put back would be committed.
+  if [ -z "$ADD_FAILED" ] && recover_stashes "$name"; then
+    commit_changes "$name" || return
+  fi
 
   # Resolve SSH key: per-namespace key > default key > SSH_KEY_PATH mount > skip
   if [ -f "$KEYS_DIR/$name" ]; then
