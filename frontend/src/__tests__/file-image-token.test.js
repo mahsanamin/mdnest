@@ -76,3 +76,14 @@ describe('the mark', () => {
     expect(holders(render(raw))).toEqual([]);
   });
 });
+
+describe('an image address the browser cannot read', () => {
+  it('is left alone, and the images after it still get the token', () => {
+    const mark = newFileMark();
+    const html = markFileImg('<img src="http://[">', mark) + markFileImg('<img src="/api/files/ns/a.png">', mark);
+    const el = document.createElement('div');
+    el.replaceChildren(fileImagesFragment(html, 'TOKEN', mark));
+    expect([...el.querySelectorAll('img')].map((i) => i.getAttribute('src')))
+      .toEqual(['http://[', '/api/files/ns/a.png?token=TOKEN']);
+  });
+});

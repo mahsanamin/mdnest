@@ -56,7 +56,12 @@ export function fileImagesFragment(html, token, mark) {
     img.removeAttribute(MARK_ATTR);
     if (!mine || !token) return;
     const src = img.getAttribute('src') || '';
-    const url = new URL(src, window.location.href);
+    let url;
+    try {
+      url = new URL(src, window.location.href);
+    } catch {
+      return; // not an address: leave this image and go on with the others
+    }
     if (url.origin !== window.location.origin || !url.pathname.startsWith('/api/files/')) return;
     img.removeAttribute('srcset');
     img.setAttribute('src', `${src}?token=${encodeURIComponent(token)}`);
