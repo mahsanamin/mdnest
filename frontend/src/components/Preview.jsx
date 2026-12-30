@@ -8,7 +8,7 @@ import { sanitizeHtml, sanitizeSvg } from '../sanitize.js';
 import { extractDiagramText, copyPlainText } from '../mermaid-text.js';
 import { isExcalidrawDoc, noteRelativePath } from '../excalidraw.js';
 import { getNote, getToken } from '../api.js';
-import { resolveImgSrc } from '../img-src.js';
+import { resolveImgSrc, markFileImg, fileImagesFragment } from '../img-src.js';
 import { tocMarkedExtension, fillTocs } from '../toc.js';
 import { imageScaleExtension, imageHtml } from '../imageScale.js';
 import { formatRoute } from '../hashRoute.js';
@@ -138,9 +138,11 @@ function renderMarkdownUnsafe(source, ns, notePath, pathIndex) {
         // Relative srcs resolve under /api/files/ and need the JWT as a
         // query param — an <img> GET can't carry an Authorization header,
         // so without it every image in Preview 401s (the Live editor's
-        // proxyDomURL already does this).
-        const src = resolveImgSrc(href, baseDir, getToken());
-        return imageHtml(src, title, text, scale);
+        // proxyDomURL already does this). The token is added after parsing,
+        // never here (img-src.js).
+        const path = resolveImgSrc(href, baseDir);
+        const tag = imageHtml(path, title, text, scale);
+        return path === href ? tag : markFileImg(tag);
       },
       code({ text, lang }) {
         const codeText = text || '';
@@ -195,7 +197,7 @@ function Preview({ content, currentPath, ns, onCheckboxToggle, pathIndex, onWiki
     const el = containerRef.current;
     if (!el) return;
     applyMermaidTheme(theme);
-    el.innerHTML = html;
+    el.replaceChildren(fileImagesFragment(html, getToken()));
 
     // Task checkbox handling. marked v15 emits GFM task lists as
     // <li><input type="checkbox" disabled [checked]> text</li> — we re-enable

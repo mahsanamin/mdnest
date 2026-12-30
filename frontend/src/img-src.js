@@ -10,6 +10,11 @@
 // Pure module (no React, no api.js import) so it is unit-testable standalone;
 // Preview.jsx supplies the token from api.js getToken().
 //
+// Preview never puts the token in its HTML string: raw HTML in a note can
+// make the parser read an image's markup as part of another attribute, one
+// that points at another host. It marks its file images instead, and
+// fileImagesFragment adds the token to them once the HTML is parsed.
+//
 // "Already absolute" is the SAME test the Live editor's proxyDomURL uses, and
 // it must stay that way — the two renderers show the same note, so a src that
 // resolves in one and not the other is a broken image in exactly one mode.
@@ -26,4 +31,30 @@ export function resolveImgSrc(href, baseDir, token) {
   if (!src || ABSOLUTE_SRC.test(src)) return src;
   const resolved = baseDir + src;
   return token ? `${resolved}?token=${encodeURIComponent(token)}` : resolved;
+}
+
+// The mark is new on every page load, so a note cannot put it on a raw <img>.
+const MARK_ATTR = 'data-mdnest-file';
+const MARK = Math.random().toString(36).slice(2);
+
+export function markFileImg(imgTag) {
+  return imgTag.replace('<img ', `<img ${MARK_ATTR}="${MARK}" `);
+}
+
+// Parses sanitized HTML off the page, where nothing loads yet, and gives the
+// token to the marked images that stay under this server's files API.
+export function fileImagesFragment(html, token) {
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  template.content.querySelectorAll(`img[${MARK_ATTR}]`).forEach((img) => {
+    const mine = img.getAttribute(MARK_ATTR) === MARK;
+    img.removeAttribute(MARK_ATTR);
+    if (!mine || !token) return;
+    const src = img.getAttribute('src') || '';
+    const url = new URL(src, window.location.href);
+    if (url.origin !== window.location.origin || !url.pathname.startsWith('/api/files/')) return;
+    img.removeAttribute('srcset');
+    img.setAttribute('src', `${src}?token=${encodeURIComponent(token)}`);
+  });
+  return template.content;
 }
