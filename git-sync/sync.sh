@@ -91,6 +91,105 @@ resolve_conflicts() {
   echo "git-sync [$name]: conflict resolved — local versions saved as .sync-conflict files"
 }
 
+# A round that is killed between "git stash push" and "git stash pop" leaves the
+# edits it set aside in the stash, and the older text on disk. Each file goes
+# back without replacing anything written since: a change to other lines is
+# merged in, and otherwise the set aside text is saved beside the note, as
+# resolve_conflicts does.
+put_back_file() { # <stash commit> <tree that holds the set aside version> <path> <copy tag>
+  stash="$1"; from="$2"; file="$3"; tag="$4"
+  was=$(git rev-parse -q --verify "$stash^1:$file")
+  saved=$(git rev-parse -q --verify "$from:$file")
+  # A name neither side knows was read wrong (a line break in it): keep the stash.
+  [ -n "$was$saved" ] || return 1
+  now=
+  if [ -e "$file" ] || [ -L "$file" ]; then
+    now=$(git hash-object -- "$file" 2>/dev/null || echo unreadable)
+  fi
+
+  # Deleted by the edit. When the file changed since, it stays.
+  if [ -z "$saved" ]; then
+    [ -z "$now" ] || [ "$now" != "$was" ] || rm -f -- "$file"
+    return
+  fi
+  [ "$now" != "$saved" ] || return 0
+  # Gone, or untouched since it was set aside.
+  if [ -z "$now" ] || [ "$now" = "$was" ]; then
+    git checkout -q "$from" -- "$file"
+    return
+  fi
+
+  tmp=$(mktemp -d) || return 1
+  git cat-file blob "$saved" > "$tmp/saved" || { rm -rf "$tmp"; return 1; }
+  merged=
+  case "$file" in
+    .mdnest/*|*/.mdnest/*) ;;  # app data: a line merge can break it
+    *)
+      if [ -n "$was" ] && [ -f "$file" ] && [ ! -L "$file" ] \
+         && git cat-file blob "$was" > "$tmp/was" \
+         && git merge-file -p "$file" "$tmp/was" "$tmp/saved" > "$tmp/merged" 2>/dev/null; then
+        cat "$tmp/merged" > "$file" && merged=1
+      fi ;;
+  esac
+  rc=0
+  if [ -z "$merged" ]; then
+    copy="${file}.sync-conflict-${tag}"
+    n=1
+    while [ -e "$copy" ] && ! cmp -s "$tmp/saved" "$copy"; do
+      n=$((n + 1)); copy="${file}.sync-conflict-${tag}-${n}"
+    done
+    if cp "$tmp/saved" "$copy"; then
+      echo "git-sync [$name]: $file changed since it was set aside, saved that text as $copy"
+    else
+      rc=1
+    fi
+  fi
+  rm -rf "$tmp"
+  return "$rc"
+}
+
+# Put back what one stash holds. Fails when any file could not be written.
+put_back_stash() { # <stash commit>
+  tag=$(git log -1 --format=%cd --date=format:%Y%m%d-%H%M%S "$1")
+  git diff --no-renames --name-only -z "$1^1" "$1" | tr '\0' '\n' | {
+    failed=0
+    while IFS= read -r path; do
+      put_back_file "$1" "$1" "$path" "$tag" || failed=1
+    done
+    [ "$failed" = 0 ]
+  } || return 1
+  # New files are kept apart from the changed ones, in a third parent.
+  git rev-parse -q --verify "$1^3" >/dev/null || return 0
+  git ls-tree -r --name-only -z "$1^3" | tr '\0' '\n' | {
+    failed=0
+    while IFS= read -r path; do
+      put_back_file "$1" "$1^3" "$path" "$tag" || failed=1
+    done
+    [ "$failed" = 0 ]
+  }
+}
+
+# Succeeds when it put something back, which then needs a commit. A stash is
+# dropped only after all of it is on disk.
+recover_stashes() {
+  name="$1"
+  recovered=1
+  # Oldest first, which also keeps the numbers of the ones still to do.
+  for ref in $(git stash list --format='%gd %gs' 2>/dev/null \
+      | awk '/: git-sync-autostash$/ { ref[++n] = $1 } END { while (n) print ref[n--] }'); do
+    echo "git-sync [$name]: an earlier round was cut off, putting back the edits it set aside"
+    if put_back_stash "$(git rev-parse "$ref")"; then
+      git stash drop -q "$ref"
+      recovered=0
+    else
+      echo "git-sync [$name]: could not put all of it back, it stays in $ref"
+      recovered=0
+      break
+    fi
+  done
+  return "$recovered"
+}
+
 pull_remote() {
   name="$1"
 
@@ -308,6 +407,12 @@ sync_repo() {
   # Commit local changes. When that fails, pulling on top of them would only
   # hide it.
   commit_changes "$name" || return
+
+  # After the commit, so that what was written since is in the history first.
+  # Not while files cannot be added: nothing put back would be committed.
+  if [ -z "$ADD_FAILED" ] && recover_stashes "$name"; then
+    commit_changes "$name" || return
+  fi
 
   # Resolve SSH key: per-namespace key > default key > SSH_KEY_PATH mount > skip
   if [ -f "$KEYS_DIR/$name" ]; then

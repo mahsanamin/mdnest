@@ -202,7 +202,8 @@ mdnest/
                                #   a merge can always start, resolves real conflicts by keeping the
                                #   remote (local saved as .sync-conflict-*), aborts cleanly if the
                                #   merge can't begin, and gates push on a fast-forward so it never
-                               #   loops on a diverged+dirty tree. Writes a git-excluded
+                               #   loops on a diverged+dirty tree. A round killed with edits
+                               #   still in the stash has them put back by the next one. Writes a git-excluded
                                #   .mdnest-sync-status.json (state/ahead/behind/message) the backend
                                #   overlays onto GET /api/admin/sync-status for the UI health indicator.
     keys/                      # Per-namespace SSH keys (gitignored).

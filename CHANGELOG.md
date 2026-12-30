@@ -8,6 +8,13 @@ All notable changes to mdnest are documented here.
 
 ### Added
 
+- **Edits could stay hidden after git-sync was killed** *(optional git-sync
+  service)*. git-sync sets unsaved edits aside while it merges changes from the
+  remote. A crash or power cut at that moment left them in git's stash: the
+  note showed the older text and new notes were missing. The next round now
+  puts them back. Where the same lines changed in the meantime, the note keeps
+  the newer text and the other is saved beside it as a `.sync-conflict-*` file.
+  Restart the git-sync service after updating.
 - **An empty content argument now means an empty note** *(mdnest CLI)*. With
   `mdnest create`, `write` or `append`, `""` used to read stdin, so a script
   passing an empty variable waited for input or stored whatever was piped in.

@@ -615,6 +615,8 @@ The git remote should be treated as a **backup destination**, not a shared works
 
 If a conflict does happen (e.g., someone accidentally pushed to the repo directly), git-sync handles it automatically: it saves the local version as a `.sync-conflict-*` file, accepts the remote, and keeps the sync loop running. No data is lost, no manual intervention needed.
 
+git-sync sets unsaved edits aside in git's stash while it merges. If it is stopped by a crash or a power cut at that moment, the next round puts them back. Where a note was changed on the same lines in the meantime, the note keeps the newer text and the set aside text is saved beside it as a `.sync-conflict-*` file. The notes tree does not show these files, so look for them on disk.
+
 ---
 
 ## Git Pull from the Web UI (Sync Button)

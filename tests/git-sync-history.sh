@@ -143,5 +143,78 @@ for i in $(seq 1 "$n"); do
   if [ "$good" = 1 ]; then ok "$label"; else bad "$label" "$(printf '%s' "$out" | tr '\n' ' ')"; fi
 done
 
+# A round killed between setting edits aside in the stash and putting them back
+# left the older text on disk, and no later round looked at the stash. Real
+# rounds on a real repository, and the round is really killed after its merge.
+stash_case() { # <folder> <script> <what happens between the kill and the next round>
+  export GIT_CONFIG_GLOBAL="$1/gitconfig" GIT_CONFIG_SYSTEM=/dev/null
+  set +u  # sync.sh runs without it
+  sed '/^while true; do/,$d' "$2" > "$1/round.sh"
+  # shellcheck disable=SC1091
+  . "$1/round.sh" >/dev/null
+  git config --global user.name test; git config --global user.email test@example.com
+  git config --global init.defaultBranch main
+  git init -q --bare "$1/remote.git"
+  git clone -q "$1/remote.git" "$1/ns" 2>/dev/null; cd "$1/ns" || return
+  printf 'one\ntwo\nthree\nfour\nfive\n' > Trip.md; echo old > Gone.md
+  git add -A; git commit -qm start; git push -q -u origin main 2>/dev/null
+  git clone -q "$1/remote.git" "$1/other" 2>/dev/null
+  ( cd "$1/other" && echo far > Far.md && git add -A && git commit -qm far && git push -q )
+  KEYS_DIR="$1/keys"; mkdir "$KEYS_DIR"; touch "$KEYS_DIR/default"
+  fix_remote_url() { :; }  # the remote is a folder here
+  echo mine > mine.txt; git stash push -u -q -m "my own stash"
+
+  # Notes are saved while the fetch runs, and the service dies after the merge.
+  ( sh -c 'echo $PPID' > "$1/pid"
+    git() {
+      case "$1" in
+        fetch) printf 'one\ntwo\nthree\nfour\nEDITED\n' > Trip.md; echo 'brand new' > 'New note.md'; rm Gone.md
+               command git "$@" ;;
+        merge) command git "$@"; kill -9 "$(cat "$pidfile")" ;;
+        *) command git "$@" ;;
+      esac
+    }
+    pidfile="$1/pid"; sync_repo "$1/ns" ) >/dev/null 2>&1
+  [ "$(git stash list | grep -c git-sync-autostash)" = 1 ] && [ ! -e 'New note.md' ] && echo "CUT OFF"
+
+  eval "$3"
+  (sync_repo "$1/ns") >/dev/null 2>&1
+  echo "TRIP $(tr '\n' ' ' < Trip.md)"
+  echo "NEW $(cat 'New note.md' 2>/dev/null)"
+  [ -e Gone.md ] || echo "STILL GONE"
+  echo "COMMITTED $(git show HEAD:Trip.md | tr '\n' ' ')/ $(git show 'HEAD:New note.md' 2>/dev/null)"
+  echo "COPY $(cat Trip.md.sync-conflict-* 2>/dev/null | tr '\n' ' ')"
+  echo "STASHES $(git stash list | sed 's/.*: //' | tr '\n' ',')"
+}
+
+for script in git-sync/sync.sh deploy/helm/mdnest/files/sync.sh; do
+  while IFS='|' read -r label between trip copy; do
+    work="$(mktemp -d)"; DIRS+=("$work")
+    out="$(stash_case "$work" "$REPO_ROOT/$script" "$between" 2>&1)"
+    want="CUT OFF
+TRIP $trip
+NEW brand new
+STILL GONE
+COMMITTED $trip/ brand new
+COPY $copy
+STASHES my own stash,"
+    if [ "$out" = "$want" ]; then ok "$script puts back edits after a killed round: $label"
+    else bad "$script puts back edits after a killed round: $label" "$(printf '%s' "$out" | tr '\n' ';')"; fi
+  done <<'CASES'
+nothing changed since|:|one two three four EDITED |
+another line was edited since|printf 'FIRST\ntwo\nthree\nfour\nfive\n' > Trip.md|FIRST two three four EDITED |
+the same line was edited since|printf 'one\ntwo\nthree\nfour\nLATER\n' > Trip.md|one two three four LATER |one two three four EDITED 
+CASES
+  # A name with a line break cannot be read back line by line: nothing may be
+  # dropped then.
+  work="$(mktemp -d)"; DIRS+=("$work")
+  out="$(stash_case "$work" "$REPO_ROOT/$script" \
+    'git stash drop -q; printf x > "$(printf "a\nb.md")"; git stash push -u -q -m git-sync-autostash' 2>&1)"
+  case "$out" in
+    *"STASHES git-sync-autostash,my own stash,"*) ok "$script keeps a stash it cannot put back whole" ;;
+    *) bad "$script keeps a stash it cannot put back whole" "$(printf '%s' "$out" | tr '\n' ';')" ;;
+  esac
+done
+
 echo "=== $PASS passed, $FAIL failed ==="
 [ "$FAIL" -eq 0 ]
