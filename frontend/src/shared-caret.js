@@ -19,14 +19,18 @@ function textPlace(binding, pos) {
 }
 
 // What was typed to turn `before` into the editor's document: plain text
-// ending at the caret. Null for any other change.
+// ending at the caret, inside one line. Null for any other change.
 function typed(before, state) {
   const { doc, selection } = state;
   const length = doc.content.size - before.content.size;
   const from = selection.head - length;
-  if (!selection.empty || length <= 0 || from < 0 || !selection.$head.parent.isTextblock) return null;
+  const { $head } = selection;
+  if (!selection.empty || length <= 0 || !$head.parent.isTextblock || from < $head.start()) return null;
   const text = doc.textBetween(from, selection.head);
-  if (text.length !== length || from < selection.$head.start()) return null;
+  if (text.length !== length) return null;
+  // `from` points into the old document. After a change across blocks it can
+  // fall between two of them there, where nothing was typed.
+  if (from > before.content.size || !before.resolve(from).parent.isTextblock) return null;
   const same = before.replace(from, from, doc.slice(from, selection.head)).eq(doc);
   return same ? { from, text } : null;
 }
@@ -34,8 +38,9 @@ function typed(before, state) {
 // The library keeps a map from each shared node to the editor node it shows,
 // and works out every position from the sizes in it. Finding our line already
 // right, it updates the map for the top block only, so the nodes under it
-// (a list, its item, the line) would keep their old sizes.
-function remap(binding, ytext, doc, from) {
+// (a list, its item, the line) would keep their old sizes. These are the
+// entries to set, or null when the two trees do not line up.
+function mapEntries(binding, ytext, doc, from) {
   const $from = doc.resolve(from);
   const run = [];
   let pos = $from.start();
@@ -47,9 +52,30 @@ function remap(binding, ytext, doc, from) {
     pos += child.nodeSize;
     if (child.isText && pos > from) found = true;
   }
-  binding.mapping.set(ytext, run);
-  for (let y = ytext.parent, depth = $from.depth; y !== binding.type; y = y.parent, depth--) {
-    binding.mapping.set(y, $from.node(depth));
+  const entries = [[ytext, run]];
+  let y = ytext.parent;
+  for (let depth = $from.depth; depth > 0; depth--, y = y.parent) {
+    if (y?.nodeName !== $from.node(depth).type.name) return null;
+    entries.push([y, $from.node(depth)]);
+  }
+  return y === binding.type ? entries : null;
+}
+
+// Put what was typed into the shared text at the caret. Returns the map entries
+// to set once the library has run, or null having changed nothing: the library
+// then writes the whole edit its own way. It must never stop the library, or
+// the edit would not reach the shared document at all.
+function insertTyped(binding, shown, state) {
+  try {
+    const t = typed(shown, state);
+    const place = t && textPlace(binding, t.from);
+    const entries = place && mapEntries(binding, place.type, state.doc, t.from);
+    if (!entries) return null;
+    place.type.insert(place.index, t.text);
+    return entries;
+  } catch (e) {
+    console.warn('shared-caret: left this edit to the library', e);
+    return null;
   }
 }
 
@@ -61,7 +87,7 @@ export function keepTypingTogether(view) {
 
   // The caret to restore after a change from someone else: right AFTER the
   // character in front of it.
-  const before = () => {
+  const reanchor = () => {
     if (!view.state.selection.empty) return;
     binding.beforeTransactionSelection ??= getRelativeSelection(binding, view.state);
     const sel = binding.beforeTransactionSelection;
@@ -76,6 +102,14 @@ export function keepTypingTogether(view) {
     for (const end of ['anchor', 'head']) Object.defineProperty(sel, end, { get, enumerable: true, configurable: true });
   };
 
+  const before = () => {
+    try {
+      reanchor();
+    } catch (e) {
+      console.warn('shared-caret: kept the library caret', e);
+    }
+  };
+
   let shown = view.state.doc; // what the shared document holds now
   const after = () => { shown = view.state.doc; };
 
@@ -83,11 +117,9 @@ export function keepTypingTogether(view) {
   // line already right.
   const changed = binding._prosemirrorChanged;
   binding._prosemirrorChanged = function typingFirst(next) {
-    const t = next === view.state.doc && typed(shown, view.state);
-    const place = t && textPlace(this, t.from);
-    if (place) place.type.insert(place.index, t.text);
+    const entries = next === view.state.doc ? insertTyped(this, shown, view.state) : null;
     changed.call(this, next);
-    if (place) remap(this, place.type, next, t.from);
+    for (const [type, node] of entries || []) this.mapping.set(type, node);
     shown = next;
   };
 
