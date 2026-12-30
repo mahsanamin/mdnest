@@ -231,6 +231,34 @@ case_one_file_fails() {
   echo "KEPT $(git show "$ref:$long" 2>/dev/null)"
 }
 
+# Whatever cannot be read for sure keeps the whole stash and writes nothing.
+state() { echo "a=$(cat a.md) new=$(cat new.md 2>/dev/null) stashes=$(git stash list | wc -l | tr -d ' ') kept=$(git for-each-ref refs/git-sync/kept | wc -l | tr -d ' ')"; }
+git_fails_on() { # <first two words of the git call that fails>
+  echo old > a.md; commit_all start
+  echo mine > a.md; echo brand > new.md; set_aside
+  failing="$1"
+  git() { [ "$1 $2" != "$failing" ] || return 128; command git "$@"; }
+  recover_stashes ns >/dev/null 2>&1
+  unset -f git
+  state
+}
+case_diff_fails() { git_fails_on 'diff --no-renames'; }
+case_new_list_fails() { git_fails_on 'ls-tree -r'; }
+case_lookup_fails() { git_fails_on '--literal-pathspecs ls-tree'; }
+case_name_with_line_break() {
+  echo old > a.md; echo keep > real.md; commit_all start
+  echo mine > a.md; printf x > "$(printf 'junk\nreal.md')"; set_aside
+  recover_stashes ns >/dev/null 2>&1
+  echo "real=$(cat real.md 2>/dev/null) $(state)"
+}
+case_folder_became_a_file() {
+  echo old > a.md; commit_all start
+  echo mine > a.md; mkdir d; echo brand > d/new.md; set_aside
+  echo 'a note now' > d; commit_all later
+  recover_stashes ns >/dev/null 2>&1
+  echo "d=$(cat d 2>/dev/null) $(state)"
+}
+
 for script in git-sync/sync.sh deploy/helm/mdnest/files/sync.sh; do
   while IFS='|' read -r label run want; do
     work="$(mktemp -d)"; DIRS+=("$work")
@@ -240,6 +268,11 @@ for script in git-sync/sync.sh deploy/helm/mdnest/files/sync.sh; do
 takes a name with brackets as that one file|case_pattern_name|stashed newer 0;
 merges a name that starts with a dash|case_dash_name|A b c d E 0;
 puts each file back on its own, once, and keeps what failed|case_one_file_fails|FIRST new=brand gone=deleted;THEN new= gone=back;KEPT mine;
+keeps the stash whole when git cannot list the changes|case_diff_fails|a=old new= stashes=0 kept=1;
+keeps the stash whole when git cannot list the new files|case_new_list_fails|a=old new= stashes=0 kept=1;
+keeps the stash whole when git cannot look a file up|case_lookup_fails|a=old new= stashes=0 kept=1;
+keeps the stash whole when a name has a line break|case_name_with_line_break|real=keep a=old new= stashes=0 kept=1;
+keeps the stash whole when a folder is a file now|case_folder_became_a_file|d=a note now a=old new= stashes=0 kept=1;
 CASES
   while IFS='|' read -r label between trip copy; do
     work="$(mktemp -d)"; DIRS+=("$work")
