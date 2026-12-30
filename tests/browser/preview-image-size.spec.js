@@ -153,3 +153,34 @@ test('the PDF export keeps the size', async ({ page, context }) => {
   expect(Math.abs(inLine.width - 300)).toBeLessThan(1.5);
   await sheet.close();
 });
+
+// The address comes from the note, and the one Preview builds for a file of
+// the namespace carries the sign-in token. Neither a quote in a Markdown
+// image nor a raw <img> may get that token to another host.
+test('a note cannot send the sign-in token to another host', async ({ page, request }) => {
+  test.setTimeout(90_000);
+  const other = 'https://other.example';
+  const body = [
+    `![a](<pic.png" srcset="${other}/a>)`,
+    `![0.50](pic.png"srcset="${other}/b)`,
+    `![c](pic.png 't" srcset="${other}/c')`,
+    `<img src="${other}/d">`,
+    `<img src="pic.png" srcset="${other}/e 1x">`,
+    'End marker.',
+  ].join('\n\n') + '\n';
+  const headers = await auth(request);
+  expect((await request.post(noteURL(`${BASE}/hostile.md`), { headers, data: body })).ok()).toBeTruthy();
+  const sent = [];
+  await page.route(`${other}/**`, (route) => {
+    sent.push(route.request().url());
+    return route.abort();
+  });
+  await page.addInitScript(() => { localStorage.setItem('mdnest_view_mode', 'preview'); });
+  await login(page);
+  await page.goto(`/#${NS}/${BASE}/hostile.md`);
+  await expect(page.locator('.preview-pane img')).toHaveCount(5, { timeout: 20_000 });
+  // The two raw <img> addresses are asked for, so the watch above works.
+  await expect.poll(() => sent.filter((u) => /\/[de]$/.test(u)).length).toBe(2);
+  expect(sent.filter((u) => u.includes('token'))).toEqual([]);
+  expect(sent.filter((u) => /\/[abc]/.test(u))).toEqual([]);
+});

@@ -10,7 +10,7 @@ import { isExcalidrawDoc, noteRelativePath } from '../excalidraw.js';
 import { getNote, getToken } from '../api.js';
 import { resolveImgSrc } from '../img-src.js';
 import { tocMarkedExtension, fillTocs } from '../toc.js';
-import { imageScaleExtension, scaledImageHtml } from '../imageScale.js';
+import { imageScaleExtension, imageHtml } from '../imageScale.js';
 import { formatRoute } from '../hashRoute.js';
 
 
@@ -140,10 +140,7 @@ function renderMarkdownUnsafe(source, ns, notePath, pathIndex) {
         // so without it every image in Preview 401s (the Live editor's
         // proxyDomURL already does this).
         const src = resolveImgSrc(href, baseDir, getToken());
-        // The alt text of this one is its size, not a description.
-        if (scale) return scaledImageHtml(src, title, scale);
-        const titleAttr = title ? ` title="${title}"` : '';
-        return `<img src="${src}" alt="${text || ''}"${titleAttr} />`;
+        return imageHtml(src, title, text, scale);
       },
       code({ text, lang }) {
         const codeText = text || '';
