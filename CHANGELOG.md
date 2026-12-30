@@ -72,6 +72,13 @@ All notable changes to mdnest are documented here.
 
 ### Fixed
 
+- **Half-written text survives an expired sign-in.** A comment, a reply or an
+  edit of a comment *(needs team setup)* is kept in your browser until you send
+  or cancel it, and the last words typed in a sticky are saved after you sign
+  in again.
+- **A chat message you have not sent is yours only** *(needs team setup)*. In
+  the classic view, another account signing in on the same browser could see
+  it. One typed there before this update is not carried over.
 - **A note renamed by git sync, on the disk, or without live collaboration no
   longer just goes missing.** Your screen goes to the new name when the server
   knows it: a move made in mdnest, or a rename that the git history shows. In a

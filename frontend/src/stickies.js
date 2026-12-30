@@ -260,3 +260,23 @@ export function normalizeBoard(raw) {
       updated_at: Number(c.updated_at) || 0,
     }));
 }
+
+// --- What the server does not have yet ----------------------------------------
+
+// The cards of `latest` that differ from the board the server last took.
+export function unsavedCards(saved, latest) {
+  const had = new Map(saved.map((c) => [c.id, JSON.stringify(c)]));
+  return latest.filter((c) => had.get(c.id) !== JSON.stringify(c));
+}
+
+// `board` with such cards put back: one replaces the card with its id, unless
+// that was changed later elsewhere, and a new one goes on top.
+export function putBackCards(board, kept) {
+  const mine = new Map(normalizeBoard(kept).map((c) => [c.id, c]));
+  const merged = board.map((c) => {
+    const k = mine.get(c.id);
+    mine.delete(c.id);
+    return k && k.updated_at >= c.updated_at ? k : c;
+  });
+  return [...mine.values(), ...merged];
+}
