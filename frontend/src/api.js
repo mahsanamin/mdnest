@@ -379,6 +379,15 @@ export async function getNote(ns, path, opts = {}) {
   return { text, etag, noteId };
 }
 
+// Where a note that is gone from `path` went, or null when the server cannot
+// tell. `etag`: the version this page holds.
+export async function whereNoteWent(ns, path, etag) {
+  const res = await request(`/note/moved?ns=${encodeURIComponent(ns)}&path=${encodeURIComponent(path)}&etag=${encodeURIComponent(etag || '')}`, { cache: 'no-store' });
+  if (!res.ok) return null;
+  const to = await res.json();
+  return to.path ? to : null;
+}
+
 export async function saveNote(ns, path, content, ifMatch, opts = {}) {
   const headers = {};
   if (ifMatch) headers['If-Match'] = ifMatch;

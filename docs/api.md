@@ -1387,6 +1387,10 @@ Return the file's content as it was at a specific commit. Read-only; the respons
 
 ---
 
+### GET /api/note/moved *(v4.8.21+)*
+
+Where a note that is gone from `path` went. Query: `ns`, `path`, and `etag` (the version the caller holds, optional). The answer is `{"ns": "...", "path": "...", "by": "..."}` when the server knows, and `{}` when it cannot tell. It knows about moves made through mdnest since it started, and renames shown by the workspace's git history, committed or not. The new place is named only to someone who may read it, and who can read the old path or sends the note's current version.
+
 ### GET /api/note/deleted *(v4.8.21+)*
 
 List notes deleted recently that the git history still has, newest first. Read-only. Reads the last 500 commits and returns at most 100 notes. Moved and renamed notes, chats, HTML page handles and files that are not notes are left out. In multi-user mode each name is included only if the caller could read a note at that path.

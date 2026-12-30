@@ -637,12 +637,17 @@ func main() {
 		}
 	})
 	transferHandler.SetConcurrency(downloadMaxConcurrent)
-	if collabHub != nil {
-		// People in a note that moves are told where it went, before its
-		// room at the old place is closed (closeMovedRooms).
-		moveHandler.SetOnMoved(collabHub.NoteMoved)
-		transferHandler.SetOnMoved(collabHub.NoteMoved)
+	// Remembered for a page that asks later (handlers/moved.go). People in the
+	// note are told at once, before its room at the old place is closed
+	// (closeMovedRooms).
+	onMoved := func(ns, from, toNs, to, by string) {
+		historyHandler.NoteMoved(ns, from, toNs, to, by)
+		if collabHub != nil {
+			collabHub.NoteMoved(ns, from, toNs, to, by)
+		}
 	}
+	moveHandler.SetOnMoved(onMoved)
+	transferHandler.SetOnMoved(onMoved)
 	// Access given on a folder or note follows it when it moves, and whoever
 	// creates something at a path with access on it is told. Nil in single
 	// mode, which turns both off.
