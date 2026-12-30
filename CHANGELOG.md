@@ -74,6 +74,10 @@ All notable changes to mdnest are documented here.
 
 - **An image typed in the Live editor stayed text.** `![text](picture.png)` now
   becomes an image at the closing bracket.
+- **Two people typing at the same spot got their letters mixed** *(needs team
+  setup and live collaboration)*. Each person's words now stay together when
+  both type at the end of the same line in the Live editor. Pressing Enter at
+  the same spot at the same moment can still mix the new lines.
 - **In Preview, a link to a heading in another note opens it at the heading**
   *(needs team setup and live collaboration)*. The note opened at its top. A
   link to a heading in the same note already worked. Reported by

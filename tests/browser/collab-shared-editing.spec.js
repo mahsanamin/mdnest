@@ -83,6 +83,8 @@ async function caretAfter(page, text) {
   await page.keyboard.press('End');
 }
 
+const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 async function setup(browser) {
   if (!USER2) test.skip(true, 'set MDNEST_USER2/MDNEST_PASSWORD2 to run (tests/e2e-collab-multi.sh)');
   const a = await browser.newContext(); const pageA = await a.newPage();
@@ -377,3 +379,34 @@ test('switching to Basic right after typing in a shared note throws nothing and 
     for (const f of files) await page.evaluate((u) => fetch(u, { method: 'DELETE', headers: { Authorization: 'Bearer ' + localStorage.getItem('mdnest_token') } }), `/api/note?ns=${NS}&path=${f}`);
   }
 });
+
+// T-106: both put the caret at the end of the same line and type at once. The
+// letters used to alternate ("tahppel ebsu ..."), and were saved like that.
+// The second pair starts with the same words, so a letter typed by one equals
+// the letter beside it.
+for (const [name, start, mine, theirs] of [
+  ['a paragraph', 'Notes:\n', ' apples and pears.', ' the budget is late.'],
+  ['a heading, with the same first words', '## Notes:\n', ' banana bread, baked.', ' banana split, frozen.'],
+]) {
+  test(`two people typing at the end of ${name} keep their words together`, async ({ browser }) => {
+    test.setTimeout(120_000);
+    const { a, b, pageA, pageB } = await setup(browser);
+    const file = `collab-same-spot-${Date.now()}.md`;
+    await putNote(pageA, file, start);
+    await openInLive(pageA, file);
+    await openInLive(pageB, file);
+    for (const p of [pageA, pageB]) {
+      await expect(p.locator('.editor-wrapper')).toHaveAttribute('data-shared', 'bound', { timeout: 30_000 });
+      await p.locator('.editor-wrapper .ProseMirror').getByText('Notes:').click();
+      await p.keyboard.press('End');
+    }
+    await Promise.all([
+      pageA.keyboard.type(mine, { delay: 80 }),
+      pageB.keyboard.type(theirs, { delay: 80 }),
+    ]);
+    const line = start.trimEnd();
+    await expect.poll(() => readNote(pageA, file), { timeout: 20_000 })
+      .toMatch(new RegExp(`^(${esc(line + mine + theirs)}|${esc(line + theirs + mine)})\n`));
+    await a.close(); await b.close();
+  });
+}
