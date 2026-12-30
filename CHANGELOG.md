@@ -76,6 +76,8 @@ All notable changes to mdnest are documented here.
   edit of a comment *(needs team setup)* is kept in your browser until you send
   or cancel it, and the last words typed in a sticky are saved after you sign
   in again.
+- **Comments are there after a reload** *(needs team setup)*. When the server
+  answered slowly, the panel could stay empty.
 - **A chat message you have not sent is yours only** *(needs team setup)*. In
   the classic view, another account signing in on the same browser could see
   it. One typed there before this update is not carried over.

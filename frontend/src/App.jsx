@@ -3125,6 +3125,8 @@ function App() {
       listComments(selectedNs, currentPath).then(setComments).catch(() => setComments([]));
     }
   }, [selectedNs, currentPath]);
+  // After a reload the note can be open before the server says comments are on.
+  useEffect(() => { if (commentsEnabled) refreshComments(); }, [commentsEnabled]);
 
   // Merge an outside change into this tab's edit and save it. `theirs` is the
   // note as the server holds it now ({ text, etag }). Retries if the note

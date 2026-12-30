@@ -48,7 +48,7 @@ test('the last words typed in a sticky survive an ended sign-in', async ({ page 
     await page.locator('.stickies-add').click();
     await page.evaluate(() => { localStorage.mdnest_token = `${localStorage.mdnest_token}x`; });
     await page.locator('.sticky-body').first().fill(words);
-    await expect(page.locator('.login-notice')).toContainText('Your text is kept.', { timeout: 30_000 });
+    await expect.soft(page.locator('.login-notice')).toContainText('Your text is kept.', { timeout: 30_000 });
     await signIn(page);
     await expect.poll(async () => (await api(page, 'GET', '/stickies')).text, { timeout: 20_000 }).toContain(words);
   } finally {
@@ -77,6 +77,15 @@ test('a half written comment, reply and edit survive, for their writer only', as
     await general.fill('First question');
     await panel.getByRole('button', { name: 'Comment', exact: true }).click();
     await expect(panel.locator('.comment-body')).toHaveText('First question');
+    // A reload where the note is open before the server says comments are on.
+    await page.route('**/api/config', async (route) => {
+      await new Promise((done) => setTimeout(done, 3000));
+      await route.continue();
+    });
+    await page.reload();
+    await openPanel();
+    await expect(panel.locator('.comment-body')).toHaveText('First question', { timeout: 20_000 });
+    await page.unroute('**/api/config');
     await panel.getByRole('button', { name: 'Edit' }).click();
     await edit.fill('First question, longer');
     await general.fill('half a comment');
@@ -84,6 +93,8 @@ test('a half written comment, reply and edit survive, for their writer only', as
     await signIn(page);
     await openPanel();
     await expect(general).toHaveValue('half a comment');
+    // The thread first, so a slow comment list does not read as a lost draft.
+    await expect(panel.locator('.comment-item')).toHaveCount(1, { timeout: 20_000 });
     await expect(edit).toHaveValue('First question, longer');
 
     await panel.getByRole('button', { name: 'Cancel' }).click();
