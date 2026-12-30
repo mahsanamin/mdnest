@@ -8,7 +8,7 @@ import { sanitizeHtml, sanitizeSvg } from '../sanitize.js';
 import { extractDiagramText, copyPlainText } from '../mermaid-text.js';
 import { isExcalidrawDoc, noteRelativePath } from '../excalidraw.js';
 import { getNote, getToken } from '../api.js';
-import { resolveImgSrc, markFileImg, fileImagesFragment } from '../img-src.js';
+import { resolveImgSrc, newFileMark, markFileImg, fileImagesFragment } from '../img-src.js';
 import { tocMarkedExtension, fillTocs } from '../toc.js';
 import { imageScaleExtension, imageHtml } from '../imageScale.js';
 import { formatRoute } from '../hashRoute.js';
@@ -70,12 +70,12 @@ function getBaseDir(ns, notePath) {
   return `/api/files/${nsPrefix}${dir}`;
 }
 
-function renderMarkdown(source, ns, notePath, pathIndex) {
+function renderMarkdown(source, ns, notePath, pathIndex, fileMark) {
   try {
     // Note bodies are user-controlled and shared between users; scrub the
     // rendered HTML (raw-HTML passthrough, javascript: hrefs, on* handlers)
     // before it is injected via innerHTML below.
-    return sanitizeHtml(renderMarkdownUnsafe(source, ns, notePath, pathIndex));
+    return sanitizeHtml(renderMarkdownUnsafe(source, ns, notePath, pathIndex, fileMark));
   } catch (err) {
     // Never let a malformed note take the whole app down. Log for devs,
     // show a readable placeholder so the user can switch modes or edit.
@@ -90,7 +90,7 @@ function renderMarkdown(source, ns, notePath, pathIndex) {
   }
 }
 
-function renderMarkdownUnsafe(source, ns, notePath, pathIndex) {
+function renderMarkdownUnsafe(source, ns, notePath, pathIndex, fileMark) {
   const baseDir = getBaseDir(ns, notePath);
 
   // marked v15 notes:
@@ -142,7 +142,7 @@ function renderMarkdownUnsafe(source, ns, notePath, pathIndex) {
         // never here (img-src.js).
         const path = resolveImgSrc(href, baseDir);
         const tag = imageHtml(path, title, text, scale);
-        return path === href ? tag : markFileImg(tag);
+        return path === href ? tag : markFileImg(tag, fileMark);
       },
       code({ text, lang }) {
         const codeText = text || '';
@@ -185,9 +185,12 @@ function Preview({ content, currentPath, ns, onCheckboxToggle, pathIndex, onWiki
   const containerRef = useRef(null);
   const [viewerSvg, setViewerSvg] = useState(null);
 
+  // New for each version of a note (img-src.js). Not for a new pathIndex: the
+  // HTML must stay the same then, or a tree refresh would redraw the page.
+  const fileMark = useMemo(() => newFileMark(), [content, ns, currentPath]);
   const html = useMemo(
-    () => renderMarkdown(content || '', ns, currentPath, pathIndex),
-    [content, ns, currentPath, pathIndex]
+    () => renderMarkdown(content || '', ns, currentPath, pathIndex, fileMark),
+    [content, ns, currentPath, pathIndex, fileMark]
   );
 
   // Diagrams are drawn imperatively into `el`, so a theme change has to be a
@@ -197,7 +200,7 @@ function Preview({ content, currentPath, ns, onCheckboxToggle, pathIndex, onWiki
     const el = containerRef.current;
     if (!el) return;
     applyMermaidTheme(theme);
-    el.replaceChildren(fileImagesFragment(html, getToken()));
+    el.replaceChildren(fileImagesFragment(html, getToken(), fileMark));
 
     // Task checkbox handling. marked v15 emits GFM task lists as
     // <li><input type="checkbox" disabled [checked]> text</li> — we re-enable
@@ -456,7 +459,7 @@ function Preview({ content, currentPath, ns, onCheckboxToggle, pathIndex, onWiki
       })();
       return () => { cancelled = true; };
     }
-  }, [html, content, onCheckboxToggle, currentPath, ns, onWikiLink, theme]);
+  }, [html, fileMark, content, onCheckboxToggle, currentPath, ns, onWikiLink, theme]);
 
   // Render embedded Excalidraw drawings (`![alt](x.excalidraw.md)`) as read-only
   // SVG. Kept in its own effect (the mermaid pass returns early) and lazy: the

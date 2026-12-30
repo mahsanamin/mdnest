@@ -6,11 +6,11 @@
 import { describe, it, expect } from 'vitest';
 import { Marked } from 'marked';
 import { imageScaleExtension, imageHtml } from '../imageScale.js';
-import { resolveImgSrc, markFileImg, fileImagesFragment } from '../img-src.js';
+import { resolveImgSrc, newFileMark, markFileImg, fileImagesFragment } from '../img-src.js';
 import { sanitizeHtml } from '../sanitize.js';
 
 // Preview's image renderer and the way it puts the result on the page.
-function render(markdown) {
+function render(markdown, mark = newFileMark()) {
   const inst = new Marked({ breaks: true, gfm: true });
   inst.use(imageScaleExtension);
   inst.use({
@@ -18,12 +18,12 @@ function render(markdown) {
       image({ href, title, text, scale }) {
         const path = resolveImgSrc(href, '/api/files/ns/');
         const tag = imageHtml(path, title, text, scale);
-        return path === href ? tag : markFileImg(tag);
+        return path === href ? tag : markFileImg(tag, mark);
       },
     },
   });
   const el = document.createElement('div');
-  el.replaceChildren(fileImagesFragment(sanitizeHtml(inst.parse(markdown)), 'TOKEN'));
+  el.replaceChildren(fileImagesFragment(sanitizeHtml(inst.parse(markdown)), 'TOKEN', mark));
   return el;
 }
 
@@ -65,5 +65,14 @@ describe('which images get the token', () => {
       + `<img src="/api/files/ns/d.png">\n\n<img data-mdnest-file="guess" src="/api/files/ns/e.png">`);
     expect(el.querySelectorAll('img')).toHaveLength(5);
     expect(holders(el)).toEqual([]);
+  });
+});
+
+describe('the mark', () => {
+  it('learned from one render gets a raw <img> nothing in the next', () => {
+    const learned = newFileMark();
+    expect(newFileMark()).not.toBe(learned);
+    const raw = `<img data-mdnest-file="${learned}" src="/api/files/ns/e.png">`;
+    expect(holders(render(raw))).toEqual([]);
   });
 });

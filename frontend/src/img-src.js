@@ -33,21 +33,26 @@ export function resolveImgSrc(href, baseDir, token) {
   return token ? `${resolved}?token=${encodeURIComponent(token)}` : resolved;
 }
 
-// The mark is new on every page load, so a note cannot put it on a raw <img>.
+// Raw HTML with a quote left open can carry the mark into an address on
+// another host, so a note's author can learn it. Preview makes a new one
+// whenever the note changes, so a learned mark is no use on a later raw <img>.
 const MARK_ATTR = 'data-mdnest-file';
-const MARK = Math.random().toString(36).slice(2);
 
-export function markFileImg(imgTag) {
-  return imgTag.replace('<img ', `<img ${MARK_ATTR}="${MARK}" `);
+export function newFileMark() {
+  return Math.random().toString(36).slice(2);
+}
+
+export function markFileImg(imgTag, mark) {
+  return imgTag.replace('<img ', `<img ${MARK_ATTR}="${mark}" `);
 }
 
 // Parses sanitized HTML off the page, where nothing loads yet, and gives the
 // token to the marked images that stay under this server's files API.
-export function fileImagesFragment(html, token) {
+export function fileImagesFragment(html, token, mark) {
   const template = document.createElement('template');
   template.innerHTML = html;
   template.content.querySelectorAll(`img[${MARK_ATTR}]`).forEach((img) => {
-    const mine = img.getAttribute(MARK_ATTR) === MARK;
+    const mine = img.getAttribute(MARK_ATTR) === mark;
     img.removeAttribute(MARK_ATTR);
     if (!mine || !token) return;
     const src = img.getAttribute('src') || '';
