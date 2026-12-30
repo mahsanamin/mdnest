@@ -85,6 +85,13 @@ All notable changes to mdnest are documented here.
 
 ### Fixed
 
+- **Half-written text survives an expired sign-in.** A comment, a reply or an
+  edit of a comment *(needs team setup)* is kept in your browser until you send
+  or cancel it, and the last words typed in a sticky are saved after you sign
+  in again.
+- **A chat message you have not sent is yours only** *(needs team setup)*. In
+  the classic view, another account signing in on the same browser could see
+  it. One typed there before this update is not carried over.
 - **In Preview, a link to a heading in another note opens it at the heading**
   *(needs team setup and live collaboration)*. The note opened at its top. A
   link to a heading in the same note already worked. Reported by
