@@ -696,10 +696,39 @@ func waitUntil(t *testing.T, failure string, done func() bool) {
 	}
 }
 
+// The two tests below are about what the check decides, not about its timer.
+// They set the checks to run an hour from now, move the clock of what already
+// happened back past that, and run the check themselves, so a machine that
+// stalls changes nothing.
+
+// ageSaving makes every update so far, and the saver's time in the role, older
+// than yjsSaverStuck.
+func ageSaving(h *Hub, r *yjsRoom) {
+	h.ymu.Lock()
+	defer h.ymu.Unlock()
+	back := 2 * h.saverStuck
+	for i := range r.log {
+		r.log[i].at = r.log[i].at.Add(-back)
+	}
+	r.saverSince = r.saverSince.Add(-back)
+}
+
+// checkSaverNow runs the check the room's timer would run.
+func checkSaverNow(h *Hub) {
+	key := noteKey("ns", "a.md")
+	h.ymu.Lock()
+	r := h.rooms[key]
+	if r.stuckTimer != nil {
+		r.stuckTimer.Stop()
+	}
+	h.ymu.Unlock()
+	h.saverCheck(key, r)
+}
+
 // A saver that saves keeps the role, however long others type.
 func TestYjsHealthySaverKeepsTheRole(t *testing.T) {
 	defer func(i, s time.Duration) { yjsSaverIdle, yjsSaverStuck = i, s }(yjsSaverIdle, yjsSaverStuck)
-	yjsSaverIdle, yjsSaverStuck = time.Hour, 80*time.Millisecond
+	yjsSaverIdle, yjsSaverStuck = time.Hour, time.Hour
 	h := sharedHub()
 	a, b := newTestConn(1, "a"), newTestConn(2, "b")
 	hello(h, a)
@@ -707,10 +736,14 @@ func TestYjsHealthySaverKeepsTheRole(t *testing.T) {
 	h.HandleMessage("ns", "a.md", a, true, upd(1))
 	drain(a)
 	drain(b)
+	r := h.rooms[noteKey("ns", "a.md")]
 	for i := byte(0); i < 6; i++ {
-		h.HandleMessage("ns", "a.md", b, true, upd(10+i))
-		h.YjsSaved("ns", "a.md", a, uint64(2+i), 1)
-		time.Sleep(yjsSaverStuck / 2)
+		h.HandleMessage("ns", "a.md", b, true, upd(10+2*i))
+		ageSaving(h, r)
+		h.YjsSaved("ns", "a.md", a, r.seq, 0)
+		// Typing goes on: this one is not saved yet, and need not be.
+		h.HandleMessage("ns", "a.md", b, true, upd(11+2*i))
+		checkSaverNow(h)
 	}
 	if _, _, got := roles(func() []yjsControl { _, c := drain(b); return c }()); got {
 		t.Fatal("the role left a saver that was saving")
@@ -724,7 +757,7 @@ func TestYjsHealthySaverKeepsTheRole(t *testing.T) {
 // mid-join (live-never-blocks (h), throttled).
 func TestYjsNewSaverGetsAFullWindow(t *testing.T) {
 	defer func(i, s time.Duration) { yjsSaverIdle, yjsSaverStuck = i, s }(yjsSaverIdle, yjsSaverStuck)
-	yjsSaverIdle, yjsSaverStuck = time.Hour, 150*time.Millisecond
+	yjsSaverIdle, yjsSaverStuck = time.Hour, time.Hour
 	h := sharedHub()
 	a, b := newTestConn(1, "a"), newTestConn(2, "b")
 	hello(h, a)
@@ -733,13 +766,20 @@ func TestYjsNewSaverGetsAFullWindow(t *testing.T) {
 	h.HandleMessage("ns", "a.md", b, true, upd(2))
 	h.YjsLeave("ns", "a.md", a)
 	h.YjsLeave("ns", "a.md", b)
-	time.Sleep(2 * yjsSaverStuck) // the updates are now old and unsaved
+	r := h.rooms[noteKey("ns", "a.md")]
+	ageSaving(h, r) // the updates are now old and unsaved
 	a2, b2 := newTestConn(1, "a"), newTestConn(2, "b")
 	hello(h, a2) // first back: the saver
 	hello(h, b2)
 	drain(a2)
-	time.Sleep(yjsSaverStuck / 2)
+	checkSaverNow(h)
 	if _, _, got := roles(func() []yjsControl { _, c := drain(a2); return c }()); got {
 		t.Fatal("the saver who just came back lost the role before its window was up")
+	}
+	// Its window ends like any other.
+	ageSaving(h, r)
+	checkSaverNow(h)
+	if _, saver, got := roles(func() []yjsControl { _, c := drain(a2); return c }()); !got || saver {
+		t.Fatal("a saver that never saved kept the role after its window")
 	}
 }
