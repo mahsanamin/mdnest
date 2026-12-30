@@ -5,7 +5,8 @@
 // that the only thing a note controls in the inline style is a number.
 import { describe, it, expect } from 'vitest';
 import { Marked } from 'marked';
-import { imageScale, imageScaleExtension, scaleStyle, scaledImageHtml } from '../imageScale.js';
+import { imageScale, imageScaleExtension, scaleStyle, imageHtml } from '../imageScale.js';
+import { resolveImgSrc } from '../img-src.js';
 import { sanitizeHtml } from '../sanitize.js';
 
 // Preview's wiring, without the parts that need a server (the image address).
@@ -15,8 +16,7 @@ function render(markdown) {
   inst.use({
     renderer: {
       image({ href, title, text, scale }) {
-        if (scale) return scaledImageHtml(href, title, scale);
-        return `<img src="${href}" alt="${text || ''}" />`;
+        return imageHtml(href, title, text, scale);
       },
     },
   });
@@ -97,5 +97,57 @@ describe('a size in rendered Markdown', () => {
     const [img] = render('![0.50](a.png "x\\" style=\\"position:fixed")');
     expect(img.style).toBe('zoom:0.5;max-width:50%');
     expect(img.alt).toBe('x" style="position:fixed');
+  });
+});
+
+// The address, the caption and the alt text come from the note and are put
+// inside quotes. A quote in them must stay part of the value: an attribute of
+// the note's own could send the sign-in token in the address to another host.
+function dom(markdown) {
+  const inst = new Marked({ breaks: true, gfm: true });
+  inst.use(imageScaleExtension);
+  inst.use({
+    renderer: {
+      image({ href, title, text, scale }) {
+        return imageHtml(resolveImgSrc(href, '/api/files/ns/', 'TOKEN'), title, text, scale);
+      },
+    },
+  });
+  const el = document.createElement('div');
+  el.innerHTML = sanitizeHtml(inst.parse(markdown));
+  return [...el.querySelectorAll('img')];
+}
+const names = (img) => [...img.attributes].map((a) => a.name).sort();
+const OTHER = 'https://other.example/a';
+
+describe('a quote in an image cannot add an attribute', () => {
+  it('in the address, with and without a size', () => {
+    for (const address of [`<x" srcset="${OTHER}>`, `x"srcset="${OTHER}`]) {
+      for (const alt of ['a', '0.50']) {
+        const [img] = dom(`![${alt}](${address})`);
+        expect(img.getAttribute('srcset'), `${alt} ${address}`).toBeNull();
+        expect(img.getAttribute('src')).toMatch(/^\/api\/files\/ns\/x.*\?token=TOKEN$/);
+      }
+    }
+  });
+
+  it('in the caption and in the alt text', () => {
+    const [titled] = dom(`![a](x 't" srcset="${OTHER}')`);
+    expect(names(titled)).toEqual(['alt', 'src', 'title']);
+    expect(titled.title).toBe(`t" srcset="${OTHER}`);
+    const [described] = dom(`![a" srcset="${OTHER}](x)`);
+    expect(names(described)).toEqual(['alt', 'src']);
+    expect(described.alt).toBe(`a" srcset="${OTHER}`);
+  });
+
+  it('leaves entities in an ordinary image as they were', () => {
+    const [img] = dom('![Tom &amp; Jerry](a.png?x=1&y=2 "A &amp; B")');
+    expect([img.alt, img.title]).toEqual(['Tom & Jerry', 'A & B']);
+  });
+
+  it('never gives a raw HTML image the token', () => {
+    const imgs = dom(`<img src="${OTHER}">\n\n<img src="pic.png" srcset="${OTHER} 2x">\n\n<img srcset="//other.example/b">`);
+    expect(imgs).toHaveLength(3);
+    for (const img of imgs) expect(img.outerHTML).not.toContain('TOKEN');
   });
 });
