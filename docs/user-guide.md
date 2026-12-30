@@ -593,6 +593,12 @@ Drag an image file from your file manager and drop it onto the editor. The image
 
 Uploaded images are saved in the same directory as the current note. They are served through the `/api/files/` endpoint and rendered in the preview.
 
+### Image Size
+
+In the Live editor, drag the handle at the bottom edge of an image to make it smaller or larger. The size is saved in the note as a number in the image's alt text: `![0.50](photo.png)` is the image at half size. Preview, split view and the PDF export show the same size.
+
+This applies to an image on a line of its own, with the number written the way the Live editor writes it, with two decimals. An image inside a line of text, or one with any other alt text, is shown at its normal size.
+
 ---
 
 ## Drag and Drop (Files and Folders)

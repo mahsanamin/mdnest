@@ -72,6 +72,15 @@ All notable changes to mdnest are documented here.
 
 ### Fixed
 
+- **In Preview, a link to a heading in another note opens it at the heading**
+  *(needs team setup and live collaboration)*. The note opened at its top. A
+  link to a heading in the same note already worked. Reported by
+  [@riekusr](https://github.com/riekusr) (Riekus), #191.
+- **Preview shows an image at the size set in the Live editor.** A size set by
+  dragging an image's handle in Live was ignored in Preview, split view and the
+  PDF export, which showed the image at full size. They now show the same size.
+  The note file is not changed. Reported by
+  [@riekusr](https://github.com/riekusr) (Riekus), #195.
 - **The CLI no longer runs Python files from the folder you are in.** With
   Python on your machine, a file named `json.py` in the current folder, for
   example in a downloaded project, was run when you used `mdnest` there.
