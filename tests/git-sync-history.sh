@@ -187,7 +187,60 @@ stash_case() { # <folder> <script> <what happens between the kill and the next r
   echo "STASHES $(git stash list | sed 's/.*: //' | tr '\n' ',')"
 }
 
+# A repository with a stash made by hand, then recover_stashes alone on it.
+put_back_case() { # <folder> <script> <case>
+  export GIT_CONFIG_GLOBAL="$1/gitconfig" GIT_CONFIG_SYSTEM=/dev/null
+  set +u
+  sed '/^while true; do/,$d' "$2" > "$1/round.sh"
+  # shellcheck disable=SC1091
+  . "$1/round.sh" >/dev/null
+  git config --global user.name test; git config --global user.email test@example.com
+  git init -q "$1/ns"; cd "$1/ns" || return
+  "$3"
+}
+commit_all() { git add -A; git commit -qm "$1"; }
+set_aside() { git stash push -u -q -m git-sync-autostash; }
+# A name that fits, while the name of its conflict copy is too long to write.
+long="$(printf 'n%.0s' $(seq 1 240)).md"
+
+case_pattern_name() {
+  echo old > 'Notes [1].md'; echo old > 'Notes 1.md'; commit_all start
+  echo stashed > 'Notes [1].md'; set_aside
+  echo newer > 'Notes 1.md'; commit_all newer
+  recover_stashes ns >/dev/null 2>&1
+  echo "$(cat 'Notes [1].md') $(cat 'Notes 1.md') $(git stash list | wc -l | tr -d ' ')"
+}
+case_dash_name() {
+  printf 'a\nb\nc\nd\ne\n' > ./-d.md; commit_all start
+  printf 'a\nb\nc\nd\nE\n' > ./-d.md; set_aside
+  printf 'A\nb\nc\nd\ne\n' > ./-d.md; commit_all later
+  recover_stashes ns >/dev/null 2>&1
+  echo "$(tr '\n' ' ' < ./-d.md)$(git stash list | wc -l | tr -d ' ')"
+}
+case_one_file_fails() {
+  echo old > "$long"; echo old > Gone.md; commit_all start
+  echo mine > "$long"; echo brand > new.md; rm Gone.md; set_aside
+  echo later > "$long"; commit_all later
+  recover_stashes ns >/dev/null 2>&1
+  echo "FIRST new=$(cat new.md 2>/dev/null) gone=$([ -e Gone.md ] && echo back || echo deleted)"
+  commit_all round
+  echo old > Gone.md; rm -f new.md; commit_all 'the user undoes both'
+  recover_stashes ns >/dev/null 2>&1
+  echo "THEN new=$(cat new.md 2>/dev/null) gone=$([ -e Gone.md ] && echo back || echo deleted)"
+  ref="$(git for-each-ref --format='%(refname)' refs/git-sync/kept)"
+  echo "KEPT $(git show "$ref:$long" 2>/dev/null)"
+}
+
 for script in git-sync/sync.sh deploy/helm/mdnest/files/sync.sh; do
+  while IFS='|' read -r label run want; do
+    work="$(mktemp -d)"; DIRS+=("$work")
+    out="$(put_back_case "$work" "$REPO_ROOT/$script" "$run" 2>&1 | tr '\n' ';')"
+    if [ "$out" = "$want" ]; then ok "$script $label"; else bad "$script $label" "$out"; fi
+  done <<'CASES'
+takes a name with brackets as that one file|case_pattern_name|stashed newer 0;
+merges a name that starts with a dash|case_dash_name|A b c d E 0;
+puts each file back on its own, once, and keeps what failed|case_one_file_fails|FIRST new=brand gone=deleted;THEN new= gone=back;KEPT mine;
+CASES
   while IFS='|' read -r label between trip copy; do
     work="$(mktemp -d)"; DIRS+=("$work")
     out="$(stash_case "$work" "$REPO_ROOT/$script" "$between" 2>&1)"
@@ -205,13 +258,14 @@ nothing changed since|:|one two three four EDITED |
 another line was edited since|printf 'FIRST\ntwo\nthree\nfour\nfive\n' > Trip.md|FIRST two three four EDITED |
 the same line was edited since|printf 'one\ntwo\nthree\nfour\nLATER\n' > Trip.md|one two three four LATER |one two three four EDITED 
 CASES
-  # A name with a line break cannot be read back line by line: nothing may be
-  # dropped then.
+  # A name with a line break cannot be read back line by line: the text must
+  # stay in git then, set aside where no later round replays it.
   work="$(mktemp -d)"; DIRS+=("$work")
   out="$(stash_case "$work" "$REPO_ROOT/$script" \
-    'git stash drop -q; printf x > "$(printf "a\nb.md")"; git stash push -u -q -m git-sync-autostash' 2>&1)"
+    'git stash drop -q; printf x > "$(printf "a\nb.md")"; git stash push -u -q -m git-sync-autostash' 2>&1
+    cd "$work/ns" && echo "KEPT $(git show "$(git for-each-ref --format='%(refname)' refs/git-sync/kept)^3:$(printf 'a\nb.md')")")"
   case "$out" in
-    *"STASHES git-sync-autostash,my own stash,"*) ok "$script keeps a stash it cannot put back whole" ;;
+    *"STASHES my own stash,"*"KEPT x") ok "$script keeps a stash it cannot put back whole" ;;
     *) bad "$script keeps a stash it cannot put back whole" "$(printf '%s' "$out" | tr '\n' ';')" ;;
   esac
 done

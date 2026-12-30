@@ -95,9 +95,12 @@ resolve_conflicts() {
 # edits it set aside in the stash, and the older text on disk. Each file goes
 # back without replacing anything written since: a change to other lines is
 # merged in, and otherwise the set aside text is saved beside the note, as
-# resolve_conflicts does.
+# resolve_conflicts does. A note the user deleted or renamed after the round was
+# cut off comes back at its old path with the set aside edit: that edit was
+# never on disk for them to see, so it is not dropped with the delete.
 put_back_file() { # <stash commit> <tree that holds the set aside version> <path> <copy tag>
   stash="$1"; from="$2"; file="$3"; tag="$4"
+  disk="./$file"
   was=$(git rev-parse -q --verify "$stash^1:$file")
   saved=$(git rev-parse -q --verify "$from:$file")
   # A name neither side knows was read wrong (a line break in it): keep the stash.
@@ -115,7 +118,8 @@ put_back_file() { # <stash commit> <tree that holds the set aside version> <path
   [ "$now" != "$saved" ] || return 0
   # Gone, or untouched since it was set aside.
   if [ -z "$now" ] || [ "$now" = "$was" ]; then
-    git checkout -q "$from" -- "$file"
+    # Literal: "Notes [1].md" is one file, not a pattern that also names others.
+    git --literal-pathspecs checkout -q "$from" -- "$file"
     return
   fi
 
@@ -127,19 +131,19 @@ put_back_file() { # <stash commit> <tree that holds the set aside version> <path
     *)
       if [ -n "$was" ] && [ -f "$file" ] && [ ! -L "$file" ] \
          && git cat-file blob "$was" > "$tmp/was" \
-         && git merge-file -p "$file" "$tmp/was" "$tmp/saved" > "$tmp/merged" 2>/dev/null; then
+         && git merge-file -p "$disk" "$tmp/was" "$tmp/saved" > "$tmp/merged" 2>/dev/null; then
         cat "$tmp/merged" > "$file" && merged=1
       fi ;;
   esac
   rc=0
   if [ -z "$merged" ]; then
-    copy="${file}.sync-conflict-${tag}"
+    copy="${disk}.sync-conflict-${tag}"
     n=1
     while [ -e "$copy" ] && ! cmp -s "$tmp/saved" "$copy"; do
-      n=$((n + 1)); copy="${file}.sync-conflict-${tag}-${n}"
+      n=$((n + 1)); copy="${disk}.sync-conflict-${tag}-${n}"
     done
     if cp "$tmp/saved" "$copy"; then
-      echo "git-sync [$name]: $file changed since it was set aside, saved that text as $copy"
+      echo "git-sync [$name]: $file changed since it was set aside, saved that text as ${copy#./}"
     else
       rc=1
     fi
@@ -148,29 +152,35 @@ put_back_file() { # <stash commit> <tree that holds the set aside version> <path
   return "$rc"
 }
 
-# Put back what one stash holds. Fails when any file could not be written.
+# Put back what one stash holds, each file on its own. Fails when any file could
+# not be written.
 put_back_stash() { # <stash commit>
   tag=$(git log -1 --format=%cd --date=format:%Y%m%d-%H%M%S "$1")
+  all=0
   git diff --no-renames --name-only -z "$1^1" "$1" | tr '\0' '\n' | {
     failed=0
     while IFS= read -r path; do
       put_back_file "$1" "$1" "$path" "$tag" || failed=1
     done
     [ "$failed" = 0 ]
-  } || return 1
+  } || all=1
   # New files are kept apart from the changed ones, in a third parent.
-  git rev-parse -q --verify "$1^3" >/dev/null || return 0
-  git ls-tree -r --name-only -z "$1^3" | tr '\0' '\n' | {
-    failed=0
-    while IFS= read -r path; do
-      put_back_file "$1" "$1^3" "$path" "$tag" || failed=1
-    done
-    [ "$failed" = 0 ]
-  }
+  if git rev-parse -q --verify "$1^3" >/dev/null; then
+    git ls-tree -r --name-only -z "$1^3" | tr '\0' '\n' | {
+      failed=0
+      while IFS= read -r path; do
+        put_back_file "$1" "$1^3" "$path" "$tag" || failed=1
+      done
+      [ "$failed" = 0 ]
+    } || all=1
+  fi
+  return "$all"
 }
 
-# Succeeds when it put something back, which then needs a commit. A stash is
-# dropped only after all of it is on disk.
+# Succeeds when it found something, which then needs a commit. Each stash is
+# tried once: applying it again would undo what was changed since, such as a
+# file restored after the stash deleted it. One that could not be put back whole
+# moves to refs/git-sync/kept/, where nothing replays or removes it.
 recover_stashes() {
   name="$1"
   recovered=1
@@ -178,14 +188,14 @@ recover_stashes() {
   for ref in $(git stash list --format='%gd %gs' 2>/dev/null \
       | awk '/: git-sync-autostash$/ { ref[++n] = $1 } END { while (n) print ref[n--] }'); do
     echo "git-sync [$name]: an earlier round was cut off, putting back the edits it set aside"
-    if put_back_stash "$(git rev-parse "$ref")"; then
-      git stash drop -q "$ref"
-      recovered=0
-    else
-      echo "git-sync [$name]: could not put all of it back, it stays in $ref"
-      recovered=0
-      break
+    recovered=0
+    commit=$(git rev-parse "$ref")
+    if ! put_back_stash "$commit"; then
+      kept="refs/git-sync/kept/$commit"
+      git update-ref "$kept" "$commit" || break
+      echo "git-sync [$name]: could not put all of it back, the set aside text is kept in $kept"
     fi
+    git stash drop -q "$ref"
   done
   return "$recovered"
 }

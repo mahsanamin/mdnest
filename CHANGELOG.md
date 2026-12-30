@@ -14,7 +14,8 @@ All notable changes to mdnest are documented here.
   note showed the older text and new notes were missing. The next round now
   puts them back. Where the same lines changed in the meantime, the note keeps
   the newer text and the other is saved beside it as a `.sync-conflict-*` file.
-  Restart the git-sync service after updating.
+  A note you deleted or renamed in the meantime comes back under its old name
+  if it had a set aside edit. Restart the git-sync service after updating.
 - **An empty content argument now means an empty note** *(mdnest CLI)*. With
   `mdnest create`, `write` or `append`, `""` used to read stdin, so a script
   passing an empty variable waited for input or stored whatever was piped in.
