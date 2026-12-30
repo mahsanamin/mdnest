@@ -97,9 +97,22 @@ assert_eq "create (stdin -) writes piped body, not '-'" "# From stdin" "$(m read
 assert_fails "create '-' with no stdin fails" -- m create "$ROOT/nope.md" - </dev/null
 assert_fails "  …and no file was created" -- m read "$ROOT/nope.md"
 
-# ── 4. create with empty content → must fail, no file ───────────────────────
-assert_fails "create empty content fails" -- m create "$ROOT/empty.md" "" </dev/null
-assert_fails "  …and no file was created" -- m read "$ROOT/empty.md"
+# ── 4. create with "" → an empty note, without waiting for stdin ────────────
+# A stdin that stays open and silent: the CLI used to wait on it for hours.
+quiet="$(mktemp -u)"; mkfifo "$quiet"; exec 7<>"$quiet"; rm -f "$quiet"
+m create "$ROOT/empty.md" "" <&7 >/dev/null 2>&1 &
+pid=$!
+for _ in $(seq 1 150); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+if kill -0 "$pid" 2>/dev/null; then
+  bad "create \"\" does not wait for stdin" "still running after 15 seconds"
+  pkill -P "$pid" 2>/dev/null; kill "$pid" 2>/dev/null
+elif wait "$pid"; then ok "create \"\" does not wait for stdin"
+else bad "create \"\" does not wait for stdin" "create failed"; fi
+exec 7>&-
+assert_succeeds "  …and the empty note is there" -- m read "$ROOT/empty.md"
+assert_eq "  …with nothing in it" "" "$(m read "$ROOT/empty.md" 2>/dev/null)"
+printf 'from a pipe' | m create "$ROOT/piped.md" >/dev/null 2>&1
+assert_eq "create with no content argument reads a pipe" "from a pipe" "$(m read "$ROOT/piped.md" 2>/dev/null)"
 
 # ── 5. create duplicate → must fail (create = NEW file only) ────────────────
 assert_fails "create on existing path fails" -- m create "$ROOT/inline.md" "dup"
@@ -122,8 +135,9 @@ assert_eq "read after write is byte-exact (no extra trailing newline)" "$nl_expe
 # ── 7. write to missing path → must fail (404) ──────────────────────────────
 assert_fails "write to missing path fails" -- m write "$ROOT/ghost.md" "x"
 
-# ── 8. write empty content → must fail ──────────────────────────────────────
-assert_fails "write empty content fails" -- m write "$ROOT/inline.md" ""
+# ── 8. write "" → the note is emptied, stdin is not stored ──────────────────
+printf 'not this' | m write "$ROOT/nl.md" "" >/dev/null 2>&1
+assert_eq "write \"\" empties the note" "" "$(m read "$ROOT/nl.md" 2>/dev/null)"
 
 # ── 9. append / prepend ordering ────────────────────────────────────────────
 printf '%s' "mid" | m create "$ROOT/order.md" - >/dev/null 2>&1
@@ -135,8 +149,9 @@ assert_contains "append/prepend produce ordered body" "top" "$body"
 expected="$(printf 'top\nmid\nbottom')"
 assert_eq "append/prepend exact order" "$expected" "$body"
 
-# ── 10. append empty → must fail ────────────────────────────────────────────
-assert_fails "append empty content fails" -- m append "$ROOT/order.md" ""
+# ── 10. append "" → accepted, the text stays ────────────────────────────────
+printf 'not this' | m append "$ROOT/order.md" "" >/dev/null 2>&1
+assert_eq "append \"\" keeps the text and adds nothing from stdin" "$expected" "$(m read "$ROOT/order.md" 2>/dev/null)"
 
 # ── 11. move / rename within namespace ──────────────────────────────────────
 m create "$ROOT/src.md" "moving" >/dev/null 2>&1

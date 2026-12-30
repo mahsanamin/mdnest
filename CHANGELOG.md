@@ -8,6 +8,11 @@ All notable changes to mdnest are documented here.
 
 ### Added
 
+- **An empty content argument now means an empty note** *(mdnest CLI)*. With
+  `mdnest create`, `write` or `append`, `""` used to read stdin, so a script
+  passing an empty variable waited for input or stored whatever was piped in.
+  Now `create path ""` makes an empty note and `write path ""` empties the
+  note. Leaving the argument out still reads a pipe, and so does `-`.
 - **Deleted notes** *(needs git-sync)*. Right-click a folder, or root, and
   choose Deleted notes to see what was deleted recently and bring a note back.
   Nothing new is stored: the list is read from the git history the workspace
