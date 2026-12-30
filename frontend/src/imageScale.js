@@ -43,12 +43,27 @@ export function scaleStyle(scale) {
   return `zoom:${scale};max-width:${Math.min(100, Math.round(scale * 100))}%`;
 }
 
+// The note supplies the address, so every value goes inside its quotes: a
+// quote of its own would end the value and start a new attribute, and the
+// address can carry the sign-in token (img-src.js). Only the quote is
+// replaced, so entities such as &amp; read as before.
+function inQuotes(value) {
+  return String(value).replace(/"/g, '&quot;');
+}
+
 // The <img> for an image with a size. The alt text was the size, not a
 // description, so it is not repeated: like the Live editor, the caption
 // (the Markdown title) is the alt text, or none.
-export function scaledImageHtml(src, title, scale) {
+function scaledImageHtml(src, title, scale) {
   const style = scaleStyle(scale);
   const titleAttr = title ? ` title="${escapeHtml(title)}"` : '';
   const styleAttr = style ? ` style="${style}"` : '';
-  return `<img src="${src}" alt="${escapeHtml(title || '')}"${titleAttr}${styleAttr} />`;
+  return `<img src="${inQuotes(src)}" alt="${escapeHtml(title || '')}"${titleAttr}${styleAttr} />`;
+}
+
+// The <img> for any Markdown image, sized or not.
+export function imageHtml(src, title, text, scale) {
+  if (scale) return scaledImageHtml(src, title, scale);
+  const titleAttr = title ? ` title="${inQuotes(title)}"` : '';
+  return `<img src="${inQuotes(src)}" alt="${inQuotes(text || '')}"${titleAttr} />`;
 }
