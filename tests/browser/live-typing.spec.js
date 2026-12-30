@@ -66,6 +66,20 @@ test('a typed image is not turned into a link', async ({ page }) => {
   await saved(page).toMatch(/alt.*pic\.png.* end\n$/);
 });
 
+test('a typed image is an image, and is saved as one', async ({ page }) => {
+  const editor = await open(page);
+  await page.keyboard.type('An ![alt](pic.png) end', { delay: 20 });
+  await expect(editor.locator('img[alt="alt"]')).toHaveCount(1);
+  await saved(page).toBe('An ![alt](pic.png) end\n');
+});
+
+test('an image typed inside code stays text', async ({ page }) => {
+  const editor = await open(page);
+  await page.keyboard.type('Code `![a](b.png)` end', { delay: 20 });
+  await saved(page).toBe('Code `![a](b.png)` end\n');
+  await expect(editor.locator('img[alt]')).toHaveCount(0);
+});
+
 test('a code block keeps the brackets, typed or pasted', async ({ page }) => {
   const editor = await open(page, '```js\nfirst\n```\n\nafter\n', 'after');
   await editor.locator('.cm-line').first().click();

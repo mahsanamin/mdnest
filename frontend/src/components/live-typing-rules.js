@@ -1,6 +1,9 @@
 // What the Live editor adds to the typing rules of Milkdown.
 //
 //   - linkInputRule: [text](address) becomes a link at the closing bracket.
+//   - imageInputRule: ![text](address) becomes an image at the closing bracket.
+//     Milkdown ships such a rule but never registers it, and its pattern is
+//     not tied to the caret, so typing anywhere after one would fire it.
 //   - listCheckboxInputRule: "- [ ] " on a line of a list makes it a task.
 //   - listItemCaretPlugin: keeps the caret where it is while a new list item
 //     is drawn.
@@ -9,7 +12,7 @@
 // not run them in a code block.
 
 import { nodeViewCtx, SchemaReady } from '@milkdown/core';
-import { linkSchema } from '@milkdown/preset-commonmark';
+import { imageSchema, linkSchema } from '@milkdown/preset-commonmark';
 import { InputRule } from '@milkdown/prose/inputrules';
 import { $inputRule } from '@milkdown/utils';
 
@@ -38,6 +41,25 @@ export const linkInputRule = $inputRule((ctx) => new InputRule(TYPED_LINK_RE, (s
     .delete(start, start + 1)
     .addMark(start, textEnd - 1, link.create({ href, title: title || null }))
     .removeStoredMark(link);
+}));
+
+const TYPED_IMAGE_RE = /!\[([^[\]\n]*)\]\(((?:[^\s()<>]|\([^\s()<>]*\))+)(?:\s+"([^"\n]*)")?\)$/;
+
+// \ in front makes it text, and after an open ` it is code.
+const typedAsText = (match) => {
+  const before = match.input.slice(0, match.index);
+  return before.endsWith('\\') || (before.split('`').length - 1) % 2 === 1;
+};
+
+export const imageInputRule = $inputRule((ctx) => new InputRule(TYPED_IMAGE_RE, (state, match, start, end) => {
+  const [, alt, src, title] = match;
+  if (typedAsText(match)) return null;
+  const image = imageSchema.type(ctx);
+  const $start = state.doc.resolve(start);
+  let plain = $start.parent.canReplaceWith($start.index(), $start.index(), image);
+  state.doc.nodesBetween(start, end, (node) => { if (node.marks.some(isCode)) plain = false; });
+  if (!plain) return null;
+  return state.tr.replaceWith(start, end, image.create({ src, alt, title: title || '' }, null, $start.marks()));
 }));
 
 // Milkdown knows "[ ] " at the start of a list line, but in a list people type
