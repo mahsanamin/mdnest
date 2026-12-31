@@ -377,3 +377,29 @@ test('switching to Basic right after typing in a shared note throws nothing and 
     for (const f of files) await page.evaluate((u) => fetch(u, { method: 'DELETE', headers: { Authorization: 'Bearer ' + localStorage.getItem('mdnest_token') } }), `/api/note?ns=${NS}&path=${f}`);
   }
 });
+
+test('opening a note with a picture together writes nothing, and an edit keeps its alt text', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const { a, b, pageA, pageB } = await setup(browser);
+  const file = `collab-image-${Date.now()}.md`;
+  const text = 'first\n\n- one\n- two\n\n![some alt](pic.png)\n';
+  await putNote(pageA, file, text);
+  await openInLive(pageA, file);
+  await openInLive(pageB, file);
+  for (const p of [pageA, pageB]) await expect(p.locator('.editor-wrapper')).toHaveAttribute('data-shared', 'bound', { timeout: 30_000 });
+  await pageA.waitForTimeout(3000);
+  expect(await readNote(pageA, file)).toBe(text);
+  await caretAfter(pageA, 'first');
+  await pageA.keyboard.type(' word');
+  await expect(pageB.locator('.editor-wrapper .ProseMirror')).toContainText('first word');
+  await expect.poll(() => readNote(pageA, file), { timeout: 30_000 }).toContain('first word');
+  // The other person's copy of the picture must keep the alt text too.
+  await caretAfter(pageB, 'first word');
+  await pageB.keyboard.type(' more');
+  await expect.poll(() => readNote(pageA, file), { timeout: 30_000 }).toContain('first word more');
+  const after = await readNote(pageA, file);
+  process.stdout.write(`SHARED after two edits: ${JSON.stringify(after)}\n`);
+  expect(after).toContain('![some alt](pic.png)');
+  await a.close();
+  await b.close();
+});

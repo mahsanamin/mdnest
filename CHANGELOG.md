@@ -72,6 +72,17 @@ All notable changes to mdnest are documented here.
 
 ### Fixed
 
+- **The Live editor keeps an image's alt text.** A picture alone on its line
+  was saved as `![1.00](photo.png)`, whatever its alt text said. The alt text
+  is now saved as written. A picture you resize still stores its size there,
+  and opens at that size. A newly uploaded picture is saved as
+  `![](photo.png)`, not `![1.00](photo.png)`. Alt text that was already
+  replaced with `1.00` cannot be recovered by mdnest. An older copy of the
+  note, for example from git history, may still have it.
+- **Opening a note no longer rewrites it in the Live editor.** A note ending
+  in a picture, list, code block or table could be saved again without any
+  typing, when another note was opened right after it, with list bullets
+  changed and alt text replaced.
 - **In Preview, a link to a heading in another note opens it at the heading**
   *(needs team setup and live collaboration)*. The note opened at its top. A
   link to a heading in the same note already worked. Reported by

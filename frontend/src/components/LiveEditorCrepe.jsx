@@ -47,6 +47,7 @@ import { uploadConfig } from '@milkdown/plugin-upload';
 import { findParent } from '@milkdown/prose';
 import { getToken, uploadImage } from '../api.js';
 import { withDefaultImageTitle } from '../image-title-default.js';
+import { withImageAlt } from '../image-alt.js';
 import { htmlToMarkdown, hasRichContent } from '../html-to-md.js';
 import { looksLikeMarkdown } from '../markdown-utils.js';
 import { resolveWikiLink, restoreWikilinks } from '../wikilink.js';
@@ -438,6 +439,7 @@ export default function LiveEditorCrepe({
     crepe.editor.config((ctx) => {
       ctx.update(imageSchema.key, withDefaultImageTitle);
       ctx.update(imageBlockSchema.key, withDefaultImageTitle);
+      ctx.update(imageBlockSchema.key, withImageAlt);
       ctx.update(paragraphSchema.key, withBlankParagraph);
       ctx.update(tableCellSchema.key, withBlankCell);
       ctx.update(tableHeaderSchema.key, withBlankCell);
@@ -598,6 +600,11 @@ export default function LiveEditorCrepe({
       // Keep grammar-checking extensions off the editor (noGrammarAssist.js).
       try { crepe.editor.action((ctx) => markNoGrammarAssist(ctx.get(editorViewCtx).dom)); } catch { /* not ready */ }
       // The initial document is in; anything after this is a user edit.
+      // The editor adds an empty line under a note ending in a picture, list,
+      // code or table, which leaves an edit pending. A flush that came before
+      // the listener's report had no earlier text to compare with, so it took
+      // the loaded note for typing and rewrote the file.
+      try { lastReportedRef.current = crepe.getMarkdown(); } catch { /* nothing to compare with yet */ }
       suppressSaveRef.current = false;
       setInnerEditor(crepe.editor);
       // As it is now, not as it was when the editor was created: a note opened
