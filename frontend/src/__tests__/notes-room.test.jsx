@@ -54,6 +54,21 @@ it('renders only the list and locks invitation privacy while choosing a quote de
   expect(request).not.toHaveBeenCalled();
 });
 
+it('keeps an unsent message to its account in the classic view too', async () => {
+  const classic = { notesFirst: false, account: 'mira' };
+  await render(classic);
+  const box = find('textarea');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, 'only mine');
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await render({ ...classic, account: 'pat' });
+  expect(find('textarea').value).toBe('');
+  await render(classic);
+  expect(find('textarea').value).toBe('only mine');
+  saveDraft(chat.ns, chat.path, '', 'mira');
+});
+
 it('isolates replies by account and ignores legacy drafts, without polling the list', async () => {
   saveDraft(chat.ns, chat.path, 'unowned');
   await render();

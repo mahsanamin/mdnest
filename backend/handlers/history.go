@@ -28,6 +28,7 @@ type HistoryHandler struct {
 	// to the writer, which owns the git tree. App replicas keep no .git/ locally,
 	// so history can only be answered by the writer.
 	writerProxy http.Handler
+	moves       moveLog // the app's own moves (moved.go)
 }
 
 // NewHistoryHandler creates a new history handler.

@@ -78,6 +78,16 @@ export class UnsavedNotes {
     for (const n of notes) this.notes.set(`${n.ns}\n${n.path}`, { ...n, room: false, failed: true, stuck: n.stuck || null });
   }
 
+  // The note answers again after a "not found", with the version this text was
+  // made on: send it after all. Any other version may be another note.
+  back(ns, path, etag) {
+    const note = this.get(ns, path);
+    if (note?.stuck !== 404 || note.etag !== etag) return;
+    note.stuck = null;
+    this.onChange();
+    this.retry();
+  }
+
   // `sent` is on the server now, as part of `saved`.
   settle(ns, path, sent, saved, etag) {
     const note = this.get(ns, path);
@@ -216,7 +226,7 @@ export class UnsavedNotes {
 
   // What the screen says, with (ns, path) open. `room`: the open note's
   // shared room has text that is not saved.
-  view(ns, path, room = false) {
+  view(ns, path, room = false, goneShown = false) {
     const open = this.get(ns, path);
     const left = this.all().filter((n) => n !== open && n.failed && !n.stuck);
     let label = null;
@@ -224,8 +234,9 @@ export class UnsavedNotes {
     else if (room || open?.failed) label = 'Not saved, trying again';
     else if (left.length === 1) label = `${left[0].path.split('/').pop()} is not saved, trying again`;
     else if (left.length > 1) label = `${left.length} notes are not saved, trying again`;
-    // A note that is gone while still open has its own notice.
-    const stuck = this.all().find((n) => n.stuck && !(n === open && n.stuck === 404)) || null;
+    // A note that is gone while still open has its own notice. Without that
+    // notice on screen, the text is offered here: it is never out of reach.
+    const stuck = this.all().find((n) => n.stuck && !(goneShown && n === open && n.stuck === 404)) || null;
     return { label, stuck };
   }
 }

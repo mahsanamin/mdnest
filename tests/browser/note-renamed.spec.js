@@ -234,3 +234,42 @@ test('a move to another workspace says where it went, one click away', async ({ 
     fs.rmSync(path.join(NOTES_DIR, other), { recursive: true, force: true });
   }
 });
+
+// The live message said where the note is. The later "not found" check must
+// not replace that with "cannot tell".
+for (const variant of ['unchanged', 'edited', 'empty']) {
+  test(`the note's new workspace stays on screen: ${variant}`, async ({ browser }) => {
+    test.skip(!ADMIN, 'needs the admin account');
+    test.setTimeout(120_000);
+    const other = `second_ws_${Date.now()}`;
+    fs.mkdirSync(path.join(NOTES_DIR, other));
+    fs.chmodSync(path.join(NOTES_DIR, other), 0o777);
+    const admin = await login(browser, ADMIN, ADMIN_PASS);
+    const users = JSON.parse((await call(admin, 'GET', '/admin/users')).text);
+    for (const name of [USER, USER2]) {
+      const id = (Array.isArray(users) ? users : users.users).find((u) => u.username === name).id;
+      expect((await call(admin, 'POST', '/admin/grants', JSON.stringify({ user_id: id, namespace: other, path: '/', permission: 'write' }))).status).toBeLessThan(300);
+    }
+    await admin.context().close();
+    const reader = await login(browser, USER, PASS);
+    const mover = await login(browser, USER2, PASS2);
+    const file = `e2e-ren-${Date.now()}.md`;
+    const marker = variant === 'empty' ? '' : 'first line';
+    try {
+      await make(reader, file, variant === 'empty' ? '' : '# Plan\n\nfirst line\n');
+      await open(reader, file, marker);
+      await inRoom(reader);
+      const r = await call(mover, 'POST', '/transfer', JSON.stringify({ mode: 'move', from: { ns: NS, path: file }, to: { ns: other, path: file } }));
+      expect(r.status, r.text).toBe(200);
+      await expect(reader.locator(GONE)).toContainText(`This note is now in ${other}`, { timeout: 15_000 });
+      if (variant === 'edited') expect((await call(mover, 'PUT', note(file, other), '# Plan\n\nfirst line\nedited there\n')).status).toBe(200);
+      await reader.waitForTimeout(12_000); // two checks of the open note
+      await expect(reader.locator(GONE)).toContainText(`This note is now in ${other}`, { timeout: 1000 });
+    } finally {
+      await call(mover, 'DELETE', note(file, other));
+      await reader.context().close();
+      await mover.context().close();
+      fs.rmSync(path.join(NOTES_DIR, other), { recursive: true, force: true });
+    }
+  });
+}
