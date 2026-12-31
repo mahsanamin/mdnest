@@ -85,6 +85,14 @@ All notable changes to mdnest are documented here.
 
 ### Fixed
 
+- **Typing in a shared note rewrote every table's divider row** *(needs
+  collaboration)*. In a column with no colons, `| --- |` was saved as `| :-- |`
+  and the cells were padded again, after an edit anywhere in the note. No text
+  was lost. Such a column now stays as written, and `:--`, `:-:` and `--:` are
+  kept. A table you insert in the Live editor is now saved without colons
+  until you align a column.
+- **An image typed in the Live editor stayed text.** `![text](picture.png)` now
+  becomes an image at the closing bracket.
 - **Half-written text survives an expired sign-in.** A comment, a reply or an
   edit of a comment *(needs team setup)* is kept in your browser until you send
   or cancel it, and the last words typed in a sticky are saved after you sign
@@ -99,8 +107,6 @@ All notable changes to mdnest are documented here.
   the server is sure: a move made in mdnest, or, with git sync, a rename on the
   server that is not edited. Otherwise, including most renames pulled from
   another computer, you read that it was moved, renamed or deleted.
-- **An image typed in the Live editor stayed text.** `![text](picture.png)` now
-  becomes an image at the closing bracket.
 - **In Preview, a link to a heading in another note opens it at the heading**
   *(needs team setup and live collaboration)*. The note opened at its top. A
   link to a heading in the same note already worked. Reported by
