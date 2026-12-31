@@ -5,10 +5,12 @@ import { CloseButton, escapeIsElsewhere, useEscapeToClose } from './DialogClose.
 import ConfirmDialog from './ConfirmDialog.jsx';
 import { commentDraftKey, readCommentDraft, writeCommentDraft } from '../commentDrafts.js';
 
-function CommentSidebar({ comments, ns, currentPath, onRefresh, onClose, userInfo, pendingSelection, onSelectionConsumed, onGoTo, highlightedId, onHighlightConsumed, width, onWidthChange }) {
+function CommentSidebar({ comments, ns, currentPath, onRefresh, onClose, account, userInfo, pendingSelection, onSelectionConsumed, onGoTo, highlightedId, onHighlightConsumed, width, onWidthChange }) {
   // What is being written is kept per person and note (commentDrafts.js). The
   // store is the one copy of it; `redraw` shows a change.
-  const draftKey = commentDraftKey(userInfo?.id ?? userInfo?.username, ns, currentPath);
+  // `account` is from the sign-in token, so it is known from the start;
+  // userInfo arrives later.
+  const draftKey = commentDraftKey(account, ns, currentPath);
   const draft = readCommentDraft(draftKey);
   const [, redraw] = useReducer((n) => n + 1, 0);
   // `key`: an answer from the server clears the note it was written on, also

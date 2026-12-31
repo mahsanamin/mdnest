@@ -5215,6 +5215,7 @@ function App() {
           currentPath={currentPath}
           onRefresh={refreshComments}
           onClose={() => { setShowComments(false); setPendingCommentSelection(null); }}
+          account={account}
           userInfo={userInfo}
           pendingSelection={pendingCommentSelection}
           onSelectionConsumed={() => setPendingCommentSelection(null)}
