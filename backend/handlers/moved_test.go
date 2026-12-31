@@ -376,3 +376,42 @@ func TestMoved_AFolderMoveIsNotOfItsNeighbours(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+func TestMoved_AMoveInAnotherWorkspaceIsNotThisOne(t *testing.T) {
+	g := newPlainNs(t)
+	g.write("A.md", movedText1)
+	seen := sighted()
+	g.rm("A.md")
+	g.write("B.md", movedText1)
+	g.h.NoteMoved("beta", "A.md", "alpha", "B.md", "bo")
+	if got := g.moved("A.md", movedText1, seen); got.Path != "" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestMoved_ANewPlaceThatIsNotANoteIsNotNamed(t *testing.T) {
+	g := newPlainNs(t)
+	g.write("A.md", movedText1)
+	seen := sighted()
+	g.move("A.md", "A.bin")
+	if got := g.moved("A.md", movedText1, seen); got.Path != "" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestMoved_OnlyTheLastThousandMovesAreRemembered(t *testing.T) {
+	g := newPlainNs(t)
+	g.write("A.md", movedText1)
+	seen := sighted()
+	g.move("A.md", "B.md")
+	for i := 1; i < movedRemembered; i++ {
+		g.h.NoteMoved("alpha", "x"+strconv.Itoa(i), "alpha", "y", "bo")
+	}
+	if got := g.moved("A.md", movedText1, seen); got.Path != "B.md" {
+		t.Fatalf("still within the bound: %+v", got)
+	}
+	g.h.NoteMoved("alpha", "one more", "alpha", "y", "bo")
+	if got := g.moved("A.md", movedText1, seen); got.Path != "" {
+		t.Fatalf("past the bound: %+v", got)
+	}
+}

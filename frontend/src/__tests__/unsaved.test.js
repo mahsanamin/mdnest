@@ -123,3 +123,27 @@ describe('text that is not saved yet', () => {
     expect([400, 401, 403, 404, 409, 413].some((s) => canRetry(err(s)))).toBe(false);
   });
 });
+
+describe('a note that answers again after "not found"', () => {
+  const make = () => {
+    const u = new UnsavedNotes({ retryOpen: () => {}, isOpen: () => true, onChange: () => {} });
+    u.put('ns', 'a.md', { base: 'x', etag: '"1"', text: 'x typed' });
+    u.failed('ns', 'a.md', { status: 404 });
+    return u;
+  };
+
+  it('is sent when it is the same version', () => {
+    const u = make();
+    u.back('ns', 'a.md', '"1"');
+    expect(u.get('ns', 'a.md').stuck).toBeNull();
+  });
+
+  it('is not sent over another version, and says why truthfully', () => {
+    const u = make();
+    u.back('ns', 'a.md', '"2"');
+    const { stuck } = u.view('ns', 'a.md', false, false);
+    expect(stuckReason(stuck.stuck)).toContain('changed while');
+    u.back('ns', 'a.md', '"1"'); // the version it was made on, after all
+    expect(u.get('ns', 'a.md').stuck).toBeNull();
+  });
+});

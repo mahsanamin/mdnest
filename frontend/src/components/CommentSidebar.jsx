@@ -30,8 +30,9 @@ function CommentSidebar({ comments, ns, currentPath, onRefresh, onClose, account
     text,
     anchor: text && anchor ? { rangeStart: anchor.rangeStart, rangeEnd: anchor.rangeEnd, anchorText: anchor.anchorText } : null,
   });
-  const openReply = (id) => keepDraft({ replyTo: id, reply: '' });
-  const closeReply = () => openReply(null);
+  // Pressed again on the same thread, what is half written stays.
+  const openReply = (id) => keepDraft(id === draft.replyTo ? { replyTo: id } : { replyTo: id, reply: '' });
+  const closeReply = () => keepDraft({ replyTo: null, reply: '' });
   const [adding, setAdding] = useState(false);
   const [replyPosting, setReplyPosting] = useState(false);
   const [editSaving, setEditSaving] = useState(false);

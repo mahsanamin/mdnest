@@ -103,6 +103,15 @@ describe('the comment box before /api/me has answered', () => {
     expect(box('Reply...').value).toBe(stored.reply);
   });
 
+  it('keeps a half written reply when Reply is pressed again on its thread', async () => {
+    writeCommentDraft(key, stored);
+    await show({ id: 7, username: 'mira' });
+    await click(button('Reply')[0]);
+    expect(box('Reply...').value).toBe(stored.reply);
+    await click(button('Reply')[button('Reply').length - 1]); // the other thread starts empty
+    expect(box('Reply...').value).toBe('');
+  });
+
   it('clears what was sent, when the number arrives while it is sending', async () => {
     let answer;
     createComment.mockImplementationOnce(() => new Promise((done) => { answer = done; }));
@@ -110,6 +119,7 @@ describe('the comment box before /api/me has answered', () => {
     await type(box('Add a general comment...'), 'sent early');
     await click(button('Comment')[0]);
     await show({ id: 7, username: 'mira' });
+    expect(box('Add a general comment...').value).toBe('sent early'); // the same draft, number or not
     await act(async () => answer({}));
     expect(box('Add a general comment...').value).toBe('');
     expect(localStorage.length).toBe(0);

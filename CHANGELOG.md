@@ -106,7 +106,9 @@ All notable changes to mdnest are documented here.
   after a rename on the server's disk. Your screen goes to the new name when
   the server is sure: a move made in mdnest, or, with git sync, a rename on the
   server that is not edited. Otherwise, including most renames pulled from
-  another computer, you read that it was moved, renamed or deleted.
+  another computer, you read that it was moved, renamed or deleted. If the
+  same version of a note is missing for a moment and comes back, what you typed
+  meanwhile is saved. With shared editing, open the note again to keep editing.
 - **In Preview, a link to a heading in another note opens it at the heading**
   *(needs team setup and live collaboration)*. The note opened at its top. A
   link to a heading in the same note already worked. Reported by

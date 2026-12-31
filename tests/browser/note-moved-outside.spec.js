@@ -95,8 +95,12 @@ for (const back of ['as it was', 'as another note']) {
         // opened again: the warning and the text stay on screen.
         fs.renameSync(at('aside.tmp'), at('before.md'));
         await page.waitForTimeout(12_000);
+        await expect(page.locator(GONE)).toContainText('This note is back. Open it again to keep editing.');
         await expect(page.locator(GONE)).toContainText('Your latest edits were not saved');
         await expect(page.locator(GONE).getByRole('button', { name: 'Copy text' })).toBeVisible();
+        // Basic may not take text that would never be saved either.
+        await page.getByRole('button', { name: 'Basic', exact: true }).click();
+        await expect(page.locator('.editor-wrapper textarea')).not.toBeEditable();
       } else if (back === 'as it was') {
         fs.renameSync(at('aside.tmp'), at('before.md'));
         await expect(page.locator(GONE)).toHaveCount(0, { timeout: 20_000 });
@@ -107,6 +111,7 @@ for (const back of ['as it was', 'as another note']) {
         fs.writeFileSync(at('before.md'), '# Another note\n');
         await expect(page.locator(GONE)).toHaveCount(0, { timeout: 20_000 });
         await expect(page.getByTestId('unsaved-banner').getByRole('button', { name: 'Copy text' })).toBeVisible();
+        await expect(page.getByTestId('unsaved-banner')).toContainText('changed while it could not be reached');
         await page.waitForTimeout(8000);
         expect(fs.readFileSync(at('before.md'), 'utf8')).toBe('# Another note\n');
         await expect(page.getByTestId('unsaved-banner')).toBeVisible();

@@ -78,14 +78,17 @@ export class UnsavedNotes {
     for (const n of notes) this.notes.set(`${n.ns}\n${n.path}`, { ...n, room: false, failed: true, stuck: n.stuck || null });
   }
 
-  // The note answers again after a "not found", with the version this text was
-  // made on: send it after all. Any other version may be another note.
+  // The note answers again after a "not found". With the version this text was
+  // made on: send it after all. Any other version may be another note: the text
+  // is only offered, as changed (409) and no longer as gone.
   back(ns, path, etag) {
     const note = this.get(ns, path);
-    if (note?.stuck !== 404 || note.etag !== etag) return;
-    note.stuck = null;
+    if (note?.stuck !== 404 && note?.stuck !== 409) return;
+    const same = note.etag === etag;
+    if (!same && note.stuck === 409) return;
+    note.stuck = same ? null : 409;
     this.onChange();
-    this.retry();
+    if (same) this.retry();
   }
 
   // `sent` is on the server now, as part of `saved`.
@@ -245,6 +248,7 @@ export class UnsavedNotes {
 export function stuckReason(status) {
   if (status === 403) return 'you can no longer change this note';
   if (status === 404) return 'the note was moved or deleted';
+  if (status === 409) return 'the note changed while it could not be reached';
   if (status === 413) return 'the note is too large';
   return 'the server refused them';
 }

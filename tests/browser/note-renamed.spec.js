@@ -273,3 +273,58 @@ for (const variant of ['unchanged', 'edited', 'empty']) {
     }
   });
 }
+
+// The note does not stay where the message said it went.
+for (const then of ['moved again there', 'deleted there', 'moved back']) {
+  test(`the new workspace banner follows what happens next: ${then}`, async ({ browser }) => {
+    test.skip(!ADMIN, 'needs the admin account');
+    test.setTimeout(120_000);
+    const other = `second_ws_${Date.now()}`;
+    fs.mkdirSync(path.join(NOTES_DIR, other));
+    fs.chmodSync(path.join(NOTES_DIR, other), 0o777);
+    const admin = await login(browser, ADMIN, ADMIN_PASS);
+    const users = JSON.parse((await call(admin, 'GET', '/admin/users')).text);
+    for (const name of [USER, USER2]) {
+      const id = (Array.isArray(users) ? users : users.users).find((u) => u.username === name).id;
+      expect((await call(admin, 'POST', '/admin/grants', JSON.stringify({ user_id: id, namespace: other, path: '/', permission: 'write' }))).status).toBeLessThan(300);
+    }
+    await admin.context().close();
+    const reader = await login(browser, USER, PASS);
+    const mover = await login(browser, USER2, PASS2);
+    const file = `e2e-ren-${Date.now()}.md`;
+    const transfer = async (from, to) => {
+      const r = await call(mover, 'POST', '/transfer', JSON.stringify({ mode: 'move', from, to }));
+      expect(r.status, r.text).toBe(200);
+    };
+    try {
+      await make(reader, file, '# Plan\n\nfirst line\n');
+      await open(reader, file, 'first line');
+      await inRoom(reader);
+      await transfer({ ns: NS, path: file }, { ns: other, path: file });
+      const banner = reader.locator(GONE);
+      await expect(banner).toContainText(`This note is now in ${other}: ${file}`, { timeout: 15_000 });
+      await reader.waitForTimeout(6000);
+      if (then === 'moved again there') {
+        expect((await call(mover, 'POST', `/move?ns=${other}&from=${file}&to=later-${file}`)).status).toBe(200);
+        await expect(banner).toContainText(`later-${file}`, { timeout: 30_000 });
+      } else if (then === 'deleted there') {
+        expect((await call(mover, 'DELETE', note(file, other))).status).toBe(200);
+        await expect(banner).toContainText('cannot tell where it went', { timeout: 30_000 });
+        await expect(banner.getByRole('button', { name: 'Open it there' })).toHaveCount(0);
+      } else {
+        await transfer({ ns: other, path: file }, { ns: NS, path: file });
+        await expect(banner).toHaveCount(0, { timeout: 30_000 });
+        await caretAfter(reader, 'first line');
+        await reader.keyboard.type(' and on');
+        await expect.poll(() => onDisk(file), { timeout: 20_000 }).toContain('first line and on');
+      }
+    } finally {
+      await call(mover, 'DELETE', note(`later-${file}`, other));
+      await call(mover, 'DELETE', note(file, other));
+      await call(mover, 'DELETE', note(file));
+      await reader.context().close();
+      await mover.context().close();
+      fs.rmSync(path.join(NOTES_DIR, other), { recursive: true, force: true });
+    }
+  });
+}
