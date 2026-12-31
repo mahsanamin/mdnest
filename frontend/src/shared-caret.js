@@ -153,10 +153,20 @@ export function keepTypingTogether(view) {
   if (typeof changed !== 'function') return () => {};
   const { doc } = binding;
 
+  // A caret their delete moved is not where you put it, so it is the library's
+  // until you move or type: their undo then puts it back behind the restored
+  // text. `pushed` is that caret; the next move or letter makes a new object.
+  let pushed = null;
+  let lost = false; // this change took the caret's place, or it was gone
+
   // The caret to restore after a change from someone else: right AFTER the
   // character in front of it.
   const reanchor = () => {
     if (!view.state.selection.empty) return;
+    if (view.state.selection === pushed) {
+      lost = true;
+      return;
+    }
     binding.beforeTransactionSelection ??= getRelativeSelection(binding, view.state);
     const sel = binding.beforeTransactionSelection;
     const abs = sel.anchor && Y.createAbsolutePositionFromRelativePosition(sel.anchor, doc);
@@ -166,7 +176,11 @@ export function keepTypingTogether(view) {
     // Read after the change is in. If the change removed the character in front
     // of the caret, "right after it" is the gap it left, so keep the library's
     // place: a caret at the end of a rewritten line stays at the end.
-    const get = () => (behind.item && Y.getItem(doc.store, behind.item).deleted ? asSaved : behind);
+    const get = () => {
+      if (!behind.item || !Y.getItem(doc.store, behind.item).deleted) return behind;
+      lost = true;
+      return asSaved;
+    };
     for (const end of ['anchor', 'head']) Object.defineProperty(sel, end, { get, enumerable: true, configurable: true });
   };
 
@@ -182,7 +196,11 @@ export function keepTypingTogether(view) {
   };
 
   let shown = view.state.doc; // what the shared document holds now
-  const after = () => { shown = view.state.doc; };
+  const after = () => {
+    shown = view.state.doc;
+    if (lost) pushed = view.state.selection;
+    lost = false;
+  };
 
   // Put typed text in at the caret ourselves. The library then finds that
   // line already right.

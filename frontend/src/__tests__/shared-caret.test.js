@@ -319,6 +319,40 @@ test('their undo at your caret leaves your typing where you are', () => {
   expect(b.state.doc.textContent).toBe(a.state.doc.textContent);
 });
 
+// They delete beside your idle caret and then put text back. Their delete moved
+// your caret, not you, so what follows goes where the library puts it.
+const historyOf = (view) => view.state.plugins.find((plugin) => plugin.key.startsWith('y-undo')).getState(view.state).undoManager;
+const retyped = (view, text) => { for (const letter of text) type(view, letter); };
+
+test.each([
+  ['the last word is deleted and undone', 'world', (b) => { b.dispatch(b.state.tr.deleteSelection()); undo(b.state); }, 'hello world'],
+  ['the last word is backspaced and another typed', 'world', (b) => { for (let i = 0; i < 6; i++) backspace(b); retyped(b, 'there'); }, 'hello world'],
+  ['the letter before a mid-word caret is deleted and undone', 'r', (b) => { b.dispatch(b.state.tr.deleteSelection()); undo(b.state); }, 'hello wor'],
+])('your next letter goes where the library puts it when %s', (_, word, steps, caret) => {
+  const [without, withIt] = [() => () => {}, keepTypingTogether].map((install) => {
+    const { a, b } = start(install, p('hello world'));
+    historyOf(b).stopCapturing();
+    select(a, after(a, caret));
+    select(b, after(b, word) - word.length, after(b, word));
+    steps(b);
+    type(a, 'Z');
+    expect(b.state.doc.textContent).toBe(a.state.doc.textContent);
+    return a.state.doc.textContent;
+  });
+  expect(withIt).toBe(without);
+});
+
+test('once you type again your caret is kept again', () => {
+  const { a, b } = pair(p('hello world'));
+  select(a, after(a, 'hello world'));
+  select(b, after(b, 'world'));
+  backspace(b);
+  type(a, 'a');
+  type(b, 'x');
+  type(a, 'b');
+  expect(a.state.doc.textContent).toContain('ab');
+});
+
 test('a selection stays selected when their change arrives', () => {
   const { a, b } = pair(p('pick these words'), p('other'));
   select(a, after(a, 'pick '), after(a, 'these'));
@@ -395,9 +429,11 @@ test('nothing is changed where the library has no such step', () => {
   const { binding, one } = start(() => {}, p('x'));
   const listening = one._observers.get('beforeTransaction')?.size || 0;
   binding._prosemirrorChanged = undefined;
-  expect(() => keepTypingTogether(views.at(-2))()).not.toThrow();
+  const release = keepTypingTogether(views.at(-2));
+  // Looked at while installed: releasing would put back whatever was there.
   expect(binding._prosemirrorChanged).toBeUndefined();
   expect(one._observers.get('beforeTransaction')?.size || 0).toBe(listening);
+  expect(() => release()).not.toThrow();
 });
 
 test('whatever the library passes to its step is passed on', () => {
