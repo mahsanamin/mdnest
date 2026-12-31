@@ -7,6 +7,7 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
+import { serverHas } from './server-config.js';
 
 const USER = process.env.MDNEST_USER || 'e2e';
 const PASS = process.env.MDNEST_PASSWORD || 'e2epass123';
@@ -55,10 +56,13 @@ test('a rename on the disk with no history: the reader is told it cannot be foll
     fs.renameSync(at('before.md'), at('after.md'));
     await expect(page.locator(GONE)).toContainText('the server cannot tell where it went', { timeout: 20_000 });
     // Back again (git-sync stashes a new note for a moment): no more banner.
-    fs.renameSync(at('after.md'), at('before.md'));
-    await expect(page.locator(GONE)).toHaveCount(0, { timeout: 20_000 });
-    fs.renameSync(at('before.md'), at('after.md'));
-    await expect(page.locator(GONE)).toBeVisible({ timeout: 20_000 });
+    // With shared editing the note's room has shut, so the banner stays.
+    if (!await serverHas(page, 'sharedEditing')) {
+      fs.renameSync(at('after.md'), at('before.md'));
+      await expect(page.locator(GONE)).toHaveCount(0, { timeout: 20_000 });
+      fs.renameSync(at('before.md'), at('after.md'));
+      await expect(page.locator(GONE)).toBeVisible({ timeout: 20_000 });
+    }
     await page.locator(GONE).getByRole('button', { name: 'Dismiss' }).click();
     await page.waitForTimeout(8000);
     await expect(page.locator(GONE)).toHaveCount(0);
@@ -66,3 +70,49 @@ test('a rename on the disk with no history: the reader is told it cannot be foll
     await s.remove();
   }
 });
+
+// One "not found" that passes (git-sync sets files aside for a moment) while
+// somebody is typing.
+for (const back of ['as it was', 'as another note']) {
+  test(`typing while the note is away, then back ${back}`, async ({ page, request }) => {
+    test.skip(!NOTES_DIR, 'needs the notes folder of the test server');
+    test.setTimeout(90_000);
+    const dir = `e2e-moved-gap-${Date.now()}`;
+    const s = await setup(page, request, dir);
+    try {
+      const at = (f) => path.join(NOTES_DIR, NS, dir, f);
+      const editor = page.locator('.editor-wrapper .ProseMirror');
+      const type = async (t) => {
+        await editor.locator('p', { hasText: 'words of' }).click();
+        await page.keyboard.press('End');
+        await page.keyboard.type(t);
+      };
+      fs.renameSync(at('before.md'), at('aside.tmp'));
+      await type(' GAPTEXT');
+      await expect(page.locator(GONE)).toContainText('Your latest edits were not saved', { timeout: 20_000 });
+      if (await serverHas(page, 'sharedEditing')) {
+        // The room has shut and the editor is read-only until the note is
+        // opened again: the warning and the text stay on screen.
+        fs.renameSync(at('aside.tmp'), at('before.md'));
+        await page.waitForTimeout(12_000);
+        await expect(page.locator(GONE)).toContainText('Your latest edits were not saved');
+        await expect(page.locator(GONE).getByRole('button', { name: 'Copy text' })).toBeVisible();
+      } else if (back === 'as it was') {
+        fs.renameSync(at('aside.tmp'), at('before.md'));
+        await expect(page.locator(GONE)).toHaveCount(0, { timeout: 20_000 });
+        await type(' AFTERTEXT');
+        await expect.poll(() => fs.readFileSync(at('before.md'), 'utf8'), { timeout: 20_000 }).toContain('GAPTEXT AFTERTEXT');
+        await expect(page.getByTestId('unsaved-banner')).toHaveCount(0);
+      } else {
+        fs.writeFileSync(at('before.md'), '# Another note\n');
+        await expect(page.locator(GONE)).toHaveCount(0, { timeout: 20_000 });
+        await expect(page.getByTestId('unsaved-banner').getByRole('button', { name: 'Copy text' })).toBeVisible();
+        await page.waitForTimeout(8000);
+        expect(fs.readFileSync(at('before.md'), 'utf8')).toBe('# Another note\n');
+        await expect(page.getByTestId('unsaved-banner')).toBeVisible();
+      }
+    } finally {
+      await s.remove();
+    }
+  });
+}

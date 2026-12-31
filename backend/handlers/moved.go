@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -37,10 +36,10 @@ const (
 	movedMaxAge = 365 * 24 * time.Hour
 )
 
-// etag is the version of the note that was moved.
+// A note or a folder that was moved.
 type pastMove struct {
-	ns, from, toNs, to, by, etag string
-	at                           time.Time
+	ns, from, toNs, to, by string
+	at                     time.Time
 }
 
 type moveLog struct {
@@ -54,53 +53,32 @@ type movedAnswer struct {
 	By   string `json:"by,omitempty"`
 }
 
-// NoteMoved records a move made through the app, note by note. It is a
-// MovedFunc.
+// NoteMoved records a move made through the app. It is a MovedFunc, and reads
+// no file: what is at the new place is checked when somebody asks.
 func (h *HistoryHandler) NoteMoved(ns, from, toNs, to, by string) {
-	toDir := filepath.Join(h.notesDir, toNs)
-	now := time.Now()
-	var moved []pastMove
-	add := func(rest string) {
-		if etag := fileETag(toDir, to+rest); etag != "" {
-			moved = append(moved, pastMove{ns, from + rest, toNs, to + rest, by, etag, now})
-		}
-	}
-	if root := SafePath(toDir, to); root != "" {
-		filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-			if err != nil || len(moved) >= movedRemembered {
-				return filepath.SkipAll
-			}
-			if rest := filepath.ToSlash(strings.TrimPrefix(p, root)); d.Type().IsRegular() && listedAsNote(to+rest) {
-				add(rest)
-			}
-			return nil
-		})
-	}
 	h.moves.mu.Lock()
 	defer h.moves.mu.Unlock()
-	h.moves.items = append(h.moves.items, moved...)
+	h.moves.items = append(h.moves.items, pastMove{ns, from, toNs, to, by, time.Now()})
 	if n := len(h.moves.items) - movedRemembered; n > 0 {
 		h.moves.items = append([]pastMove(nil), h.moves.items[n:]...)
 	}
 }
 
-// follow goes through the moves made since `since`, oldest first. `known` is
-// false when the name moved with another version than the reader's: that was
-// another note, or this one after a change the reader never saw.
-func (l *moveLog) follow(ns, p, etag string, since time.Time) (at movedAnswer, found, known bool) {
+// follow goes through the moves made since `since`, oldest first.
+func (l *moveLog) follow(ns, p string, since time.Time) (at movedAnswer, found bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	at = movedAnswer{Ns: ns, Path: p}
 	for _, m := range l.items {
-		if m.at.Before(since) || m.ns != at.Ns || m.from != at.Path {
+		if m.at.Before(since) || m.ns != at.Ns {
 			continue
 		}
-		if m.etag != etag {
-			return movedAnswer{}, false, false
+		// The note itself, or a folder it is in.
+		if rest, ok := strings.CutPrefix(at.Path, m.from); ok && (rest == "" || rest[0] == '/') {
+			at, found = movedAnswer{Ns: m.toNs, Path: m.to + rest, By: m.by}, true
 		}
-		at, found = movedAnswer{Ns: m.toNs, Path: m.to, By: m.by}, true
 	}
-	return at, found, true
+	return at, found
 }
 
 // HandleMoved answers {} unless it is sure where this note is now. Only someone
@@ -122,12 +100,12 @@ func (h *HistoryHandler) HandleMoved(w http.ResponseWriter, r *http.Request) {
 	answer := movedAnswer{}
 	ms, err := strconv.ParseInt(q.Get("age"), 10, 64)
 	// An empty note could be any empty note.
-	if err == nil && ms >= 0 && etag != "" && etag != textETag("") && etag != textETag("\n") &&
+	if err == nil && ms >= 0 && etag != "" && etag != textETag("") &&
 		middleware.ReadFilterFor(r, ns)(rel) && !isFile(nsDir, rel) {
 		age := time.Duration(min(ms, movedMaxAge.Milliseconds())) * time.Millisecond
 		since := arrived.Add(-age - time.Millisecond) // age is whole ms
-		to, found, known := h.moves.follow(ns, rel, etag, since)
-		if !found && known && gitDir != "" {
+		to, found := h.moves.follow(ns, rel, since)
+		if !found && gitDir != "" {
 			ctx, cancel := context.WithTimeout(r.Context(), gitOpTimeout)
 			defer cancel()
 			// An error is "cannot tell", which is what {} means.
@@ -221,7 +199,7 @@ func gitMovedTo(ctx context.Context, nsDir, gitDir, rel, etag string, since time
 	if at == "" {
 		return "", nil
 	}
-	return pendingRename(ctx, nsDir, gitDir, head, prefix, at, etag, blobETag)
+	return pendingRename(ctx, nsDir, gitDir, head, prefix, at)
 }
 
 // parseRenames reads `git log --raw -z --format=%x01%ct`, newest first.
@@ -258,14 +236,15 @@ func parseRenames(out string) []rename {
 
 // followRenames applies what was committed to p after `since`, oldest first.
 // The first rename must be of the reader's version (`holds`). "" means cannot
-// tell: deleted, or another version moved.
+// tell: deleted (a delete has no new name, so it ends the chain), or another
+// version moved.
 func followRenames(changes []rename, p string, since int64, holds func(rename) bool) (at string, moved bool) {
 	for i := len(changes) - 1; i >= 0; i-- {
 		c := changes[i]
 		if c.when <= since || c.from != p {
 			continue
 		}
-		if c.status != "R" || (!moved && !holds(c)) {
+		if !moved && !holds(c) {
 			return "", false
 		}
 		p, moved = c.to, true
@@ -274,18 +253,16 @@ func followRenames(changes []rename, p string, since int64, holds func(rename) b
 }
 
 // pendingRename looks for `at` renamed since the last commit: one new file
-// that is the committed file itself, not only its text, and the text the
-// reader has. Two that match could be either, so neither is named. A name that
-// was never committed, or a note saved since the commit, cannot tell.
-func pendingRename(ctx context.Context, nsDir, gitDir, head, prefix, at, etag string, blobETag func(string) string) (string, error) {
+// that is the committed file itself, not only its text. Two that match could be
+// either, so neither is named. A name that was never committed, or a note saved
+// since the commit, cannot tell. (That it is the reader's text is checked on the
+// answer, like every other.)
+func pendingRename(ctx context.Context, nsDir, gitDir, head, prefix, at string) (string, error) {
 	blob, err := gitRead(ctx, gitDir, nil, "rev-parse", "--verify", "-q", head+":"+at)
 	if err != nil {
 		return "", nil
 	}
 	blob = strings.TrimSpace(blob)
-	if blobETag(blob) != etag {
-		return "", nil
-	}
 	wasFile, err := indexedFile(ctx, gitDir, at)
 	if err != nil {
 		return "", err

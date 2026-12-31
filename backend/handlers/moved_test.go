@@ -246,6 +246,8 @@ func TestMoved_AnOlderFileWithTheSameTextIsNotTheNote(t *testing.T) {
 
 // The same text under the old name, seen after the rename: another note.
 func TestMoved_ACommitFromBeforeTheSighting(t *testing.T) {
+	// Commits well before the sighting, whatever the clock does in between.
+	t.Setenv("GIT_COMMITTER_DATE", strconv.FormatInt(time.Now().Add(-time.Hour).Unix(), 10)+" +0000")
 	g := newGitNs(t)
 	g.write("A.md", movedText1)
 	g.sync()
@@ -279,5 +281,98 @@ func TestMoved_AHugeAgeDoesNotWrapRound(t *testing.T) {
 	g.get(g.h.HandleMoved, "&path=A.md&age=18446744074000&etag="+url.QueryEscape(held(movedText1)), &got)
 	if got.Path != "B.md" {
 		t.Fatalf("seen long before the move: %+v", got)
+	}
+}
+
+// git renamed another version of the name: the new place holding the reader's
+// text now does not make it the reader's note.
+func TestMoved_TheFirstRenameIsOfTheReadersVersion(t *testing.T) {
+	g := newGitNs(t)
+	g.write("A.md", "another version\n")
+	g.sync()
+	seen := sighted()
+	g.rm("A.md")
+	g.write("B.md", "another version\n")
+	g.sync()
+	g.write("B.md", movedText1)
+	if got := g.moved("A.md", movedText1, seen); got.Path != "" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestMoved_ADeleteEndsTheChain(t *testing.T) {
+	g := newGitNs(t)
+	g.write("A.md", movedText1)
+	g.sync()
+	seen := sighted()
+	g.rm("A.md")
+	g.sync()
+	g.write("A.md", movedText1)
+	g.sync()
+	g.write("B.md", movedText1)
+	g.rm("A.md")
+	g.sync()
+	if got := g.moved("A.md", movedText1, seen); got.Path != "" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestMoved_TwoFilesThatAreTheTrackedOne(t *testing.T) {
+	g := newGitNs(t)
+	g.write("A.md", movedText1)
+	g.sync()
+	seen := sighted()
+	st, err := os.Stat(g.dir + "/A.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(g.dir+"/A.md", g.dir+"/B.md"); err != nil {
+		t.Fatal(err)
+	}
+	g.write("C.md", movedText1)
+	if err := os.Chtimes(g.dir+"/C.md", st.ModTime(), st.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if got := g.moved("A.md", movedText1, seen); got.Path != "" {
+		t.Fatalf("either could be it: %+v", got)
+	}
+}
+
+func TestMoved_AnAgeBelowZeroAsksNothing(t *testing.T) {
+	g := newGitNs(t)
+	g.write("A.md", movedText1)
+	g.sync()
+	if err := os.Rename(g.dir+"/A.md", g.dir+"/B.md"); err != nil {
+		t.Fatal(err)
+	}
+	var got movedAnswer
+	g.get(g.h.HandleMoved, "&path=A.md&age=-1&etag="+url.QueryEscape(held(movedText1)), &got)
+	if got.Path != "" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestMoved_ANoteThatIsThereHasNotMoved(t *testing.T) {
+	g := newPlainNs(t)
+	g.write("A.md", movedText1)
+	seen := sighted()
+	g.move("A.md", "B.md")
+	g.write("A.md", "a new note\n")
+	if got := g.moved("A.md", movedText1, seen); got.Path != "" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// A moved folder takes what is in it, not a name that only starts like it.
+func TestMoved_AFolderMoveIsNotOfItsNeighbours(t *testing.T) {
+	g := newPlainNs(t)
+	g.write("Old.md", movedText1)
+	g.write("Newer.md", "x\n")
+	seen := sighted()
+	g.h.NoteMoved("alpha", "Ol", "alpha", "Newer", "bo")
+	g.rm("Old.md")
+	g.write("Newerd.md", movedText1)
+	if got := g.moved("Old.md", movedText1, seen); got.Path != "" {
+		t.Fatalf("%+v", got)
 	}
 }
