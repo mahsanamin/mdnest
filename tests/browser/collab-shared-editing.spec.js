@@ -83,6 +83,8 @@ async function caretAfter(page, text) {
   await page.keyboard.press('End');
 }
 
+const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 async function setup(browser) {
   if (!USER2) test.skip(true, 'set MDNEST_USER2/MDNEST_PASSWORD2 to run (tests/e2e-collab-multi.sh)');
   const a = await browser.newContext(); const pageA = await a.newPage();
@@ -377,3 +379,76 @@ test('switching to Basic right after typing in a shared note throws nothing and 
     for (const f of files) await page.evaluate((u) => fetch(u, { method: 'DELETE', headers: { Authorization: 'Bearer ' + localStorage.getItem('mdnest_token') } }), `/api/note?ns=${NS}&path=${f}`);
   }
 });
+
+// T-106: both put the caret at the end of the same line and type at once. The
+// letters used to alternate ("tahppel ebsu ..."), and were saved like that.
+// The second pair starts with the same words, so a letter typed by one equals
+// the letter beside it.
+for (const [name, start, mine, theirs] of [
+  ['a paragraph', 'Notes:\n', ' apples and pears.', ' the budget is late.'],
+  ['a heading, with the same first words', '## Notes:\n', ' banana bread, baked.', ' banana split, frozen.'],
+]) {
+  test(`two people typing at the end of ${name} keep their words together`, async ({ browser }) => {
+    test.setTimeout(120_000);
+    const { a, b, pageA, pageB } = await setup(browser);
+    const file = `collab-same-spot-${Date.now()}.md`;
+    await putNote(pageA, file, start);
+    await openInLive(pageA, file);
+    await openInLive(pageB, file);
+    for (const p of [pageA, pageB]) {
+      await expect(p.locator('.editor-wrapper')).toHaveAttribute('data-shared', 'bound', { timeout: 30_000 });
+      await p.locator('.editor-wrapper .ProseMirror').getByText('Notes:').click();
+      await p.keyboard.press('End');
+    }
+    await Promise.all([
+      pageA.keyboard.type(mine, { delay: 80 }),
+      pageB.keyboard.type(theirs, { delay: 80 }),
+    ]);
+    const line = start.trimEnd();
+    await expect.poll(() => readNote(pageA, file), { timeout: 20_000 })
+      .toMatch(new RegExp(`^(${esc(line + mine + theirs)}|${esc(line + theirs + mine)})\n`));
+    await a.close(); await b.close();
+  });
+}
+
+// The new text is longer than what it replaces, across a paragraph and a list.
+test('a paste over a selection across blocks reaches the other person', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const { a, b, pageA, pageB } = await setup(browser);
+  const file = `collab-paste-${Date.now()}.md`;
+  await putNote(pageA, file, 'Shopping:\n\n* milk\n* eggs\n');
+  await openInLive(pageA, file);
+  await openInLive(pageB, file);
+  for (const p of [pageA, pageB]) await expect(p.locator('.editor-wrapper')).toHaveAttribute('data-shared', 'bound', { timeout: 30_000 });
+  const sentence = 'A sentence that is a good deal longer than everything that was selected before it.';
+  await pageA.locator('.editor-wrapper .ProseMirror').getByText('Shopping:').click();
+  // From the start of the first line to just before the last letter of the list.
+  await pageA.evaluate(() => {
+    const root = document.querySelector('.editor-wrapper .ProseMirror');
+    const textOf = (words) => {
+      const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) if (n.data === words) return n;
+      throw new Error(`no text ${words}`);
+    };
+    getSelection().setBaseAndExtent(textOf('Shopping:'), 0, textOf('eggs'), 3);
+  });
+  await pageA.waitForTimeout(500);
+  await pageA.evaluate((text) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', text);
+    document.querySelector('.editor-wrapper .ProseMirror')
+      .dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  }, sentence);
+  const seenBy = (p) => p.locator('.editor-wrapper .ProseMirror');
+  await expect(seenBy(pageA)).toContainText(sentence);
+  await expect(seenBy(pageB)).toContainText(sentence);
+  // Their next letter must not take it away.
+  await seenBy(pageB).getByText(sentence).click();
+  await pageB.keyboard.press('End');
+  await pageB.keyboard.type(' Yes.');
+  await expect(seenBy(pageA)).toContainText('Yes.');
+  await expect(seenBy(pageA)).toContainText('A sentence that is a good deal longer');
+  await expect.poll(() => readNote(pageA, file), { timeout: 20_000 }).toContain('selected before it.');
+  await a.close(); await b.close();
+});
+
