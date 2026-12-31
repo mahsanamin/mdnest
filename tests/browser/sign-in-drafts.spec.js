@@ -49,7 +49,14 @@ test('the last words typed in a sticky survive an ended sign-in', async ({ page 
     await page.evaluate(() => { localStorage.mdnest_token = `${localStorage.mdnest_token}x`; });
     await page.locator('.sticky-body').first().fill(words);
     await expect.soft(page.locator('.login-notice')).toContainText('Your text is kept.', { timeout: 30_000 });
+    // The board cannot be read at the first sign-in, and the page is reloaded.
+    const noBoard = (route) => (route.request().method() === 'GET' ? route.abort() : route.continue());
+    await page.route('**/api/stickies', noBoard);
     await signIn(page);
+    await page.reload();
+    await expect(page.locator('.toolbar').first()).toBeVisible({ timeout: 20_000 });
+    await page.unroute('**/api/stickies', noBoard);
+    await page.reload();
     await expect.poll(async () => (await api(page, 'GET', '/stickies')).text, { timeout: 20_000 }).toContain(words);
   } finally {
     await api(page, 'PUT', '/stickies', JSON.stringify({ stickies: before }));

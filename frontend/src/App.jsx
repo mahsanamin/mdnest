@@ -960,6 +960,8 @@ function App() {
   const noteGoneRef = useRef(() => {});
   // The note (`ns/path`) already asked about, so that it is said once.
   const goneAskedRef = useRef(null);
+  // The open note and when it was last known to be at that path.
+  const seenRef = useRef({ key: null, at: 0 });
   // The editor's React key. It belongs to the note, not to its name: when the
   // open note is renamed, the same editor stays, with its caret and undo.
   // `n` goes up then, so no other note can ever get the key that stayed.
@@ -1960,6 +1962,8 @@ function App() {
     });
   }, [authenticated, selectedNs, initialized]);
 
+  useEffect(() => { seenRef.current = { key: `${selectedNs}/${currentPath}`, at: Date.now() }; }, [selectedNs, currentPath]);
+
   // Check the open note for outside changes (the CLI, an agent, git-sync)
   // every few seconds. Without live collaboration this is the only way such a
   // change reaches the screen, and once a minute meant an agent's edit could
@@ -1979,12 +1983,14 @@ function App() {
       // What we had saved before asking (see handleFileChanged).
       const base = savedContentRef.current;
       const etagBefore = etagRef.current;
+      const asked = Date.now();
       try {
         const got = await getNote(selectedNs, currentPath, { ifNoneMatch: etagBefore });
 
         // STALE CHECK: if user switched files while getNote was in flight, discard
         if (pollPathRef.current !== myPollKey) return;
         goneAskedRef.current = null; // it is there
+        seenRef.current = { key: myPollKey, at: asked };
         if (shared || got.notModified) return;
         // A save of ours landed while asking: the answer may be older.
         if (savedContentRef.current !== base || etagRef.current !== etagBefore) return;
@@ -3386,9 +3392,12 @@ function App() {
       // The sign-in form reloads too, with the text waiting to be taken.
       if (signingOut || !authenticated) return;
       keepText(account, everything());
-      keepStickies(account, unsavedCards(stickySavedRef.current, stickyLatestRef.current));
+      keepStickies(account, unsavedStickies());
       for (const n of unsaved.all()) if (!n.stuck) saveNoteOnLeave(n.ns, n.path, n.text, n.etag);
     };
+    // null: the board was never read, so what is already kept stays.
+    const unsavedStickies = () => (stickiesLoadRef.current === 'ready'
+      ? unsavedCards(stickySavedRef.current, stickyLatestRef.current) : null);
     // Everything not saved, also what is only in a shared note's room here.
     const everything = () => {
       if (editorFlushRef.current) editorFlushRef.current();
@@ -3397,7 +3406,7 @@ function App() {
       return work ? [...unsaved.all(), { ns: s.ns, path: s.path, ...work }] : unsaved.all();
     };
     onSignInEnd(() => {
-      keepStickies(account, unsavedCards(stickySavedRef.current, stickyLatestRef.current));
+      keepStickies(account, unsavedStickies());
       kept = keepText(account, everything());
       if (!kept) setSignInOver(true);
       return kept;
@@ -4137,7 +4146,10 @@ function App() {
     const stillOpen = () => selectedNsRef.current === ns && currentPathRef.current === path;
     if (!stillOpen() || movedHere(ns, path) || goneAskedRef.current === key) return;
     goneAskedRef.current = key;
-    const to = await whereNoteWent(ns, path, etagRef.current).catch(() => null);
+    const seen = seenRef.current;
+    const to = seen.key === key
+      ? await whereNoteWent(ns, path, etagRef.current, Date.now() - seen.at).catch(() => null)
+      : null;
     if (!stillOpen()) return;
     if (!to) { setMissingNote({ ns, path }); return; }
     // For another workspace the person decides, so it is offered once.

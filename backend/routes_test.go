@@ -1307,8 +1307,8 @@ func waitFor(t *testing.T, ok func() bool) {
 	t.Fatal("condition not met within 1s")
 }
 
-// A moved note's new place is told only to someone who may read it there, and
-// who had the old path or holds the note's text.
+// A moved note's new place is told only to someone who may read both the old
+// path and the new one, whatever text they hold.
 func TestMovedSaysOnlyWhatTheCallerMayKnow(t *testing.T) {
 	ts := newTestServer(t, true)
 	owen, pat := jwtFor(t, uidOwen, "collaborator", nil), jwtFor(t, uidPat, "collaborator", nil)
@@ -1322,37 +1322,39 @@ func TestMovedSaysOnlyWhatTheCallerMayKnow(t *testing.T) {
 			t.Fatalf("create: %d %s", code, body)
 		}
 	}
+	// The version owen reads of each, which is what a page holds.
+	etags := map[string]string{}
+	for _, p := range []string{"Private/m1.md", "Private/m2.md", "Shared/m3.md"} {
+		req, _ := http.NewRequest("GET", ts.srv.URL+"/api/note?ns=alpha&path="+p, nil)
+		req.Header.Set("Authorization", "Bearer "+owen)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		etags[p] = resp.Header.Get("ETag")
+	}
 	move("Private/m1.md", "Shared/n1.md")
 	move("Private/m2.md", "Private/n2.md")
 	move("Shared/m3.md", "Shared/n3.md")
 	ask := func(tok, p, etag string) string {
-		code, body := ts.do(tok, "GET", "/api/note/moved?ns=alpha&path="+p+"&etag="+url.QueryEscape(etag), nil, "")
+		code, body := ts.do(tok, "GET", "/api/note/moved?ns=alpha&age=60000&path="+p+"&etag="+url.QueryEscape(etag), nil, "")
 		if code != 200 {
 			t.Fatalf("moved %s: %d %s", p, code, body)
 		}
 		return strings.TrimSpace(body)
 	}
-	if got := ask(pat, "Shared/m3.md", ""); !strings.Contains(got, "Shared/n3.md") {
+	if got := ask(pat, "Shared/m3.md", etags["Shared/m3.md"]); !strings.Contains(got, "Shared/n3.md") || !strings.Contains(got, `"by"`) {
 		t.Errorf("a reader of both places: %s", got)
 	}
-	if got := ask(pat, "Private/m1.md", ""); got != "{}" {
-		t.Errorf("a guessed path told pat: %s", got)
+	// m1's text is now where pat may read it, but pat never could read m1.
+	if got := ask(pat, "Private/m1.md", etags["Private/m1.md"]); got != "{}" {
+		t.Errorf("an old path pat may not read told pat: %s", got)
 	}
-	req, _ := http.NewRequest("GET", ts.srv.URL+"/api/note?ns=alpha&path=Shared/n1.md", nil)
-	req.Header.Set("Authorization", "Bearer "+pat)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	held := resp.Header.Get("ETag")
-	if got := ask(pat, "Private/m1.md", held); !strings.Contains(got, "Shared/n1.md") {
-		t.Errorf("pat holds the text: %s", got)
-	}
-	if got := ask(pat, "Private/m2.md", ""); got != "{}" {
+	if got := ask(pat, "Private/m2.md", etags["Private/m2.md"]); got != "{}" {
 		t.Errorf("a place pat may not read: %s", got)
 	}
-	if got := ask(owen, "Private/m2.md", ""); !strings.Contains(got, "Private/n2.md") {
+	if got := ask(owen, "Private/m2.md", etags["Private/m2.md"]); !strings.Contains(got, "Private/n2.md") {
 		t.Errorf("owen: %s", got)
 	}
 }

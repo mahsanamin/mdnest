@@ -11,6 +11,8 @@ export function commentDraftKey(who, ns, path) {
 }
 
 export function readCommentDraft(key) {
+  // This page's copy is the newest: storage may be full and hold an older one.
+  if (memory.has(key)) return memory.get(key);
   try {
     const raw = localStorage.getItem(key);
     if (raw !== null) return JSON.parse(raw);

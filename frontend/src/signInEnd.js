@@ -51,7 +51,9 @@ export function keepText(account, notes) {
   return keep(KEPT, account, notes.map(({ ns, path, base, etag, text, stuck }) => ({ ns, path, base, etag, text, stuck })));
 }
 
+// cards null: the board is not known, so keep what was put aside before.
 export function keepStickies(account, cards) {
+  if (cards === null) return true;
   return keep(STICKIES, account, cards);
 }
 
