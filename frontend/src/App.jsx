@@ -3375,9 +3375,12 @@ function App() {
       // The sign-in form reloads too, with the text waiting to be taken.
       if (signingOut || !authenticated) return;
       keepText(account, everything());
-      keepStickies(account, unsavedCards(stickySavedRef.current, stickyLatestRef.current));
+      keepStickies(account, unsavedStickies());
       for (const n of unsaved.all()) if (!n.stuck) saveNoteOnLeave(n.ns, n.path, n.text, n.etag);
     };
+    // null: the board was never read, so what is already kept stays.
+    const unsavedStickies = () => (stickiesLoadRef.current === 'ready'
+      ? unsavedCards(stickySavedRef.current, stickyLatestRef.current) : null);
     // Everything not saved, also what is only in a shared note's room here.
     const everything = () => {
       if (editorFlushRef.current) editorFlushRef.current();
@@ -3386,7 +3389,7 @@ function App() {
       return work ? [...unsaved.all(), { ns: s.ns, path: s.path, ...work }] : unsaved.all();
     };
     onSignInEnd(() => {
-      keepStickies(account, unsavedCards(stickySavedRef.current, stickyLatestRef.current));
+      keepStickies(account, unsavedStickies());
       kept = keepText(account, everything());
       if (!kept) setSignInOver(true);
       return kept;

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // What is half written outside the note is kept per person (T-159).
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadDraft, saveDraft } from '../chat.js';
 import { commentDraftKey, forgetCommentDrafts, moveCommentDrafts, readCommentDraft, writeCommentDraft } from '../commentDrafts.js';
 import { forgetText, keepStickies, signInNotice, takeStickies, markExpired } from '../signInEnd.js';
@@ -19,6 +19,26 @@ describe('comment drafts', () => {
     expect(readCommentDraft(commentDraftKey(2, 'ns', 'a/b.md'))).toEqual({});
     writeCommentDraft(key, { text: '', replyTo: null });
     expect(localStorage.length).toBe(0);
+  });
+
+  it('keep the newest text when storage is full', () => {
+    writeCommentDraft(key, { text: 'a' });
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('QuotaExceededError'); });
+    writeCommentDraft(key, { text: 'ab' });
+    expect(readCommentDraft(key)).toEqual({ text: 'ab' });
+    full.mockRestore();
+    writeCommentDraft(key, {});
+  });
+
+  it('show what another tab wrote later, also after a move', () => {
+    writeCommentDraft(key, { text: 'x' });
+    // The other tab: the same storage, its own memory.
+    localStorage.setItem(key, JSON.stringify({ text: 'the longer draft' }));
+    expect(readCommentDraft(key)).toEqual({ text: 'the longer draft' });
+    moveCommentDrafts('ns', 'a/b.md', 'ns', 'a/c.md');
+    const moved = commentDraftKey(1, 'ns', 'a/c.md');
+    expect(readCommentDraft(moved)).toEqual({ text: 'the longer draft' });
+    writeCommentDraft(moved, {});
   });
 
   it('go on sign-out', () => {

@@ -1,7 +1,7 @@
 // What is half written in the Comments panel: a new comment, a reply, an edit.
 // Kept in the browser, one entry per person and note, so it survives an ended
 // sign-in or a reload, and another account on this browser is not shown it
-// (T-159). The in-memory copy covers browsers where storage throws.
+// (T-159). A draft that storage does not take stays in this page's memory.
 
 const PREFIX = 'mdnest_comment_draft:';
 const memory = new Map();
@@ -11,22 +11,26 @@ export function commentDraftKey(who, ns, path) {
 }
 
 export function readCommentDraft(key) {
+  // In memory only what storage did not take, so another tab's later draft is
+  // not hidden by an older copy of this page's.
+  if (memory.has(key)) return memory.get(key);
   try {
-    const raw = localStorage.getItem(key);
-    if (raw !== null) return JSON.parse(raw);
-  } catch { /* storage unavailable: use the in-memory copy */ }
-  return memory.get(key) || {};
+    return JSON.parse(localStorage.getItem(key)) || {};
+  } catch {
+    return {};
+  }
 }
 
 // {text, anchor, replyTo, reply, editId, edit}; an entry with none of it goes.
 export function writeCommentDraft(key, draft) {
   const empty = !draft.text && !draft.replyTo && !draft.editId;
-  if (empty) memory.delete(key); else memory.set(key, draft);
-  // With no name to file it under, it stays in this page.
-  if (key.startsWith(`${PREFIX}[null,`)) return;
+  memory.delete(key);
   try {
-    if (empty) localStorage.removeItem(key); else localStorage.setItem(key, JSON.stringify(draft));
-  } catch { /* storage unavailable: the in-memory copy still holds it */ }
+    if (empty) { localStorage.removeItem(key); return; }
+    // With no name to file it under, it stays in this page.
+    if (!key.startsWith(`${PREFIX}[null,`)) { localStorage.setItem(key, JSON.stringify(draft)); return; }
+  } catch { /* storage is full or blocked */ }
+  if (!empty) memory.set(key, draft);
 }
 
 // A note or folder has a new place, and so has what was being written on it.
