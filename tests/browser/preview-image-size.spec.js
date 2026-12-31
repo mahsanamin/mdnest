@@ -184,3 +184,43 @@ test('a note cannot send the sign-in token to another host', async ({ page, requ
   expect(sent.filter((u) => u.includes('token'))).toEqual([]);
   expect(sent.filter((u) => /\/[abc]/.test(u))).toEqual([]);
 });
+
+// Raw HTML around an image can make the parser read the image's markup as
+// part of another attribute. The token is added after parsing, so it is never
+// in that markup: not on the page, not in a request, not in the PDF export.
+test('raw HTML around an image cannot take the sign-in token', async ({ page, context, request }) => {
+  test.setTimeout(120_000);
+  const O = 'https://other.example';
+  const bodies = [
+    `<div><img src='${O}/a?q=\n\n![a](pic.png)\n\n<div>'></div>`,
+    `<div><img srcset='${O}/b?q=\n\n![a](pic.png)\n\n<div>'></div>`,
+    `<div><p style='background:url("${O}/c?q=\n\n![a](pic.png)\n\n<div>")'>x</p></div>`,
+    `x <?><img src='${O}/d?q= ?> ![a](pic.png) <b title="'>">`,
+    `<img src="${O}/e?q=\n![a](pic.png)`,
+    `<div><img src='${O}/f?q=\n![a](pic.png)\n'></div>`,
+    `<?><style>\n\n![a](pic.png)\n\n</style>`,
+    `<?><img src='${O}/g?q=\n\n![a](pic.png)\n\n<?>'>`,
+  ];
+  const headers = await auth(request);
+  const sent = [];
+  await context.route(`${O}/**`, (route) => {
+    sent.push(route.request().url());
+    return route.abort();
+  });
+  await context.addInitScript(() => { window.print = () => {}; });
+  await page.addInitScript(() => { localStorage.setItem('mdnest_view_mode', 'preview'); });
+  await login(page);
+  for (const [n, body] of bodies.entries()) {
+    const path = `${BASE}/around${n}.md`;
+    expect((await request.post(noteURL(path), { headers, data: `Start marker ${n}.\n\n${body}\n` })).ok()).toBeTruthy();
+    await page.goto(`/?notesFirst=0#${NS}/${path}`);
+    await expect(page.locator('.preview-pane')).toContainText(`Start marker ${n}.`, { timeout: 20_000 });
+    const [sheet] = await Promise.all([page.waitForEvent('popup'), page.locator('.preview-export-btn', { hasText: 'Export PDF' }).click()]);
+    await sheet.waitForLoadState('load');
+    await sheet.close();
+  }
+  await page.waitForTimeout(1000);
+  // The other host is asked for something, so the watch above works.
+  expect(sent.length).toBeGreaterThan(0);
+  expect(sent.filter((u) => u.includes('token'))).toEqual([]);
+});
