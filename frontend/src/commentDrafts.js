@@ -27,10 +27,20 @@ export function writeCommentDraft(key, draft) {
   memory.delete(key);
   try {
     if (empty) { localStorage.removeItem(key); return; }
-    // With no name to file it under, it stays in this page.
+    // With no account to file it under, it stays in this page.
     if (!key.startsWith(`${PREFIX}[null,`)) { localStorage.setItem(key, JSON.stringify(draft)); return; }
   } catch { /* storage is full or blocked */ }
   if (!empty) memory.set(key, draft);
+}
+
+// What was typed before the account was known is filed under it once it is.
+export function claimCommentDraft(key) {
+  const [who, ns, path] = JSON.parse(key.slice(PREFIX.length));
+  const early = commentDraftKey(null, ns, path);
+  const draft = who === null ? null : memory.get(early);
+  if (!draft) return;
+  memory.delete(early);
+  writeCommentDraft(key, { ...readCommentDraft(key), ...draft });
 }
 
 // A note or folder has a new place, and so has what was being written on it.

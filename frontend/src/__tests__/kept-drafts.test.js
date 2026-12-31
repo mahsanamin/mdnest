@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 // What is half written outside the note is kept per person (T-159).
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import CommentSidebar from '../components/CommentSidebar.jsx';
 import { loadDraft, saveDraft } from '../chat.js';
 import { commentDraftKey, forgetCommentDrafts, moveCommentDrafts, readCommentDraft, writeCommentDraft } from '../commentDrafts.js';
 import { forgetText, keepStickies, signInNotice, takeStickies, markExpired } from '../signInEnd.js';
@@ -56,6 +59,31 @@ describe('comment drafts', () => {
   });
 });
 
+describe('a comment typed before the account is known', () => {
+  it('stays in the page, then is filed under the account', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    const show = (userInfo) => act(async () => root.render(createElement(CommentSidebar, { comments: [], ns: 'ns', currentPath: 'early.md', userInfo })));
+    // Until /api/me answers, the page has a name from the sign-in and no number.
+    await show({ username: 'mira' });
+    const box = host.querySelector('textarea');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, 'typed early');
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(box.value).toBe('typed early');
+    expect(localStorage.length).toBe(0);
+    await show({ id: 7, username: 'mira' });
+    expect(host.querySelector('textarea').value).toBe('typed early');
+    expect(Object.keys(localStorage)).toEqual([commentDraftKey(7, 'ns', 'early.md')]);
+    act(() => root.unmount());
+    host.remove();
+    forgetCommentDrafts();
+  });
+});
+
 describe('a chat draft of an unknown account', () => {
   it('stays in the page', () => {
     saveDraft('ns', 'c.md', 'half', false);
@@ -88,5 +116,11 @@ describe('sticky cards the server does not have', () => {
     keepStickies('1', [card('1', 'mine')]);
     forgetText();
     expect(takeStickies('1')).toEqual([]);
+  });
+
+  it('stay kept when the board was never read', () => {
+    keepStickies('1', [card('1', 'mine')]);
+    expect(keepStickies('1', null)).toBe(true);
+    expect(takeStickies('1')).toEqual([card('1', 'mine')]);
   });
 });
