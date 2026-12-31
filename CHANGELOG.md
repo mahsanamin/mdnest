@@ -98,6 +98,8 @@ All notable changes to mdnest are documented here.
   longer just goes missing.** Your screen goes to the new name when the server
   knows it: a move made in mdnest, or a rename that the git history shows. In a
   workspace without git it cannot know, and says so.
+- **An image typed in the Live editor stayed text.** `![text](picture.png)` now
+  becomes an image at the closing bracket.
 - **In Preview, a link to a heading in another note opens it at the heading**
   *(needs team setup and live collaboration)*. The note opened at its top. A
   link to a heading in the same note already worked. Reported by
