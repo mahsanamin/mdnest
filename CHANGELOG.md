@@ -8,9 +8,6 @@ All notable changes to mdnest are documented here.
 
 ### Added
 
-- **The Live editor saves a deletion that takes a note back to how it opened.**
-  Typing something, letting it save and deleting it again left the typed text
-  in the file, without any message. This was in released versions.
 - **Edits could stay hidden after git-sync was killed** *(optional git-sync
   service)*. git-sync sets unsaved edits aside while it merges changes from the
   remote. A crash or power cut at that moment left them in git's stash: the
@@ -88,6 +85,9 @@ All notable changes to mdnest are documented here.
 
 ### Fixed
 
+- **The Live editor saves a deletion that takes a note back to how it opened.**
+  Typing something, letting it save and deleting it again left the typed text
+  in the file, without any message. This was in released versions.
 - **Typing in a shared note rewrote every table's divider row** *(needs
   collaboration)*. In a column with no colons, `| --- |` was saved as `| :-- |`
   and the cells were padded again, after an edit anywhere in the note. No text
