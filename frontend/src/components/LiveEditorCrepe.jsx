@@ -304,7 +304,10 @@ export default function LiveEditorCrepe({
   // listener's own handler, so a flush runs every check it does.
   const pendingEditRef = useRef(false);
   const reportRef = useRef(null);
-  const lastReportedRef = useRef(null);
+  // The editor's text as the app (and so the file) is known to hold it, which
+  // is what a flush compares with. Null when that is not known, and the flush
+  // then reports what it has: skipping on a guess loses an edit.
+  const knownTextRef = useRef(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
   // Read when Crepe has finished loading, which is well after the first
@@ -531,6 +534,8 @@ export default function LiveEditorCrepe({
         init: () => null,
         apply: (tr) => {
           if (!suppressSaveRef.current && (tr.docChanged || tr.storedMarksSet) && tr.getMeta('addToHistory') !== false) pendingEditRef.current = true;
+          // Not the person's change (outside, history, the shared room).
+          if (tr.docChanged && tr.getMeta('addToHistory') === false) knownTextRef.current = null;
           return null;
         },
       },
@@ -539,7 +544,6 @@ export default function LiveEditorCrepe({
     crepe.on((listener) => {
       listener.markdownUpdated((_ctx, reported, prev) => {
         pendingEditRef.current = false;
-        lastReportedRef.current = reported;
         reportRef.current?.(reported, prev);
       });
       reportRef.current = (reported, prev) => {
@@ -562,7 +566,10 @@ export default function LiveEditorCrepe({
           const s = sharedRef.current;
           fmRef.current = s.fm.toString();
           lastLocalContentRef.current = s.withFrontMatter(body);
-          if (markdown !== prev && onChangeRef.current) onChangeRef.current(body);
+          if (markdown !== prev && onChangeRef.current) {
+            knownTextRef.current = markdown;
+            onChangeRef.current(body);
+          }
           return;
         }
         const restored = toFull(body);
@@ -591,7 +598,10 @@ export default function LiveEditorCrepe({
         }
         injectedEchoRef.current = null;
         const cb = onChangeRef.current;
-        if (cb) cb(restored);
+        if (cb) {
+          knownTextRef.current = markdown;
+          cb(restored);
+        }
       };
     });
 
@@ -604,7 +614,7 @@ export default function LiveEditorCrepe({
       // code or table, which leaves an edit pending. A flush that came before
       // the listener's report had no earlier text to compare with, so it took
       // the loaded note for typing and rewrote the file.
-      try { lastReportedRef.current = crepe.getMarkdown(); } catch { /* nothing to compare with yet */ }
+      try { knownTextRef.current = crepe.getMarkdown(); } catch { /* not known */ }
       suppressSaveRef.current = false;
       setInnerEditor(crepe.editor);
       // As it is now, not as it was when the editor was created: a note opened
@@ -768,7 +778,10 @@ export default function LiveEditorCrepe({
         crepeRef.current.editor.action(replaceAll(body));
       }
       lastLocalContentRef.current = content;
-      try { injectedEchoRef.current = toFull(restoreLiterals(crepeRef.current.getMarkdown())); } catch { injectedEchoRef.current = null; }
+      try {
+        knownTextRef.current = crepeRef.current.getMarkdown();
+        injectedEchoRef.current = toFull(restoreLiterals(knownTextRef.current));
+      } catch { injectedEchoRef.current = null; }
     } catch { /* editor not ready or replaceAll failed */ } finally {
       suppressSaveRef.current = false;
     }
@@ -869,6 +882,8 @@ export default function LiveEditorCrepe({
         }
       }
       const shown = clean ? fullTheirs : toFull(restoreLiterals(crepe.getMarkdown()));
+      // With the person's own edits merged in, the file holds something else.
+      knownTextRef.current = clean ? crepe.getMarkdown() : null;
       // The app sets this as its content next; it is what the editor holds.
       lastPropContentRef.current = shown;
       lastLocalContentRef.current = shown;
@@ -918,8 +933,7 @@ export default function LiveEditorCrepe({
       pendingEditRef.current = false;
       let md;
       try { md = crepeRef.current.getMarkdown(); } catch { return; }
-      reportRef.current(md, lastReportedRef.current);
-      lastReportedRef.current = md;
+      reportRef.current(md, knownTextRef.current);
     });
     return () => registerFlush(null);
   }, [registerFlush]);

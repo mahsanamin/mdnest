@@ -74,8 +74,10 @@ All notable changes to mdnest are documented here.
 
 - **The Live editor keeps an image's alt text.** A picture alone on its line
   was saved as `![1.00](photo.png)`, whatever its alt text said. The alt text
-  is now saved as written. A picture you resize still stores its size there,
-  and opens at that size. A newly uploaded picture is saved as
+  is now saved as written. Resizing a picture still replaces its alt text with
+  the size, and the picture opens at that size. An alt text such as `2` or
+  `1.5` used to open the picture enlarged in the Live editor, and now opens it
+  at full size. A newly uploaded picture is saved as
   `![](photo.png)`, not `![1.00](photo.png)`. Alt text that was already
   replaced with `1.00` cannot be recovered by mdnest. An older copy of the
   note, for example from git history, may still have it.

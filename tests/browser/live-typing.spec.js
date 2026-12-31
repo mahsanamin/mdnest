@@ -94,6 +94,29 @@ for (const [what, text] of [
   });
 }
 
+test('text added from outside and then removed here is saved without it', async ({ page }) => {
+  await page.addInitScript(() => {
+    const real = window.setTimeout.bind(window);
+    window.setTimeout = (fn, ms, ...rest) => real(fn, ms === 200 ? 60_000 : ms, ...rest);
+  });
+  const editor = await open(page, 'hello\n');
+  await note(page, 'PUT', 'hello world\n');
+  await expect(editor).toContainText('hello world', { timeout: 30_000 });
+  await editor.locator('p').first().click();
+  await page.keyboard.press('End');
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Backspace');
+  await expect(editor.locator('p').first()).toHaveText('hello');
+  const first = file;
+  file = `other-${Date.now()}.md`;
+  await note(page, 'POST', '');
+  await note(page, 'PUT', 'the other note\n');
+  await page.evaluate((hash) => { window.location.hash = hash; }, `${ns}/${file}`);
+  await expect(page.getByText('the other note', { exact: true })).toBeVisible();
+  await note(page, 'DELETE');
+  file = first;
+  await saved(page).toBe('hello\n');
+});
+
 test('an edit elsewhere leaves the alt text, title and address of every image', async ({ page }) => {
   const images = [
     '![some alt](pic.png)',
