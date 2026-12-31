@@ -29,7 +29,7 @@ afterEach(async () => {
 
 const wait = (ms) => act(() => new Promise((done) => setTimeout(done, ms)));
 
-async function open(content) {
+async function open(content, { settle = 400 } = {}) {
   const app = { saved: [], flush: null, merge: null, editor: null };
   const props = {
     content,
@@ -56,7 +56,7 @@ async function open(content) {
   app.view = () => view;
   // The empty update that follows opening, as the comment highlighter sends.
   await act(async () => app.view().dispatch(app.view().state.tr));
-  await wait(400);
+  await wait(settle);
   return app;
 }
 
@@ -140,5 +140,128 @@ describe('what leaving a note saves', () => {
     const app = await open('first\n\n![some alt](pic.png)\n');
     await leave(app, add(' word'));
     expect(app.saved).toEqual(['first word\n\n![some alt](pic.png)\n']);
+  });
+
+  // The app keeps its copy in step with what the editor reports.
+  const report = async (app) => { await wait(500); if (app.saved.length) await app.show(app.saved.at(-1)); };
+  const act_ = (app, edit) => act(async () => edit(app.view()));
+  const header = (inner) => act(async () => {
+    const box = host.querySelector('textarea');
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(box, inner);
+    box.dispatchEvent(new window.Event('input', { bubbles: true }));
+  });
+
+  it('saves a word put back after the header was edited', async () => {
+    const app = await open('---\nk: 1\n---\nhello\n');
+    await act_(app, add(' word'));
+    await report(app);
+    await act_(app, remove(' word'));
+    await report(app);
+    await header('k: 2');
+    await app.show(app.saved.at(-1));
+    await leave(app, add(' word'));
+    expect(app.saved.at(-1)).toBe('---\nk: 2\n---\nhello word\n');
+  });
+
+  it('saves a word put back after the loaded text was restored', async () => {
+    const app = await open('hello\n');
+    await act_(app, add(' word'));
+    await report(app);
+    await act_(app, remove(' word'));
+    await report(app);
+    await app.show('hello\n');
+    const before = app.saved.length;
+    await leave(app, add(' word'));
+    expect(app.saved.slice(before)).toEqual(['hello word\n']);
+  });
+
+  it('hands a reported edit over once, not again when leaving', async () => {
+    const app = await open('hello\n');
+    await act_(app, add(' word'));
+    await wait(500);
+    await act(async () => app.flush());
+    expect(app.saved).toEqual(['hello word\n']);
+  });
+
+  it('writes nothing over restored text that replaced an unreported edit', async () => {
+    const app = await open('hello\n');
+    await act_(app, add(' word'));
+    await app.show('- other\n');
+    await act(async () => app.flush());
+    expect(app.saved).toEqual([]);
+  });
+
+  it('writes nothing over an outside change after an edit that was undone', async () => {
+    const app = await open('- one\n\nhello\n');
+    await act_(app, (view) => view.dispatch(view.state.tr.insertText('x', view.state.doc.content.size - 1)));
+    await act_(app, remove('x'));
+    await wait(500);
+    const before = app.saved.length;
+    await act(async () => app.merge('- one\n\nhello\n', '- two\n\nhello\n', () => ''));
+    await act(async () => app.flush());
+    expect(app.saved.length).toBe(before);
+  });
+
+  it.each([
+    ['a table', '| a |\n| - |\n| b |\n'],
+    ['a task list', '- [ ] one\n- [x] two\n'],
+    ['mermaid', '```mermaid\ngraph TD\n  a-->b\n```\n'],
+    ['a quote', '> quoted\n'],
+    ['a heading and a rule', '# Title\n\n***\n'],
+    ['a wikilink', 'see [[other]]\n\n- one\n'],
+    ['a linked image', '[![alt](a.png)](https://example.com)\n'],
+    ['a <br>', 'a<br>b\n\n- one\n'],
+    ['nothing at all', ''],
+  ])('writes nothing when a note with %s is opened and left', async (_, content) => {
+    const app = await open(content);
+    await act(async () => app.flush());
+    expect(app.saved).toEqual([]);
+  });
+
+  // A note that ends in a list, a picture or code gets an empty line added by
+  // the editor, which leaves an edit pending with nothing done by the person.
+  // Each of these is one way that must still write nothing.
+  // By default the app's base is not what the editor holds, so the merge takes
+  // its text path, which clears nothing by itself.
+  const listArrives = (app, from = 'not what the editor holds\n') => act(async () => app.merge(from, '- two\n', () => '- two\n'));
+  const writesNothingMore = async (app, step) => {
+    const before = app.saved.length;
+    await step();
+    await act(async () => app.flush());
+    expect(app.saved.slice(before)).toEqual([]);
+  };
+
+  it('writes nothing when left before the added line was reported', async () => {
+    const app = await open('- one\n', { settle: 0 });
+    await writesNothingMore(app, async () => {});
+  });
+
+  it('writes nothing when an outside change brings a list', async () => {
+    const app = await open('hello\n');
+    await writesNothingMore(app, () => listArrives(app));
+  });
+
+  it('writes nothing when a list arrives after an edit was handed over', async () => {
+    const app = await open('hello\n');
+    await act_(app, add(' word'));
+    await report(app);
+    await writesNothingMore(app, () => listArrives(app));
+  });
+
+  it('writes nothing when a list arrives after a restore replaced an edit', async () => {
+    const app = await open('hello\n');
+    await act_(app, add(' word'));
+    await app.show('first\n');
+    await wait(500);
+    await writesNothingMore(app, () => listArrives(app));
+  });
+
+  it('writes nothing when a list arrives after an edit was taken back', async () => {
+    const app = await open('hello\n');
+    await act_(app, add(' word'));
+    await report(app);
+    await act_(app, remove(' word'));
+    await wait(500);
+    await writesNothingMore(app, () => listArrives(app, 'hello\n'));
   });
 });
