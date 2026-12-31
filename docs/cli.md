@@ -270,9 +270,15 @@ echo "# Title" | mdnest create @work/engineering/new-doc.md -   # read from stdi
 ```
 
 `create` takes content the same way as `write`/`append`: an inline string, or
-`-` to read from stdin. It exits non-zero if no content is supplied (rather than
-silently creating an empty file), and fails if the note already exists — use
-`write` to overwrite an existing note.
+`-` to read from stdin. It fails if the note already exists, so use `write` to
+overwrite an existing note.
+
+An empty content argument means empty content, and stdin is not read:
+`create path ""` makes an empty note, and **`write path ""` empties an existing
+note**. In a script, check a variable before you pass it: `write path "$text"`
+with an unset `text` empties the note. With no content argument at all, piped
+input is read (`... | mdnest create path`). A `-` or a pipe that delivers
+nothing is an error.
 
 ### Edit one string in a note
 

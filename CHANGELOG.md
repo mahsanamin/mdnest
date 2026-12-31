@@ -57,6 +57,19 @@ All notable changes to mdnest are documented here.
 
 ### Added
 
+- **Edits could stay hidden after git-sync was killed** *(optional git-sync
+  service)*. git-sync sets unsaved edits aside while it merges changes from the
+  remote. A crash or power cut at that moment left them in git's stash: the
+  note showed the older text and new notes were missing. The next round now
+  puts them back. Where the same lines changed in the meantime, the note keeps
+  the newer text and the other is saved beside it as a `.sync-conflict-*` file.
+  A note you deleted or renamed in the meantime comes back under its old name
+  if it had a set aside edit. Restart the git-sync service after updating.
+- **An empty content argument now means an empty note** *(mdnest CLI)*. With
+  `mdnest create`, `write` or `append`, `""` used to read stdin, so a script
+  passing an empty variable waited for input or stored whatever was piped in.
+  Now `create path ""` makes an empty note and `write path ""` empties the
+  note. Leaving the argument out still reads a pipe, and so does `-`.
 - **Deleted notes** *(needs git-sync)*. Right-click a folder, or root, and
   choose Deleted notes to see what was deleted recently and bring a note back.
   Nothing new is stored: the list is read from the git history the workspace
@@ -121,6 +134,8 @@ All notable changes to mdnest are documented here.
 
 ### Fixed
 
+- **An image typed in the Live editor stayed text.** `![text](picture.png)` now
+  becomes an image at the closing bracket.
 - **In Preview, a link to a heading in another note opens it at the heading**
   *(needs team setup and live collaboration)*. The note opened at its top. A
   link to a heading in the same note already worked. Reported by

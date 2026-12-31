@@ -482,6 +482,56 @@ function bad(n, s) { printf "  %s:%d: %s\n", FILENAME, n, s }
 # keep in notes. These are the checks that would catch that, and they run in
 # every parser pass because the implementation is pure bash and must not grow
 # a python3/jq/sed tier.
+# create, write and append: a given "" is an empty note. A script passing an
+# empty variable used to hang on an open stdin, or to store whatever was on it.
+# No argument at all still reads a pipe.
+run_content_suite() {
+  echo "── note content: "" is empty, - and no argument read stdin ──"
+  # What the command would send, or "refused". api() is stubbed; %s|x keeps
+  # the difference between an empty body and no call.
+  sent() {
+    local cmd="$1"; shift
+    (
+      set +u
+      require_server() { :; }
+      parse_path() { PARSED_NS=ns; PARSED_PATH=a.md; }
+      warn_if_default_alias() { :; }
+      api() { printf '%s %s|' "$1" "$3" >&3; }
+      "$cmd" ns/a.md "$@" 3>&1 >/dev/null 2>&1
+    ) || printf 'refused'
+  }
+  local cmd m
+  for cmd in cmd_create:POST cmd_write:PUT cmd_append:PATCH; do
+    m="${cmd#*:}"; cmd="${cmd%:*}"
+    eq "$cmd: \"\" is empty content, stdin is not read" "$m |"      "$(printf 'piped' | sent "$cmd" "")"
+    eq "$cmd: - reads stdin"                             "$m piped|" "$(printf 'piped' | sent "$cmd" -)"
+    eq "$cmd: - with nothing on stdin is refused"        "refused"   "$(printf '' | sent "$cmd" -)"
+    eq "$cmd: no content argument reads a pipe"          "$m piped|" "$(printf 'piped' | sent "$cmd")"
+    eq "$cmd: no content and an empty pipe is refused"   "refused"   "$(printf '' | sent "$cmd")"
+    eq "$cmd: a literal is sent as it is"                "$m text|"  "$(printf 'piped' | sent "$cmd" text)"
+  done
+
+  # The server refuses to empty a note that has text unless the request says
+  # allow-empty=1. Only a literal "" may ask for that.
+  asks_empty() {
+    (
+      set +u
+      require_server() { :; }
+      parse_path() { PARSED_NS=ns; PARSED_PATH=a.md; }
+      warn_if_default_alias() { :; }
+      api() { case "$2" in *'&allow-empty=1'*) printf yes >&3 ;; *) printf no >&3 ;; esac; }
+      load_default() { :; }
+      "$@" 3>&1 >/dev/null 2>&1
+    ) || printf 'refused'
+  }
+  eq "write \"\" asks the server to empty the note"    "yes"     "$(asks_empty cmd_write ns/a.md "")"
+  eq "write text does not"                             "no"      "$(asks_empty cmd_write ns/a.md text)"
+  eq "write - does not"                                "no"      "$(printf 'piped' | asks_empty cmd_write ns/a.md -)"
+  eq "write with only line breaks does not"            "no"      "$(asks_empty cmd_write ns/a.md $'\n\n')"
+  eq "note write \"\" asks the same"                    "yes"     "$(asks_empty cmd_note_legacy write ns a.md "")"
+  eq "note write text does not"                        "no"      "$(asks_empty cmd_note_legacy write ns a.md text)"
+}
+
 run_splice_suite() {
   echo "── literal splicing (edit) ──"
   local h="# Log
@@ -1376,6 +1426,7 @@ run_transfer_suite "no python3/jq"
 
 # Argument handling is pure bash and parser-independent, so it runs once. It
 # needs SHIM_DIR for its throwaway HOMEs, hence its place at the end.
+run_content_suite
 run_login_suite
 run_login_prompt_suite
 run_unreachable_suite

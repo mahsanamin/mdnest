@@ -54,6 +54,9 @@ mdnest create @alias/ns/folder/note.md - < /tmp/note.md
 
 `printf '%s\n' "$text" | mdnest create <path> -` works too.
 
+An empty content argument means an empty note: `mdnest write <path> ""` empties
+it. Check that a variable is set before you pass it as content.
+
 - Never put backslashes in front of backticks to get content through a shell
   argument. The backslashes are stored in the note, and code fences and
   Mermaid diagrams break.

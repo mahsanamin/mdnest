@@ -143,5 +143,165 @@ for i in $(seq 1 "$n"); do
   if [ "$good" = 1 ]; then ok "$label"; else bad "$label" "$(printf '%s' "$out" | tr '\n' ' ')"; fi
 done
 
+# A round killed between setting edits aside in the stash and putting them back
+# left the older text on disk, and no later round looked at the stash. Real
+# rounds on a real repository, and the round is really killed after its merge.
+stash_case() { # <folder> <script> <what happens between the kill and the next round>
+  export GIT_CONFIG_GLOBAL="$1/gitconfig" GIT_CONFIG_SYSTEM=/dev/null
+  set +u  # sync.sh runs without it
+  sed '/^while true; do/,$d' "$2" > "$1/round.sh"
+  # shellcheck disable=SC1091
+  . "$1/round.sh" >/dev/null
+  git config --global user.name test; git config --global user.email test@example.com
+  git config --global init.defaultBranch main
+  git init -q --bare "$1/remote.git"
+  git clone -q "$1/remote.git" "$1/ns" 2>/dev/null; cd "$1/ns" || return
+  printf 'one\ntwo\nthree\nfour\nfive\n' > Trip.md; echo old > Gone.md
+  git add -A; git commit -qm start; git push -q -u origin main 2>/dev/null
+  git clone -q "$1/remote.git" "$1/other" 2>/dev/null
+  ( cd "$1/other" && echo far > Far.md && git add -A && git commit -qm far && git push -q )
+  KEYS_DIR="$1/keys"; mkdir "$KEYS_DIR"; touch "$KEYS_DIR/default"
+  fix_remote_url() { :; }  # the remote is a folder here
+  echo mine > mine.txt; git stash push -u -q -m "my own stash"
+
+  # Notes are saved while the fetch runs, and the service dies after the merge.
+  ( sh -c 'echo $PPID' > "$1/pid"
+    git() {
+      case "$1" in
+        fetch) printf 'one\ntwo\nthree\nfour\nEDITED\n' > Trip.md; echo 'brand new' > 'New note.md'; rm Gone.md
+               command git "$@" ;;
+        merge) command git "$@"; kill -9 "$(cat "$pidfile")" ;;
+        *) command git "$@" ;;
+      esac
+    }
+    pidfile="$1/pid"; sync_repo "$1/ns" ) >/dev/null 2>&1
+  [ "$(git stash list | grep -c git-sync-autostash)" = 1 ] && [ ! -e 'New note.md' ] && echo "CUT OFF"
+
+  eval "$3"
+  (sync_repo "$1/ns") >/dev/null 2>&1
+  echo "TRIP $(tr '\n' ' ' < Trip.md)"
+  echo "NEW $(cat 'New note.md' 2>/dev/null)"
+  [ -e Gone.md ] || echo "STILL GONE"
+  echo "COMMITTED $(git show HEAD:Trip.md | tr '\n' ' ')/ $(git show 'HEAD:New note.md' 2>/dev/null)"
+  echo "COPY $(cat Trip.md.sync-conflict-* 2>/dev/null | tr '\n' ' ')"
+  echo "STASHES $(git stash list | sed 's/.*: //' | tr '\n' ',')"
+}
+
+# A repository with a stash made by hand, then recover_stashes alone on it.
+put_back_case() { # <folder> <script> <case>
+  export GIT_CONFIG_GLOBAL="$1/gitconfig" GIT_CONFIG_SYSTEM=/dev/null
+  set +u
+  sed '/^while true; do/,$d' "$2" > "$1/round.sh"
+  # shellcheck disable=SC1091
+  . "$1/round.sh" >/dev/null
+  git config --global user.name test; git config --global user.email test@example.com
+  git init -q "$1/ns"; cd "$1/ns" || return
+  "$3"
+}
+commit_all() { git add -A; git commit -qm "$1"; }
+set_aside() { git stash push -u -q -m git-sync-autostash; }
+# A name that fits, while the name of its conflict copy is too long to write.
+long="$(printf 'n%.0s' $(seq 1 240)).md"
+
+case_pattern_name() {
+  echo old > 'Notes [1].md'; echo old > 'Notes 1.md'; commit_all start
+  echo stashed > 'Notes [1].md'; set_aside
+  echo newer > 'Notes 1.md'; commit_all newer
+  recover_stashes ns >/dev/null 2>&1
+  echo "$(cat 'Notes [1].md') $(cat 'Notes 1.md') $(git stash list | wc -l | tr -d ' ')"
+}
+case_dash_name() {
+  printf 'a\nb\nc\nd\ne\n' > ./-d.md; commit_all start
+  printf 'a\nb\nc\nd\nE\n' > ./-d.md; set_aside
+  printf 'A\nb\nc\nd\ne\n' > ./-d.md; commit_all later
+  recover_stashes ns >/dev/null 2>&1
+  echo "$(tr '\n' ' ' < ./-d.md)$(git stash list | wc -l | tr -d ' ')"
+}
+case_one_file_fails() {
+  echo old > "$long"; echo old > Gone.md; commit_all start
+  echo mine > "$long"; echo brand > new.md; rm Gone.md; set_aside
+  echo later > "$long"; commit_all later
+  recover_stashes ns >/dev/null 2>&1
+  echo "FIRST new=$(cat new.md 2>/dev/null) gone=$([ -e Gone.md ] && echo back || echo deleted)"
+  commit_all round
+  echo old > Gone.md; rm -f new.md; commit_all 'the user undoes both'
+  recover_stashes ns >/dev/null 2>&1
+  echo "THEN new=$(cat new.md 2>/dev/null) gone=$([ -e Gone.md ] && echo back || echo deleted)"
+  ref="$(git for-each-ref --format='%(refname)' refs/git-sync/kept)"
+  echo "KEPT $(git show "$ref:$long" 2>/dev/null)"
+}
+
+# Whatever cannot be read for sure keeps the whole stash and writes nothing.
+state() { echo "a=$(cat a.md) new=$(cat new.md 2>/dev/null) stashes=$(git stash list | wc -l | tr -d ' ') kept=$(git for-each-ref refs/git-sync/kept | wc -l | tr -d ' ')"; }
+git_fails_on() { # <first two words of the git call that fails>
+  echo old > a.md; commit_all start
+  echo mine > a.md; echo brand > new.md; set_aside
+  failing="$1"
+  git() { [ "$1 $2" != "$failing" ] || return 128; command git "$@"; }
+  recover_stashes ns >/dev/null 2>&1
+  unset -f git
+  state
+}
+case_diff_fails() { git_fails_on 'diff --no-renames'; }
+case_new_list_fails() { git_fails_on 'ls-tree -r'; }
+case_lookup_fails() { git_fails_on '--literal-pathspecs ls-tree'; }
+case_name_with_line_break() {
+  echo old > a.md; echo keep > real.md; commit_all start
+  echo mine > a.md; printf x > "$(printf 'junk\nreal.md')"; set_aside
+  recover_stashes ns >/dev/null 2>&1
+  echo "real=$(cat real.md 2>/dev/null) $(state)"
+}
+case_folder_became_a_file() {
+  echo old > a.md; commit_all start
+  echo mine > a.md; mkdir d; echo brand > d/new.md; set_aside
+  echo 'a note now' > d; commit_all later
+  recover_stashes ns >/dev/null 2>&1
+  echo "d=$(cat d 2>/dev/null) $(state)"
+}
+
+for script in git-sync/sync.sh deploy/helm/mdnest/files/sync.sh; do
+  while IFS='|' read -r label run want; do
+    work="$(mktemp -d)"; DIRS+=("$work")
+    out="$(put_back_case "$work" "$REPO_ROOT/$script" "$run" 2>&1 | tr '\n' ';')"
+    if [ "$out" = "$want" ]; then ok "$script $label"; else bad "$script $label" "$out"; fi
+  done <<'CASES'
+takes a name with brackets as that one file|case_pattern_name|stashed newer 0;
+merges a name that starts with a dash|case_dash_name|A b c d E 0;
+puts each file back on its own, once, and keeps what failed|case_one_file_fails|FIRST new=brand gone=deleted;THEN new= gone=back;KEPT mine;
+keeps the stash whole when git cannot list the changes|case_diff_fails|a=old new= stashes=0 kept=1;
+keeps the stash whole when git cannot list the new files|case_new_list_fails|a=old new= stashes=0 kept=1;
+keeps the stash whole when git cannot look a file up|case_lookup_fails|a=old new= stashes=0 kept=1;
+keeps the stash whole when a name has a line break|case_name_with_line_break|real=keep a=old new= stashes=0 kept=1;
+keeps the stash whole when a folder is a file now|case_folder_became_a_file|d=a note now a=old new= stashes=0 kept=1;
+CASES
+  while IFS='|' read -r label between trip copy; do
+    work="$(mktemp -d)"; DIRS+=("$work")
+    out="$(stash_case "$work" "$REPO_ROOT/$script" "$between" 2>&1)"
+    want="CUT OFF
+TRIP $trip
+NEW brand new
+STILL GONE
+COMMITTED $trip/ brand new
+COPY $copy
+STASHES my own stash,"
+    if [ "$out" = "$want" ]; then ok "$script puts back edits after a killed round: $label"
+    else bad "$script puts back edits after a killed round: $label" "$(printf '%s' "$out" | tr '\n' ';')"; fi
+  done <<'CASES'
+nothing changed since|:|one two three four EDITED |
+another line was edited since|printf 'FIRST\ntwo\nthree\nfour\nfive\n' > Trip.md|FIRST two three four EDITED |
+the same line was edited since|printf 'one\ntwo\nthree\nfour\nLATER\n' > Trip.md|one two three four LATER |one two three four EDITED 
+CASES
+  # A name with a line break cannot be read back line by line: the text must
+  # stay in git then, set aside where no later round replays it.
+  work="$(mktemp -d)"; DIRS+=("$work")
+  out="$(stash_case "$work" "$REPO_ROOT/$script" \
+    'git stash drop -q; printf x > "$(printf "a\nb.md")"; git stash push -u -q -m git-sync-autostash' 2>&1
+    cd "$work/ns" && echo "KEPT $(git show "$(git for-each-ref --format='%(refname)' refs/git-sync/kept)^3:$(printf 'a\nb.md')")")"
+  case "$out" in
+    *"STASHES my own stash,"*"KEPT x") ok "$script keeps a stash it cannot put back whole" ;;
+    *) bad "$script keeps a stash it cannot put back whole" "$(printf '%s' "$out" | tr '\n' ';')" ;;
+  esac
+done
+
 echo "=== $PASS passed, $FAIL failed ==="
 [ "$FAIL" -eq 0 ]
