@@ -9,9 +9,13 @@
 // removed the moment it is read, which is the next signed-in load in this
 // tab, whether it is used or (another account) refused. Signing out removes
 // it, and closing the tab does.
+//
+// The sticky cards the server does not have yet go the same way, under
+// `mdnest_kept_stickies`.
 
 const KEPT = 'mdnest_kept_text';
 const EXPIRED = 'mdnest_signin_expired';
+const STICKIES = 'mdnest_kept_stickies';
 
 // A 53-bit string hash (cyrb53). Not cryptography: crypto.subtle is async and
 // missing on plain http, and this only has to tell two accounts apart.
@@ -44,30 +48,44 @@ export function accountOf(token) {
 // Put the notes aside for `account`. False when the browser would not store
 // them (too big, storage blocked): then the page must not go away by itself.
 export function keepText(account, notes) {
+  return keep(KEPT, account, notes.map(({ ns, path, base, etag, text, stuck }) => ({ ns, path, base, etag, text, stuck })));
+}
+
+// cards null: the board is not known, so keep what was put aside before.
+export function keepStickies(account, cards) {
+  if (cards === null) return true;
+  return keep(STICKIES, account, cards);
+}
+
+function keep(key, account, items) {
   try {
-    if (!notes.length) { sessionStorage.removeItem(KEPT); return true; }
+    if (!items.length) { sessionStorage.removeItem(key); return true; }
     if (!account) return false;
     const salt = Math.random().toString(36).slice(2);
-    sessionStorage.setItem(KEPT, JSON.stringify({
-      salt,
-      who: hash(salt + account),
-      notes: notes.map(({ ns, path, base, etag, text, stuck }) => ({ ns, path, base, etag, text, stuck })),
-    }));
+    sessionStorage.setItem(key, JSON.stringify({ salt, who: hash(salt + account), items }));
     return true;
   } catch {
-    try { sessionStorage.removeItem(KEPT); } catch { /* storage is blocked */ }
+    try { sessionStorage.removeItem(key); } catch { /* storage is blocked */ }
     return false;
   }
 }
 
 // The notes put aside for `account`, once. Anybody else's are dropped.
 export function takeText(account) {
+  try { sessionStorage.removeItem(EXPIRED); } catch { /* storage is blocked */ }
+  return take(KEPT, account);
+}
+
+export function takeStickies(account) {
+  return take(STICKIES, account);
+}
+
+function take(key, account) {
   try {
-    const raw = sessionStorage.getItem(KEPT);
-    sessionStorage.removeItem(KEPT);
-    sessionStorage.removeItem(EXPIRED);
+    const raw = sessionStorage.getItem(key);
+    sessionStorage.removeItem(key);
     const kept = raw && JSON.parse(raw);
-    return kept && account && kept.who === hash(kept.salt + account) ? kept.notes : [];
+    return kept && account && kept.who === hash(kept.salt + account) ? kept.items || [] : [];
   } catch {
     return [];
   }
@@ -76,6 +94,7 @@ export function takeText(account) {
 export function forgetText() {
   try {
     sessionStorage.removeItem(KEPT);
+    sessionStorage.removeItem(STICKIES);
     sessionStorage.removeItem(EXPIRED);
   } catch { /* storage is blocked */ }
 }
@@ -88,7 +107,7 @@ export function markExpired() {
 export function signInNotice() {
   try {
     if (!sessionStorage.getItem(EXPIRED)) return '';
-    return `Your sign-in has expired. Sign in to go on.${sessionStorage.getItem(KEPT) ? ' Your text is kept.' : ''}`;
+    return `Your sign-in has expired. Sign in to go on.${sessionStorage.getItem(KEPT) || sessionStorage.getItem(STICKIES) ? ' Your text is kept.' : ''}`;
   } catch {
     return '';
   }
