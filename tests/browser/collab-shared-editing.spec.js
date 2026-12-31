@@ -481,3 +481,22 @@ test('a paste over a selection across blocks reaches the other person', async ({
   await a.close(); await b.close();
 });
 
+test('their words removed again by the other person are gone from the note', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const { a, b, pageA, pageB } = await setup(browser);
+  const file = `collab-back-${Date.now()}.md`;
+  await putNote(pageA, file, 'hello\n');
+  const stored = await readNote(pageA, file);
+  await openInLive(pageA, file);
+  await openInLive(pageB, file);
+  for (const p of [pageA, pageB]) await expect(p.locator('.editor-wrapper')).toHaveAttribute('data-shared', 'bound', { timeout: 30_000 });
+  await caretAfter(pageB, 'hello');
+  await pageB.keyboard.type(' world');
+  await expect.poll(() => readNote(pageA, file), { timeout: 30_000 }).toContain('hello world');
+  await caretAfter(pageA, 'hello world');
+  for (let i = 0; i < 6; i++) await pageA.keyboard.press('Backspace');
+  await expect.poll(() => readNote(pageA, file), { timeout: 30_000 }).toBe(stored);
+  await a.close();
+  await b.close();
+});
+

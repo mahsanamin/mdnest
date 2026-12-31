@@ -601,6 +601,8 @@ In the Live editor, drag the handle at the bottom edge of an image to make it sm
 
 This applies to an image on a line of its own, with the number written the way the Live editor writes it, with two decimals. An image inside a line of text, or one with any other alt text, is shown at its normal size.
 
+The alt text has one place, so resizing an image that has a description replaces the description with the size. Setting the image back to full size, before you close the note, brings the description back. An alt text such as `2` or `1.5` is read as a description, not as a size.
+
 ---
 
 ## Drag and Drop (Files and Folders)
