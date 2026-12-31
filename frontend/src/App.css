@@ -3884,6 +3884,8 @@ pre:hover .code-copy-btn {
 .editor-wrapper .milkdown .milkdown-table-block th {
   background: var(--surface-2);
   font-weight: 600;
+  /* Browsers center a header cell with no alignment of its own. */
+  text-align: start;
 }
 .editor-wrapper .milkdown .milkdown-table-block td {
   background: var(--bg);
