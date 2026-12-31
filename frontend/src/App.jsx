@@ -1622,12 +1622,21 @@ function App() {
   }, [selectedNs, currentPath]);
 
   // What was known about the note that was open says nothing about this one.
-  useEffect(() => { setRoomShut(null); setLeftFor(null); backSaidRef.current = null; }, [selectedNs, currentPath]);
+  useEffect(() => {
+    setRoomShut(null);
+    setSharedDisabled(null);
+    setLeftFor(null);
+    setMissingNote(null);
+    goneAskedRef.current = null; // opened again, it is asked about again
+    backSaidRef.current = null;
+  }, [selectedNs, currentPath]);
 
   // Start (or end) the shared editing session for the open note. The Yjs
   // code is a separate chunk, loaded only here, so an install without live
   // collab never downloads it.
-  const sharedKey = wantShared ? `${selectedNs}\n${currentPath}` : null;
+  // No room for a note followed elsewhere: one asked for at the old path
+  // would answer "gone" and leave the editor read-only after it is back.
+  const sharedKey = wantShared && leftFor?.key !== `${selectedNs}/${currentPath}` ? `${selectedNs}\n${currentPath}` : null;
   const handleSharedEvent = useCallback((ev) => {
     // What this person typed and the room had not saved: there is no file to
     // save it to any more, so it is offered to them.
@@ -4743,8 +4752,8 @@ function App() {
                       key={`${selectedNs}/${currentPath}#${drawingReloadKey}`}
                       content={content}
                       docPath={`${selectedNs}/${currentPath}#${drawingReloadKey}`}
-                      onChange={canWriteCurrent ? handleContentChange : null}
-                      readOnly={!canWriteCurrent}
+                      onChange={canWriteCurrent && !held ? handleContentChange : null}
+                      readOnly={!canWriteCurrent || held}
                       libraries={appConfig?.excalidrawLibraries}
                       registerFlush={registerEditorFlush}
                     />
@@ -4884,7 +4893,7 @@ function App() {
                       <p>The preview is off for large files. The file is open as plain text in the editor.</p>
                     </div>
                   ) : (
-                    <Preview actionsRef={notesFirst ? previewActions : undefined} content={content || ''} currentPath={currentPath} ns={selectedNs} onCheckboxToggle={canWriteCurrent ? handleCheckboxToggle : null} pathIndex={wikiIndex} onWikiLink={openNote} />
+                    <Preview actionsRef={notesFirst ? previewActions : undefined} content={content || ''} currentPath={currentPath} ns={selectedNs} onCheckboxToggle={canWriteCurrent && !held ? handleCheckboxToggle : null} pathIndex={wikiIndex} onWikiLink={openNote} />
                   )}
                 </div>
               )}

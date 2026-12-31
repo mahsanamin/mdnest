@@ -74,6 +74,10 @@ async function caretAfter(page, words) {
     await page.keyboard.press('End');
   }
 }
+// For a test that works with or without shared editing.
+async function roomIfAny(page) {
+  if (await serverHas(page, 'sharedEditing')) await inRoom(page);
+}
 const at = (page, file) => expect.poll(() => page.evaluate(() => decodeURIComponent(window.location.hash)), { timeout: 15_000 }).toBe(`#${NS}/${file}`);
 
 for (const mode of ['live', 'basic']) {
@@ -85,7 +89,7 @@ for (const mode of ['live', 'basic']) {
     try {
       await make(alice, `${dir}/OldName.md`, '# Plan\n\nfirst line\n\nlast line\n');
       await open(alice, `${dir}/OldName.md`, 'first line');
-      if (mode === 'live') await inRoom(alice);
+      if (mode === 'live') await roomIfAny(alice);
       else {
         // The app opens every note in Live; Basic is one click away.
         await alice.locator('.toolbar button', { hasText: /^Basic$/ }).click();
@@ -163,7 +167,7 @@ test('a person who may not open the new place is told the note is gone, and no p
     page.on('websocket', (ws) => ws.on('framereceived', (f) => heard.push(String(f.payload))));
     await page.reload(); // so that the socket is one we listen to
     await open(page, `${dir}/open/plan.md`, 'first line');
-    await inRoom(page);
+    await roomIfAny(page);
     await move(bob, `${dir}/open/plan.md`, `${dir}/board/redundancies.md`);
     await expect(page.locator(GONE)).toBeVisible({ timeout: 15_000 });
     await expect(page.locator(GONE)).toContainText('This note is no longer here');
@@ -188,7 +192,7 @@ test('a note deleted under unsaved typing says the edits were not saved, and off
   try {
     await make(alice, file, '# Plan\n\nfirst line\n');
     await open(alice, file, 'first line');
-    await inRoom(alice);
+    await roomIfAny(alice);
     await alice.route('**/api/note?**', (r) => (r.request().method() === 'PUT' ? r.fulfill({ status: 502, body: 'x' }) : r.fallback()));
     await caretAfter(alice, 'first line');
     await alice.keyboard.type(' only on my screen', { delay: 20 });
@@ -224,7 +228,7 @@ test('a move to another workspace says where it went, one click away', async ({ 
   try {
     await make(reader, file, '# Plan\n\nfirst line\n');
     await open(reader, file, 'first line');
-    await inRoom(reader);
+    await roomIfAny(reader);
     const r = await call(mover, 'POST', '/transfer', JSON.stringify({ mode: 'move', from: { ns: NS, path: file }, to: { ns: other, path: file } }));
     expect(r.status, r.text).toBe(200);
     await expect(reader.locator(GONE)).toContainText(`This note is now in ${other}: ${file}, moved by ${USER2}.`, { timeout: 15_000 });
@@ -262,7 +266,7 @@ for (const variant of ['unchanged', 'edited', 'empty']) {
     try {
       await make(reader, file, variant === 'empty' ? '' : '# Plan\n\nfirst line\n');
       await open(reader, file, marker);
-      await inRoom(reader);
+      await roomIfAny(reader);
       // Asking whether it is still there costs no download of the note.
       const downloads = [];
       reader.on('response', (res) => {
@@ -321,7 +325,7 @@ for (const mode of ['live', 'basic']) {
         if (mode === 'basic') {
           await reader.locator('.toolbar button', { hasText: /^Basic$/ }).click();
           await expect(reader.locator(BASIC)).toBeVisible({ timeout: 15_000 });
-        } else if (await serverHas(reader, 'sharedEditing')) await inRoom(reader);
+        } else await roomIfAny(reader);
         await transfer({ ns: NS, path: file }, { ns: other, path: file });
         const banner = reader.locator(GONE);
         await expect(banner).toContainText(`This note is now in ${other}: ${file}`, { timeout: 15_000 });
@@ -344,6 +348,7 @@ for (const mode of ['live', 'basic']) {
         } else await transfer({ ns: other, path: file }, { ns: NS, path: file });
         await expect(banner).toHaveCount(0, { timeout: 30_000 });
         await editable(true);
+        if (mode === 'live' && await serverHas(reader, 'sharedEditing')) await inRoom(reader);
         await typeAfter('first line', ' and on');
         await expect.poll(() => onDisk(file), { timeout: 20_000 }).toContain('first line and on');
         // Missing for a moment while typing: sent when it is back.
@@ -353,6 +358,17 @@ for (const mode of ['live', 'basic']) {
         await typeAfter('and on', ' gaptext');
         await expect(banner).toContainText('Your latest edits were not saved', { timeout: 20_000 });
         fs.renameSync(at(`${file}.aside`), at(file));
+        if (mode === 'live' && await serverHas(reader, 'sharedEditing')) {
+          // It is in the note's room again, and that room has shut: like any
+          // shared note that went missing, it says so and offers the text.
+          await expect(banner).toContainText('This note is back', { timeout: 30_000 });
+          await expect(banner).toContainText('Your latest edits were not saved');
+          await editable(false);
+          await reader.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+          await banner.getByRole('button', { name: 'Copy text' }).click();
+          expect(await reader.evaluate(() => navigator.clipboard.readText())).toContain('and on gaptext');
+          return;
+        }
         await expect.poll(() => onDisk(file), { timeout: 30_000 }).toContain('and on gaptext');
         await expect(banner).toHaveCount(0);
         await expect(reader.getByTestId('unsaved-banner')).toHaveCount(0);
@@ -368,3 +384,137 @@ for (const mode of ['live', 'basic']) {
     });
   }
 }
+
+// What a person can do on the old screen after being told the note is in
+// another workspace, and after it comes back.
+async function twoWorkspaces(browser, file, content) {
+  const other = `second_ws_${Date.now()}`;
+  fs.mkdirSync(path.join(NOTES_DIR, other));
+  fs.chmodSync(path.join(NOTES_DIR, other), 0o777);
+  const admin = await login(browser, ADMIN, ADMIN_PASS);
+  const users = JSON.parse((await call(admin, 'GET', '/admin/users')).text);
+  for (const name of [USER, USER2]) {
+    const id = (Array.isArray(users) ? users : users.users).find((u) => u.username === name).id;
+    expect((await call(admin, 'POST', '/admin/grants', JSON.stringify({ user_id: id, namespace: other, path: '/', permission: 'write' }))).status).toBeLessThan(300);
+  }
+  await admin.context().close();
+  const reader = await login(browser, USER, PASS);
+  const mover = await login(browser, USER2, PASS2);
+  await make(reader, file, content);
+  const transfer = async (from, to) => {
+    const r = await call(mover, 'POST', '/transfer', JSON.stringify({ mode: 'move', from: { ns: from, path: file }, to: { ns: to, path: file } }));
+    expect(r.status, r.text).toBe(200);
+  };
+  const followed = async () => {
+    await transfer(NS, other);
+    await expect(reader.locator(GONE)).toContainText(`This note is now in ${other}`, { timeout: 20_000 });
+  };
+  const done = async () => {
+    await call(mover, 'DELETE', note(file, other));
+    await call(mover, 'DELETE', note(file));
+    await reader.context().close();
+    await mover.context().close();
+    fs.rmSync(path.join(NOTES_DIR, other), { recursive: true, force: true });
+  };
+  return { other, reader, mover, transfer, followed, done };
+}
+const button = (page, name) => page.locator('.toolbar button', { hasText: new RegExp(`^${name}$`) });
+
+for (const start of ['live', 'basic']) {
+  test(`started in ${start}, mode switched while followed: Live edits again once the note is back`, async ({ browser }) => {
+    test.skip(!ADMIN, 'needs the admin account');
+    test.setTimeout(150_000);
+    const file = `e2e-ren-${Date.now()}.md`;
+    const w = await twoWorkspaces(browser, file, '# Plan\n\nfirst line\n');
+    const { reader } = w;
+    try {
+      await open(reader, file, 'first line');
+      await roomIfAny(reader);
+      if (start === 'basic') {
+        await button(reader, 'Basic').click();
+        await expect(reader.locator(BASIC)).toBeVisible({ timeout: 15_000 });
+      }
+      await w.followed();
+      if (start === 'live') {
+        await button(reader, 'Basic').click();
+        await expect(reader.locator(BASIC)).toBeVisible({ timeout: 15_000 });
+      }
+      await button(reader, 'Live').click();
+      await expect(reader.locator(LIVE)).toContainText('first line', { timeout: 15_000 });
+      await reader.waitForTimeout(3000); // a room for the old path would have answered
+      await expect(reader.locator(LIVE)).toHaveAttribute('contenteditable', 'false');
+      await w.transfer(w.other, NS);
+      await expect(reader.locator(GONE)).toHaveCount(0, { timeout: 30_000 });
+      await expect(reader.locator(LIVE)).toHaveAttribute('contenteditable', 'true', { timeout: 20_000 });
+      await expect(reader.locator('.editor-readonly-bar')).toHaveCount(0);
+      await caretAfter(reader, 'first line');
+      await reader.keyboard.type(' and on');
+      await expect.poll(() => onDisk(file), { timeout: 20_000 }).toContain('first line and on');
+    } finally {
+      await w.done();
+    }
+  });
+}
+
+test('the new workspace banner is not left on a note that came back while another was open', async ({ browser }) => {
+  test.skip(!ADMIN, 'needs the admin account');
+  test.setTimeout(150_000);
+  const file = `e2e-ren-${Date.now()}.md`;
+  const beside = `beside-${file}`;
+  const w = await twoWorkspaces(browser, file, '# Plan\n\nfirst line\n');
+  const { reader } = w;
+  try {
+    await make(reader, beside, 'another note\n');
+    await open(reader, file, 'first line');
+    await roomIfAny(reader);
+    await w.followed();
+    await open(reader, beside, 'another note');
+    await w.transfer(w.other, NS);
+    await open(reader, file, 'first line');
+    await expect(reader.locator(LIVE)).toHaveAttribute('contenteditable', 'true', { timeout: 20_000 });
+    await expect(reader.locator(GONE)).toHaveCount(0);
+  } finally {
+    await call(w.mover, 'DELETE', note(beside));
+    await w.done();
+  }
+});
+
+test('a followed note cannot be ticked in Preview', async ({ browser }) => {
+  test.skip(!ADMIN, 'needs the admin account');
+  test.setTimeout(150_000);
+  const file = `e2e-ren-${Date.now()}.md`;
+  const content = '# Plan\n\n- [ ] task one\n\n| a |\n| - |\n| [ ] cell |\n';
+  const w = await twoWorkspaces(browser, file, content);
+  const { reader } = w;
+  try {
+    await open(reader, file, 'task one');
+    await roomIfAny(reader);
+    await reader.locator('button[title="Preview only"]').click();
+    const box = reader.locator('.preview-pane input[type=checkbox], li.task-item > input[type=checkbox]').first();
+    await expect(box).toBeEnabled({ timeout: 15_000 });
+    await w.followed();
+    await expect(box).toBeDisabled();
+    await expect(reader.locator('input.task-cell-checkbox')).toHaveCount(0);
+    expect(onDisk(file, w.other)).toContain('- [ ] task one');
+  } finally {
+    await w.done();
+  }
+});
+
+test('a followed drawing cannot be drawn on', async ({ browser }) => {
+  test.skip(!ADMIN, 'needs the admin account');
+  test.setTimeout(150_000);
+  const file = `e2e-ren-${Date.now()}.excalidraw.md`;
+  const w = await twoWorkspaces(browser, file, '');
+  const { reader } = w;
+  try {
+    test.skip(!await serverHas(reader, 'excalidraw'), 'drawings are disabled on this server');
+    await reader.evaluate((h) => { window.location.hash = h; }, `#${NS}/${file}`);
+    const rectangle = reader.locator('.excalidraw label[title*="Rectangle"]');
+    await expect(rectangle).toBeVisible({ timeout: 30_000 });
+    await w.followed();
+    await expect(rectangle).toHaveCount(0);
+  } finally {
+    await w.done();
+  }
+});
