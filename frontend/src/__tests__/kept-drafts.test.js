@@ -1,13 +1,16 @@
 // @vitest-environment jsdom
 // What is half written outside the note is kept per person (T-159).
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import CommentSidebar from '../components/CommentSidebar.jsx';
+import { createComment } from '../api.js';
 import { loadDraft, saveDraft } from '../chat.js';
 import { commentDraftKey, forgetCommentDrafts, moveCommentDrafts, readCommentDraft, writeCommentDraft } from '../commentDrafts.js';
 import { forgetText, keepStickies, signInNotice, takeStickies, markExpired } from '../signInEnd.js';
 import { putBackCards, unsavedCards } from '../stickies.js';
+
+vi.mock('../api.js', async (original) => ({ ...await original(), createComment: vi.fn(async () => ({})) }));
 
 const card = (id, body, updated = 1) => ({ id, title: '', body, items: [], color: 'yellow', x: null, y: null, w: null, created_at: 1, updated_at: updated });
 
@@ -59,28 +62,57 @@ describe('comment drafts', () => {
   });
 });
 
-describe('a comment typed before the account is known', () => {
-  it('stays in the page, then is filed under the account', async () => {
+describe('the comment box before /api/me has answered', () => {
+  const stored = { text: 'a long stored draft', anchor: null, replyTo: 'c1', reply: 'a long stored reply' };
+  const key = commentDraftKey('7', 'ns', 'early.md');
+  const comments = ['c1', 'c2'].map((id) => ({ id, author: 'pat', authorId: 2, body: id, createdAt: '2026-10-06T10:00:00Z' }));
+  let host, root;
+
+  // The page has a name from the sign-in and no number yet; `account` comes
+  // from the token, so it is there from the start.
+  const show = (userInfo) => act(async () => root.render(createElement(CommentSidebar, { comments, ns: 'ns', currentPath: 'early.md', account: '7', userInfo })));
+  const box = (at) => host.querySelector(`textarea[placeholder="${at}"]`);
+  const type = (el, value) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, value);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const click = (el) => act(async () => el.click());
+  const button = (label) => [...host.querySelectorAll('button')].filter((x) => x.textContent.trim() === label);
+
+  beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-    const host = document.createElement('div');
-    document.body.append(host);
-    const root = createRoot(host);
-    const show = (userInfo) => act(async () => root.render(createElement(CommentSidebar, { comments: [], ns: 'ns', currentPath: 'early.md', userInfo })));
-    // Until /api/me answers, the page has a name from the sign-in and no number.
-    await show({ username: 'mira' });
-    const box = host.querySelector('textarea');
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, 'typed early');
-      box.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    expect(box.value).toBe('typed early');
-    expect(localStorage.length).toBe(0);
-    await show({ id: 7, username: 'mira' });
-    expect(host.querySelector('textarea').value).toBe('typed early');
-    expect(Object.keys(localStorage)).toEqual([commentDraftKey(7, 'ns', 'early.md')]);
-    act(() => root.unmount());
-    host.remove();
     forgetCommentDrafts();
+    host = document.createElement('div');
+    document.body.append(host);
+    root = createRoot(host);
+  });
+  afterEach(() => { act(() => root.unmount()); host.remove(); });
+
+  it('shows the stored draft, so typing adds to it', async () => {
+    writeCommentDraft(key, stored);
+    await show({ username: 'mira' });
+    expect(box('Add a general comment...').value).toBe(stored.text);
+    await type(box('Add a general comment...'), `${stored.text} x`);
+    await show({ id: 7, username: 'mira' });
+    expect(readCommentDraft(key).text).toBe('a long stored draft x');
+  });
+
+  it('shows the stored reply, so it is not wiped by opening another blind', async () => {
+    writeCommentDraft(key, stored);
+    await show({ username: 'mira' });
+    expect(box('Reply...').value).toBe(stored.reply);
+  });
+
+  it('clears what was sent, when the number arrives while it is sending', async () => {
+    let answer;
+    createComment.mockImplementationOnce(() => new Promise((done) => { answer = done; }));
+    await show({ username: 'mira' });
+    await type(box('Add a general comment...'), 'sent early');
+    await click(button('Comment')[0]);
+    await show({ id: 7, username: 'mira' });
+    await act(async () => answer({}));
+    expect(box('Add a general comment...').value).toBe('');
+    expect(localStorage.length).toBe(0);
   });
 });
 

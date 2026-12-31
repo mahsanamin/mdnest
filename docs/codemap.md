@@ -261,7 +261,7 @@ frontend/
     signInEnd.js             # When the sign-in expires or the page reloads: unsaved text goes to this tab's sessionStorage, marked with a salted hash of the account, and comes back once. Also the sentence on the sign-in form. Unsaved sticky cards go the same way (`mdnest_kept_stickies`), laid back over the board by `stickies.putBackCards`.
     commentDrafts.js         # Half-written comments, replies and comment edits, in localStorage per account and note. The store is the one copy: CommentSidebar reads it in render. A move of the note calls moveCommentDrafts, beside every unsaved.move in App.
     __tests__/signInEnd.test.js # One reader, another account gets nothing, neither name nor token is stored, storage refused
-    __tests__/kept-drafts.test.js # Half-written comments, chat messages and sticky text: per account, after a move, another tab's later draft, full storage, and typed before the account is known
+    __tests__/kept-drafts.test.js # Half-written comments, chat messages and sticky text: per account, after a move, another tab's later draft, full storage, and the comment box before /api/me answers
     __tests__/other-account.test.js # Another account in localStorage: nothing is sent, the app is told once, the other person is not signed out
     echo-gate.js             # v4.1.1+ — pure module (no React): suppresses the file-changed echo of a tab's own save. In-flight-save window + epoch token: broadcasts arriving before the PUT response resolves are deferred and re-checked once the save settles; reset() on note switch invalidates the window. Closes the self-conflict-banner race (issue #82).
     __tests__/echo-gate.test.js # Pins the echo-beats-response race, late echoes, note-switch epochs
