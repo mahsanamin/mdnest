@@ -384,11 +384,14 @@ test('opening a note with a picture together writes nothing, and an edit keeps i
   const file = `collab-image-${Date.now()}.md`;
   const text = 'first\n\n- one\n- two\n\n![some alt](pic.png)\n';
   await putNote(pageA, file, text);
+  // As stored: in team mode the server adds the note's id line.
+  const stored = await readNote(pageA, file);
+  expect(stored).toContain(text);
   await openInLive(pageA, file);
   await openInLive(pageB, file);
   for (const p of [pageA, pageB]) await expect(p.locator('.editor-wrapper')).toHaveAttribute('data-shared', 'bound', { timeout: 30_000 });
   await pageA.waitForTimeout(3000);
-  expect(await readNote(pageA, file)).toBe(text);
+  expect(await readNote(pageA, file)).toBe(stored);
   await caretAfter(pageA, 'first');
   await pageA.keyboard.type(' word');
   await expect(pageB.locator('.editor-wrapper .ProseMirror')).toContainText('first word');
