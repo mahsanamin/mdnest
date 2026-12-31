@@ -321,6 +321,9 @@ What it does not cover:
 When a sign-in expires, or the page is reloaded, text that is not saved yet is put in that browser tab's `sessionStorage`: the note's workspace and path, the version it was typed on, the text, and a salted hash that marks the account (not its name, not its token).
 It is removed as soon as it is read, at the next signed-in load in that tab: the same account gets it back, and for any other account it is dropped.
 Signing out removes it, and so does closing the tab.
+Sticky cards the server does not have yet are kept the same way.
+
+Unsent chat messages and comments are different: they are kept in the browser's `localStorage`, under a key that names the account, until they are sent or cancelled. Signing out removes the comment drafts; chat drafts stay. mdnest shows them only to that account, but anyone with access to the browser profile can read them.
 
 The sign-in itself is kept per browser, so every tab shares it.
 A tab remembers whose page it is: when another tab signs in as a different account, it sends no more requests, closes its live connection, and offers its unsaved text to copy until it is reloaded.

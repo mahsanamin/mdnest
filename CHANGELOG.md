@@ -91,6 +91,15 @@ All notable changes to mdnest are documented here.
   setup and live collaboration)*. Each person's words now stay together when
   both type at the end of the same line in the Live editor. Pressing Enter at
   the same spot at the same moment can still mix the new lines.
+- **Half-written text survives an expired sign-in.** A comment, a reply or an
+  edit of a comment *(needs team setup)* is kept in your browser until you send
+  or cancel it, and the last words typed in a sticky are saved after you sign
+  in again.
+- **Comments are there after a reload** *(needs team setup)*. When the server
+  answered slowly, the panel could stay empty.
+- **A chat message you have not sent is yours only** *(needs team setup)*. In
+  the classic view, another account signing in on the same browser could see
+  it. One typed there before this update is not carried over.
 - **In Preview, a link to a heading in another note opens it at the heading**
   *(needs team setup and live collaboration)*. The note opened at its top. A
   link to a heading in the same note already worked. Reported by

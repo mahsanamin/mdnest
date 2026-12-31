@@ -65,6 +65,7 @@ import { findHeading } from './headingLink.js';
 import { outlineScroller } from './outline.js';
 import OutlinePanel from './components/OutlinePanel.jsx';
 import CommentSidebar from './components/CommentSidebar.jsx';
+import { forgetCommentDrafts, moveCommentDrafts } from './commentDrafts.js';
 import StickiesPanel, { PanelResizeHandle } from './components/StickiesPanel.jsx';
 import { canDockChat, canDockPages, sidePanelBounds, sidePanelWidth } from './sidePanel.js';
 import StickiesBoard from './components/StickiesBoard.jsx';
@@ -90,7 +91,7 @@ import ApprovalsPanel from './components/ApprovalsPanel.jsx';
 import useApprovals from './useApprovals.js';
 import { titleWithCount } from './approvals.js';
 import CollabClient from './collab.js';
-import { normalizeBoard } from './stickies.js';
+import { normalizeBoard, putBackCards, unsavedCards } from './stickies.js';
 import { isMarpDoc, effectiveEditorMode } from './marp.js';
 import { nextConfig, offNotice, withSwitches } from './featureFlags.js';
 import { isTaskListPath, isTaskOnlyDoc } from './taskList.js';
@@ -159,7 +160,7 @@ import {
   isTheme,
 } from './theme.js';
 import { UnsavedNotes, stuckReason } from './unsaved.js';
-import { accountOf, forgetText, keepText, signInNotice, takeText } from './signInEnd.js';
+import { accountOf, forgetText, keepStickies, keepText, signInNotice, takeStickies, takeText } from './signInEnd.js';
 import './App.css';
 
 // Top-level logout. In Firebase mode we also clear the local Google session
@@ -171,6 +172,7 @@ let signingOut = false;
 function logout() {
   signingOut = true;
   forgetText();
+  forgetCommentDrafts();
   try { sessionStorage.removeItem('mdnest_room_reload'); } catch { /* private window */ }
   signOutFirebase().finally(apiLogout);
 }
@@ -558,6 +560,7 @@ function App() {
   const [stickiesLoad, setStickiesLoad] = useState('loading');
   const stickySaveTimerRef = useRef(null);
   const stickyLatestRef = useRef([]);
+  const stickySavedRef = useRef([]); // the board as the server last took it
   // Mirrored in a ref because the save path is a callback that would otherwise
   // close over a stale value.
   const stickiesLoadRef = useRef('loading');
@@ -1202,14 +1205,19 @@ function App() {
     setStickiesLoad(v);
   }, []);
 
+  const updateStickiesRef = useRef(null);
   const loadStickies = useCallback(() => {
     setLoadState('loading');
     return fetchStickies()
       .then((cards) => {
         const board = normalizeBoard(cards);
         stickyLatestRef.current = board;
+        stickySavedRef.current = board;
         setStickies(board);
         setLoadState('ready');
+        // Typed just before the sign-in ended (signInEnd.js).
+        const kept = takeStickies(account);
+        if (kept.length) updateStickiesRef.current(putBackCards(board, kept));
       })
       .catch(() => setLoadState('error'));
   }, [setLoadState]);
@@ -1233,6 +1241,7 @@ function App() {
       const sending = stickyLatestRef.current;
       saveStickies(sending)
         .then(() => {
+          stickySavedRef.current = sending;
           // Only clear the indicator if nothing was typed while this PUT was
           // in flight — otherwise "Saving…" would blink off while a newer
           // board is still unsaved.
@@ -1241,6 +1250,8 @@ function App() {
         .catch(() => setStickySaveState('error'));
     }, 500);
   }, []);
+
+  updateStickiesRef.current = updateStickies;
 
   // A pending board save must survive the tab closing. This is the one thing
   // in mdnest whose content exists nowhere else — no file, no git remote — so
@@ -1253,7 +1264,8 @@ function App() {
       clearTimeout(stickySaveTimerRef.current);
       stickySaveTimerRef.current = null;
       const token = getToken();
-      if (!token) return;
+      // Another account's sign-in would put this board over theirs.
+      if (!token || accountChanged()) return;
       fetch('/api/stickies', {
         method: 'PUT',
         keepalive: true,
@@ -3103,6 +3115,8 @@ function App() {
       listComments(selectedNs, currentPath).then(setComments).catch(() => setComments([]));
     }
   }, [selectedNs, currentPath]);
+  // After a reload the note can be open before the server says comments are on.
+  useEffect(() => { if (commentsEnabled) refreshComments(); }, [commentsEnabled]);
 
   // Merge an outside change into this tab's edit and save it. `theirs` is the
   // note as the server holds it now ({ text, etag }). Retries if the note
@@ -3361,8 +3375,12 @@ function App() {
       // The sign-in form reloads too, with the text waiting to be taken.
       if (signingOut || !authenticated) return;
       keepText(account, everything());
+      keepStickies(account, unsavedStickies());
       for (const n of unsaved.all()) if (!n.stuck) saveNoteOnLeave(n.ns, n.path, n.text, n.etag);
     };
+    // null: the board was never read, so what is already kept stays.
+    const unsavedStickies = () => (stickiesLoadRef.current === 'ready'
+      ? unsavedCards(stickySavedRef.current, stickyLatestRef.current) : null);
     // Everything not saved, also what is only in a shared note's room here.
     const everything = () => {
       if (editorFlushRef.current) editorFlushRef.current();
@@ -3371,6 +3389,7 @@ function App() {
       return work ? [...unsaved.all(), { ns: s.ns, path: s.path, ...work }] : unsaved.all();
     };
     onSignInEnd(() => {
+      keepStickies(account, unsavedStickies());
       kept = keepText(account, everything());
       if (!kept) setSignInOver(true);
       return kept;
@@ -3569,6 +3588,7 @@ function App() {
       throw new Error(takenMessage(nodeAt(tree, target.path)?.type === 'folder' ? 'folder' : 'note', typed, nodeAt(tree, newPath)));
     }
     unsaved.move(ns, target.path, ns, newPath);
+    moveCommentDrafts(ns, target.path, ns, newPath);
     if (currentPath === target.path) {
       setCurrentPath(newPath);
       setHash(ns, newPath);
@@ -3841,6 +3861,7 @@ function App() {
     try {
       await moveItem(selectedNs, fromPath, newPath);
       unsaved.move(selectedNs, fromPath, selectedNs, newPath);
+      moveCommentDrafts(selectedNs, fromPath, selectedNs, newPath);
       if (currentPath === fromPath) {
         setCurrentPath(newPath);
         setHash(selectedNs, newPath);
@@ -4090,6 +4111,7 @@ function App() {
     if (saveTimerRef.current) { clearTimeout(saveTimerRef.current); saveTimerRef.current = null; }
     pendingSaveRef.current = null;
     unsaved.move(ns, path, toNs, toPath);
+    moveCommentDrafts(ns, path, toNs, toPath);
     const by = username === userInfo?.username ? '' : username;
     if (toNs !== ns) {
       // Another workspace: the person decides whether to go there.
@@ -4932,6 +4954,7 @@ function App() {
               return;
             }
             unsaved.move(fromNs, fromPath, ns, path);
+            moveCommentDrafts(fromNs, fromPath, ns, path);
             // A move: follow anything that pointed at the old place — the open
             // note, and each namespace's remembered last note.
             const follow = (p) => (p === fromPath ? path : (p && p.startsWith(fromPath + '/') ? path + p.substring(fromPath.length) : null));
