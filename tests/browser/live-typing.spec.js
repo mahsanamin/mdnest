@@ -197,6 +197,16 @@ test('a <br> that is in the file stays as it was written', async ({ page }) => {
   await saved(page).toBe(body.replace('a', 'a more').replace('<br />', 'text'));
 });
 
+test('a column with no colons stays that way, and its header is not centered', async ({ page }) => {
+  const body = 'a\n\n| head | right |\n| ---- | ----: |\n| 1    |     2 |\n';
+  const editor = await open(page, body, 'a');
+  await expect(editor.locator('th')).toHaveCount(2);
+  const aligns = await editor.locator('th, td').evaluateAll((cells) => cells.map((c) => getComputedStyle(c).textAlign));
+  expect(aligns).toEqual(['start', 'right', 'start', 'right']);
+  await page.keyboard.type(' more');
+  await saved(page).toBe(body.replace('a', 'a more'));
+});
+
 test('a change from outside leaves the empty line under the caret', async ({ page }) => {
   const editor = await open(page, 'one\n\nlast\n', 'one');
   await page.keyboard.press('Enter');

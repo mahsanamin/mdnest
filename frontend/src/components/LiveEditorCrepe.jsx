@@ -52,6 +52,7 @@ import { looksLikeMarkdown } from '../markdown-utils.js';
 import { resolveWikiLink, restoreWikilinks } from '../wikilink.js';
 import { restoreTocMarkers } from '../toc.js';
 import { blankLines, keepBlankLines, restoreCaretLine, withBlankCell, withBlankParagraph, withBlankTask } from '../blank-lines.js';
+import { withUnalignedCell } from '../table-align.js';
 import { splitFrontMatter, joinFrontMatter, frontMatterInner, withFrontMatterInner } from '../frontMatter.js';
 import MermaidBlock from './MermaidBlock.jsx';
 import MermaidViewer from './MermaidViewer.jsx';
@@ -441,6 +442,8 @@ export default function LiveEditorCrepe({
       ctx.update(paragraphSchema.key, withBlankParagraph);
       ctx.update(tableCellSchema.key, withBlankCell);
       ctx.update(tableHeaderSchema.key, withBlankCell);
+      ctx.update(tableCellSchema.key, withUnalignedCell);
+      ctx.update(tableHeaderSchema.key, withUnalignedCell);
       ctx.update(extendListItemSchemaForTask.key, withBlankTask);
     });
     // Empty lines are saved as empty lines, not as <br /> (blank-lines.js).
