@@ -9,73 +9,141 @@
 // Both are about where THIS editor says its caret and its typing are. How the
 // shared document orders text, and what is saved, do not change.
 import * as Y from 'yjs';
-import { ySyncPluginKey, getRelativeSelection, absolutePositionToRelativePosition } from 'y-prosemirror';
+import { ySyncPluginKey, getRelativeSelection } from 'y-prosemirror';
 
-// The XmlText and index of a place in the editor, or null between blocks.
-function textPlace(binding, pos) {
-  const rel = absolutePositionToRelativePosition(pos, binding.type, binding.mapping);
-  const abs = Y.createAbsolutePositionFromRelativePosition(rel, binding.doc);
-  return abs && abs.type instanceof Y.XmlText ? abs : null;
+// The editor's children as the shared document groups them: each run of text
+// is one XmlText, every other node its own element.
+function grouped(node) {
+  const out = [];
+  let run = null;
+  node.forEach((child) => {
+    if (!child.isText) {
+      out.push(child);
+      run = null;
+    } else if (run) {
+      run.push(child);
+    } else {
+      out.push((run = [child]));
+    }
+  });
+  return out;
+}
+
+const letters = (nodes) => nodes.map((n) => n.text).join('');
+
+// The characters of a shared text. toDelta() gives them too, but builds the
+// formatting as well, which is far slower over a whole document.
+function lettersOf(ytext) {
+  let out = '';
+  for (let item = ytext._start; item; item = item.right) {
+    if (!item.deleted && item.content instanceof Y.ContentString) out += item.content.str;
+  }
+  return out;
+}
+
+// Whether the shared node holds what this editor node shows: the same shape
+// and the same characters, all the way down. The two can differ (a table cell
+// the editor added by itself to square up a table), and then no position in
+// one can be trusted in the other.
+function holds(y, node) {
+  const kids = grouped(node);
+  if (y.length !== kids.length) return false;
+  return y.toArray().every((child, i) => {
+    const kid = kids[i];
+    if (Array.isArray(kid)) {
+      return child instanceof Y.XmlText && lettersOf(child) === letters(kid);
+    }
+    return child instanceof Y.XmlElement && child.nodeName === kid.type.name && holds(child, kid);
+  });
 }
 
 // What was typed to turn `before` into the editor's document: plain text
-// ending at the caret, inside one line. Null for any other change.
+// ending at the caret, inside one line. Null for any other change. A line
+// break or an image is not text, though a break reads as "\n".
 function typed(before, state) {
   const { doc, selection } = state;
   const length = doc.content.size - before.content.size;
   const from = selection.head - length;
   const { $head } = selection;
   if (!selection.empty || length <= 0 || !$head.parent.isTextblock || from < $head.start()) return null;
-  const text = doc.textBetween(from, selection.head);
+  const slice = doc.slice(from, selection.head);
+  // Only letters count, so a break or an image leaves them short of `length`.
+  const text = letters(slice.content.content);
   if (text.length !== length) return null;
-  // `from` points into the old document. After a change across blocks it can
-  // fall between two of them there, where nothing was typed.
-  if (from > before.content.size || !before.resolve(from).parent.isTextblock) return null;
-  const same = before.replace(from, from, doc.slice(from, selection.head)).eq(doc);
-  return same ? { from, text } : null;
+  try {
+    return before.replace(from, from, slice).eq(doc) ? { from, text } : null;
+  } catch {
+    // `from` points into the old document. After a change across blocks it
+    // may not even be a place text fits there.
+    return null;
+  }
+}
+
+// The shared nodes down to the line at `pos`, walking the same child numbers as
+// the editor's document. `entries` pairs each with what it shows there, the
+// text first; `offset` is the place inside that text. Null when `pos` has no
+// text beside it.
+function lineAt(root, doc, pos) {
+  const $pos = doc.resolve(pos);
+  const above = [];
+  let y = root;
+  for (let depth = 1; depth <= $pos.depth; depth++) {
+    y = y.get($pos.index(depth - 1));
+    above.unshift([y, $pos.node(depth)]);
+  }
+  let start = 0;
+  const kids = grouped($pos.parent);
+  for (let i = 0; i < kids.length; i++) {
+    const length = Array.isArray(kids[i]) ? letters(kids[i]).length : 1;
+    const offset = $pos.parentOffset - start;
+    if (Array.isArray(kids[i]) && offset >= 0 && offset <= length) {
+      return { ytext: y.get(i), offset, entries: [[y.get(i), kids[i]], ...above] };
+    }
+    start += length;
+  }
+  return null;
+}
+
+// Where in the shared document to put what was just typed, or null unless that
+// document is proven to hold exactly what the editor showed before it.
+export function placeOfTyping(root, shown, state) {
+  const t = typed(shown, state);
+  if (!t || !holds(root, shown)) return null;
+  const line = lineAt(root, shown, t.from);
+  return line && { ...t, ytext: line.ytext, offset: line.offset };
+}
+
+// Put what was typed into the shared text at the caret. Returns where it went,
+// or null having changed nothing: the library then writes the whole edit its
+// own way. It must never stop the library, or the edit would not reach the
+// shared document at all.
+function insertTyped(binding, shown, state) {
+  try {
+    const place = placeOfTyping(binding.type, shown, state);
+    if (!place) return null;
+    place.ytext.insert(place.offset, place.text);
+    return place;
+  } catch (e) {
+    console.warn('shared-caret: left this edit to the library', e);
+    return null;
+  }
 }
 
 // The library keeps a map from each shared node to the editor node it shows,
 // and works out every position from the sizes in it. Finding our line already
 // right, it updates the map for the top block only, so the nodes under it
-// (a list, its item, the line) would keep their old sizes. These are the
-// entries to set, or null when the two trees do not line up.
-function mapEntries(binding, ytext, doc, from) {
-  const $from = doc.resolve(from);
-  const run = [];
-  let pos = $from.start();
-  for (let i = 0, found = false; i < $from.parent.childCount; i++) {
-    const child = $from.parent.child(i);
-    if (child.isText) run.push(child);
-    else if (found) break;
-    else run.length = 0;
-    pos += child.nodeSize;
-    if (child.isText && pos > from) found = true;
-  }
-  const entries = [[ytext, run]];
-  let y = ytext.parent;
-  for (let depth = $from.depth; depth > 0; depth--, y = y.parent) {
-    if (y?.nodeName !== $from.node(depth).type.name) return null;
-    entries.push([y, $from.node(depth)]);
-  }
-  return y === binding.type ? entries : null;
-}
-
-// Put what was typed into the shared text at the caret. Returns the map entries
-// to set once the library has run, or null having changed nothing: the library
-// then writes the whole edit its own way. It must never stop the library, or
-// the edit would not reach the shared document at all.
-function insertTyped(binding, shown, state) {
+// (a list, its item, the line) would keep their old sizes. It also never looks
+// again at a node the map calls unchanged, so set these only once the block
+// around the line is proven to match.
+function remap(binding, doc, from) {
   try {
-    const t = typed(shown, state);
-    const place = t && textPlace(binding, t.from);
-    const entries = place && mapEntries(binding, place.type, state.doc, t.from);
-    if (!entries) return null;
-    place.type.insert(place.index, t.text);
-    return entries;
+    const line = lineAt(binding.type, doc, from);
+    if (!line) return;
+    const top = line.entries.at(-1); // the block in the document
+    if (!holds(...top)) return;
+    for (const [type, node] of line.entries) binding.mapping.set(type, node);
   } catch (e) {
-    console.warn('shared-caret: left this edit to the library', e);
-    return null;
+    console.warn('shared-caret: left the position map to the library', e);
   }
 }
 
@@ -117,9 +185,9 @@ export function keepTypingTogether(view) {
   // line already right.
   const changed = binding._prosemirrorChanged;
   binding._prosemirrorChanged = function typingFirst(next) {
-    const entries = next === view.state.doc ? insertTyped(this, shown, view.state) : null;
+    const place = next === view.state.doc ? insertTyped(this, shown, view.state) : null;
     changed.call(this, next);
-    for (const [type, node] of entries || []) this.mapping.set(type, node);
+    if (place) remap(this, next, place.from);
     shown = next;
   };
 
