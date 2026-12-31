@@ -179,3 +179,13 @@ test('a change from outside leaves the empty line under the caret', async ({ pag
   await page.keyboard.type('mine');
   await saved(page).toBe('one\n\nmine\n\nlast\n\nfrom outside\n');
 });
+
+test('a saved letter that is deleted again is gone from the file', async ({ page }) => {
+  const editor = await open(page, 'hello\n');
+  await page.keyboard.type('a');
+  await saved(page).toBe('helloa\n');
+  await page.keyboard.press('Backspace');
+  await expect(editor.locator('p').first()).toHaveText('hello');
+  await saved(page).toBe('hello\n');
+});
+

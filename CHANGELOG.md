@@ -72,6 +72,9 @@ All notable changes to mdnest are documented here.
 
 ### Fixed
 
+- **The Live editor saves a deletion that takes a note back to how it opened.**
+  Typing something, letting it save and deleting it again left the typed text
+  in the file, without any message. This was in released versions.
 - **In Preview, a link to a heading in another note opens it at the heading**
   *(needs team setup and live collaboration)*. The note opened at its top. A
   link to a heading in the same note already worked. Reported by
