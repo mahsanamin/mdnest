@@ -92,6 +92,17 @@ describe('what leaving a note saves', () => {
     expect(app.saved).toEqual(['hello\n']);
   });
 
+  // Waiting lets the editor library's own report run first: it sees no change,
+  // so leaving is what saves.
+  it('saves it when the person waits before leaving', async () => {
+    const app = await open('hello\n');
+    await act(async () => app.merge('hello\n', 'hello world\n', () => 'hello world\n'));
+    await act(async () => remove(' world')(app.view()));
+    await wait(500);
+    await act(async () => app.flush());
+    expect(app.saved).toEqual(['hello\n']);
+  });
+
   it('saves it after a restore from history', async () => {
     const app = await open('hello\n');
     await app.show('hello world\n');
