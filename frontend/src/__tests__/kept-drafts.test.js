@@ -112,6 +112,29 @@ describe('the comment box before /api/me has answered', () => {
     expect(box('Reply...').value).toBe('');
   });
 
+  it('keeps each thread\'s half written reply, also through Edit', async () => {
+    writeCommentDraft(key, stored);
+    const mine = comments.map((c) => ({ ...c, authorId: 7 }));
+    await act(async () => root.render(createElement(CommentSidebar, { comments: mine, ns: 'ns', currentPath: 'early.md', account: '7', userInfo: { id: 7 } })));
+    const reply = (i) => click(button('Reply')[i]);
+    await reply(1);
+    await type(box('Reply...'), 'for the second');
+    await reply(0);
+    expect(box('Reply...').value).toBe(stored.reply);
+    await click(button('Edit')[1]);
+    await click(button('Cancel')[0]);
+    await reply(0);
+    expect(box('Reply...').value).toBe(stored.reply);
+    await reply(1);
+    expect(box('Reply...').value).toBe('for the second');
+    // Cancel gives that one up, and only that one.
+    await click(button('Cancel')[0]);
+    await reply(1);
+    expect(box('Reply...').value).toBe('');
+    await reply(0);
+    expect(box('Reply...').value).toBe(stored.reply);
+  });
+
   it('clears what was sent, when the number arrives while it is sending', async () => {
     let answer;
     createComment.mockImplementationOnce(() => new Promise((done) => { answer = done; }));

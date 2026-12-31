@@ -1008,7 +1008,6 @@ function App() {
   const editorModeForNote = sharedForcesLive ? 'live' : editorModeChosen;
   const wantShared = sharedEligible && editorModeForNote === 'live' && liveCrashedFor !== currentPath;
   const [sharedSession, setSharedSession] = useState(null);
-  const roomLeftRef = useRef(null); // the note whose room has shut, as ns/path
   const [sharedBound, setSharedBound] = useState(false);
   // Read by the save paths: while bound, the room's saver writes the note.
   const sharedBoundRef = useRef(false);
@@ -1020,8 +1019,15 @@ function App() {
   // this person may no longer write it. Named, so that it never makes the
   // next note read-only, not even for its first render.
   const [sharedDisabled, setSharedDisabled] = useState(null);
-  roomLeftRef.current = sharedDisabled;
   const [roomShut, setRoomShut] = useState(null); // gone from the room's side, as ns/path
+  const roomShutRef = useRef(null);
+  roomShutRef.current = roomShut;
+  const backSaidRef = useRef(null); // the note said to be back, so once
+  // The note followed to another workspace: {key, at, to: {ns, path, etag}}.
+  // Until it answers at its old path again, it is not edited here.
+  const [leftFor, setLeftFor] = useState(null);
+  const leftForRef = useRef(null);
+  leftForRef.current = leftFor;
   const etagRef = useRef(null);
   // Echo gate: recognizes the file-changed echoes of this tab's own saves so
   // they never raise a self-conflict banner. The backend broadcasts BEFORE it
@@ -1615,6 +1621,9 @@ function App() {
     echoGate.reset();
   }, [selectedNs, currentPath]);
 
+  // What was known about the note that was open says nothing about this one.
+  useEffect(() => { setRoomShut(null); setLeftFor(null); backSaidRef.current = null; }, [selectedNs, currentPath]);
+
   // Start (or end) the shared editing session for the open note. The Yjs
   // code is a separate chunk, loaded only here, so an install without live
   // collab never downloads it.
@@ -2005,22 +2014,24 @@ function App() {
         const version = got.notModified ? etagBefore : got.etag;
         const banner = missingNoteRef.current;
         const mine = banner && banner.ns === selectedNs && banner.path === currentPath;
-        if (mine && banner.to) {
+        const away = leftForRef.current;
+        if (away?.key === myPollKey) {
           // At its old path again (moved back): edit and save it here again.
-          if (banner.at < asked) {
-            setMissingNote(null);
-            setSharedDisabled(null);
+          if (away.at < asked) {
+            leftForRef.current = null;
+            setLeftFor(null);
             setRoomShut(null);
-            sharedBoundRef.current = false;
-            setSharedBound(false);
-            const { ns, path } = banner.to;
-            if (unsaved.get(ns, path)?.etag === version) unsaved.move(ns, path, selectedNs, currentPath);
+            setMissingNote((m) => (m && m.ns === selectedNs && m.path === currentPath ? null : m));
+            const { ns, path } = away.to;
+            if (!unsaved.get(selectedNs, currentPath) && unsaved.get(ns, path)?.etag === version) unsaved.move(ns, path, selectedNs, currentPath);
+            unsaved.back(selectedNs, currentPath, version);
           }
-        } else if (roomLeftRef.current !== myPollKey) {
+        } else if (roomShutRef.current !== myPollKey) {
           setMissingNote((m) => (m && !m.to && m.ns === selectedNs && m.path === currentPath ? null : m));
           if (!shared) unsaved.back(selectedNs, currentPath, version);
-        } else if (mine && !banner.back) {
-          setMissingNote({ ...banner, back: true });
+        } else if (mine ? !banner.back : backSaidRef.current !== myPollKey) {
+          backSaidRef.current = myPollKey;
+          setMissingNote({ ns: selectedNs, path: currentPath, back: true });
         }
         if (shared || got.notModified) return;
         // A save of ours landed while asking: the answer may be older.
@@ -2050,13 +2061,17 @@ function App() {
         if (e?.status === 403 && pollPathRef.current === myPollKey) checkOpenNoteAccess();
         if (e?.status === 404 && pollPathRef.current === myPollKey) {
           // Still where the banner says it went? If not, ask again.
-          const banner = missingNoteRef.current;
-          if (banner?.to && banner.ns === selectedNs && banner.path === currentPath) {
-            try { await getNote(banner.to.ns, banner.to.path); return; } catch (gone) {
+          const away = leftForRef.current;
+          if (away?.key === myPollKey && missingNoteRef.current?.to) {
+            try {
+              const got = await getNote(away.to.ns, away.to.path, { ifNoneMatch: away.to.etag });
+              if (got.etag) away.to.etag = got.etag;
+              return;
+            } catch (gone) {
               if (gone?.status !== 404 && gone?.status !== 403) return;
             }
-            if (pollPathRef.current !== myPollKey || missingNoteRef.current !== banner) return;
-            missingNoteRef.current = { ns: banner.ns, path: banner.path };
+            if (pollPathRef.current !== myPollKey || leftForRef.current !== away) return;
+            missingNoteRef.current = { ns: selectedNs, path: currentPath };
             setMissingNote(missingNoteRef.current);
             goneAskedRef.current = null;
           }
@@ -4152,6 +4167,9 @@ function App() {
   }
 
   const openNoteKey = `${selectedNs}/${currentPath}`;
+  const followedAway = leftFor?.key === openNoteKey;
+  // Text typed now would never be saved.
+  const held = followedAway || roomShut === openNoteKey;
   const editorKey = renamed.at === openNoteKey ? renamed.key : `${openNoteKey}#${renamed.n}`;
   // Someone renamed or moved the open note, and the server says this person
   // may open it at the new place (it says nothing otherwise).
@@ -4176,9 +4194,15 @@ function App() {
     const by = username === userInfo?.username ? '' : username;
     if (toNs !== ns) {
       // Another workspace: the person decides whether to go there.
-      setSharedDisabled(`${ns}/${path}`);
+      // Read-only for being elsewhere from here on, whatever its room said.
+      sharedBoundRef.current = false;
+      setSharedBound(false);
+      setSharedDisabled(null);
+      setRoomShut(null);
+      leftForRef.current = { key: `${ns}/${path}`, at: Date.now(), to: { ns: toNs, path: toPath, etag: etagRef.current } };
+      setLeftFor(leftForRef.current);
       goneAskedRef.current = `${ns}/${path}`; // known: not to be asked
-      setMissingNote({ ns, path, to: { ns: toNs, path: toPath }, by, at: Date.now() });
+      setMissingNote({ ns, path, to: { ns: toNs, path: toPath }, by });
       return;
     }
     setRenamed((r) => ({ n: r.n + 1, at: `${toNs}/${toPath}`, key: editorKey }));
@@ -4590,7 +4614,7 @@ function App() {
             {unsaved.get(selectedNs, currentPath) && ' Your latest edits were not saved.'}
             {missingNote.to && <button onClick={() => { const { ns, path } = missingNote.to; setMissingNote(null); openNoteIn(ns, path); }}>Open it there</button>}
             <button onClick={() => copyUnsaved(unsaved.get(selectedNs, currentPath)?.text ?? (content || ''))}>Copy text</button>
-            <button onClick={() => setMissingNote(null)}>Dismiss</button>
+            {!followedAway && <button onClick={() => setMissingNote(null)}>Dismiss</button>}
           </div>
         )}
         {restoreBanner && restoreBanner.ns === selectedNs && restoreBanner.path === currentPath && (
@@ -4782,7 +4806,7 @@ function App() {
                             // Editable at once: before the room is bound the
                             // note saves the normal way. Read-only only
                             // without write permission.
-                            readOnly={!canWriteCurrent || (sharedSession && sharedDisabled === `${selectedNs}/${currentPath}`)}
+                            readOnly={!canWriteCurrent || held || (sharedSession && sharedDisabled === openNoteKey)}
                             ns={selectedNs}
                             currentPath={currentPath}
                             comments={commentsEnabled ? comments : []}
@@ -4810,7 +4834,7 @@ function App() {
                       onChange={canWriteCurrent ? handleContentChange : null}
                       currentPath={currentPath}
                       ns={selectedNs}
-                      readOnly={!canWriteCurrent || roomShut === `${selectedNs}/${currentPath}`}
+                      readOnly={!canWriteCurrent || held}
                       onCursorChange={appConfig?.liveCollab ? handleCursorChange : null}
                       onSelectionChange={appConfig?.liveCollab ? handleSelectionChange : null}
                       remoteCursors={appConfig?.liveCollab ? remoteCursors : null}

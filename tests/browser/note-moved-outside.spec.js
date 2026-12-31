@@ -48,7 +48,7 @@ test('a rename in the app takes a reader along without the live message', async 
 
 test('a rename on the disk with no history: the reader is told it cannot be followed', async ({ page, request }) => {
   test.skip(!NOTES_DIR, 'needs the notes folder of the test server');
-  test.setTimeout(60_000);
+  test.setTimeout(120_000);
   const dir = `e2e-moved-disk-${Date.now()}`;
   const s = await setup(page, request, dir);
   try {
@@ -66,6 +66,17 @@ test('a rename on the disk with no history: the reader is told it cannot be foll
     await page.locator(GONE).getByRole('button', { name: 'Dismiss' }).click();
     await page.waitForTimeout(8000);
     await expect(page.locator(GONE)).toHaveCount(0);
+    // It comes back to a room that has shut: said, so the read-only editor
+    // is not left without a reason.
+    if (await serverHas(page, 'sharedEditing')) {
+      // The room looks at its file every so often, and then shuts.
+      await expect(page.locator('.editor-readonly-bar')).toBeVisible({ timeout: 45_000 });
+      fs.renameSync(at('after.md'), at('before.md'));
+      await expect(page.locator(GONE)).toContainText('This note is back. Open it again to keep editing.', { timeout: 20_000 });
+      await page.locator(GONE).getByRole('button', { name: 'Dismiss' }).click();
+      await page.waitForTimeout(8000);
+      await expect(page.locator(GONE)).toHaveCount(0);
+    }
   } finally {
     await s.remove();
   }

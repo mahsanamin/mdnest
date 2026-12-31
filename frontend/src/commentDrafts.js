@@ -21,9 +21,10 @@ export function readCommentDraft(key) {
   }
 }
 
-// {text, anchor, replyTo, reply, editId, edit}; an entry with none of it goes.
+// {text, anchor, replyTo, reply, held: {thread: reply}, editId, edit}; an
+// entry with none of it goes.
 export function writeCommentDraft(key, draft) {
-  const empty = !draft.text && !draft.replyTo && !draft.editId;
+  const empty = !draft.text && !draft.replyTo && !draft.editId && !Object.keys(draft.held || {}).length;
   memory.delete(key);
   try {
     if (empty) { localStorage.removeItem(key); return; }

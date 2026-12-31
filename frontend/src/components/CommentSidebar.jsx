@@ -30,8 +30,20 @@ function CommentSidebar({ comments, ns, currentPath, onRefresh, onClose, account
     text,
     anchor: text && anchor ? { rangeStart: anchor.rangeStart, rangeEnd: anchor.rangeEnd, anchorText: anchor.anchorText } : null,
   });
-  // Pressed again on the same thread, what is half written stays.
-  const openReply = (id) => keepDraft(id === draft.replyTo ? { replyTo: id } : { replyTo: id, reply: '' });
+  // What is half written on a thread stays with it (`held`) while another
+  // reply, or an edit, is open. Cancel gives up the open one.
+  const setAside = (now) => {
+    const held = { ...now.held };
+    if (now.replyTo && now.reply) held[now.replyTo] = now.reply;
+    return held;
+  };
+  const openReply = (id) => {
+    if (id === draft.replyTo) return;
+    const held = setAside(draft);
+    const reply = held[id] || '';
+    delete held[id];
+    keepDraft({ replyTo: id, reply, held });
+  };
   const closeReply = () => keepDraft({ replyTo: null, reply: '' });
   const [adding, setAdding] = useState(false);
   const [replyPosting, setReplyPosting] = useState(false);
@@ -114,7 +126,11 @@ function CommentSidebar({ comments, ns, currentPath, onRefresh, onClose, account
         anchorText: parent.anchorText,
         body: replyBody.trim(),
       });
-      keepDraft({ replyTo: null, reply: '' }, draftKey);
+      // Only the thread that was sent: another may be open by now.
+      const now = readCommentDraft(draftKey);
+      const held = { ...now.held };
+      delete held[parent.id];
+      keepDraft(now.replyTo === parent.id ? { replyTo: null, reply: '', held } : { held }, draftKey);
       if (onRefresh) onRefresh();
     } catch (e) {
       console.error('Failed to add reply:', e);
@@ -152,8 +168,8 @@ function CommentSidebar({ comments, ns, currentPath, onRefresh, onClose, account
   };
 
   const startEdit = useCallback((c) => {
-    keepDraft({ replyTo: null, reply: '', editId: c.id, edit: c.body });
-  }, [keepDraft]);
+    keepDraft({ replyTo: null, reply: '', held: setAside(readCommentDraft(draftKey)), editId: c.id, edit: c.body });
+  }, [keepDraft, draftKey]);
 
   const cancelEdit = useCallback(() => {
     keepDraft({ editId: null, edit: '' });

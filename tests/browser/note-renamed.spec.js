@@ -10,6 +10,7 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
+import { serverHas } from './server-config.js';
 
 const USER = process.env.MDNEST_USER || 'e2e';
 const PASS = process.env.MDNEST_PASSWORD || 'e2epass123';
@@ -61,7 +62,10 @@ async function open(page, file, marker) {
   await page.evaluate((h) => { window.location.hash = h; }, `#${NS}/${file}`);
   await expect.poll(() => text(page), { timeout: 20_000 }).toContain(marker);
 }
-const inRoom = (page) => expect(page.locator('.editor-wrapper[data-shared=bound]')).toBeVisible({ timeout: 20_000 });
+async function inRoom(page) {
+  test.skip(!await serverHas(page, 'sharedEditing'), 'waits for a shared room, and shared editing is off on this server');
+  await expect(page.locator('.editor-wrapper[data-shared=bound]')).toBeVisible({ timeout: 20_000 });
+}
 async function caretAfter(page, words) {
   if (await page.locator(BASIC).count()) {
     await page.locator(BASIC).evaluate((el, t) => { const at = el.value.indexOf(t) + t.length; el.focus(); el.setSelectionRange(at, at); }, words);
@@ -259,12 +263,19 @@ for (const variant of ['unchanged', 'edited', 'empty']) {
       await make(reader, file, variant === 'empty' ? '' : '# Plan\n\nfirst line\n');
       await open(reader, file, marker);
       await inRoom(reader);
+      // Asking whether it is still there costs no download of the note.
+      const downloads = [];
+      reader.on('response', (res) => {
+        const u = new URL(res.url());
+        if (u.pathname === '/api/note' && u.searchParams.get('ns') === other && res.status() === 200) downloads.push(res.url());
+      });
       const r = await call(mover, 'POST', '/transfer', JSON.stringify({ mode: 'move', from: { ns: NS, path: file }, to: { ns: other, path: file } }));
       expect(r.status, r.text).toBe(200);
       await expect(reader.locator(GONE)).toContainText(`This note is now in ${other}`, { timeout: 15_000 });
       if (variant === 'edited') expect((await call(mover, 'PUT', note(file, other), '# Plan\n\nfirst line\nedited there\n')).status).toBe(200);
       await reader.waitForTimeout(12_000); // two checks of the open note
       await expect(reader.locator(GONE)).toContainText(`This note is now in ${other}`, { timeout: 1000 });
+      expect(downloads.length).toBeLessThanOrEqual(variant === 'edited' ? 1 : 0);
     } finally {
       await call(mover, 'DELETE', note(file, other));
       await reader.context().close();
@@ -274,57 +285,86 @@ for (const variant of ['unchanged', 'edited', 'empty']) {
   });
 }
 
-// The note does not stay where the message said it went.
-for (const then of ['moved again there', 'deleted there', 'moved back']) {
-  test(`the new workspace banner follows what happens next: ${then}`, async ({ browser }) => {
-    test.skip(!ADMIN, 'needs the admin account');
-    test.setTimeout(120_000);
-    const other = `second_ws_${Date.now()}`;
-    fs.mkdirSync(path.join(NOTES_DIR, other));
-    fs.chmodSync(path.join(NOTES_DIR, other), 0o777);
-    const admin = await login(browser, ADMIN, ADMIN_PASS);
-    const users = JSON.parse((await call(admin, 'GET', '/admin/users')).text);
-    for (const name of [USER, USER2]) {
-      const id = (Array.isArray(users) ? users : users.users).find((u) => u.username === name).id;
-      expect((await call(admin, 'POST', '/admin/grants', JSON.stringify({ user_id: id, namespace: other, path: '/', permission: 'write' }))).status).toBeLessThan(300);
-    }
-    await admin.context().close();
-    const reader = await login(browser, USER, PASS);
-    const mover = await login(browser, USER2, PASS2);
-    const file = `e2e-ren-${Date.now()}.md`;
-    const transfer = async (from, to) => {
-      const r = await call(mover, 'POST', '/transfer', JSON.stringify({ mode: 'move', from, to }));
-      expect(r.status, r.text).toBe(200);
-    };
-    try {
-      await make(reader, file, '# Plan\n\nfirst line\n');
-      await open(reader, file, 'first line');
-      await inRoom(reader);
-      await transfer({ ns: NS, path: file }, { ns: other, path: file });
-      const banner = reader.locator(GONE);
-      await expect(banner).toContainText(`This note is now in ${other}: ${file}`, { timeout: 15_000 });
-      await reader.waitForTimeout(6000);
-      if (then === 'moved again there') {
-        expect((await call(mover, 'POST', `/move?ns=${other}&from=${file}&to=later-${file}`)).status).toBe(200);
-        await expect(banner).toContainText(`later-${file}`, { timeout: 30_000 });
-      } else if (then === 'deleted there') {
-        expect((await call(mover, 'DELETE', note(file, other))).status).toBe(200);
-        await expect(banner).toContainText('cannot tell where it went', { timeout: 30_000 });
-        await expect(banner.getByRole('button', { name: 'Open it there' })).toHaveCount(0);
-      } else {
-        await transfer({ ns: other, path: file }, { ns: NS, path: file });
-        await expect(banner).toHaveCount(0, { timeout: 30_000 });
-        await caretAfter(reader, 'first line');
-        await reader.keyboard.type(' and on');
-        await expect.poll(() => onDisk(file), { timeout: 20_000 }).toContain('first line and on');
+// The note does not stay where the message said it went. Until it is back at
+// its old path, it is not edited here: nothing typed there would be saved.
+for (const mode of ['live', 'basic']) {
+  for (const then of ['moved again there', 'deleted there', 'moved back']) {
+    test(`${mode}: the new workspace banner follows what happens next: ${then}`, async ({ browser }) => {
+      test.skip(!ADMIN, 'needs the admin account');
+      test.setTimeout(150_000);
+      const other = `second_ws_${Date.now()}`;
+      fs.mkdirSync(path.join(NOTES_DIR, other));
+      fs.chmodSync(path.join(NOTES_DIR, other), 0o777);
+      const admin = await login(browser, ADMIN, ADMIN_PASS);
+      const users = JSON.parse((await call(admin, 'GET', '/admin/users')).text);
+      for (const name of [USER, USER2]) {
+        const id = (Array.isArray(users) ? users : users.users).find((u) => u.username === name).id;
+        expect((await call(admin, 'POST', '/admin/grants', JSON.stringify({ user_id: id, namespace: other, path: '/', permission: 'write' }))).status).toBeLessThan(300);
       }
-    } finally {
-      await call(mover, 'DELETE', note(`later-${file}`, other));
-      await call(mover, 'DELETE', note(file, other));
-      await call(mover, 'DELETE', note(file));
-      await reader.context().close();
-      await mover.context().close();
-      fs.rmSync(path.join(NOTES_DIR, other), { recursive: true, force: true });
-    }
-  });
+      await admin.context().close();
+      const reader = await login(browser, USER, PASS);
+      const mover = await login(browser, USER2, PASS2);
+      const file = `e2e-ren-${Date.now()}.md`;
+      const at = (f) => path.join(NOTES_DIR, NS, f);
+      const transfer = async (from, to) => {
+        const r = await call(mover, 'POST', '/transfer', JSON.stringify({ mode: 'move', from, to }));
+        expect(r.status, r.text).toBe(200);
+      };
+      const editable = async (yes) => {
+        if (mode === 'basic') await expect(reader.locator(BASIC)).toBeEditable({ editable: yes });
+        else await expect(reader.locator(LIVE)).toHaveAttribute('contenteditable', String(yes));
+      };
+      const typeAfter = async (words, more) => { await caretAfter(reader, words); await reader.keyboard.type(more); };
+      try {
+        await make(reader, file, '# Plan\n\nfirst line\n');
+        await open(reader, file, 'first line');
+        if (mode === 'basic') {
+          await reader.locator('.toolbar button', { hasText: /^Basic$/ }).click();
+          await expect(reader.locator(BASIC)).toBeVisible({ timeout: 15_000 });
+        } else if (await serverHas(reader, 'sharedEditing')) await inRoom(reader);
+        await transfer({ ns: NS, path: file }, { ns: other, path: file });
+        const banner = reader.locator(GONE);
+        await expect(banner).toContainText(`This note is now in ${other}: ${file}`, { timeout: 15_000 });
+        await editable(false);
+        await expect(banner.getByRole('button', { name: 'Dismiss' })).toHaveCount(0);
+        await reader.waitForTimeout(6000);
+        if (then === 'moved again there') {
+          expect((await call(mover, 'POST', `/move?ns=${other}&from=${file}&to=later-${file}`)).status).toBe(200);
+          await expect(banner).toContainText(`later-${file}`, { timeout: 30_000 });
+          await editable(false);
+          return;
+        }
+        if (then === 'deleted there') {
+          expect((await call(mover, 'DELETE', note(file, other))).status).toBe(200);
+          await expect(banner).toContainText('cannot tell where it went', { timeout: 30_000 });
+          await expect(banner.getByRole('button', { name: 'Open it there' })).toHaveCount(0);
+          await editable(false);
+          // A file is at the old path again (a restore, git sync).
+          await make(mover, file, '# Plan\n\nfirst line\n');
+        } else await transfer({ ns: other, path: file }, { ns: NS, path: file });
+        await expect(banner).toHaveCount(0, { timeout: 30_000 });
+        await editable(true);
+        await typeAfter('first line', ' and on');
+        await expect.poll(() => onDisk(file), { timeout: 20_000 }).toContain('first line and on');
+        // Missing for a moment while typing: sent when it is back.
+        fs.renameSync(at(file), at(`${file}.aside`));
+        // The server's mount may see the rename late: type once it says so.
+        await expect(banner).toContainText('cannot tell where it went', { timeout: 20_000 });
+        await typeAfter('and on', ' gaptext');
+        await expect(banner).toContainText('Your latest edits were not saved', { timeout: 20_000 });
+        fs.renameSync(at(`${file}.aside`), at(file));
+        await expect.poll(() => onDisk(file), { timeout: 30_000 }).toContain('and on gaptext');
+        await expect(banner).toHaveCount(0);
+        await expect(reader.getByTestId('unsaved-banner')).toHaveCount(0);
+      } finally {
+        fs.rmSync(at(`${file}.aside`), { force: true });
+        await call(mover, 'DELETE', note(`later-${file}`, other));
+        await call(mover, 'DELETE', note(file, other));
+        await call(mover, 'DELETE', note(file));
+        await reader.context().close();
+        await mover.context().close();
+        fs.rmSync(path.join(NOTES_DIR, other), { recursive: true, force: true });
+      }
+    });
+  }
 }

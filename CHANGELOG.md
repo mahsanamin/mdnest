@@ -109,6 +109,8 @@ All notable changes to mdnest are documented here.
   another computer, you read that it was moved, renamed or deleted. If the
   same version of a note is missing for a moment and comes back, what you typed
   meanwhile is saved. With shared editing, open the note again to keep editing.
+  A note moved to another workspace is read-only where you had it open, until
+  you open it there or it is moved back.
 - **In Preview, a link to a heading in another note opens it at the heading**
   *(needs team setup and live collaboration)*. The note opened at its top. A
   link to a heading in the same note already worked. Reported by
