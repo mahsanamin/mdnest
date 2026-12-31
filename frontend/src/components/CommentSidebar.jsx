@@ -1,17 +1,37 @@
-import { useState, useCallback, useRef, useEffect } from 'react';
+import { useState, useCallback, useRef, useEffect, useReducer } from 'react';
 import { createComment, resolveComment, deleteComment, editComment } from '../api.js';
 import { NO_GRAMMAR_ASSIST } from '../noGrammarAssist.js';
 import { CloseButton, escapeIsElsewhere, useEscapeToClose } from './DialogClose.jsx';
 import ConfirmDialog from './ConfirmDialog.jsx';
+import { commentDraftKey, readCommentDraft, writeCommentDraft } from '../commentDrafts.js';
 
 function CommentSidebar({ comments, ns, currentPath, onRefresh, onClose, userInfo, pendingSelection, onSelectionConsumed, onGoTo, highlightedId, onHighlightConsumed, width, onWidthChange }) {
-  const [newComment, setNewComment] = useState('');
+  // What is being written is kept per person and note (commentDrafts.js). The
+  // store is the one copy of it; `redraw` shows a change.
+  const draftKey = commentDraftKey(userInfo?.id ?? userInfo?.username, ns, currentPath);
+  const draft = readCommentDraft(draftKey);
+  const [, redraw] = useReducer((n) => n + 1, 0);
+  // `key`: an answer from the server clears the note it was written on, also
+  // when another is open by then.
+  const keepDraft = useCallback((changes, key = draftKey) => {
+    writeCommentDraft(key, { ...readCommentDraft(key), ...changes });
+    redraw();
+  }, [draftKey]);
+  const known = (id) => (comments || []).some((c) => c.id === id);
+  const newComment = draft.text || '';
+  const anchor = pendingSelection || draft.anchor || null;
+  const replyingTo = known(draft.replyTo) ? draft.replyTo : null; // parent comment id
+  const replyBody = draft.reply || '';
+  const editingId = known(draft.editId) ? draft.editId : null; // comment id being edited
+  const editBody = draft.edit || '';
+  const typeComment = (text) => keepDraft({
+    text,
+    anchor: text && anchor ? { rangeStart: anchor.rangeStart, rangeEnd: anchor.rangeEnd, anchorText: anchor.anchorText } : null,
+  });
+  const openReply = (id) => keepDraft({ replyTo: id, reply: '' });
+  const closeReply = () => openReply(null);
   const [adding, setAdding] = useState(false);
-  const [replyingTo, setReplyingTo] = useState(null); // parent comment id
-  const [replyBody, setReplyBody] = useState('');
   const [replyPosting, setReplyPosting] = useState(false);
-  const [editingId, setEditingId] = useState(null); // comment id being edited
-  const [editBody, setEditBody] = useState('');
   const [editSaving, setEditSaving] = useState(false);
   const [deleting, setDeleting] = useState(null); // comment being asked about
   const [flashingId, setFlashingId] = useState(null);
@@ -65,12 +85,12 @@ function CommentSidebar({ comments, ns, currentPath, onRefresh, onClose, userInf
     setAdding(true);
     try {
       await createComment(ns, currentPath, {
-        rangeStart: pendingSelection?.rangeStart || 0,
-        rangeEnd: pendingSelection?.rangeEnd || 0,
-        anchorText: pendingSelection?.anchorText || '',
+        rangeStart: anchor?.rangeStart || 0,
+        rangeEnd: anchor?.rangeEnd || 0,
+        anchorText: anchor?.anchorText || '',
         body: newComment.trim(),
       });
-      setNewComment('');
+      keepDraft({ text: '', anchor: null }, draftKey);
       if (onSelectionConsumed) onSelectionConsumed();
       if (onRefresh) onRefresh();
     } catch (e) {
@@ -78,7 +98,7 @@ function CommentSidebar({ comments, ns, currentPath, onRefresh, onClose, userInf
     } finally {
       setAdding(false);
     }
-  }, [newComment, ns, currentPath, pendingSelection, onRefresh, onSelectionConsumed]);
+  }, [newComment, ns, currentPath, anchor, draftKey, keepDraft, onRefresh, onSelectionConsumed]);
 
   const handleReply = useCallback(async (parent) => {
     if (!replyBody.trim() || !ns || !currentPath) return;
@@ -91,15 +111,14 @@ function CommentSidebar({ comments, ns, currentPath, onRefresh, onClose, userInf
         anchorText: parent.anchorText,
         body: replyBody.trim(),
       });
-      setReplyBody('');
-      setReplyingTo(null);
+      keepDraft({ replyTo: null, reply: '' }, draftKey);
       if (onRefresh) onRefresh();
     } catch (e) {
       console.error('Failed to add reply:', e);
     } finally {
       setReplyPosting(false);
     }
-  }, [replyBody, ns, currentPath, onRefresh]);
+  }, [replyBody, ns, currentPath, draftKey, keepDraft, onRefresh]);
 
   const handleResolve = useCallback(async (id, resolved) => {
     try {
@@ -130,15 +149,12 @@ function CommentSidebar({ comments, ns, currentPath, onRefresh, onClose, userInf
   };
 
   const startEdit = useCallback((c) => {
-    setReplyingTo(null);
-    setEditingId(c.id);
-    setEditBody(c.body);
-  }, []);
+    keepDraft({ replyTo: null, reply: '', editId: c.id, edit: c.body });
+  }, [keepDraft]);
 
   const cancelEdit = useCallback(() => {
-    setEditingId(null);
-    setEditBody('');
-  }, []);
+    keepDraft({ editId: null, edit: '' });
+  }, [keepDraft]);
 
   const handleEdit = useCallback(async (c) => {
     const body = editBody.trim();
@@ -146,8 +162,7 @@ function CommentSidebar({ comments, ns, currentPath, onRefresh, onClose, userInf
     setEditSaving(true);
     try {
       await editComment(ns, currentPath, c.id, body);
-      setEditingId(null);
-      setEditBody('');
+      cancelEdit();
       if (onRefresh) onRefresh();
     } catch (e) {
       console.error('Failed to edit comment:', e);
@@ -195,7 +210,7 @@ function CommentSidebar({ comments, ns, currentPath, onRefresh, onClose, userInf
           {...NO_GRAMMAR_ASSIST}
           className="comment-edit-textarea"
           value={editBody}
-          onChange={(e) => setEditBody(e.target.value)}
+          onChange={(e) => keepDraft({ edit: e.target.value })}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); handleEdit(c); }
             if (e.key === 'Escape') { e.preventDefault(); cancelEdit(); }
@@ -261,7 +276,7 @@ function CommentSidebar({ comments, ns, currentPath, onRefresh, onClose, userInf
           <button onClick={() => onGoTo(c)}>Go to</button>
         )}
         {!c.resolved && (
-          <button onClick={() => { setReplyingTo(c.id); setReplyBody(''); }}>Reply</button>
+          <button onClick={() => openReply(c.id)}>Reply</button>
         )}
         {!c.resolved && (
           <button onClick={() => handleResolve(c.id, true)}>Resolve</button>
@@ -285,10 +300,10 @@ function CommentSidebar({ comments, ns, currentPath, onRefresh, onClose, userInf
             ref={replyRef}
             placeholder="Reply..."
             value={replyBody}
-            onChange={(e) => setReplyBody(e.target.value)}
+            onChange={(e) => keepDraft({ reply: e.target.value })}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleReply(c); }
-              if (e.key === 'Escape') { e.preventDefault(); setReplyingTo(null); setReplyBody(''); }
+              if (e.key === 'Escape') { e.preventDefault(); closeReply(); }
             }}
             rows={2}
           />
@@ -296,7 +311,7 @@ function CommentSidebar({ comments, ns, currentPath, onRefresh, onClose, userInf
             <button onClick={() => handleReply(c)} disabled={replyPosting || !replyBody.trim()}>
               {replyPosting ? 'Sending...' : 'Send'}
             </button>
-            <button onClick={() => { setReplyingTo(null); setReplyBody(''); }}>Cancel</button>
+            <button onClick={closeReply}>Cancel</button>
           </div>
         </div>
       )}
@@ -337,17 +352,17 @@ function CommentSidebar({ comments, ns, currentPath, onRefresh, onClose, userInf
       </div>
 
       <div className="comment-sidebar-add">
-        {pendingSelection?.anchorText && (
+        {anchor?.anchorText && (
           <div className="comment-anchor-preview">
-            &ldquo;{pendingSelection.anchorText.slice(0, 100)}{pendingSelection.anchorText.length > 100 ? '...' : ''}&rdquo;
+            &ldquo;{anchor.anchorText.slice(0, 100)}{anchor.anchorText.length > 100 ? '...' : ''}&rdquo;
           </div>
         )}
         <textarea
           {...NO_GRAMMAR_ASSIST}
           ref={textareaRef}
-          placeholder={pendingSelection ? "Comment on this selection..." : "Add a general comment..."}
+          placeholder={anchor?.anchorText ? "Comment on this selection..." : "Add a general comment..."}
           value={newComment}
-          onChange={(e) => setNewComment(e.target.value)}
+          onChange={(e) => typeComment(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleAdd(); } }}
           rows={2}
         />

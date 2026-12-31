@@ -512,8 +512,10 @@ export function draftKey(ns, path, account) {
   return `mdnest_chat_draft:${ns}/${path}`;
 }
 
+// account false: nobody to file the draft under, so it stays in this page.
 export function loadDraft(ns, path, account) {
   const k = draftKey(ns, path, account);
+  if (account === false) return memDrafts.get(k) || '';
   try {
     const v = localStorage.getItem(k);
     if (v !== null) return v;
@@ -524,6 +526,7 @@ export function loadDraft(ns, path, account) {
 export function saveDraft(ns, path, text, account) {
   const k = draftKey(ns, path, account);
   if (text) memDrafts.set(k, text); else memDrafts.delete(k);
+  if (account === false) return;
   try {
     if (text) localStorage.setItem(k, text); else localStorage.removeItem(k);
   } catch { /* storage unavailable: the in-memory copy still holds it */ }

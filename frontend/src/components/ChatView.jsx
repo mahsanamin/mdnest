@@ -1106,6 +1106,11 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, notesFirs
   const [error, setError] = useState('');
   // Kept per chat, so opening another chat and coming back keeps what was typed.
   const scope = notesFirst ? account || null : undefined;
+  // Unsent text is per person wherever there are accounts, also in the classic
+  // view, so nobody else signing in on this browser is shown it (T-159).
+  // `account` is null in single-user mode, and undefined where there are
+  // accounts but this page does not know whose it is (chat.js: false).
+  const draftScope = account === undefined ? false : notesFirst ? scope : account || undefined;
   const [editing, edit] = useState(null);
   const [sharedColors, setSharedColors] = useState(null);
   const [colorNames, setColorNames] = useState([]); // shared names you may recolor
@@ -1147,8 +1152,8 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, notesFirs
       node.scrollIntoView({ block: 'center' });
     });
   }
-  const [draft, setDraft] = useState(() => loadDraft(chat.ns, chat.path, scope));
-  useEffect(() => { saveDraft(chat.ns, chat.path, draft, scope); }, [chat.ns, chat.path, draft, scope]);
+  const [draft, setDraft] = useState(() => loadDraft(chat.ns, chat.path, draftScope));
+  useEffect(() => { saveDraft(chat.ns, chat.path, draft, draftScope); }, [chat.ns, chat.path, draft, draftScope]);
   const [sending, setSending] = useState(false);
   const [postingAs, setPostingAs] = useState(() => {
     if (notesFirst) return '';
@@ -1360,7 +1365,7 @@ function ChatRoom({ onOpenDen, currentNote, restoreWork, workSnapshot, notesFirs
       } else r = await postChatMessage(chat.ns, chat.path, text, postingAs.trim());
       if (typeof override !== 'string') {
         setDraft('');
-        saveDraft(chat.ns, chat.path, '', scope); // also when this chat was closed while sending
+        saveDraft(chat.ns, chat.path, '', draftScope); // also when this chat was closed while sending
       }
       followNext.current = true;
       setMessages((cur) => mergeMessages(cur, [r.message]));
@@ -1944,6 +1949,11 @@ function ChatWorkspace({ listRefresh, currentNote, restoreWork, workSnapshot, no
   const closeDialog = useCallback(() => setDialog(null), []);
   const [membersRevision, setMembersRevision] = useState(0); // counts changes made in Members
   const scope = notesFirst ? account || null : undefined;
+  // Unsent text is per person wherever there are accounts, also in the classic
+  // view, so nobody else signing in on this browser is shown it (T-159).
+  // `account` is null in single-user mode, and undefined where there are
+  // accounts but this page does not know whose it is (chat.js: false).
+  const draftScope = account === undefined ? false : notesFirst ? scope : account || undefined;
   const filterKey = 'mdnest_room_filter:' + JSON.stringify([account, ns]);
   const [filter, setFilter] = useState(() => {
     try { return notesFirst && sessionStorage.getItem(filterKey) || ''; } catch { return ''; }
@@ -2138,8 +2148,8 @@ function ChatWorkspace({ listRefresh, currentNote, restoreWork, workSnapshot, no
                 return;
               }
               if (action === 'connect-agent') setDialog({ kind: 'agent', chat: { ...c, onMention: (handle) => {
-                const existing = loadDraft(c.ns, c.path, scope);
-                if (!mentionsName(existing, handle)) saveDraft(c.ns, c.path, `@${handle} ${existing.replace(/^\s+/, '')}`, scope);
+                const existing = loadDraft(c.ns, c.path, draftScope);
+                if (!mentionsName(existing, handle)) saveDraft(c.ns, c.path, `@${handle} ${existing.replace(/^\s+/, '')}`, draftScope);
                 closeDialog();
                 onSelectChat({ ns: c.ns, path: c.path });
               } } });
@@ -2154,15 +2164,16 @@ function ChatWorkspace({ listRefresh, currentNote, restoreWork, workSnapshot, no
           membersRevision={membersRevision}
           isMobile={isMobile} notesFirst={notesFirst} quote={quote} onClearQuote={onClearQuote}
           agentsEnabled={agentsEnabled}
-          key={`${openChat.ns}/${openChat.path}`}
+          // Also per account: text read under one name is never stored under another.
+          key={`${openChat.ns}/${openChat.path}/${account ?? ''}`}
           chat={openChat}
           account={account}
           serverAlias={serverAlias}
           onOpenNote={onOpenNote}
           onOpenChat={(c, text) => {
             // Never drop what was already typed there, or add it twice.
-            const existing = loadDraft(c.ns, c.path, scope).trim();
-            if (text && !existing.includes(text)) saveDraft(c.ns, c.path, existing ? `${existing}\n\n${text}` : text, scope);
+            const existing = loadDraft(c.ns, c.path, draftScope).trim();
+            if (text && !existing.includes(text)) saveDraft(c.ns, c.path, existing ? `${existing}\n\n${text}` : text, draftScope);
             onSelectChat(c);
             refresh();
           }}
