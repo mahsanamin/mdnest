@@ -27,7 +27,7 @@ export function writeCommentDraft(key, draft) {
   memory.delete(key);
   try {
     if (empty) { localStorage.removeItem(key); return; }
-    // With no name to file it under, it stays in this page.
+    // With no account to file it under, it stays in this page.
     if (!key.startsWith(`${PREFIX}[null,`)) { localStorage.setItem(key, JSON.stringify(draft)); return; }
   } catch { /* storage is full or blocked */ }
   if (!empty) memory.set(key, draft);

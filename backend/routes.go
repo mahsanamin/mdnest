@@ -148,6 +148,8 @@ func registerContentRoutes(mux *http.ServeMux, c contentRoutes) {
 		// Deleted notes: across the namespace, each name filtered like a
 		// note the caller would read (middleware.ReadFilterFor).
 		mux.Handle("/api/note/deleted", auth(perms.RequireNsAccess(http.HandlerFunc(c.history.HandleDeleted))))
+		// Where a note that is gone went: the handler filters by access.
+		mux.Handle("/api/note/moved", auth(perms.RequireNsAccess(http.HandlerFunc(c.history.HandleMoved))))
 		if c.attribution != nil {
 			mux.Handle("/api/note/attribution", auth(perms.RequireRead(http.HandlerFunc(c.attribution.HandleAttribution))))
 		}
@@ -232,6 +234,7 @@ func registerContentRoutes(mux *http.ServeMux, c contentRoutes) {
 		mux.Handle("/api/note/at", auth(http.HandlerFunc(c.history.HandleNoteAt)))
 		mux.Handle("/api/note/unsaved", auth(http.HandlerFunc(c.history.HandleUnsaved)))
 		mux.Handle("/api/note/deleted", auth(http.HandlerFunc(c.history.HandleDeleted)))
+		mux.Handle("/api/note/moved", auth(http.HandlerFunc(c.history.HandleMoved)))
 		// /api/comments intentionally unregistered in single mode.
 		mux.Handle("/api/folder", auth(invalidateSearch(http.HandlerFunc(c.upload.HandleFolder))))
 		mux.Handle("/api/upload", auth(invalidateSearch(http.HandlerFunc(c.upload.HandleUpload))))

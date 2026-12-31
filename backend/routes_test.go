@@ -336,6 +336,7 @@ func newTestServer(t *testing.T, multi bool, opts ...testServerOption) *testServ
 		sync:       handlers.NewSyncHandler(root, search.InvalidateCache, nsAdmins),
 		restart:    handlers.NewRestartHandler(func() { ts.restarts.Add(1) }),
 	}
+	routes.move.SetOnMoved(routes.history.NoteMoved) // as main() wires it
 	ts.approvals = handlers.NewApprovalHandler(multi, canWrite)
 	ts.approvals.SetChat(chat)
 	routes.approvals = ts.approvals
@@ -1305,4 +1306,60 @@ func waitFor(t *testing.T, ok func() bool) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("condition not met within 1s")
+}
+
+// A moved note's new place is told only to someone who may read both the old
+// path and the new one, whatever text they hold.
+func TestMovedSaysOnlyWhatTheCallerMayKnow(t *testing.T) {
+	ts := newTestServer(t, true)
+	owen, pat := jwtFor(t, uidOwen, "collaborator", nil), jwtFor(t, uidPat, "collaborator", nil)
+	move := func(from, to string) {
+		if code, body := ts.do(owen, "POST", "/api/move?ns=alpha&from="+from+"&to="+to, nil, ""); code != 200 {
+			t.Fatalf("move: %d %s", code, body)
+		}
+	}
+	for _, p := range []string{"Private/m1.md", "Private/m2.md", "Shared/m3.md", "Shared/m4.md"} {
+		if code, body := ts.do(owen, "POST", "/api/note?ns=alpha&path="+p, strings.NewReader("text of "+p+"\n"), "text/markdown"); code != 201 {
+			t.Fatalf("create: %d %s", code, body)
+		}
+	}
+	// The version owen reads of each, which is what a page holds.
+	etags := map[string]string{}
+	for _, p := range []string{"Private/m1.md", "Private/m2.md", "Shared/m3.md", "Shared/m4.md"} {
+		req, _ := http.NewRequest("GET", ts.srv.URL+"/api/note?ns=alpha&path="+p, nil)
+		req.Header.Set("Authorization", "Bearer "+owen)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		etags[p] = resp.Header.Get("ETag")
+	}
+	move("Private/m1.md", "Shared/n1.md")
+	move("Private/m2.md", "Private/n2.md")
+	move("Shared/m3.md", "Shared/n3.md")
+	move("Shared/m4.md", "Private/n4.md")
+	ask := func(tok, p, etag string) string {
+		code, body := ts.do(tok, "GET", "/api/note/moved?ns=alpha&age=60000&path="+p+"&etag="+url.QueryEscape(etag), nil, "")
+		if code != 200 {
+			t.Fatalf("moved %s: %d %s", p, code, body)
+		}
+		return strings.TrimSpace(body)
+	}
+	if got := ask(pat, "Shared/m3.md", etags["Shared/m3.md"]); !strings.Contains(got, "Shared/n3.md") || !strings.Contains(got, `"by"`) {
+		t.Errorf("a reader of both places: %s", got)
+	}
+	// m1's text is now where pat may read it, but pat never could read m1.
+	if got := ask(pat, "Private/m1.md", etags["Private/m1.md"]); got != "{}" {
+		t.Errorf("an old path pat may not read told pat: %s", got)
+	}
+	if got := ask(pat, "Shared/m4.md", etags["Shared/m4.md"]); got != "{}" {
+		t.Errorf("a new place pat may not read: %s", got)
+	}
+	if got := ask(pat, "Private/m2.md", etags["Private/m2.md"]); got != "{}" {
+		t.Errorf("a place pat may not read: %s", got)
+	}
+	if got := ask(owen, "Private/m2.md", etags["Private/m2.md"]); !strings.Contains(got, "Private/n2.md") {
+		t.Errorf("owen: %s", got)
+	}
 }
