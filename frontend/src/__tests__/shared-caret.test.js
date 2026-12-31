@@ -7,7 +7,7 @@ import { Schema } from 'prosemirror-model';
 import { EditorState, TextSelection } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { tableEditing, tableNodes, addColumnAfter, addRowAfter } from 'prosemirror-tables';
-import { ySyncPlugin, ySyncPluginKey } from 'y-prosemirror';
+import { ySyncPlugin, ySyncPluginKey, yUndoPlugin, undo, redo } from 'y-prosemirror';
 import { keepTypingTogether, placeOfTyping } from '../shared-caret';
 
 const schema = new Schema({
@@ -24,6 +24,7 @@ const schema = new Schema({
     hard_break: { inline: true, group: 'inline', leafText: () => '\n', toDOM: () => ['br'] },
     text: { group: 'inline' },
   },
+  marks: { strong: { toDOM: () => ['strong', 0] } },
 });
 
 const p = (text) => schema.node('paragraph', null, text ? [schema.text(text)] : []);
@@ -35,7 +36,7 @@ afterEach(() => { views.forEach((v) => v.destroy()); views = []; vi.restoreAllMo
 
 function editor(ydoc) {
   const view = new EditorView(document.body.appendChild(document.createElement('div')), {
-    state: EditorState.create({ schema, plugins: [ySyncPlugin(ydoc.getXmlFragment('doc')), tableEditing()] }),
+    state: EditorState.create({ schema, plugins: [ySyncPlugin(ydoc.getXmlFragment('doc')), yUndoPlugin(), tableEditing()] }),
   });
   views.push(view);
   return view;
@@ -272,4 +273,150 @@ test('the position map is left alone when the line does not match afterwards', (
 test('a line that is gone afterwards stops nothing', () => {
   const { warn } = typeWithLibrary((f) => f.delete(0, f.length));
   expect(warn).toHaveBeenCalledWith('shared-caret: left the position map to the library', expect.anything());
+});
+
+// What `steps` leave with shared-caret and without it, one person alone.
+function alone(steps) {
+  return [() => () => {}, keepTypingTogether].map((install) => {
+    const { a } = start(install, p('hello world'));
+    const history = a.state.plugins.find((plugin) => plugin.key.startsWith('y-undo')).getState(a.state).undoManager;
+    history.clear();
+    history.stopCapturing();
+    steps(a);
+    const { from, to } = a.state.selection;
+    return { text: a.state.doc.textContent, from, to };
+  });
+}
+const at = (view, offset, end = offset) => select(view, offset + 1, end + 1);
+const letters = (view, text) => { for (const letter of text) type(view, letter); };
+const backspace = (view) => view.dispatch(view.state.tr.delete(view.state.selection.head - 1, view.state.selection.head));
+
+test.each([
+  ['typing is undone and redone', (a) => { at(a, 6); letters(a, 'abc'); undo(a.state); redo(a.state); }],
+  ['backspaces are undone', (a) => { at(a, 11); backspace(a); backspace(a); backspace(a); undo(a.state); }],
+  ['a deleted selection is undone', (a) => { at(a, 6, 11); a.dispatch(a.state.tr.deleteSelection()); undo(a.state); }],
+  ['a replacement is undone and redone', (a) => { at(a, 6, 11); letters(a, 'there'); undo(a.state); redo(a.state); }],
+  ['typing is undone after the caret moved away', (a) => { at(a, 6); letters(a, 'abc'); at(a, 1); undo(a.state); redo(a.state); }],
+])('your next letter goes where the library puts it when %s', (_, steps) => {
+  const [without, withIt] = alone((a) => { steps(a); type(a, 'Z'); });
+  expect(withIt).toEqual(without);
+});
+
+test('their undo at your caret leaves your typing where you are', () => {
+  const { a, b } = pair(p('Notes: '));
+  const history = b.state.plugins.find((plugin) => plugin.key.startsWith('y-undo')).getState(b.state).undoManager;
+  history.stopCapturing();
+  select(b, after(b, 'Notes: '));
+  type(b, 'x');
+  history.stopCapturing();
+  select(b, after(b, 'x'));
+  backspace(b);
+  select(a, after(a, 'Notes: '));
+  type(a, 'a');
+  undo(b.state); // their x comes back, at your caret
+  type(a, 'b');
+  expect(a.state.doc.textContent).toContain('ab');
+  expect(b.state.doc.textContent).toBe(a.state.doc.textContent);
+});
+
+test('a selection stays selected when their change arrives', () => {
+  const { a, b } = pair(p('pick these words'), p('other'));
+  select(a, after(a, 'pick '), after(a, 'these'));
+  select(b, after(b, 'other'));
+  type(b, '!');
+  expect(a.state.doc.textBetween(a.state.selection.from, a.state.selection.to)).toBe('these');
+});
+
+test('no place to keep is not a failure', () => {
+  const { a, b, binding } = pair(p('Notes: '), p('other'));
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  binding.beforeTransactionSelection = { type: 'text', anchor: null, head: null };
+  select(b, after(b, 'other'));
+  type(b, '!');
+  expect(a.state.doc.textContent).toBe('Notes: other!');
+  expect(warn.mock.calls.filter(([what]) => String(what).startsWith('shared-caret'))).toEqual([]);
+});
+
+// The offset in the shared line at which each change of it starts.
+function written(shared, block) {
+  const starts = [];
+  shared.get(block).get(0).observe((event) => starts.push(event.delta[0].retain || 0));
+  return starts;
+}
+
+test('a letter equal to the one beside it is recorded where it was typed, again and after their change', () => {
+  const { a, b, shared } = pair(p('aaaa'), p('other'));
+  const starts = written(shared, 0);
+  select(a, 2);
+  type(a, 'a');
+  type(a, 'a');
+  select(b, after(b, 'other'));
+  type(b, '!');
+  type(a, 'a');
+  expect(starts).toEqual([1, 2, 3]);
+});
+
+test.each([
+  ['some of the text was deleted and can come back', (a) => { select(a, 2, 4); a.dispatch(a.state.tr.deleteSelection()); }],
+  ['some of the text is formatted', (a) => { a.dispatch(a.state.tr.addMark(2, 4, schema.mark('strong'))); }],
+])('the place is still found when %s', (_, change) => {
+  const { a, shared } = pair(p('abcdef'));
+  change(a);
+  select(a, after(a, a.state.doc.textContent.slice(-1)));
+  const state = a.state.apply(a.state.tr.insertText('X'));
+  expect(placeOfTyping(shared, a.state.doc, state)).not.toBeNull();
+});
+
+test('letting go puts the library back as it was', () => {
+  let release;
+  let original;
+  let listening;
+  const counts = (doc) => ['beforeTransaction', 'afterAllTransactions'].map((name) => doc._observers.get(name)?.size || 0);
+  const { a, b, one, binding } = start((view) => {
+    original = ySyncPluginKey.getState(view.state).binding._prosemirrorChanged;
+    listening = counts(ySyncPluginKey.getState(view.state).doc);
+    release = keepTypingTogether(view);
+  }, p('Notes: '));
+  release();
+  expect(binding._prosemirrorChanged).toBe(original);
+  expect(counts(one)).toEqual(listening);
+  // Their letter at your caret goes where the library alone would put it.
+  select(a, after(a, 'Notes: '));
+  select(b, after(b, 'Notes: '));
+  type(b, 'x');
+  type(a, 'a');
+  expect(a.state.doc.textContent).toBe('Notes: xa');
+});
+
+test('nothing is changed where the library has no such step', () => {
+  const plain = new EditorView(document.body.appendChild(document.createElement('div')), { state: EditorState.create({ schema }) });
+  views.push(plain);
+  expect(() => keepTypingTogether(plain)()).not.toThrow();
+  const { binding, one } = start(() => {}, p('x'));
+  const listening = one._observers.get('beforeTransaction')?.size || 0;
+  binding._prosemirrorChanged = undefined;
+  expect(() => keepTypingTogether(views.at(-2))()).not.toThrow();
+  expect(binding._prosemirrorChanged).toBeUndefined();
+  expect(one._observers.get('beforeTransaction')?.size || 0).toBe(listening);
+});
+
+test('whatever the library passes to its step is passed on', () => {
+  const seen = [];
+  const { a, binding } = start(() => {}, p('x'));
+  const real = binding._prosemirrorChanged;
+  binding._prosemirrorChanged = function library(...args) { seen.push(args[1]); real.apply(this, args); };
+  keepTypingTogether(a);
+  binding._prosemirrorChanged(a.state.doc, 'more');
+  expect(seen).toEqual(['more']);
+});
+
+test('on a line with no text the caret is left to the library', () => {
+  const carets = [() => () => {}, keepTypingTogether].map((install) => {
+    const { a, b } = start(install, p(''), p('end'));
+    select(a, 1);
+    select(b, 1);
+    type(b, 'x');
+    return a.state.selection.head;
+  });
+  expect(carets[1]).toBe(carets[0]);
 });

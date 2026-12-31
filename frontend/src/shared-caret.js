@@ -50,10 +50,10 @@ function holds(y, node) {
   if (y.length !== kids.length) return false;
   return y.toArray().every((child, i) => {
     const kid = kids[i];
-    if (Array.isArray(kid)) {
-      return child instanceof Y.XmlText && lettersOf(child) === letters(kid);
-    }
-    return child instanceof Y.XmlElement && child.nodeName === kid.type.name && holds(child, kid);
+    // An element has no letters and a text has no name, so a shared node of
+    // the other sort never matches.
+    if (Array.isArray(kid)) return lettersOf(child) === letters(kid);
+    return child.nodeName === kid.type.name && holds(child, kid);
   });
 }
 
@@ -64,8 +64,7 @@ function typed(before, state) {
   const { doc, selection } = state;
   const length = doc.content.size - before.content.size;
   const from = selection.head - length;
-  const { $head } = selection;
-  if (!selection.empty || length <= 0 || !$head.parent.isTextblock || from < $head.start()) return null;
+  if (length <= 0 || from < selection.$head.start()) return null;
   const slice = doc.slice(from, selection.head);
   // Only letters count, so a break or an image leaves them short of `length`.
   const text = letters(slice.content.content);
@@ -138,7 +137,6 @@ function insertTyped(binding, shown, state) {
 function remap(binding, doc, from) {
   try {
     const line = lineAt(binding.type, doc, from);
-    if (!line) return;
     const top = line.entries.at(-1); // the block in the document
     if (!holds(...top)) return;
     for (const [type, node] of line.entries) binding.mapping.set(type, node);
@@ -150,7 +148,9 @@ function remap(binding, doc, from) {
 // Call once the editor is bound to the shared document. Returns the undo.
 export function keepTypingTogether(view) {
   const binding = ySyncPluginKey.getState(view.state)?.binding;
-  if (!binding) return () => {};
+  // Not there, or a library that works another way: change nothing.
+  const changed = binding?._prosemirrorChanged;
+  if (typeof changed !== 'function') return () => {};
   const { doc } = binding;
 
   // The caret to restore after a change from someone else: right AFTER the
@@ -170,7 +170,10 @@ export function keepTypingTogether(view) {
     for (const end of ['anchor', 'head']) Object.defineProperty(sel, end, { get, enumerable: true, configurable: true });
   };
 
-  const before = () => {
+  // Only for someone else's change. Your own undo and redo also pass through
+  // the shared document, and there the library knows where the caret belongs.
+  const before = (transaction) => {
+    if (transaction.local) return;
     try {
       reanchor();
     } catch (e) {
@@ -183,18 +186,16 @@ export function keepTypingTogether(view) {
 
   // Put typed text in at the caret ourselves. The library then finds that
   // line already right.
-  const changed = binding._prosemirrorChanged;
-  binding._prosemirrorChanged = function typingFirst(next) {
-    const place = next === view.state.doc ? insertTyped(this, shown, view.state) : null;
-    changed.call(this, next);
+  binding._prosemirrorChanged = function typingFirst(next, ...rest) {
+    const place = insertTyped(this, shown, view.state);
+    changed.call(this, next, ...rest);
     if (place) remap(this, next, place.from);
-    shown = next;
   };
 
-  doc.on('beforeAllTransactions', before);
+  doc.on('beforeTransaction', before);
   doc.on('afterAllTransactions', after);
   return () => {
-    doc.off('beforeAllTransactions', before);
+    doc.off('beforeTransaction', before);
     doc.off('afterAllTransactions', after);
     binding._prosemirrorChanged = changed;
   };

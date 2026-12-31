@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
-// Random edits by two people, on the editor's real schema, once with
-// shared-caret.js and once without (T-106). Whatever goes wrong with it and
-// not without it is its fault. SHARED_CARET_SEEDS=5000 runs more seeds.
+// Random edits, on the editor's real schema, once with shared-caret.js and once
+// without (T-106). Whatever goes wrong with it and not without it is its fault.
+// And until the other person's changes have moved someone's caret differently,
+// each thing they do, undo and redo included, must leave the same text on every
+// screen and their own caret where it would be without it.
+// With repeated letters the caret after an undo or redo may differ: the library
+// records a letter typed beside an equal one on the far side of it, and brings
+// the caret back one place off. The runs with no letter twice compare it.
+// SHARED_CARET_SEEDS=5000 runs more seeds.
 // Not covered: a real input method (only the edits one makes), and emoji.
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
@@ -41,12 +47,14 @@ function random(seed) {
   return { int, pick: (list) => list[int(list.length)], chance: (p) => next() < p };
 }
 
-function startDoc() {
+// `fresh` rewrites a text in letters used nowhere else, or leaves it as it is.
+function startDoc(fresh) {
   const n = schema.nodes;
-  const p = (text) => n.paragraph.create(null, text ? schema.text(text) : null);
+  const t = (text) => schema.text(fresh(text));
+  const p = (text) => n.paragraph.create(null, text ? t(text) : null);
   const cell = (type, text) => type.create(null, p(text));
   return n.doc.create(null, [
-    n.heading.create({ level: 2 }, schema.text('Plan')),
+    n.heading.create({ level: 2 }, t('Plan')),
     p('aab aab'),
     n.bullet_list.create(null, [n.list_item.create(null, p('milk')), n.list_item.create(null, p('eggs'))]),
     n.table.create(null, [
@@ -56,7 +64,7 @@ function startDoc() {
     p('first line'),
     p('second line here'),
     n.blockquote.create(null, p('said')),
-    n.code_block.create(null, schema.text('x = 1')),
+    n.code_block.create(null, t('x = 1')),
   ]);
 }
 
@@ -93,10 +101,18 @@ function shown(node) {
   return out.join('|');
 }
 
-// One run: two people, the same seed gives the same choices.
-function run(seed, { wrap, delayed, only }) {
+// One run: two people, the same seed gives the same choices. `solo`: only the
+// first of them does anything. `unique`: no letter is typed twice, so that two
+// equal letters can never be what makes the runs differ.
+function run(seed, { wrap, delayed, only, solo, unique }) {
   const r = random(seed);
-  const found = { errors: [], broke: [], end: false };
+  const found = { errors: [], broke: [], end: false, steps: [] };
+  let used = 0;
+  const fresh = (text) => (unique ? Array.from(text, () => String.fromCharCode(0x4e00 + used++)).join('') : text);
+  const screens = () => people.map((who) => {
+    const { from, to } = who.view.state.selection;
+    return { caret: `${from}:${to}`, doc: shown(who.view.state.doc) };
+  });
   const people = [0, 1].map((i) => {
     const doc = new Y.Doc();
     doc.clientID = i + 1;
@@ -127,7 +143,7 @@ function run(seed, { wrap, delayed, only }) {
     });
   };
   open(people[0]);
-  people[0].view.dispatch(people[0].view.state.tr.replaceWith(0, people[0].view.state.doc.content.size, startDoc().content));
+  people[0].view.dispatch(people[0].view.state.tr.replaceWith(0, people[0].view.state.doc.content.size, startDoc(fresh).content));
   for (const u of people[1].inbox.splice(0)) Y.applyUpdate(people[1].doc, u, 'relay');
   open(people[1]);
   const release = wrap ? people.slice(0, only ?? 2).map((who) => keepTypingTogether(who.view)) : [];
@@ -137,13 +153,15 @@ function run(seed, { wrap, delayed, only }) {
     for (const u of who.inbox.splice(0, count)) attempt(step, 'deliver', () => Y.applyUpdate(who.doc, u, 'relay'));
   };
   const somewhere = (view) => TextSelection.near(view.state.doc.resolve(r.int(view.state.doc.content.size + 1))).head;
-  const word = () => Array.from({ length: 1 + r.int(3) }, () => r.pick(['a', 'b', ' ', 'a'])).join('');
+  const word = () => fresh(Array.from({ length: 1 + r.int(3) }, () => r.pick(['a', 'b', ' ', 'a'])).join(''));
 
   for (let step = 0; step < STEPS; step++) {
-    const who = r.pick(people);
+    const picked = r.pick(people);
+    const who = solo ? people[0] : picked;
     const { view } = who;
     if (delayed && r.chance(0.2)) deliver(step, who, r.chance(0.5) ? 1 : who.inbox.length);
     const consistent = same(who);
+    const before = screens();
     let what = 'nothing';
     const dispatch = (name, make) => {
       what = name;
@@ -220,6 +238,7 @@ function run(seed, { wrap, delayed, only }) {
     // table cell the plugin adds after it waits for the next caret move too.
     if (what === 'undo' || what === 'redo') attempt(step, 'caret', () => view.dispatch(view.state.tr));
     if (consistent && !same(who)) found.broke.push(`${step} ${what}`);
+    found.steps.push({ what, actor: people.indexOf(who), before, screens: screens() });
   }
   for (let round = 0; round < 3; round++) people.forEach((who) => deliver('end', who, who.inbox.length));
   // Each then moves the caret and is compared at once: a cell the table plugin
@@ -237,12 +256,33 @@ function run(seed, { wrap, delayed, only }) {
   return found;
 }
 
+// The first step that differs when it should not. Keeping carets in place is
+// what shared-caret is for, so once a person's caret has differed, what they do
+// next may differ too. Once the text differs there is nothing left to compare.
+function strayed(without, withIt, unique) {
+  const moved = new Set();
+  for (const [i, { what, actor, before, screens }] of withIt.steps.entries()) {
+    const was = without.steps[i];
+    if (before.some((s, who) => s.doc !== was.before[who].doc)) return null;
+    before.forEach((s, who) => { if (s.caret !== was.before[who].caret) moved.add(who); });
+    if (moved.has(actor)) continue;
+    if (screens.some((s, who) => s.doc !== was.screens[who].doc)) return `${i} ${what} text`;
+    const history = what === 'undo' || what === 'redo';
+    if ((unique || !history) && screens[actor].caret !== was.screens[actor].caret) return `${i} ${what} caret`;
+  }
+  return null;
+}
+
 // `only: 1`: one person's browser has shared-caret and the other's does not yet.
 test.each([
   ['both have it, each change arriving at once', { delayed: false }],
   ['both have it, changes arriving late', { delayed: true }],
   ['one has it, each change arriving at once', { delayed: false, only: 1 }],
   ['one has it, changes arriving late', { delayed: true, only: 1 }],
+  ['one person alone', { solo: true }],
+  ['one person alone, no letter twice', { solo: true, unique: true }],
+  ['both have it, no letter twice', { delayed: false, unique: true }],
+  ['both have it, changes arriving late, no letter twice', { delayed: true, unique: true }],
 ])('random edits, %s: nothing goes wrong only with shared-caret', (name, setup) => {
   const quiet = [vi.spyOn(console, 'warn'), vi.spyOn(console, 'error')].map((s) => s.mockImplementation(() => {}));
   const wrong = [];
@@ -250,8 +290,10 @@ test.each([
     const without = run(seed, { ...setup, wrap: false });
     const withIt = run(seed, { ...setup, wrap: true });
     const clean = !without.errors.length && !without.broke.length && !without.end;
-    if (withIt.broke.length > without.broke.length || (clean && (withIt.errors.length || withIt.end))) {
-      wrong.push({ seed, ...withIt });
+    const stray = clean ? strayed(without, withIt, setup.unique) : null;
+    if (stray || withIt.broke.length > without.broke.length || (clean && (withIt.errors.length || withIt.end))) {
+      const { steps, ...rest } = withIt;
+      wrong.push({ seed, stray, ...rest });
     }
   }
   const warned = quiet[0].mock.calls.filter((c) => String(c[0]).startsWith('shared-caret'));
