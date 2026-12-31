@@ -8,6 +8,9 @@ All notable changes to mdnest are documented here.
 
 ### Added
 
+- **The Live editor saves a deletion that takes a note back to how it opened.**
+  Typing something, letting it save and deleting it again left the typed text
+  in the file, without any message. This was in released versions.
 - **Edits could stay hidden after git-sync was killed** *(optional git-sync
   service)*. git-sync sets unsaved edits aside while it merges changes from the
   remote. A crash or power cut at that moment left them in git's stash: the

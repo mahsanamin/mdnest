@@ -748,8 +748,12 @@ export default function LiveEditorCrepe({
     // parent echoing what this editor reported.
     if (isBound()) return;
     if (content === lastPropContentRef.current) return;
-    if (content === lastLocalContentRef.current) return;
+    // Recorded before our own report coming back returns early: a report equal
+    // to what the app holds is dropped as an echo, and with an older copy here,
+    // taking a saved edit back was dropped too and never written.
+    const ours = content === lastLocalContentRef.current;
     lastPropContentRef.current = content;
+    if (ours) return;
     suppressSaveRef.current = true;
     try {
       let body = content;
