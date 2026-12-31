@@ -105,6 +105,10 @@ All notable changes to mdnest are documented here.
   until you align a column.
 - **An image typed in the Live editor stayed text.** `![text](picture.png)` now
   becomes an image at the closing bracket.
+- **Two people typing at the same spot got their letters mixed** *(needs team
+  setup and live collaboration)*. Each person's words now stay together when
+  both type at the end of the same line in the Live editor. Pressing Enter at
+  the same spot at the same moment can still mix the new lines.
 - **Half-written text survives an expired sign-in.** A comment, a reply or an
   edit of a comment *(needs team setup)* is kept in your browser until you send
   or cancel it, and the last words typed in a sticky are saved after you sign

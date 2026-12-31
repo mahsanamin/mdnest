@@ -39,7 +39,8 @@ import * as Y from 'yjs';
 import { Awareness, encodeAwarenessUpdate, applyAwarenessUpdate, removeAwarenessStates } from 'y-protocols/awareness';
 import { collab, collabServiceCtx } from '@milkdown/plugin-collab';
 import { undo as yUndo, redo as yRedo, prosemirrorToYXmlFragment, yXmlFragmentToProseMirrorRootNode, updateYFragment } from 'y-prosemirror';
-import { prosePluginsCtx } from '@milkdown/core';
+import { keepTypingTogether } from './shared-caret.js';
+import { editorViewCtx, prosePluginsCtx } from '@milkdown/core';
 import { saveNote, getNote, saveNoteOnLeave } from './api.js';
 import { canRetry, retryDelay } from './unsaved.js';
 import {
@@ -272,6 +273,7 @@ export class SharedSession {
         });
       }
       svc.connect();
+      this.releaseCaret = keepTypingTogether(ctx.get(editorViewCtx));
     });
     this.binding = false;
     this.bound = true;
@@ -382,6 +384,8 @@ export class SharedSession {
   _unbindEditor() {
     const ed = this.editor;
     this.bound = false;
+    this.releaseCaret?.();
+    this.releaseCaret = null;
     if (!ed) return;
     let sel = null;
     try { sel = ed.getSelection(); } catch { /* the editor is being destroyed */ }
