@@ -7,6 +7,8 @@
 // With repeated letters the caret after an undo or redo may differ: the library
 // records a letter typed beside an equal one on the far side of it, and brings
 // the caret back one place off. The runs with no letter twice compare it.
+// Past the seeds run here, an undo can also take away the other one of two
+// equal letters: long runs with repeated letters report a few such seeds.
 // SHARED_CARET_SEEDS=5000 runs more seeds.
 // Not covered: a real input method (only the edits one makes), and emoji.
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
@@ -14,7 +16,7 @@ import * as Y from 'yjs';
 import { Editor, rootCtx, schemaCtx } from '@milkdown/core';
 import { commonmark } from '@milkdown/preset-commonmark';
 import { gfm } from '@milkdown/preset-gfm';
-import { Slice } from 'prosemirror-model';
+import { Fragment, Slice } from 'prosemirror-model';
 import { AllSelection, EditorState, TextSelection } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { addColumnAfter, addRowAfter, deleteColumn, deleteRow, tableEditing } from 'prosemirror-tables';
@@ -153,6 +155,10 @@ function run(seed, { wrap, delayed, only, solo, unique }) {
     for (const u of who.inbox.splice(0, count)) attempt(step, 'deliver', () => Y.applyUpdate(who.doc, u, 'relay'));
   };
   const somewhere = (view) => TextSelection.near(view.state.doc.resolve(r.int(view.state.doc.content.size + 1))).head;
+  // A copy of something already there, in new letters when none may repeat.
+  const copied = (fragment) => (!unique ? fragment : Fragment.fromArray(fragment.content.map((node) => (node.isText
+    ? schema.text(fresh(node.text), node.marks)
+    : node.copy(copied(node.content))))));
   const word = () => fresh(Array.from({ length: 1 + r.int(3) }, () => r.pick(['a', 'b', ' ', 'a'])).join(''));
 
   for (let step = 0; step < STEPS; step++) {
@@ -195,13 +201,13 @@ function run(seed, { wrap, delayed, only, solo, unique }) {
       () => dispatch('break', (s) => s.tr.replaceSelectionWith(schema.nodes.hardbreak.create(), false)),
       () => dispatch('image', (s) => s.tr.replaceSelectionWith(schema.nodes.image.create({ src: 'p.png' }), false)),
       () => { range(); dispatch('delete', (s) => s.tr.deleteSelection()); },
-      () => { range(); dispatch('replace', (s) => s.tr.insertText('over the selection')); },
+      () => { range(); dispatch('replace', (s) => s.tr.insertText(fresh('over the selection'))); },
       () => {
         const a = somewhere(view);
         const b = somewhere(view);
         const slice = view.state.doc.slice(Math.min(a, b), Math.max(a, b));
         range();
-        dispatch('paste', (s) => s.tr.replaceSelection(new Slice(slice.content, slice.openStart, slice.openEnd)));
+        dispatch('paste', (s) => s.tr.replaceSelection(new Slice(copied(slice.content), slice.openStart, slice.openEnd)));
       },
       () => { range(); dispatch('bold', (s) => s.tr.addMark(s.selection.from, s.selection.to, schema.marks.strong.create())); },
       () => {
@@ -220,16 +226,16 @@ function run(seed, { wrap, delayed, only, solo, unique }) {
       () => table(r.chance(0.5) ? deleteRow : deleteColumn),
       // What an input method does: rewrite the letters it is composing.
       () => {
-        dispatch('compose', (s) => s.tr.insertText('n'));
-        for (const text of ['ni', '\u4f60']) {
-          const length = text === 'ni' ? 1 : 2;
+        let length = 0;
+        for (const text of [fresh('n'), fresh('ni'), fresh('\u4f60')]) {
           dispatch('compose', (s) => s.tr.insertText(text, s.selection.head - length, s.selection.head));
+          length = text.length;
         }
       },
       // What a restore does: the whole text back as it was.
       () => {
         if (!r.chance(0.3)) return;
-        dispatch('restore', (s) => s.tr.replaceWith(0, s.doc.content.size, who.saved.content));
+        dispatch('restore', (s) => s.tr.replaceWith(0, s.doc.content.size, copied(who.saved.content)));
       },
     ];
     if (r.chance(0.3)) who.history.stopCapturing();
