@@ -30,6 +30,17 @@ describe('comment drafts', () => {
     writeCommentDraft(key, {});
   });
 
+  it('show what another tab wrote later, also after a move', () => {
+    writeCommentDraft(key, { text: 'x' });
+    // The other tab: the same storage, its own memory.
+    localStorage.setItem(key, JSON.stringify({ text: 'the longer draft' }));
+    expect(readCommentDraft(key)).toEqual({ text: 'the longer draft' });
+    moveCommentDrafts('ns', 'a/b.md', 'ns', 'a/c.md');
+    const moved = commentDraftKey(1, 'ns', 'a/c.md');
+    expect(readCommentDraft(moved)).toEqual({ text: 'the longer draft' });
+    writeCommentDraft(moved, {});
+  });
+
   it('go on sign-out', () => {
     writeCommentDraft(key, { text: 'half' });
     forgetCommentDrafts();
