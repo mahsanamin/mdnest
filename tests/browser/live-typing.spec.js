@@ -81,9 +81,49 @@ test('an image typed alone on a line reopens and saves unchanged', async ({ page
   await page.goto(`/#${ns}/${file}`);
   await expect(page.locator('.live-editor-crepe-root .ProseMirror img').first()).toBeAttached({ timeout: 15_000 });
   await page.waitForTimeout(2500);
-  // Opening writes nothing. Editing the note afterwards loses the alt text of
-  // any image alone on its line, typed or not: that is T-286.
   expect(await note(page, 'GET')).toBe('![alt](pic.png)\n');
+});
+
+// The editor library reports a change 200 ms late, and the app asks the editor
+// for anything unreported when another note is opened. Holding that report back makes
+// the app's question always come first, which is when opening a note wrote it.
+for (const [what, text] of [
+  ['a picture', 'first\n\n![some alt](pic.png)\n'],
+  ['a list', 'first\n\n- one\n- two\n'],
+  ['code', '- one\n\n```\ncode\n```\n'],
+]) {
+  test(`opening a note that ends in ${what} and leaving at once writes nothing`, async ({ page }) => {
+    await page.addInitScript(() => {
+      const real = window.setTimeout.bind(window);
+      window.setTimeout = (fn, ms, ...rest) => real(fn, ms === 200 ? 60_000 : ms, ...rest);
+    });
+    await open(page, text);
+    await page.waitForTimeout(500);
+    const first = file;
+    file = `other-${Date.now()}.md`;
+    await note(page, 'POST', '');
+    await note(page, 'PUT', 'the other note\n');
+    await page.evaluate((hash) => { window.location.hash = hash; }, `${ns}/${file}`);
+    await expect(page.getByText('the other note', { exact: true })).toBeVisible();
+    await note(page, 'DELETE');
+    file = first;
+    await page.waitForTimeout(1500);
+    expect(await note(page, 'GET')).toBe(text);
+  });
+}
+
+test('an edit elsewhere leaves the alt text, title and address of every image', async ({ page }) => {
+  const images = [
+    '![some alt](pic.png)',
+    '![some alt](pic.png "My title")',
+    '![some alt](images/pic.png)',
+    '![2024](nope.png)',
+    '![0.50](pic.png)',
+    'see ![some alt](pic.png) here',
+  ].join('\n\n');
+  await open(page, `first\n\n${images}\n`);
+  await page.keyboard.type(' word', { delay: 20 });
+  await saved(page).toBe(`first word\n\n${images}\n`);
 });
 
 test('an image typed inside code stays text', async ({ page }) => {

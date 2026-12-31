@@ -85,6 +85,15 @@ All notable changes to mdnest are documented here.
 
 ### Fixed
 
+- **The Live editor keeps an image's alt text.** A picture alone on its line
+  was saved as `![1.00](photo.png)`, whatever its alt text said. The alt text
+  is now saved as written. A picture you resize still stores its size there.
+  Alt text already replaced is not brought back: see the note's history.
+- **Opening a note no longer rewrites it in the Live editor.** A note ending
+  in a picture, list, code block or table could be saved again without any
+  typing, when another note was opened right after it, with list bullets
+  changed and alt text replaced.
+
 - **Typing in a shared note rewrote every table's divider row** *(needs
   collaboration)*. In a column with no colons, `| --- |` was saved as `| :-- |`
   and the cells were padded again, after an edit anywhere in the note. No text
