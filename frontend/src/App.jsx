@@ -1991,6 +1991,8 @@ function App() {
         if (pollPathRef.current !== myPollKey) return;
         goneAskedRef.current = null; // it is there
         seenRef.current = { key: myPollKey, at: asked };
+        // One "not found" can be passing (git-sync sets files aside for a moment).
+        setMissingNote((m) => (m && !m.to && m.ns === selectedNs && m.path === currentPath ? null : m));
         if (shared || got.notModified) return;
         // A save of ours landed while asking: the answer may be older.
         if (savedContentRef.current !== base || etagRef.current !== etagBefore) return;

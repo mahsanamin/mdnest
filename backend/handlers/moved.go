@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
@@ -24,16 +25,16 @@ import (
 // A wrong answer is worse than none: the page would merge what was typed into
 // another note. So the page says which version it holds (etag) and how long
 // ago it last saw the note at that path (age, in ms). What happened under the
-// name before that is about another note, and what moved must be that version.
+// name before that is about another note, and the note at the new place must
+// hold exactly that version.
 //
 //	GET /api/note/moved?ns=&path=&etag=&age=
 
 const (
 	// The app's own moves that are remembered, the oldest dropped first.
 	movedRemembered = 1000
-	// Within this long of the sighting, the note at the new place is taken to
-	// be the one that moved there, although it was saved since.
-	movedJustSeen = 30 * time.Second
+	// A larger age is this one: it must not overflow a Duration.
+	movedMaxAge = 365 * 24 * time.Hour
 )
 
 // etag is the version of the note that was moved.
@@ -123,7 +124,7 @@ func (h *HistoryHandler) HandleMoved(w http.ResponseWriter, r *http.Request) {
 	// An empty note could be any empty note.
 	if err == nil && ms >= 0 && etag != "" && etag != textETag("") && etag != textETag("\n") &&
 		middleware.ReadFilterFor(r, ns)(rel) && !isFile(nsDir, rel) {
-		age := time.Duration(ms) * time.Millisecond
+		age := time.Duration(min(ms, movedMaxAge.Milliseconds())) * time.Millisecond
 		since := arrived.Add(-age - time.Millisecond) // age is whole ms
 		to, found, known := h.moves.follow(ns, rel, etag, since)
 		if !found && known && gitDir != "" {
@@ -137,7 +138,7 @@ func (h *HistoryHandler) HandleMoved(w http.ResponseWriter, r *http.Request) {
 		if found && ValidNamespaceName(to.Ns) {
 			toDir := filepath.Join(filepath.Dir(nsDir), to.Ns)
 			if isFile(toDir, to.Path) && listedAsNote(to.Path) && middleware.ReadFilterFor(r, to.Ns)(to.Path) &&
-				(age <= movedJustSeen || fileETag(toDir, to.Path) == etag) {
+				fileETag(toDir, to.Path) == etag {
 				answer = to
 			}
 		}
@@ -272,22 +273,20 @@ func followRenames(changes []rename, p string, since int64, holds func(rename) b
 	return p, moved
 }
 
-// pendingRename looks for a file that was renamed since the last commit: one
-// new file that is the committed `at` moved (same text, and no newer than the
-// commit, as a new file with that text would be), or one with the text the
-// reader has where that is not the committed one. Two that match could be
-// either, so neither is named. A name that was never committed cannot tell.
+// pendingRename looks for `at` renamed since the last commit: one new file
+// that is the committed file itself, not only its text, and the text the
+// reader has. Two that match could be either, so neither is named. A name that
+// was never committed, or a note saved since the commit, cannot tell.
 func pendingRename(ctx context.Context, nsDir, gitDir, head, prefix, at, etag string, blobETag func(string) string) (string, error) {
 	blob, err := gitRead(ctx, gitDir, nil, "rev-parse", "--verify", "-q", head+":"+at)
 	if err != nil {
 		return "", nil
 	}
 	blob = strings.TrimSpace(blob)
-	out, err := gitRead(ctx, gitDir, nil, "log", "-1", "--format=%ct", head)
-	if err != nil {
-		return "", err
+	if blobETag(blob) != etag {
+		return "", nil
 	}
-	committed, err := strconv.ParseInt(strings.TrimSpace(out), 10, 64)
+	wasFile, err := indexedFile(ctx, gitDir, at)
 	if err != nil {
 		return "", err
 	}
@@ -313,19 +312,13 @@ func pendingRename(ctx context.Context, nsDir, gitDir, head, prefix, at, etag st
 	if err != nil {
 		return "", err
 	}
-	readers := blobETag(blob) == etag
 	var same []string
 	for i, id := range strings.Fields(ids) {
-		if i >= len(added) {
-			break
+		if i >= len(added) || id != blob {
+			continue
 		}
 		p := strings.TrimPrefix(added[i], prefix)
-		if id == blob {
-			st, err := os.Stat(SafePath(nsDir, p))
-			if readers && err == nil && st.ModTime().Unix() <= committed {
-				same = append(same, p)
-			}
-		} else if !readers && fileETag(nsDir, p) == etag {
+		if st, err := os.Stat(SafePath(nsDir, p)); err == nil && wasFile(st) {
 			same = append(same, p)
 		}
 	}
@@ -333,4 +326,29 @@ func pendingRename(ctx context.Context, nsDir, gitDir, head, prefix, at, etag st
 		return same[0], nil
 	}
 	return "", nil
+}
+
+// indexedFile tells whether a file is the one git's index has at `at`: a
+// rename keeps its modification time (to the nanosecond) and size, a new file
+// with the same text does not.
+func indexedFile(ctx context.Context, gitDir, at string) (func(os.FileInfo) bool, error) {
+	out, err := gitRead(ctx, gitDir, nil, "ls-files", "--debug", "--", at)
+	if err != nil {
+		return nil, err
+	}
+	var mtime string
+	var size int64 = -1
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Fields(line)
+		if len(f) >= 2 && f[0] == "mtime:" {
+			mtime = f[1]
+		}
+		if len(f) >= 2 && f[0] == "size:" {
+			size, _ = strconv.ParseInt(f[1], 10, 64)
+		}
+	}
+	return func(st os.FileInfo) bool {
+		t := st.ModTime()
+		return st.Size() == size && mtime == fmt.Sprintf("%d:%d", t.Unix(), t.Nanosecond())
+	}, nil
 }

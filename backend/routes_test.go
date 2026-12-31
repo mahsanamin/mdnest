@@ -1317,14 +1317,14 @@ func TestMovedSaysOnlyWhatTheCallerMayKnow(t *testing.T) {
 			t.Fatalf("move: %d %s", code, body)
 		}
 	}
-	for _, p := range []string{"Private/m1.md", "Private/m2.md", "Shared/m3.md"} {
+	for _, p := range []string{"Private/m1.md", "Private/m2.md", "Shared/m3.md", "Shared/m4.md"} {
 		if code, body := ts.do(owen, "POST", "/api/note?ns=alpha&path="+p, strings.NewReader("text of "+p+"\n"), "text/markdown"); code != 201 {
 			t.Fatalf("create: %d %s", code, body)
 		}
 	}
 	// The version owen reads of each, which is what a page holds.
 	etags := map[string]string{}
-	for _, p := range []string{"Private/m1.md", "Private/m2.md", "Shared/m3.md"} {
+	for _, p := range []string{"Private/m1.md", "Private/m2.md", "Shared/m3.md", "Shared/m4.md"} {
 		req, _ := http.NewRequest("GET", ts.srv.URL+"/api/note?ns=alpha&path="+p, nil)
 		req.Header.Set("Authorization", "Bearer "+owen)
 		resp, err := http.DefaultClient.Do(req)
@@ -1337,6 +1337,7 @@ func TestMovedSaysOnlyWhatTheCallerMayKnow(t *testing.T) {
 	move("Private/m1.md", "Shared/n1.md")
 	move("Private/m2.md", "Private/n2.md")
 	move("Shared/m3.md", "Shared/n3.md")
+	move("Shared/m4.md", "Private/n4.md")
 	ask := func(tok, p, etag string) string {
 		code, body := ts.do(tok, "GET", "/api/note/moved?ns=alpha&age=60000&path="+p+"&etag="+url.QueryEscape(etag), nil, "")
 		if code != 200 {
@@ -1350,6 +1351,9 @@ func TestMovedSaysOnlyWhatTheCallerMayKnow(t *testing.T) {
 	// m1's text is now where pat may read it, but pat never could read m1.
 	if got := ask(pat, "Private/m1.md", etags["Private/m1.md"]); got != "{}" {
 		t.Errorf("an old path pat may not read told pat: %s", got)
+	}
+	if got := ask(pat, "Shared/m4.md", etags["Shared/m4.md"]); got != "{}" {
+		t.Errorf("a new place pat may not read: %s", got)
 	}
 	if got := ask(pat, "Private/m2.md", etags["Private/m2.md"]); got != "{}" {
 		t.Errorf("a place pat may not read: %s", got)

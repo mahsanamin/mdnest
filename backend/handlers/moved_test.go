@@ -47,17 +47,21 @@ func TestMoved_ARenameOnTheDiskAndThroughGit(t *testing.T) {
 	if got := g.moved("Trips/Plan é.md", movedText1, seen); got.Ns != "alpha" || got.Path != "Trips/Final.md" {
 		t.Fatalf("not committed: %+v", got)
 	}
-	// git-sync committed it, with an edit, and then it was renamed again.
-	g.write("Trips/Final.md", movedText1+"seven\n")
+	// git-sync committed it, and then it was renamed again.
 	g.sync()
 	if got := g.moved("Trips/Plan é.md", movedText1, seen); got.Path != "Trips/Final.md" {
 		t.Fatalf("committed: %+v", got)
 	}
-	g.write("Archive/Final.md", movedText1+"seven\n")
+	g.write("Archive/Final.md", movedText1)
 	g.rm("Trips")
 	g.sync()
 	if got := g.moved("Trips/Plan é.md", movedText1, seen); got.Path != "Archive/Final.md" {
 		t.Fatalf("renamed twice: %+v", got)
+	}
+	// Edited after the move: it may not be what the reader typed into.
+	g.write("Archive/Final.md", movedText1+"seven\n")
+	if got := g.moved("Trips/Plan é.md", movedText1, seen); got.Path != "" {
+		t.Fatalf("edited after the move: %+v", got)
 	}
 }
 
@@ -72,9 +76,9 @@ func TestMoved_SavedSinceTheLastSyncThenRenamed(t *testing.T) {
 	if got := g.moved("A.md", movedText1, seen); got.Path != "" {
 		t.Fatalf("nothing says B is A: %+v", got)
 	}
-	// The reader holds the text that is now in B.
-	if got := g.moved("A.md", now, seen); got.Path != "B.md" {
-		t.Fatalf("by the version the reader has: %+v", got)
+	// Nor when B holds the reader's text: an older file may hold it too.
+	if got := g.moved("A.md", now, seen); got.Path != "" {
+		t.Fatalf("by the text alone: %+v", got)
 	}
 }
 
@@ -167,14 +171,10 @@ func TestMoved_AMoveTheAppMade(t *testing.T) {
 	if got := g.moved("Old/Note.md", "text\n", seen); got.Path != "New/Note.md" || got.By != "bo" {
 		t.Fatalf("a moved folder: %+v", got)
 	}
-	// Saved after the move, and asked at once.
+	// Saved after the move: it may not be what the reader typed into.
 	g.write("New/Note.md", "text\nmore\n")
-	if got := g.moved("Old/Note.md", "text\n", seen); got.Path != "New/Note.md" {
+	if got := g.moved("Old/Note.md", "text\n", seen); got.Path != "" {
 		t.Fatalf("edited since: %+v", got)
-	}
-	// Asked long after: the name there may hold something else by now.
-	if got := g.moved("Old/Note.md", "text\n", seen.Add(-time.Hour)); got.Path != "" {
-		t.Fatalf("edited since, seen long ago: %+v", got)
 	}
 }
 
@@ -192,5 +192,92 @@ func TestMoved_ANameTheAppSawBefore(t *testing.T) {
 	g.move("Untitled.md", "Budget.md")
 	if got := g.moved("Untitled.md", "budget\n", seen); got.Path != "Budget.md" {
 		t.Fatalf("the later note's own move: %+v", got)
+	}
+}
+
+func TestMoved_TheNewPlaceHoldsOtherText(t *testing.T) {
+	// git: renamed and edited, a new note from the same template, deleted,
+	// and only then committed.
+	g := newGitNs(t)
+	g.write("Meeting.md", movedText1)
+	g.sync()
+	g.rm("Meeting.md")
+	g.write("Q3 budget.md", movedText1+"figures\n")
+	g.write("Meeting.md", movedText1)
+	seen := sighted()
+	g.rm("Meeting.md")
+	g.sync()
+	if got := g.moved("Meeting.md", movedText1, seen); got.Path != "" {
+		t.Fatalf("git: %+v", got)
+	}
+	// The app: what it moved is gone, and something else has its new name.
+	a := newPlainNs(t)
+	a.write("A.md", movedText1)
+	at := sighted()
+	a.move("A.md", "B.md")
+	a.rm("B.md")
+	a.write("B.md", "unrelated\n")
+	if got := a.moved("A.md", movedText1, at); got.Path != "" {
+		t.Fatalf("app: %+v", got)
+	}
+}
+
+func TestMoved_AnOlderFileWithTheSameTextIsNotTheNote(t *testing.T) {
+	g := newGitNs(t)
+	g.write("Draft.md", movedText1)
+	g.write("Same.md", movedText1)
+	g.write("Edited.md", "edited\n")
+	old := time.Now().Add(-time.Hour)
+	for _, f := range []string{"Same.md", "Edited.md"} {
+		if err := os.Chtimes(g.dir+"/"+f, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g.git("add", "Draft.md")
+	g.git("commit", "-q", "-m", "draft")
+	seen := sighted()
+	g.rm("Draft.md")
+	for _, text := range []string{movedText1, "edited\n"} {
+		if got := g.moved("Draft.md", text, seen); got.Path != "" {
+			t.Fatalf("%q: %+v", text, got)
+		}
+	}
+}
+
+// The same text under the old name, seen after the rename: another note.
+func TestMoved_ACommitFromBeforeTheSighting(t *testing.T) {
+	g := newGitNs(t)
+	g.write("A.md", movedText1)
+	g.sync()
+	g.write("B.md", movedText1)
+	g.rm("A.md")
+	g.sync()
+	g.write("A.md", movedText1)
+	seen := sighted()
+	g.rm("A.md")
+	if got := g.moved("A.md", movedText1, seen); got.Path != "" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestMoved_AnEmptyNoteIsNeverFollowed(t *testing.T) {
+	g := newPlainNs(t)
+	g.write("Untitled.md", "")
+	seen := sighted()
+	g.move("Untitled.md", "Trip.md")
+	if got := g.moved("Untitled.md", "", seen); got.Path != "" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestMoved_AHugeAgeDoesNotWrapRound(t *testing.T) {
+	g := newPlainNs(t)
+	g.write("A.md", movedText1)
+	g.move("A.md", "B.md")
+	time.Sleep(1100 * time.Millisecond)
+	var got movedAnswer
+	g.get(g.h.HandleMoved, "&path=A.md&age=18446744074000&etag="+url.QueryEscape(held(movedText1)), &got)
+	if got.Path != "B.md" {
+		t.Fatalf("seen long before the move: %+v", got)
 	}
 }

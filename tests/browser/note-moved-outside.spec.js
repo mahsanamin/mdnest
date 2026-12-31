@@ -54,6 +54,11 @@ test('a rename on the disk with no history: the reader is told it cannot be foll
     const at = (f) => path.join(NOTES_DIR, NS, dir, f);
     fs.renameSync(at('before.md'), at('after.md'));
     await expect(page.locator(GONE)).toContainText('the server cannot tell where it went', { timeout: 20_000 });
+    // Back again (git-sync stashes a new note for a moment): no more banner.
+    fs.renameSync(at('after.md'), at('before.md'));
+    await expect(page.locator(GONE)).toHaveCount(0, { timeout: 20_000 });
+    fs.renameSync(at('before.md'), at('after.md'));
+    await expect(page.locator(GONE)).toBeVisible({ timeout: 20_000 });
     await page.locator(GONE).getByRole('button', { name: 'Dismiss' }).click();
     await page.waitForTimeout(8000);
     await expect(page.locator(GONE)).toHaveCount(0);

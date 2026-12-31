@@ -94,10 +94,11 @@ All notable changes to mdnest are documented here.
 - **A chat message you have not sent is yours only** *(needs team setup)*. In
   the classic view, another account signing in on the same browser could see
   it. One typed there before this update is not carried over.
-- **A note renamed by git sync, on the disk, or without live collaboration no
-  longer just goes missing.** Your screen goes to the new name when the server
-  knows it: a move made in mdnest, or a rename that the git history shows. In a
-  workspace without git it cannot know, and says so.
+- **A renamed note no longer just goes missing** without live collaboration or
+  after a rename on the server's disk. Your screen goes to the new name when
+  the server is sure: a move made in mdnest, or, with git sync, a rename on the
+  server that is not edited. Otherwise, including most renames pulled from
+  another computer, you read that it was moved, renamed or deleted.
 - **An image typed in the Live editor stayed text.** `![text](picture.png)` now
   becomes an image at the closing bracket.
 - **In Preview, a link to a heading in another note opens it at the heading**
