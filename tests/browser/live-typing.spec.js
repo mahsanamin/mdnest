@@ -66,6 +66,33 @@ test('a typed image is not turned into a link', async ({ page }) => {
   await saved(page).toMatch(/alt.*pic\.png.* end\n$/);
 });
 
+test('a typed image is an image, and is saved as one', async ({ page }) => {
+  const editor = await open(page);
+  await page.keyboard.type('An ![alt](pic.png) end', { delay: 20 });
+  await expect(editor.locator('img[alt="alt"]')).toHaveCount(1);
+  await saved(page).toBe('An ![alt](pic.png) end\n');
+});
+
+test('an image typed alone on a line reopens and saves unchanged', async ({ page }) => {
+  await open(page);
+  await page.keyboard.type('![alt](pic.png)', { delay: 20 });
+  await saved(page).toBe('![alt](pic.png)\n');
+  await page.goto('/');
+  await page.goto(`/#${ns}/${file}`);
+  await expect(page.locator('.live-editor-crepe-root .ProseMirror img').first()).toBeAttached({ timeout: 15_000 });
+  await page.waitForTimeout(2500);
+  // Opening writes nothing. Editing the note afterwards loses the alt text of
+  // any image alone on its line, typed or not: that is T-286.
+  expect(await note(page, 'GET')).toBe('![alt](pic.png)\n');
+});
+
+test('an image typed inside code stays text', async ({ page }) => {
+  const editor = await open(page);
+  await page.keyboard.type('Code `![a](b.png)` end', { delay: 20 });
+  await saved(page).toBe('Code `![a](b.png)` end\n');
+  await expect(editor.locator('img[alt]')).toHaveCount(0);
+});
+
 test('a code block keeps the brackets, typed or pasted', async ({ page }) => {
   const editor = await open(page, '```js\nfirst\n```\n\nafter\n', 'after');
   await editor.locator('.cm-line').first().click();

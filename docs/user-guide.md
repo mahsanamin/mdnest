@@ -180,6 +180,7 @@ mdnest has two editing modes, switchable from the toolbar when in editor-only vi
 - Type `**bold**` and it renders **bold** immediately
 - Type `## Heading` and it renders as a heading
 - Type `[text](https://example.com)` and it becomes a link at the closing bracket
+- Type `![text](picture.png)` and it becomes an image at the closing bracket
 - Empty lines between paragraphs are saved as one empty line, because Markdown does not keep more. A `<br />` already in the file stays as it is
 - Tables are click-to-edit -- single click any cell to start typing, tab between cells
 - Checkboxes are clickable (native SVG icons)

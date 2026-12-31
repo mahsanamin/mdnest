@@ -67,7 +67,7 @@ import {
   tocPlugin,
   LiveToolbar,
 } from './live-editor-plugins.jsx';
-import { linkInputRule, listCheckboxInputRule, listItemCaretPlugin } from './live-typing-rules.js';
+import { imageInputRule, linkInputRule, listCheckboxInputRule, listItemCaretPlugin } from './live-typing-rules.js';
 
 import '@milkdown/crepe/theme/common/style.css';
 import '@milkdown/crepe/theme/frame-dark.css';
@@ -517,6 +517,7 @@ export default function LiveEditorCrepe({
     tryUse(tocPlugin, 'tocPlugin');
     tryUse(composedMermaidPlugin, 'composedMermaidPlugin');
     tryUse(tableClickFixPlugin, 'tableClickFixPlugin');
+    tryUse(imageInputRule, 'imageInputRule');
     tryUse(linkInputRule, 'linkInputRule');
     tryUse(listCheckboxInputRule, 'listCheckboxInputRule');
     tryUse(listItemCaretPlugin, 'listItemCaretPlugin');
