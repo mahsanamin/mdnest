@@ -85,6 +85,12 @@ All notable changes to mdnest are documented here.
 
 ### Fixed
 
+- **Typing in a shared note rewrote every table's divider row** *(needs
+  collaboration)*. In a column with no colons, `| --- |` was saved as `| :-- |`
+  and the cells were padded again, after an edit anywhere in the note. No text
+  was lost. Such a column now stays as written, and `:--`, `:-:` and `--:` are
+  kept. A table you insert in the Live editor is now saved without colons
+  until you align a column.
 - **An image typed in the Live editor stayed text.** `![text](picture.png)` now
   becomes an image at the closing bracket.
 - **Two people typing at the same spot got their letters mixed** *(needs team
